@@ -1,0 +1,118 @@
+# @mesh2play/hub
+
+The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. The PHP edition for shared hosting lives in `hub-php/`. Read [The hub](/guide/hub) for installation and the full endpoint list.
+
+```bash
+npm i @mesh2play/hub
+```
+
+## Client
+
+```ts
+import { HubClient, HubError } from '@mesh2play/hub';
+
+const hub = new HubClient({ url: 'https://api.mygame.com' });
+await hub.login('ana@mail.com', 'a-good-password');   // stores the token
+await hub.registerKey(device.secretKey, device.publicKey);
+try {
+  await hub.save(3, data);
+} catch (e) {
+  if (e instanceof HubError && e.code === 'conflict') reloadAndMerge();
+}
+```
+
+## Reference hub
+
+Runs anywhere `fetch`-style handlers run (Node, Bun, Deno, Workers):
+
+```ts
+import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub';
+import { createServer } from 'node:http';
+
+const hub = createHub({ secret: process.env.HUB_SECRET!, adminToken: process.env.ADMIN_TOKEN, allowedOrigins: ['https://mygame.com'] });
+createServer(toNodeHandler(hub.fetch)).listen(8080);
+```
+
+On a public server, give each request 30 s to arrive (`server.requestTimeout = 30_000; server.headersTimeout = 10_000`, as `examples/server/dev-hub.ts` does): Node waits 5 minutes by default, and a client sending one byte at a time holds memory all that time.
+
+Elsewhere, tell the hub each client's address (it rate-limits by address; without one every client shares one limit):
+
+```ts
+// Bun
+Bun.serve({ port: 8080, fetch: (req, server) => hub.fetch(withClientIp(req, server.requestIP(req)?.address)) });
+// Deno
+Deno.serve({ port: 8080 }, (req, info) => hub.fetch(withClientIp(req, info.remoteAddr.hostname)));
+```
+
+Bun and Deno are tested like Node: the conformance suite, the hostile-input suites, the storms and the fuzzers pass on both.
+
+**Cloudflare Workers:** not `export default { fetch: hub.fetch }`. Cloudflare runs a Worker in many isolates at once and stops them when it likes, and the hub keeps its state in memory: each isolate would have its own accounts and rooms, and forget them. Put the hub in one Durable Object, which saves a snapshot to its storage: `examples/server/cloudflare-worker.ts` does it (with `trustProxyHeaders: true`, since Cloudflare sets `cf-connecting-ip`, and the `wrangler.toml` to use). Tested in workerd (Miniflare): the conformance suite passes, and an account made before a restart can still log in after it. One Durable Object serves every request from one region: fine for small games.
+
+State is in memory and survives restarts through `hub.snapshot()` / `createHub({ restore })` (see [Keeping data](/guide/hub#keeping-data-node-persistence-and-ledger-archiving)). Use it for development, tests and small deployments; large games use the PHP hub with a database.
+
+## Conformance suite
+
+```ts
+import { runConformance } from '@mesh2play/hub';
+const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
+```
+
+13 checks: accounts, key proofs, signalling (no impersonation), optimistic saves, receipts (quorum, audit threshold, no self-audit, leaderboards), reputation, beacon, sealed loot, offline branches, friends, guilds and bans.
+
+## Receipt batches and edge hubs
+
+```ts
+await hub.submitBatch({ receipts, signatures, members });   // signatures from signBatch
+const edgeUrl = pickEdge(room, edgeUrls);                    // rendezvous hashing
+const edge = await hub.edge(edgeUrl);                        // ticket renewed on 401
+createHub({ secret, edgeOnly: true });                       // an edge hub: health + signalling only
+```
+
+`HubClientOptions.refreshToken` lets any client renew its token once on `401` and retry. `timeoutMs` (default 30 s; long polls get their wait on top) ends a request the hub never answers with `HubError('timeout')`.
+
+## Worlds and ledger
+
+```ts
+await hub.worlds();                              // { worlds: [{ id, name, region, capacity, online, full }] }
+await hub.ledger({ player, after, limit });      // { entries: [{ seq, id, receipt }], cursor }
+createHub({ secret, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }] });
+```
+
+## Economy
+
+```ts
+await hub.assets(account?);                       // { balances, items }
+await hub.shop(); await hub.buy(sku);
+await hub.offerTrade({ to, give, get, ttlMs }); await hub.acceptTrade(id); await hub.cancelTrade(id); await hub.trades();
+await hub.sell(uid, { currency, amount }); await hub.market({ kind }); await hub.buyListing(id); await hub.cancelListing(id);
+await hub.contents(containerUid); await hub.setContents(containerUid, version, entries);   // houses, cars, bases, chests…
+await hub.store(); await hub.checkout(productId, 'stripe'); await hub.orders();          // real-money store
+await hub.adminGrant(adminToken, accountId, { add, items, entitle });
+createHub({ secret, catalog: [...], marketFeeBp: 500, tradeTtlMs: 600_000, store: { products, stripe, webhookSecret } });
+```
+
+Final `grant` / `consume` / `modify` receipts update balances, items, attributes and entitlements automatically. See the recipes Trading and market, Building, housing and upgrades, and Real-money store.
+
+## Social and world services
+
+| Need | `HubClient` | Recipe |
+|---|---|---|
+| Characters | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Characters](/recipes/characters) |
+| Matchmaking | `findMatch`, `matchStatus`, `cancelMatch` | [Matchmaking](/recipes/matchmaking) |
+| Parties | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Matchmaking](/recipes/matchmaking#parties) |
+| Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms with friends](/recipes/rooms) |
+| Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/recipes/chat) |
+| A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [A persistent shared world](/recipes/shared-world) |
+| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags` | [The hub](/guide/hub) |
+
+## Other helpers
+
+| Export | What it is for |
+|---|---|
+| `HUB_API_VERSION` | API version, the route prefix (`/v1`). |
+| `keyProof(accountId)` | Message a device signs to prove it owns the key it registers. |
+| `Receipt`, `ReceiptSignature` | Types of a Proof-of-Play receipt and its tribunal signatures (re-exported from `@mesh2play/trust`). |
+| `DEFAULT_STAFF_ROLES` | Default staff roles (`admin`, `gm`, `moderator`) and what each may do; pass your own as `staffRoles`. |
+| `ECONOMY_RULES` | Validation patterns and limits of the economy (currency and item ids, attribute size, auction times), shared with the PHP hub. |
+| `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Check a Stripe webhook signature (HMAC-SHA256 with a time window). |
+| `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuration and result of in-app purchase checks (App Store, Google Play). |

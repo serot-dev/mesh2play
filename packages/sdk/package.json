@@ -1,0 +1,56 @@
+{
+  "name": "@mesh2play/sdk",
+  "version": "0.3.0",
+  "description": "Mesh2Play SDK: one entry point to Anchored Mesh that wires accounts, device keys, saves, sealed loot, offline attempt chains, the mode ladder and asset integrity on top of the modular packages.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "gamedev",
+    "sdk",
+    "multiplayer",
+    "p2p",
+    "mesh2play",
+    "anchored-mesh",
+    "verified-p2p",
+    "proof-of-play",
+    "game"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "@mesh2play/core": "0.3.0",
+    "@mesh2play/trust": "0.3.0",
+    "@mesh2play/hub": "0.3.0",
+    "@mesh2play/mesh": "0.3.0",
+    "@noble/hashes": "^2.4.0"
+  }
+}

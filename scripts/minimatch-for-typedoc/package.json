@@ -1,0 +1,8 @@
+{
+  "name": "minimatch-for-typedoc",
+  "version": "11.0.0",
+  "private": true,
+  "description": "minimatch 11 (fixes GHSA-g3hv-75wg-m249) with the matchOne() that typedoc 0.28 still calls; uses the root's minimatch 11. Dev only: npm run docs:api.",
+  "type": "module",
+  "exports": "./index.js"
+}

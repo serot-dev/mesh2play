@@ -1,0 +1,89 @@
+# Scope for an independent security audit
+
+*Español más abajo.*
+
+Mesh2Play has been through 261 internal review passes (see `AUDIT.md`), but never by an independent auditor. This file tells an auditor where the risk is, how to run everything, and what we already know.
+
+## Priorities
+
+1. **Value paths in both hubs** (they must behave identically):
+   - `packages/hub/src/server.ts` and `economy.ts`.
+   - `hub-php/src/App.php`, `Economy.php` and `Db.php`.
+   - Receipts and batches, `decide`, audits, `transact`, trades, market, store, IAP (`iap.ts`, `Iap.php`), GDPR erase.
+2. **Signature and canonical JSON compatibility.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. A difference between implementations is a vulnerability: something accepted by one may be rejected by another.
+3. **Third-party input.**
+   - Apple JWS chain verification (`iap.ts`, `Iap.php`).
+   - Stripe and custom webhooks (`payments.ts`, `Payments.php`).
+   - Google OAuth/JWKS (`@mesh2play/auth`, `Jwt.php`).
+4. **Untrusted network input.**
+   - `DeltaCodec` (TypeScript and Rust).
+   - `MeshNode` gossip and routing.
+   - `SectorHandoff`.
+   - `InputRelay` and `RollbackSession`.
+   - `HubSignaler`.
+5. **Tribunal security.** VRF sortition (`vrf.ts`, checked against RFC 9381 vectors), quorum counting, reputation, bonds.
+
+## How to run everything
+
+```bash
+npm ci
+npm run check          # typecheck, lint, doc snippets, 400+ tests, build, examples
+npm run native:test    # Rust vs TypeScript vectors, C ABI, C# bindings
+npm run bench:sectors  # sector stress scenarios
+npm run load -- --hub http://127.0.0.1:8080 --admin dev-admin-token   # with `npm run hub:dev` running
+```
+
+The PHP hub runs the same conformance suite (`packages/hub/test/php.test.ts`) against SQLite, MariaDB and PostgreSQL. CI shows how to set it up.
+
+## Known limitations (not findings)
+
+See "What is not covered" in `docs/guide/threat-model.md`:
+- Tribunal majority collusion is only caught by audits after the fact.
+- Apple OCSP is not checked online.
+- Google refunds are not pulled automatically.
+- Client-side cheats that never reach shared state are out of scope.
+
+## Reporting
+
+Use the repository's private vulnerability reporting (see `SECURITY.md`).
+
+---
+
+# Alcance para una auditoría de seguridad independiente
+
+Mesh2Play ha pasado 261 pasadas de revisión interna (consulta `AUDIT.es.md`), pero nunca lo ha hecho un auditor independiente. Este fichero le indica a un auditor dónde está el riesgo, cómo ejecutarlo todo y qué sabemos ya.
+
+## Prioridades
+
+1. **Caminos del valor en los dos hubs** (deben comportarse igual):
+   - `packages/hub/src/server.ts` y `economy.ts`.
+   - `hub-php/src/App.php`, `Economy.php` y `Db.php`.
+   - Recibos y lotes, `decide`, auditorías, `transact`, intercambios, mercado, tienda, compras dentro de la app (`iap.ts`, `Iap.php`), borrado RGPD.
+2. **Compatibilidad de firmas y JSON canónico.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. Cualquier diferencia entre implementaciones es una vulnerabilidad: algo que una acepta puede rechazarlo otra.
+3. **Entradas de terceros.**
+   - Verificación de la cadena JWS de Apple (`iap.ts`, `Iap.php`).
+   - Webhooks de Stripe y genérico (`payments.ts`, `Payments.php`).
+   - OAuth/JWKS de Google (`@mesh2play/auth`, `Jwt.php`).
+4. **Entradas de red no fiables.**
+   - `DeltaCodec` (TypeScript y Rust).
+   - Gossip y enrutado de `MeshNode`.
+   - `SectorHandoff`.
+   - `InputRelay` y `RollbackSession`.
+   - `HubSignaler`.
+5. **Seguridad de los tribunales.** Sorteo VRF (`vrf.ts`, comprobado con los vectores de RFC 9381), recuento del quórum, reputación, fianzas.
+
+## Cómo ejecutarlo todo
+
+Los mismos comandos de arriba. El hub PHP pasa la misma suite de conformidad contra SQLite, MariaDB y PostgreSQL; la integración continua muestra cómo montarlo.
+
+## Limitaciones conocidas (no son hallazgos)
+
+Consulta «Lo que no está cubierto» en `docs/es/guide/threat-model.md`:
+- La confabulación de la mayoría de un tribunal solo se detecta después, con auditorías.
+- No se consulta el OCSP de Apple en línea.
+- Los reembolsos de Google no se descargan solos.
+- Las trampas en el cliente que nunca llegan al estado compartido quedan fuera.
+
+## Cómo informar
+
+Usa el aviso privado de vulnerabilidades del repositorio (consulta `SECURITY.md`).

@@ -1,0 +1,45 @@
+# Deployment and scaling
+
+Start small; every step keeps the same game code and the same API. Numbers come from [the benchmarks](/guide/scaling).
+
+## Step 1 — one shared hosting account (up to ~5,000 players)
+
+- Upload `hub-php/` to `api.mygame.com`, run the installer, use MySQL.
+- Host the game's static files on the same account or any static host.
+- Put Cloudflare (free plan) in front and set `trusted_ip_headers => ['CF-Connecting-IP']`.
+
+## Step 2 — a VPS (up to ~50,000)
+
+- PHP-FPM with 8–16 workers, MariaDB or PostgreSQL on the same machine or a managed database.
+- Install APCu (rate limiting in memory).
+- Serve assets from a CDN with `buildManifest` (immutable, content-addressed files).
+
+## Step 3 — edge hubs per region (hundreds of thousands)
+
+Move idle signalling polls off the home hub:
+
+```bash
+# on each edge machine (any cheap VPS, no database)
+HUB_SECRET=<same secret as config.php> HOME_URL=https://api.mygame.com PORT=8081 ORIGINS=https://mygame.com npx tsx examples/server/edge-hub.ts
+# or the PHP hub with 'edge_only' => true, 'home_url' => 'https://api.mygame.com' and SQLite
+```
+
+```ts
+const edgesByRegion = { eu: ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com'], na: ['https://edge-na1.mygame.com'] };
+const edge = await game.edge(pickEdge(room, edgesByRegion[world.region]));
+const signaler = new HubSignaler({ hub: edge, room, peer });
+```
+
+## Step 4 — a million players
+
+- 3–4 home hub servers (PHP) behind a load balancer; they are stateless.
+- A managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB).
+- ~16 edge processes across regions.
+- Tribunals batch receipts (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.
+
+## Checklist before launch
+
+- Same `secret` on home and edges; keep it out of the repository.
+- `allowed_origins` set to your game's domain.
+- Backups of the database; the `secret` is needed to verify old tokens and loot seeds.
+- A staged load test with real devices.

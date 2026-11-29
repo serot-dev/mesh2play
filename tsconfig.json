@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": { "@mesh2play/hub/iap": ["./packages/hub/src/iap.ts"], "@mesh2play/*": ["./packages/*/src/index.ts"] }
+  },
+  "include": ["packages/*/src", "packages/*/test", "examples", "vitest.config.ts"]
+}

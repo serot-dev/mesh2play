@@ -1,0 +1,306 @@
+/**
+ * Differential test: the same random operations go to the Node hub and to
+ * the PHP hub (M2P_PHP_HUB), and every answer must match once ids and
+ * timestamps are normalised. Any difference is a coherence bug.
+ *
+ *   M2P_PHP_HUB=http://127.0.0.1:8789 npx vitest run packages/hub/test/differential.test.ts
+ */
+import { describe, expect, it } from 'vitest';
+import { Rng } from '@mesh2play/core';
+import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
+
+const PHP = process.env.M2P_PHP_HUB;
+const ADMIN = process.env.M2P_PHP_ADMIN ?? 'admin-token-123';
+const SEEDS = Number(process.env.M2P_DIFF_SEEDS ?? 12);
+const OPS = Number(process.env.M2P_DIFF_OPS ?? 40);
+
+type Res = { s: number; b?: unknown; e?: string };
+type U = { c: HubClient; id: string; k: { secretKey: string; publicKey: string } };
+interface Side {
+  name: string;
+  client: () => HubClient;
+  users: U[];
+  judges: U[];
+}
+
+const nodeHub = () => {
+  const hub = createHub({
+    secret: 'd'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, marketFeeBp: 0,
+    catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))],
+  });
+  return () => new HubClient({ url: 'http://node', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+};
+
+async function call(c: HubClient, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Res> {
+  try {
+    return { s: 200, b: await c.call(method, path, body, headers) };
+  } catch (e) {
+    if (e instanceof HubError) return { s: e.status, e: e.code };
+    throw e;
+  }
+}
+
+/** Replaces hub-specific values (ids, hashes, times, seeds) by stable placeholders. */
+function normaliser() {
+  const ids = new Map<string, string>();
+  const walk = (v: unknown, key = '', parent = ''): unknown => {
+    if (Array.isArray(v)) {
+      const out = v.map((x) => walk(x));
+      // Friends are ordered by account id, and ids differ between hubs: compare as sets.
+      return key === 'friends' ? out.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) : out;
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, walk(x, k, key)]));
+    if (['created', 'expires', 'at', 'time', 'now', 'since'].includes(key) && typeof v === 'number') return 'T';
+    if (['id', 'cursor'].includes(key) && typeof v === 'number') return 'N'; // message ids: each hub counts its own
+    if (['seed', 'token', 'url', 'root'].includes(key)) return key.toUpperCase();
+    if (parent === 'entitlements' && typeof v === 'number') return 'T'; // expiry times
+    if (typeof v === 'string' && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) || /^[0-9a-f]{64}$/.test(v) || /^(iap|order|shop)[-:]/.test(v) || /^((match|party):)?[0-9a-f]{16}$/.test(v))) {
+      if (!ids.has(v)) ids.set(v, `#${ids.size}`);
+      return ids.get(v);
+    }
+    if (typeof v === 'string') return v.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (m) => {
+      if (!ids.has(m)) ids.set(m, `#${ids.size}`);
+      return ids.get(m)!;
+    });
+    return v;
+  };
+  return walk;
+}
+
+describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
+  it(`${SEEDS} random scenarios × ${OPS} operations`, async () => {
+    const diffs: string[] = [];
+    const run = Date.now().toString(36);
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const sides: Side[] = [
+        { name: 'node', client: nodeHub(), users: [], judges: [] },
+        { name: 'php', client: () => new HubClient({ url: PHP! }), users: [], judges: [] },
+      ];
+      for (const s of sides) {
+        const mk = async (n: string): Promise<U> => {
+          const c = s.client();
+          const r = await c.register(`diff-${run}-${seed}-${n}@test.dev`, 'a-good-password-123');
+          const k = generateKeyPair();
+          await c.registerKey(k.secretKey, k.publicKey);
+          return { c, id: r.account.id, k };
+        };
+        s.users = [await mk('a'), await mk('b'), await mk('c')];
+        s.judges = [await mk('j1'), await mk('j2'), await mk('j3')];
+        for (const j of s.judges) await call(j.c, 'POST', '/admin/trust', { key: j.k.publicKey, trusted: true }, { 'x-admin-token': ADMIN });
+      }
+      // The PHP database outlives a seed (and a run), the Node hub does not: a unique plot bought
+      // earlier is sold there and not here. Start both from the same shop.
+      const phpShop = (await call(sides[1]!.users[0]!.c, 'GET', '/shop')).b as { entries: { sku: string; available: boolean }[] };
+      for (const sku of ['plot-2', 'plot-3']) {
+        if (phpShop.entries.find((e) => e.sku === sku)?.available !== false) continue;
+        const c = sides[0]!.client();
+        const r = await c.register(`diff-${run}-${seed}-${sku}@test.dev`, 'a-good-password-123');
+        await call(c, 'POST', '/admin/grant', { accountId: r.account.id, grant: { add: { gold: 500 } } }, { 'x-admin-token': ADMIN });
+        await call(c, 'POST', '/shop/buy', { sku });
+      }
+      const norm = sides.map(() => normaliser());
+      const rng = new Rng(seed);
+      const pick = <T>(xs: readonly T[]) => xs[rng.int(0, xs.length - 1)]!;
+      const uid = (n: number) => `it.${run}.${seed}.${n}`;
+      let uidN = 0, tick = 0;
+      const amount = () => pick([0, 1, 7, 50, 500, -5, 1.5, 1e12, 1e12 + 1, 2 ** 53, 'x']);
+      const currency = () => pick(['gold', 'gems', 'Gold', 'g'.repeat(40), 'shop']);
+      const known: string[] = [];
+      const grantData = () => {
+        const d: Record<string, unknown> = {};
+        if (rng.chance(7000)) d.add = { [currency()]: amount() };
+        if (rng.chance(5000)) {
+          const n = rng.int(1, 3);
+          d.items = Array.from({ length: n }, () => {
+            const u = rng.chance(1500) ? pick(['shop:chair', 'order:x', 'admin:y', 'bad uid!']) : uid(uidN++);
+            known.push(u);
+            return { uid: u, kind: pick(['weapon.sword', 'house.base', 'furniture.chair', 'Bad Kind']), attrs: pick([{}, { dmg: 7 }, { lvl: 2.5 }, { tiny: 1e-7, big: 1e20 }, { name: 'é😀\u2028' }]) };
+          });
+        }
+        if (rng.chance(2500)) d.entitle = { [pick(['vip', 'founder'])]: pick([0, 1, 30, 36500, 36501, -1]) };
+        return d;
+      };
+      // Every operation is described by a function of the side, so both hubs get exactly the same thing.
+      const ops: { name: string; run: (s: Side) => Promise<Res> }[] = [];
+      for (let i = 0; i < OPS; i++) {
+        const who = rng.int(0, 2), other = (who + rng.int(1, 2)) % 3;
+        const kind = rng.int(0, 21);
+        if (kind <= 2) {
+          const k = pick(['grant', 'grant', 'consume', 'modify', 'transact']);
+          const data = k === 'grant' ? grantData()
+            : k === 'consume' ? { remove: { [currency()]: amount() }, items: known.length ? [pick(known)] : [] }
+            : k === 'modify' ? { items: [{ uid: known.length ? pick(known) : 'none', attrs: pick([{ lvl: 3 }, { dmg: null }, { x: 'y' }]) }] }
+            : { remove: { gold: pick([1, 10, 100]) }, destroy: known.length && rng.chance(5000) ? [pick(known)] : [], ...grantData() };
+          const t = ++tick;
+          ops.push({ name: `receipt ${k} for ${who} ${JSON.stringify(data)}`, run: async (s) => {
+            const r: Receipt[] = [{ kind: k, player: s.users[who]!.id, data, sector: seed, tick: t, checkpoint: `c${t}`, value: 1 }];
+            const j = s.judges;
+            const res = await call(j[0]!.c, 'POST', '/receipts/batch', { receipts: r, members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, r)) });
+            return res;
+          } });
+        } else if (kind === 3) {
+          const g = grantData();
+          ops.push({ name: `adminGrant ${who} ${JSON.stringify(g)}`, run: (s) => call(s.users[0]!.c, 'POST', '/admin/grant', { accountId: s.users[who]!.id, grant: g }, { 'x-admin-token': ADMIN }) });
+        } else if (kind === 4) {
+          const sku = pick(['chair', 'plot-2', 'plot-3', 'nope']); // plot-1 belongs to the concurrency storms
+          ops.push({ name: `buy ${sku} by ${who}`, run: (s) => call(s.users[who]!.c, 'POST', '/shop/buy', { sku }) });
+        } else if (kind === 5) {
+          const give = { items: known.length && rng.chance(6000) ? [pick(known)] : [], currency: rng.chance(5000) ? { [currency()]: amount() } : {} };
+          const get = { currency: rng.chance(5000) ? { gold: pick([1, 5, 1000]) } : {} };
+          ops.push({ name: `offerTrade ${who}→${other} ${JSON.stringify({ give, get })}`, run: (s) => call(s.users[who]!.c, 'POST', '/trades', { to: s.users[other]!.id, give, get }) });
+        } else if (kind === 6) {
+          const act = pick(['accept', 'cancel']);
+          ops.push({ name: `${act} latest trade by ${who}`, run: async (s) => {
+            const list = (await call(s.users[who]!.c, 'GET', '/trades')).b as { trades: { id: string; status: string }[] } | undefined;
+            const t = list?.trades.filter((x) => x.status === 'open').at(-1);
+            return t ? call(s.users[who]!.c, 'POST', `/trades/${t.id}/${act}`, {}) : { s: 0 };
+          } });
+        } else if (kind === 7) {
+          const u = known.length ? pick(known) : 'none';
+          const price = { currency: currency(), amount: amount() };
+          ops.push({ name: `sell ${u} by ${who} ${JSON.stringify(price)}`, run: (s) => call(s.users[who]!.c, 'POST', '/market', { uid: u, price }) });
+        } else if (kind === 8) {
+          const act = pick(['buy', 'cancel']);
+          ops.push({ name: `${act} first listing by ${who}`, run: async (s) => {
+            const mine = new Set(s.users.map((u) => u.id)); // the PHP database also holds listings from earlier runs
+            // Every page: listings left open by earlier runs fill the first ones on a long-lived database.
+            let l: { id: string; seller: string } | undefined, after = '';
+            for (let page = 0; page < 100 && !l; page++) {
+              const r = (await call(s.users[who]!.c, 'GET', `/market?limit=200${after ? `&after=${after}` : ''}`)).b as { listings: { id: string; seller: string }[]; next: string | null } | undefined;
+              l = r?.listings.find((x) => mine.has(x.seller));
+              if (!r?.next) break;
+              after = r.next;
+            }
+            return l ? call(s.users[who]!.c, 'POST', `/market/${l.id}/${act}`, {}) : { s: 0 };
+          } });
+        } else if (kind === 9 && known.length) {
+          const container = pick(known);
+          const entries = Array.from({ length: rng.int(0, 2) }, () => ({ uid: pick(known), slot: pick([undefined, 'a', 'Bad Slot']), x: pick([0, 1.5, -3, 1e9]), rot: pick([undefined, 90, 400]) }));
+          ops.push({ name: `setContents ${container} by ${who} ${JSON.stringify(entries)}`, run: async (s) => {
+            const cur = (await call(s.users[who]!.c, 'GET', `/assets/${encodeURIComponent(container)}/contents`)).b as { version?: number } | undefined;
+            return call(s.users[who]!.c, 'PUT', `/assets/${encodeURIComponent(container)}/contents`, { version: cur?.version ?? 0, entries });
+          } });
+        } else if (kind === 10) {
+          const box = pick(['boss:1', 'chest:2', 'x'.repeat(200)]);
+          const claim = rng.chance(5000); // decided here: both hubs must get the same operation
+          ops.push({ name: `loot ${box} by ${who} (claim ${claim})`, run: async (s) => {
+            const r = await call(s.users[who]!.c, 'POST', '/loot/reveal', { boxId: box });
+            const n = (r.b as { n?: number } | undefined)?.n;
+            return claim && n !== undefined ? call(s.users[who]!.c, 'POST', '/loot/claim', { boxId: box, n }) : r;
+          } });
+        } else if (kind === 11) {
+          const version = pick([0, 1, 2, -1, 1.5]);
+          const data = pick([{ lvl: 1 }, null, 'text', [1, 2], { big: 'x'.repeat(10) }]);
+          ops.push({ name: `save v${version} by ${who}`, run: (s) => call(s.users[who]!.c, 'PUT', '/save', { version, data }) });
+        } else if (kind === 12) {
+          const act = pick(['POST', 'DELETE', 'BLOCK']);
+          ops.push({ name: `friend ${act} ${who}→${other}`, run: (s) => act === 'BLOCK' ? call(s.users[who]!.c, 'POST', `/friends/${s.users[other]!.id}/block`, {}) : call(s.users[who]!.c, act, `/friends/${s.users[other]!.id}`, act === 'POST' ? {} : undefined) });
+        } else if (kind === 14) {
+          // Messages: every target, odd texts.
+          const target = pick(['to', 'guild', 'party', 'channel', 'two', 'none']);
+          const text = pick(['hi', '  spaced  ', 'line\nSYSTEM: x\u202e', '', 'x'.repeat(500), 'x'.repeat(501), 'é😀', 42]);
+          const channel = pick(['global', 'nope', 'g'.repeat(40)]);
+          ops.push({ name: `message ${target} by ${who} ${JSON.stringify(text)}`, run: (s) => {
+            const b: Record<string, unknown> = { text };
+            if (target === 'to' || target === 'two') b.to = s.users[other]!.id;
+            if (target === 'guild') b.guild = true;
+            if (target === 'party' || target === 'two') b.party = true;
+            if (target === 'channel') b.channel = channel;
+            return call(s.users[who]!.c, 'POST', '/messages', b);
+          } });
+        } else if (kind === 15) {
+          const channels = pick(['', 'global', 'global,global', 'nope', 'global,'.repeat(9)]);
+          ops.push({ name: `read messages by ${who} (${channels})`, run: async (s) => {
+            // The PHP database also keeps public lines from earlier runs (more than a page of them):
+            // read every page, and compare this scenario's lines only.
+            const mine = new Set(s.users.map((u) => u.id));
+            const all: { from: string }[] = [];
+            let after = 0, r: Res;
+            for (;;) {
+              r = await call(s.users[who]!.c, 'GET', `/messages?after=${after}&channels=${encodeURIComponent(channels)}`);
+              const b = r.b as { messages?: { from: string }[]; cursor: number } | undefined;
+              if (!b?.messages) return r;
+              all.push(...b.messages);
+              if (b.messages.length < 100) break;
+              after = b.cursor;
+            }
+            return { ...r, b: { ...(r.b as object), messages: all.filter((m) => mine.has(m.from)) } };
+          } });
+        } else if (kind === 16) {
+          const act = pick(['create', 'invite', 'join', 'leave', 'kick', 'lead', 'get']);
+          const max = pick([2, 3, 1, 41, 5.5]);
+          ops.push({ name: `party ${act} by ${who} (other ${other}, max ${max})`, run: async (s) => {
+            const u = s.users[who]!, o = s.users[other]!;
+            if (act === 'create') return call(u.c, 'POST', '/party', { max });
+            if (act === 'invite') return call(u.c, 'POST', '/party/invite', { to: o.id });
+            if (act === 'join') {
+              const inv = ((await call(u.c, 'GET', '/party')).b as { invites: { party: string }[] }).invites;
+              return inv.length ? call(u.c, 'POST', '/party/join', { id: inv.at(-1)!.party }) : call(u.c, 'POST', '/party/join', { id: 'none' });
+            }
+            if (act === 'leave') return call(u.c, 'POST', '/party/leave', {});
+            if (act === 'kick') return call(u.c, 'POST', '/party/kick', { member: o.id });
+            if (act === 'lead') return call(u.c, 'POST', '/party/lead', { member: o.id });
+            return call(u.c, 'GET', '/party');
+          } });
+        } else if (kind === 17) {
+          const q = `diff-${run}-${seed}`;
+          const act = pick(['queue', 'queue', 'party', 'status', 'cancel']);
+          const size = pick([2, 3, 1, 65]), skill = pick([0, 50, 1000, -1, 2.5]);
+          ops.push({ name: `match ${act} by ${who} (size ${size}, skill ${skill})`, run: (s) => {
+            const c = s.users[who]!.c;
+            if (act === 'status') return call(c, 'GET', '/match');
+            if (act === 'cancel') return call(c, 'DELETE', '/match');
+            return call(c, 'POST', '/match', { queue: q, size, skill, ...(act === 'party' ? { party: true } : {}) });
+          } });
+        } else if (kind === 18) {
+          const own = rng.chance(6000);
+          const key = pick(['a', 'A', 'chunk:0:0', 'bad key!']);
+          const version = pick([0, 1, 2, -1]);
+          const data = pick([{ walls: 4 }, null, [1, 2], 'x'.repeat(70_000)]);
+          const byJudge = rng.chance(5000); // decided here: both hubs must get the same operation
+          ops.push({ name: `shared put ${own ? 'own' : 'town'} ${key} v${version} by ${byJudge ? 'a judge' : who}`, run: (s) => {
+            const space = own ? `player:${s.users[who]!.id}` : `town-${run}-${seed}`;
+            // Town writes from a judge (standing) succeed; from a player they are refused.
+            const writer = !own && byJudge ? s.judges[0]! : s.users[who]!;
+            return call(writer.c, 'PUT', `/shared/${space}/${encodeURIComponent(key).replace(/%3A/g, ':')}`, { version, data });
+          } });
+        } else if (kind === 19) {
+          ops.push({ name: `shared list town by ${who}`, run: (s) => call(s.users[who]!.c, 'GET', `/shared/town-${run}-${seed}?after=&limit=${pick([1, 3, 100, 0])}`) });
+        } else if (kind === 20) {
+          // Names are unique on the whole hub (and the PHP database outlives a run): a per-run suffix.
+          const name = `${pick(['Ana', 'ANA', 'José', 'Jose', 'Zoë', 'Σσ', 'bad!', '  x'])}${run.slice(-5)}${seed}`;
+          ops.push({ name: `character create ${name} by ${who}`, run: (s) => call(s.users[who]!.c, 'POST', '/characters', { name }) });
+        } else if (kind === 21) {
+          const nth = rng.int(0, 2);
+          const act = pick(['rename', 'delete', 'save', 'load']);
+          const name = `${pick(['Ana', 'ana', 'Bo', 'Bob'])}${run.slice(-5)}${seed}`;
+          const version = pick([0, 1, 2]);
+          ops.push({ name: `character ${act} #${nth} of ${who}`, run: async (s) => {
+            const u = s.users[who]!;
+            const list = (await u.c.characters()).characters;
+            const id = list[nth]?.id ?? 'none';
+            return act === 'rename' ? call(u.c, 'POST', `/characters/${id}/rename`, { name })
+              : act === 'delete' ? call(u.c, 'DELETE', `/characters/${id}`)
+              : act === 'save' ? call(u.c, 'PUT', `/characters/${id}/save`, { version, data: { lvl: version } })
+              : call(u.c, 'GET', `/characters/${id}/save`);
+          } });
+        } else {
+          ops.push({ name: `transact via receipt by ${who}`, run: async (s) => call(s.users[who]!.c, 'GET', '/assets') });
+        }
+      }
+      // Snapshot calls for comparing whole state.
+      const state = async (s: Side) => Promise.all(s.users.map(async (u) => [await call(u.c, 'GET', '/assets'), await call(u.c, 'GET', '/trades'), await call(u.c, 'GET', '/friends'), await call(u.c, 'GET', '/save'), await call(u.c, 'GET', '/party'), await call(u.c, 'GET', '/match'), await call(u.c, 'GET', '/messages'), await call(u.c, 'GET', '/characters')]));
+      for (const op of ops) {
+        const out = [] as unknown[];
+        for (const [i, s] of sides.entries()) out.push(norm[i]!(await op.run(s)));
+        if (JSON.stringify(out[0]) !== JSON.stringify(out[1])) diffs.push(`seed ${seed} · ${op.name}\n  node ${JSON.stringify(out[0])}\n  php  ${JSON.stringify(out[1])}`);
+      }
+      const st = [] as unknown[];
+      for (const [i, s] of sides.entries()) st.push(norm[i]!(await state(s)));
+      if (JSON.stringify(st[0]) !== JSON.stringify(st[1])) diffs.push(`seed ${seed} · final state\n  node ${JSON.stringify(st[0])}\n  php  ${JSON.stringify(st[1])}`);
+    }
+    if (diffs.length) console.log(`${diffs.length} differences\n\n${diffs.slice(0, 15).join('\n\n')}`);
+    expect(diffs).toEqual([]);
+  }, 600_000);
+});

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+docs/api/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+*.log
+.env
+native/core/target/
+hub-state.json*
+examples/worldboss/frames/
+packages/*/LICENSE
+docs/public/demos/

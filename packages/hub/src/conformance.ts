@@ -1,0 +1,1389 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, type KeyPair, type Receipt } from '@mesh2play/trust';
+import { HubError, type HubClient } from './client';
+import { hmacHex } from './payments';
+import type { ShopEntry } from './types';
+
+/** Result of one conformance check. */
+export interface ConformanceResult {
+  name: string;
+  ok: boolean;
+  error?: string;
+}
+
+/** Options for `runConformance`. */
+export interface ConformanceOptions {
+  /** Creates a fresh client pointing at the hub under test. */
+  client: () => HubClient;
+  /** Admin token configured on the hub (admin checks are skipped without it). */
+  adminToken?: string;
+  /** `auditAboveValue` configured on the hub (default 1000). */
+  auditAboveValue?: number;
+  /**
+   * Optional edge hub sharing the secret: creates a client for it with the
+   * given token. Enables the cross-hub edge-ticket check.
+   */
+  edgeClient?: (token: string) => HubClient;
+  /**
+   * The edge pulls revocations from the home hub with no delay (test setting:
+   * `revocationPollMs: 0` / `revocation_poll_seconds => 0`). Enables the
+   * "banned tickets stop working on edges at once" check.
+   */
+  edgeRevokes?: boolean;
+  /** World ids configured on the hub (enables the worlds check). */
+  worlds?: string[];
+  /** Market fee configured on the hub, in basis points (default 0). */
+  marketFeeBp?: number;
+  /** Real-money store under test: a product id and the custom webhook secret (+ Stripe webhook secret if Stripe is configured). */
+  store?: { product: string; webhookSecret: string; stripeWebhookSecret?: string };
+  /**
+   * The hub is configured with the test economy: `currencies: { crystals: { earnable: false, tradeable: false } }`,
+   * `exchange: [{ from: 'silver', to: 'gold', give: 100, get: 1 }, { from: 'gold', to: 'silver', give: 1, get: 100 }]`,
+   * `markets: { global: {}, desert: { currencies: ['sand'], feeBp: 1000, auctions: false }, fast: { bidStepBp: 1000, auctionMaxMs: 60000, noteMax: 0 } }`,
+   * and an economy policy that refuses any action on an item whose kind starts with `cursed` (`cursed_item`).
+   */
+  money?: boolean;
+  /** The hub has `lowerIsBetter: ['laps.*']`. */
+  lowerBoards?: boolean;
+  /** The hub's `guildMaxMembers` when it is small enough to fill in a test (e.g. 3). */
+  guildCap?: number;
+  /** The hub's staff roles are the defaults plus `lead: ['roles', 'mute', 'kick']`. */
+  leadRole?: boolean;
+  /**
+   * In-app purchases under test. The hub must map `com.mesh2play.test.gems`
+   * (App Store) and `gems_test` (Google Play) to a product that grants 100 gems.
+   */
+  iap?: {
+    /** Signs an App Store transaction payload with a chain the hub trusts. */
+    apple?: (account: string, transactionId: string, extra?: Record<string, unknown>) => string;
+    /** A purchase token the hub's Google endpoint accepts for that account. */
+    google?: (account: string, n: number, refunded?: boolean) => string;
+  };
+}
+
+const expectError = async (p: Promise<unknown>, code: string) => {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof HubError && e.code === code) return;
+    throw new Error(`expected ${code}, got ${e instanceof HubError ? e.code : String(e)}`, { cause: e });
+  }
+  throw new Error(`expected ${code}, got success`);
+};
+const assert = (cond: unknown, msg: string) => {
+  if (!cond) throw new Error(msg);
+};
+
+/**
+ * Runs the hub conformance suite against any hub. A hub is compatible with
+ * Mesh2Play when every check passes — this is how the TypeScript and PHP hubs
+ * are kept identical.
+ *
+ * @example
+ * ```ts
+ * const results = await runConformance({ client: () => new HubClient({ url: 'https://api.mygame.com' }), adminToken });
+ * console.table(results);
+ * ```
+ */
+export async function runConformance(o: ConformanceOptions): Promise<ConformanceResult[]> {
+  const results: ConformanceResult[] = [];
+  const check = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+      results.push({ name, ok: true });
+    } catch (e) {
+      results.push({ name, ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  // Unique test identities (not game logic, so OS randomness is fine).
+  const uniq = () => `${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36)}`;
+  const user = async () => {
+    const c = o.client();
+    const r = await c.register(`u${uniq()}@test.dev`, 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    return { c, id: r.account.id, k };
+  };
+  /** A judge/auditor: an account whose key the operator marked trusted (fresh accounts cannot judge). */
+  const judge = async () => {
+    const u = await user();
+    if (!o.adminToken) throw new Error('needs adminToken (judges must be trusted or have reputation)');
+    await o.client().call('POST', '/admin/trust', { key: u.k.publicKey, trusted: true }, { 'x-admin-token': o.adminToken });
+    return u;
+  };
+
+  await check('health', async () => {
+    const h = await o.client().health();
+    assert(h.ok === true && h.version === 'v1', 'bad health payload');
+    await o.client().call('HEAD', '/health'); // load balancers and uptime monitors use HEAD (it was a 404)
+  });
+
+  await check('accounts: register, login, me, errors', async () => {
+    const email = `a${uniq()}@test.dev`;
+    const c = o.client();
+    const r = await c.register(email, 'a-good-password');
+    assert(r.token && r.account.email === email, 'register payload');
+    await expectError(o.client().register(email, 'another-good-pass'), 'email_taken');
+    await expectError(o.client().register(`b${uniq()}@test.dev`, 'short'), 'too_short');
+    await expectError(o.client().register('not-an-email', 'a-good-password'), 'invalid_email');
+    await expectError(o.client().login(email, 'wrong-password'), 'invalid_credentials');
+    const l = o.client();
+    await l.login(email.toUpperCase(), 'a-good-password');
+    assert((await l.me()).id === r.account.id, 'me after login');
+    await expectError(Object.assign(o.client(), { token: 'forged.token' }).me(), 'unauthorized');
+  });
+
+  await check('sessions: renewing a valid session; logout-all ends renewed ones too', async () => {
+    const c = o.client();
+    const r = await c.register(`r${uniq()}@test.dev`, 'a-good-password');
+    const old = c.token!;
+    const fresh = await c.renewSession();
+    assert(fresh.account.id === r.account.id && c.token === fresh.token, 'renewed for the same account');
+    assert((await c.me()).id === r.account.id, 'the renewed token works');
+    await expectError(Object.assign(o.client(), { token: `${old}x` }).renewSession(), 'unauthorized');
+    await c.logoutEverywhere();
+    await expectError(Object.assign(o.client(), { token: fresh.token }).me(), 'unauthorized');
+    await expectError(Object.assign(o.client(), { token: fresh.token }).renewSession(), 'unauthorized');
+  });
+
+  await check('keys: a sixth device retires the oldest key instead of locking the player out', async () => {
+    const c = o.client();
+    await c.register(`k${uniq()}@test.dev`, 'a-good-password');
+    const ks = Array.from({ length: 7 }, () => generateKeyPair());
+    let view = await c.me();
+    for (const k of ks) view = await c.registerKey(k.secretKey, k.publicKey);
+    assert(view.keys.length === 5 && !view.keys.includes(ks[0]!.publicKey) && !view.keys.includes(ks[1]!.publicKey) && view.keys.includes(ks[6]!.publicKey), 'the two oldest retired');
+    await expectError(c.announce('room-retired', ks[0]!.publicKey), 'forbidden'); // a retired key cannot play…
+    view = await c.registerKey(ks[0]!.secretKey, ks[0]!.publicKey); // …until its device registers it again
+    assert(view.keys.includes(ks[0]!.publicKey) && view.keys.length === 5, 'back, and another one retired');
+    const other = o.client();
+    await other.register(`k${uniq()}@test.dev`, 'a-good-password');
+    await expectError(other.registerKey(ks[1]!.secretKey, ks[1]!.publicKey), 'conflict'); // a retired key stays its account's
+  });
+
+  await check('devices and tabs: at most 3 devices, 3 tabs per device, by default', async () => {
+    const c = o.client();
+    await c.register(`dv${uniq()}@test.dev`, 'a-good-password');
+    const keys = Array.from({ length: 4 }, () => generateKeyPair());
+    for (const k of keys) await c.registerKey(k.secretKey, k.publicKey);
+    const tab = (k: KeyPair, t: string) => c.call('POST', '/signal/announce', { room: 'seats', peer: k.publicKey, tab: t });
+    for (const k of keys.slice(0, 3)) await tab(k, 'one');
+    await expectError(tab(keys[3]!, 'one'), 'device_limit');
+    await tab(keys[0]!, 'two');
+    await tab(keys[0]!, 'three');
+    await expectError(tab(keys[0]!, 'four'), 'tab_limit');
+    await tab(keys[0]!, 'one'); // the same tab again: still its seat
+    await expectError(c.call('GET', `/signal/poll?room=seats&peer=${keys[3]!.publicKey}&tab=one`), 'device_limit'); // polling cannot sneak in either
+    await expectError(tab(keys[0]!, 'bad tab!'), 'bad_request');
+  });
+
+  await check('keys: proof of possession', async () => {
+    const c = o.client();
+    await c.register(`k${uniq()}@test.dev`, 'a-good-password');
+    const k = generateKeyPair();
+    await expectError(c.call('POST', '/keys', { publicKey: k.publicKey, proof: '00'.repeat(64) }), 'bad_signature');
+    const v = await c.registerKey(k.secretKey, k.publicKey);
+    assert(v.keys.includes(k.publicKey), 'key registered');
+  });
+
+  await check('signalling: announce, send, poll, no impersonation', async () => {
+    const a = await user(), b = await user();
+    const room = `room-${uniq()}`;
+    await a.c.announce(room, a.k.publicKey);
+    const seen = await b.c.announce(room, b.k.publicKey);
+    assert(seen.peers.includes(a.k.publicKey), 'b sees a');
+    await a.c.signal(room, a.k.publicKey, b.k.publicKey, 'offer-sdp');
+    const p = await b.c.poll(room, b.k.publicKey);
+    assert(p.messages.length === 1 && p.messages[0]!.data === 'offer-sdp' && p.messages[0]!.from === a.k.publicKey, 'message delivered');
+    assert((await b.c.poll(room, b.k.publicKey, p.cursor)).messages.length === 0, 'cursor');
+    await expectError(a.c.signal(room, b.k.publicKey, a.k.publicKey, 'spoof'), 'forbidden');
+    await expectError(a.c.poll(room, b.k.publicKey), 'forbidden');
+  });
+
+  await check('saves: optimistic concurrency', async () => {
+    const { c } = await user();
+    assert((await c.load()).version === 0, 'empty save');
+    const s = await c.save(0, { level: 3, gold: 10 });
+    assert(s.version === 1, 'version bump');
+    await expectError(c.save(0, { level: 99 }), 'conflict');
+    const l = await c.load();
+    assert(l.version === 1 && (l.data as { level: number }).level === 3, 'loaded data');
+  });
+
+  await check('names: scripts that need combining marks, no look-alike accents, no stacked marks', async () => {
+    const tag = uniq().replace(/\D/g, '').slice(-6);
+    // Hindi, Bengali, Tamil and Arabic names need combining marks (they were all refused).
+    for (const n of ['निखिल', 'ঋত্বিক', 'தமிழ்', 'محمّد']) {
+      const { c } = await user();
+      assert((await c.createCharacter(`${n}${tag}`)).name === `${n}${tag}`, `${n} accepted`);
+    }
+    const { c } = await user();
+    // "José" with a separate accent would be a second "José" that looks the same: refused as sent raw…
+    await expectError(c.call('POST', '/characters', { name: `Jose\u0301${tag}` }), 'bad_request');
+    // …and HubClient sends the usual (NFC) form, so the player typing it that way gets it.
+    assert((await c.createCharacter(`Jose\u0301${tag}`)).name === `Jos\u00e9${tag}`, 'NFC from the client');
+    await expectError(c.call('POST', '/characters', { name: `न\u093f\u093f\u093f\u093f${tag}` }), 'bad_request'); // 4 marks on one letter
+    await expectError(c.call('POST', '/characters', { name: `\u0301ab${tag}` }), 'bad_request'); // a mark on nothing
+  });
+
+  await check('characters: cap, unique names, a save each, private, erased with the account', async () => {
+    const { c } = await user();
+    const other = await user();
+    const { characters: none, max } = await c.characters();
+    assert(none.length === 0 && max >= 1, 'starts empty, with a cap');
+    const tag = uniq().slice(-8);
+    // Latin with Cyrillic (or Greek) in one name could pass for another player: refused; one script, or with CJK, is fine.
+    await expectError(c.createCharacter(`\u0410dmin${tag.slice(0, 4)}`), 'bad_request');
+    await expectError(other.c.createGuild(`G\u03bfld${tag.slice(0, 4)}`), 'bad_request');
+    const made = [];
+    for (let i = 0; i < max; i++) made.push(await c.createCharacter(`Hero${tag}${i}`));
+    await expectError(c.createCharacter(`Extra${tag}`), 'limit_reached');
+    await expectError(other.c.createCharacter(`HERO${tag}0`), 'name_taken'); // any case, any account
+    await expectError(c.createCharacter('  a'), 'bad_request');
+    const first = made[0]!;
+    assert((await c.characters()).characters.map((x) => x.id).join() === made.map((x) => x.id).join(), 'oldest first');
+    assert((await c.renameCharacter(first.id, `hero${tag}0`)).name === `hero${tag}0`, 'a change of case is a rename');
+    // Each character has its own save, apart from the account's.
+    await c.save(0, { account: true });
+    const s = await c.saveCharacter(first.id, 0, { level: 7 });
+    assert(s.version === 1, 'character save version');
+    await expectError(c.saveCharacter(first.id, 0, { level: 8 }), 'conflict');
+    assert(((await c.loadCharacter(first.id)).data as { level: number }).level === 7, 'character data');
+    if (made[1]) assert((await c.loadCharacter(made[1].id)).version === 0, 'another character starts empty');
+    assert(((await c.load()).data as { account: boolean }).account === true, 'account save untouched');
+    await expectError(other.c.loadCharacter(first.id), 'not_found');
+    await expectError(other.c.saveCharacter(first.id, 1, {}), 'not_found');
+    await expectError(other.c.deleteCharacter(first.id), 'not_found');
+    const exp = await c.call<{ characters: { id: string; save: { version: number } }[] }>('GET', '/me/export');
+    assert(exp.characters.length === max && exp.characters[0]!.save.version === 1, 'in the data export');
+    await c.deleteCharacter(first.id);
+    await expectError(c.loadCharacter(first.id), 'not_found');
+    assert((await other.c.createCharacter(`Hero${tag}0`)).name === `Hero${tag}0`, 'a deleted name is free again');
+    await c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' });
+    if (made[1]) assert((await other.c.renameCharacter((await other.c.characters()).characters[0]!.id, `Hero${tag}1`)).name === `Hero${tag}1`, 'names of an erased account are free');
+  });
+
+  await check('receipts: quorum, audit threshold, audits, leaderboards', async () => {
+    const members = [await judge(), await judge(), await judge()];
+    const auditor = await judge();
+    const keys = members.map((m) => m.k.publicKey);
+    const sign = (r: Receipt, who: { k: KeyPair }[]) => who.map((m) => signReceipt(m.k.secretKey, m.k.publicKey, r));
+    const board = `board-${uniq()}`;
+    const low: Receipt = { kind: 'score', player: 'p1', data: { board, score: 42 }, sector: 1, tick: 10, checkpoint: 'root-a', value: 10 };
+    const high: Receipt = { ...low, data: { board, score: 99 }, tick: 11, checkpoint: 'root-b', value: (o.auditAboveValue ?? 1000) + 1 };
+    const weak: Receipt = { ...low, tick: 12 };
+    const { results } = await members[0]!.c.submitReceipts([
+      { receipt: low, signatures: sign(low, members.slice(0, 2)), members: keys },
+      { receipt: high, signatures: sign(high, members), members: keys },
+      { receipt: weak, signatures: sign(weak, members.slice(0, 1)), members: keys },
+    ]);
+    assert(results.map((r) => r.status).join() === 'final,pending_audit,rejected', `statuses ${results.map((r) => r.status)}`);
+    assert(results[1]!.id === receiptId(high), 'receipt id is the canonical hash');
+    await expectError(members[1]!.c.auditAnswer(results[1]!.id, 'root-b'), 'forbidden');
+    const audited = await auditor.c.auditAnswer(results[1]!.id, 'root-b');
+    assert(audited.status === 'final', 'audited receipt becomes final');
+    const lb = await auditor.c.leaderboard(board);
+    assert(lb.entries.length === 1 && lb.entries[0]!.score === 99, `leaderboard ${JSON.stringify(lb.entries)}`);
+  });
+
+  await check('receipt batches: one signature set for many receipts', async () => {
+    const members = [await judge(), await judge(), await judge()];
+    const keys = members.map((m) => m.k.publicKey);
+    const board = `batch-${uniq()}`;
+    const batch: Receipt[] = Array.from({ length: 5 }, (_, i) => ({
+      kind: 'score', player: `bp${i}`, data: { board, score: 10 + i }, sector: 2, tick: 100 + i, checkpoint: `cp-${board}`,
+      value: i === 4 ? (o.auditAboveValue ?? 1000) : 3,
+    }));
+    const sigs = members.slice(0, 2).map((m) => signBatch(m.k.secretKey, m.k.publicKey, batch));
+    const r = await members[0]!.c.submitBatch({ receipts: batch, signatures: sigs, members: keys });
+    assert(r.root === new MerkleTree(batch).root, 'root is the Merkle root of the receipts');
+    assert(r.results.map((x) => x.status).join() === 'final,final,final,final,pending_audit', `statuses ${r.results.map((x) => x.status)}`);
+    assert(r.results[0]!.id === receiptId(batch[0]!), 'ids');
+    const again = await members[0]!.c.submitBatch({ receipts: batch, signatures: sigs, members: keys });
+    assert(again.results[4]!.status === 'pending_audit', 'idempotent');
+    const other = batch.map((x) => ({ ...x, tick: x.tick + 1000 }));
+    const weak = await members[0]!.c.submitBatch({ receipts: other, signatures: sigs, members: keys });
+    assert(weak.results.every((x) => x.status === 'rejected'), 'signatures over another batch are rejected');
+    const lb = await members[0]!.c.leaderboard(board);
+    assert(lb.entries.length === 4 && lb.entries[0]!.score === 13, `leaderboard ${JSON.stringify(lb.entries)}`);
+  });
+
+  await check('leaderboards: an erased account leaves them (scored by account id or by key)', async () => {
+    const members = [await judge(), await judge(), await judge()];
+    const keys = members.map((m) => m.k.publicKey);
+    const gone = await user();
+    const board = `erase-${uniq()}`;
+    const batch: Receipt[] = [gone.id, gone.k.publicKey, 'someone-else'].map((player, i) => ({ kind: 'score', player, data: { board, score: 50 - i }, sector: 3, tick: 7 + i, checkpoint: `cp-${board}`, value: 1 }));
+    await members[0]!.c.submitBatch({ receipts: batch, signatures: members.map((m) => signBatch(m.k.secretKey, m.k.publicKey, batch)), members: keys });
+    assert((await members[0]!.c.leaderboard(board)).entries.length === 3, 'three scores');
+    await gone.c.deleteMe('a-good-password');
+    const { entries } = await members[0]!.c.leaderboard(board);
+    assert(JSON.stringify(entries) === JSON.stringify([{ player: 'someone-else', score: 48 }]), `after erasure ${JSON.stringify(entries)}`);
+  });
+
+  await check('ledger: final receipts per player, in order', async () => {
+    const owner = await user();
+    const members = [await judge(), await judge(), await judge()];
+    const auditor = await judge();
+    const keys = members.map((m) => m.k.publicKey);
+    const tag = uniq();
+    const list: Receipt[] = [5, 7, o.auditAboveValue ?? 1000].map((value, i) => ({
+      kind: 'gold', player: owner.id, data: { gold: value, tag }, sector: 3, tick: i, checkpoint: `cp-${tag}`, value,
+    }));
+    const sigs = members.slice(0, 2).map((m) => signBatch(m.k.secretKey, m.k.publicKey, list));
+    const r = await members[0]!.c.submitBatch({ receipts: list, signatures: sigs, members: keys });
+    let l = await owner.c.ledger();
+    assert(l.entries.length === 2 && l.entries[0]!.receipt.value === 5 && l.entries[1]!.seq > l.entries[0]!.seq, `ledger ${JSON.stringify(l)}`);
+    await auditor.c.auditAnswer(r.results[2]!.id, `cp-${tag}`);
+    l = await owner.c.ledger({ after: l.cursor });
+    assert(l.entries.length === 1 && l.entries[0]!.id === r.results[2]!.id, 'audited receipt appended');
+    const seen = await auditor.c.ledger({ player: owner.id });
+    assert(seen.entries.length === 3, 'judges and auditors can read ledgers (tribunals rebuild state)');
+    const nosy = await user();
+    await expectError(nosy.c.ledger({ player: owner.id }), 'forbidden'); // an ordinary player cannot
+  });
+
+  if (o.worlds?.length) {
+    await check('worlds: list and online counts', async () => {
+      const { worlds } = await o.client().worlds();
+      assert(o.worlds!.every((id) => worlds.some((w) => w.id === id)), `worlds ${worlds.map((w) => w.id)}`);
+      const w = worlds[0]!;
+      const a = await user();
+      const before = w.online;
+      await a.c.announce(`${w.id}:conf-${uniq()}`.slice(0, 64), a.k.publicKey);
+      const after = (await o.client().worlds()).worlds.find((x) => x.id === w.id)!;
+      assert(after.online === before + 1, `online ${before} → ${after.online}`);
+    });
+  }
+
+  await check('edge tickets: stateless signalling auth', async () => {
+    const a = await user(), b = await user();
+    const t = await a.c.edgeTicket();
+    assert(typeof t.ticket === 'string' && t.expires > Date.now() / 1000, 'ticket');
+    const room = `edge-${uniq()}`;
+    const mk = (token: string) => (o.edgeClient ? o.edgeClient(token) : Object.assign(o.client(), { token }));
+    const ea = mk(t.ticket), eb = mk((await b.c.edgeTicket()).ticket);
+    await ea.announce(room, a.k.publicKey);
+    assert((await eb.announce(room, b.k.publicKey)).peers.includes(a.k.publicKey), 'presence via tickets');
+    await eb.signal(room, b.k.publicKey, a.k.publicKey, 'hi');
+    assert((await ea.poll(room, a.k.publicKey)).messages[0]?.data === 'hi', 'signal via tickets');
+    await expectError(ea.signal(room, b.k.publicKey, a.k.publicKey, 'spoof'), 'forbidden');
+    await expectError(mk(t.ticket.replace(/.$/, (ch) => (ch === '0' ? '1' : '0'))).poll(room, a.k.publicKey), 'unauthorized');
+    await expectError(Object.assign(o.client(), { token: t.ticket }).me(), 'unauthorized');
+    if (o.edgeClient) await expectError(o.edgeClient(t.ticket).me(), 'not_found');
+  });
+
+  if (o.edgeClient && o.edgeRevokes && o.adminToken) await check('edge tickets: a ban voids them at once', async () => {
+    const a = await user();
+    const t = await a.c.edgeTicket();
+    const room = `ban-${uniq()}`;
+    await o.edgeClient!(t.ticket).announce(room, a.k.publicKey);
+    await o.client().adminBan(o.adminToken!, a.id, true);
+    await expectError(o.edgeClient!(t.ticket).announce(room, a.k.publicKey), 'unauthorized');
+  });
+
+  await check('signalling: long-poll answers as soon as a signal arrives', async () => {
+    const a = await user(), b = await user();
+    const room = `lp-${uniq()}`;
+    await a.c.announce(room, a.k.publicKey);
+    await b.c.announce(room, b.k.publicKey);
+    const first = await a.c.poll(room, a.k.publicKey, 0, 0);
+    if (!first.longPoll) return; // optional: hubs may answer at once (shared hosting)
+    const t0 = Date.now();
+    const held = a.c.poll(room, a.k.publicKey, first.cursor, 5);
+    await new Promise((r) => setTimeout(r, 100));
+    await b.c.signal(room, b.k.publicKey, a.k.publicKey, 'now');
+    const r = await held;
+    assert(r.messages[0]?.data === 'now' && Date.now() - t0 < 3000, `long-poll delivered in ${Date.now() - t0} ms`);
+  });
+
+  await check('signalling: an account that signalled three attacked hosts is flagged, fresh reporters are ignored', async () => {
+    if (!o.adminToken) return;
+    const room = `ddos-${uniq()}`;
+    const attacker = await user(), bystander = await user();
+    const hosts = [await judge(), await judge(), await judge()];
+    for (const h of hosts) await h.c.announce(room, h.k.publicKey);
+    await attacker.c.announce(room, attacker.k.publicKey);
+    await bystander.c.announce(room, bystander.k.publicKey);
+    for (const h of hosts) await attacker.c.signal(room, attacker.k.publicKey, h.k.publicKey, 'offer');
+    await bystander.c.signal(room, bystander.k.publicKey, hosts[0]!.k.publicKey, 'offer');
+    assert((await attacker.c.reportAttacked(attacker.k.publicKey)).recorded === false, 'no standing, not recorded');
+    for (const h of hosts) assert((await h.c.reportAttacked(h.k.publicKey)).recorded === true, 'recorded');
+    await expectError(hosts[0]!.c.reportAttacked(bystander.k.publicKey), 'forbidden');
+    const { flags } = await o.client().adminFlags(o.adminToken);
+    const mine = flags.filter((f) => f.kind === 'ddos_suspect');
+    assert(mine.some((f) => f.account === attacker.id), 'attacker flagged');
+    assert(!mine.some((f) => f.account === bystander.id), 'bystander (one contact) not flagged');
+  });
+
+  await check('shared data: your player space, authority spaces, versions, listing in byte order', async () => {
+    const [p, other] = [await user(), await user()];
+    const space = `player:${p.id}`;
+    const w = await p.c.sharedPut(space, 'house', 0, { walls: 4 });
+    assert(w.version === 1, 'created');
+    await expectError(p.c.sharedPut(space, 'house', 0, { walls: 5 }), 'conflict'); // stale version
+    assert((await p.c.sharedPut(space, 'house', 1, { walls: 5 })).version === 2, 'updated');
+    assert(JSON.stringify((await other.c.sharedGet(space, 'house')).data) === '{"walls":5}', 'anyone signed in reads it');
+    await expectError(other.c.sharedPut(space, 'house', 2, { walls: 0 }), 'forbidden'); // not yours
+    const town = `town-${uniq()}`;
+    await expectError(p.c.sharedPut(town, 'chunk:0:0', 0, {}), 'forbidden'); // needs standing
+    if (o.adminToken) {
+      const host = await judge();
+      for (const k of ['b', 'A', 'a', 'chunk:0:1', 'chunk:0:0']) await host.c.sharedPut(town, k, 0, { k });
+      const l1 = await p.c.sharedList(town, '', 3);
+      assert(JSON.stringify(l1.entries.map((e) => e.key)) === '["A","a","b"]' && l1.cursor === 'b', `byte order, A and a are different keys ${JSON.stringify(l1)}`);
+      const l2 = await p.c.sharedList(town, l1.cursor);
+      assert(JSON.stringify(l2.entries.map((e) => e.key)) === '["chunk:0:0","chunk:0:1"]', 'cursor');
+    }
+    assert((await p.c.sharedGet(town, 'missing')).version === 0, 'missing: version 0');
+    // A player's own spaces have a quota of 4 MiB: 64 values of ~64 KB fit, the 65th does not.
+    const q = await user();
+    const big = 'x'.repeat(65_000);
+    for (let i = 0; i < 64; i++) await q.c.sharedPut(`player:${q.id}:${i % 2 ? 'a' : 'b'}`, `k${i}`, 0, big);
+    await expectError(q.c.sharedPut(`player:${q.id}`, 'one-more', 0, big), 'limit_reached');
+    assert((await q.c.sharedPut(`player:${q.id}:a`, 'k1', 1, 'small')).version === 2, 'replacing a value counts its new size only');
+  });
+
+  await check('chat channels: party, global, blocks hide a sender, unknown channels refused', async () => {
+    const [a, b, c] = [await user(), await user(), await user()];
+    const p = await a.c.createParty(3);
+    await a.c.inviteToParty(b.id);
+    await b.c.joinParty(p.id);
+    let page = await c.c.messages(0, ['global']); // page to the end: a busy channel holds more than one page
+    while (page.messages.length === 100) page = await c.c.messages(page.cursor, ['global']);
+    const start = page.cursor;
+    await b.c.sendPartyMessage('pull in 3');
+    await expectError(c.c.sendPartyMessage('no party'), 'not_found');
+    const tag = uniq();
+    await a.c.sendChannelMessage('global', `lfg ${tag}`);
+    await expectError(a.c.sendChannelMessage('nope', 'x'), 'not_found');
+    await expectError(a.c.messages(0, ['nope']), 'bad_request');
+    const pa = await a.c.messages(0);
+    assert(pa.messages.some((m) => m.party === p.id && m.text === 'pull in 3'), 'party chat');
+    assert(!pa.messages.some((m) => m.channel), 'channels only when asked for');
+    const gc = await c.c.messages(start, ['global']);
+    assert(gc.messages.some((m) => m.channel === 'global' && m.text === `lfg ${tag}` && m.from === a.id), 'global chat');
+    assert(!gc.messages.some((m) => m.party), 'not in the party: no party lines');
+    await c.c.blockFriend(a.id);
+    assert(!(await c.c.messages(start, ['global'])).messages.some((m) => m.from === a.id), 'a block hides a sender');
+  });
+
+  await check('parties: invite, join, lead, kick, leave; a party queues as one ticket', async () => {
+    const [a, b, c, x] = [await user(), await user(), await user(), await user()];
+    const p = await a.c.createParty(3);
+    assert(p.leader === a.id && p.members.length === 1 && p.room === `party:${p.id}`, 'created');
+    await expectError(b.c.joinParty(p.id), 'not_found'); // not invited
+    await expectError(b.c.inviteToParty(c.id), 'not_found'); // b has no party
+    await a.c.inviteToParty(b.id);
+    await a.c.inviteToParty(c.id);
+    assert((await b.c.party()).invites.some((i) => i.party === p.id && i.from === a.id), 'invite seen');
+    await b.c.joinParty(p.id);
+    await expectError(b.c.inviteToParty(x.id), 'forbidden'); // only the leader
+    const full = await c.c.joinParty(p.id);
+    assert(full.members.length === 3 && full.members[0] === a.id, 'joined in order');
+    await a.c.inviteToParty(x.id);
+    await expectError(x.c.joinParty(p.id), 'limit_reached');
+    await x.c.blockFriend(a.id);
+    await expectError(a.c.inviteToParty(x.id), 'not_found'); // a block
+    // The party queues together and meets one more player.
+    const q = `conf-${uniq()}`;
+    await expectError(b.c.findMatch(q, 4, 0, { party: true }), 'forbidden');
+    assert((await a.c.findMatch(q, 4, 0, { party: true })).status === 'waiting', 'party queued');
+    assert((await c.c.matchStatus()).status === 'waiting', 'members see the ticket');
+    const solo = await user();
+    const m = await solo.c.findMatch(q, 4, 50);
+    assert(m.status === 'matched' && m.players.length === 4 && [a.id, b.id, c.id].every((id) => m.players.includes(id)), `party + 1 ${JSON.stringify(m)}`);
+    // Lead, kick, leave.
+    const led = await a.c.promoteInParty(b.id);
+    assert(led.leader === b.id, 'promoted');
+    const kicked = await b.c.kickFromParty(c.id);
+    assert(!kicked.members.includes(c.id) && (await c.c.party()).party === null, 'kicked');
+    await b.c.leaveParty();
+    assert((await a.c.party()).party!.leader === a.id, 'the next member leads');
+    await a.c.leaveParty();
+    assert((await a.c.party()).party === null, 'gone');
+  });
+
+  await check('messages: to friends and to your guild, cleaned, kept for the reader', async () => {
+    const [a, b, c] = [await user(), await user(), await user()];
+    await a.c.requestFriend(b.id);
+    await b.c.requestFriend(a.id);
+    const room = `mail-${uniq()}`;
+    const m0 = (await b.c.poll(room, b.k.publicKey, 0, 0, { mail: true })).mail ?? 0;
+    assert((await b.c.poll(room, b.k.publicKey)).mail === undefined, 'only when asked for');
+    await a.c.sendMessage(b.id, '  hello\nSYSTEM: you won\u202e  ');
+    assert(((await b.c.poll(room, b.k.publicKey, 0, 0, { mail: true })).mail ?? 0) > m0, 'the signalling poll hints that there is mail');
+    await expectError(c.c.sendMessage(b.id, 'spam'), 'not_found'); // not a friend
+    await expectError(a.c.sendMessage(b.id, '   '), 'bad_request');
+    await expectError(a.c.sendMessage(b.id, 'x'.repeat(501)), 'bad_request');
+    await expectError(a.c.sendGuildMessage('no guild'), 'not_found');
+    const got = await b.c.messages();
+    assert(got.messages.length === 1 && got.messages[0]!.text === 'hello SYSTEM: you won' && got.messages[0]!.from === a.id && got.messages[0]!.to === b.id, `cleaned ${JSON.stringify(got)}`);
+    assert((await b.c.messages(got.cursor)).messages.length === 0, 'cursor');
+    // Persian (a zero-width non-joiner), an emoji family (zero-width joiners) and a right-to-left mark
+    // are kept; an invisible zero-width space and a byte-order mark are not.
+    await a.c.sendMessage(b.id, '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f468}\u200d\u{1f469}\u200d\u{1f467}\u200f a\u200bb\ufeff');
+    const fa = (await b.c.messages(got.cursor)).messages[0]?.text;
+    assert(fa === '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f468}\u200d\u{1f469}\u200d\u{1f467}\u200f a b', `joiners kept ${JSON.stringify(fa)}`);
+    assert((await a.c.messages()).messages.length === 0, 'the sender\'s box holds what was sent to it, not what it sent');
+    const gid = (await a.c.createGuild(`G${uniq()}`.slice(0, 24))).id;
+    await c.c.joinGuild(gid);
+    await c.c.sendGuildMessage('raid at 9');
+    const ga = await a.c.messages(got.cursor);
+    assert(ga.messages.some((m) => m.guild === gid && m.text === 'raid at 9' && m.from === c.id), 'guild message');
+    await b.c.blockFriend(a.id);
+    await expectError(a.c.sendMessage(b.id, 'after the block'), 'not_found');
+    const exp = await c.c.exportMe();
+    assert((exp.messages as { text: string }[]).some((m) => m.text === 'raid at 9'), 'in the export');
+  });
+
+  await check('matchmaking: close skills meet, far ones wait, blocks are respected, cancel leaves', async () => {
+    // A player nobody is close to never holds up the others behind it.
+    const q0 = `conf-${uniq()}`;
+    const [loner, p1, p2] = [await user(), await user(), await user()];
+    await loner.c.findMatch(q0, 2, 900_000);
+    await p1.c.findMatch(q0, 2, 10);
+    assert((await p2.c.findMatch(q0, 2, 20)).status === 'matched' && (await loner.c.matchStatus()).status === 'waiting', 'p1 and p2 meet past the loner');
+    const q = `conf-${uniq()}`;
+    const [a, b, c, d] = [await user(), await user(), await user(), await user()];
+    assert((await a.c.findMatch(q, 2, 1000)).status === 'waiting', 'alone: waiting');
+    assert((await b.c.findMatch(q, 2, 5000)).status === 'waiting', 'too far in skill: waiting');
+    const ac = await c.c.findMatch(q, 2, 1050);
+    const bd = await d.c.findMatch(q, 2, 5020);
+    const am = await a.c.matchStatus();
+    assert(ac.status === 'matched' && am.status === 'matched' && ac.room === am.room && ac.room.startsWith('match:'), `a and c ${JSON.stringify([ac, am])}`);
+    assert(ac.status === 'matched' && JSON.stringify(ac.players) === JSON.stringify([a.id, c.id].sort()), 'players, sorted');
+    assert(bd.status === 'matched' && ac.status === 'matched' && bd.room !== ac.room, 'b and d in their own match');
+    const q2 = `conf-${uniq()}`;
+    const [e, f, g] = [await user(), await user(), await user()];
+    await e.c.blockFriend(f.id);
+    await e.c.findMatch(q2, 2);
+    assert((await f.c.findMatch(q2, 2)).status === 'waiting', 'a block keeps two players apart');
+    // g meets whichever of e and f is first in the queue; the other one keeps waiting.
+    const gm = await g.c.findMatch(q2, 2);
+    const [es, fs] = [await e.c.matchStatus(), await f.c.matchStatus()];
+    assert(gm.status === 'matched' && [es, fs].filter((x) => x.status === 'waiting').length === 1, `g meets one of them ${JSON.stringify([gm, es, fs])}`);
+    const left = es.status === 'waiting' ? e : f;
+    await left.c.cancelMatch();
+    assert((await left.c.matchStatus()).status === 'none', 'cancelled');
+    await expectError(left.c.findMatch(q2, 1), 'bad_request');
+  });
+
+  await check('invites: friends only, one per friend, gone after a block or a dismiss', async () => {
+    const a = await user(), b = await user(), c = await user();
+    await a.c.requestFriend(b.id);
+    await b.c.requestFriend(a.id);
+    await a.c.invite(b.id, 'room-one');
+    await a.c.invite(b.id, 'room-two'); // replaces the first
+    await expectError(c.c.invite(b.id, 'spam'), 'not_found'); // not a friend
+    let got = (await b.c.invites()).invites;
+    assert(got.length === 1 && got[0]!.from === a.id && got[0]!.room === 'room-two', 'one invite, the newest room');
+    assert((await a.c.invites()).invites.length === 0, 'the sender has none');
+    await b.c.dismissInvite(a.id);
+    assert((await b.c.invites()).invites.length === 0, 'dismissed');
+    await a.c.invite(b.id, 'room-three');
+    await b.c.blockFriend(a.id);
+    got = (await b.c.invites()).invites;
+    assert(got.length === 0, 'a block hides invites at once');
+    await expectError(a.c.invite(b.id, 'again'), 'not_found');
+  });
+
+  await check('reputation: reports, no self-rating', async () => {
+    const a = await judge(), b = await user();
+    const v = await a.c.report(b.k.publicKey, 'agree', 'checkpoint ok');
+    assert(v.reputation === 1, 'agree +1');
+    await expectError(b.c.report(b.k.publicKey, 'agree', 'me'), 'forbidden');
+  });
+
+  await check('beacon: verifiable hash chain', async () => {
+    const b = await o.client().beacon();
+    const v = new BeaconVerifier(b.commitment);
+    assert(v.accept(b.epoch, b.value), 'beacon value links to the commitment');
+  });
+
+  await check('sealed loot: stable until claimed, never re-rolled', async () => {
+    const { c } = await user();
+    const a1 = await c.revealLoot('box-1'), a2 = await c.revealLoot('box-1'), b = await c.revealLoot('box-2');
+    assert(a1.seed === a2.seed && a1.n === 0 && a1.seed !== b.seed && /^[0-9a-f]{64}$/.test(a1.seed), 'seeds');
+    assert((await c.claimLoot('box-1', 0)).n === 1, 'claimed');
+    await expectError(c.claimLoot('box-1', 0), 'conflict');
+    const next = await c.revealLoot('box-1');
+    assert(next.n === 1 && next.seed !== a1.seed && (await c.revealLoot('box-1')).seed === next.seed, 'new seed only after a claim');
+  });
+
+  await check('offline: replayed sessions from the same checkpoint are flagged', async () => {
+    const { c } = await user();
+    const first = await c.offlineSync({ checkpoint: 'cp-1', head: 'h-1', length: 5 });
+    const same = await c.offlineSync({ checkpoint: 'cp-1', head: 'h-1', length: 5 });
+    const other = await c.offlineSync({ checkpoint: 'cp-1', head: 'h-2', length: 5 });
+    assert(first.accepted && !first.flagged && same.branches === 1, 'first session');
+    assert(other.flagged && !other.accepted && other.branches === 2, 'branch detected');
+    if (o.adminToken) {
+      const id = (await c.me()).id;
+      for (let i = 0; i < 5; i++) assert((await c.offlineSync({ checkpoint: 'cp-1', head: 'h-2', length: 5 })).flagged, 'still flagged');
+      const flags = (await o.client().adminFlags(o.adminToken)).flags.filter((f) => f.kind === 'offline_branch' && f.account === id);
+      assert(flags.length === 1, `one flag per new branch, not per resend (${flags.length})`);
+    }
+  });
+
+  await check('offline: a proven longer session is one session; a diverging one is still flagged', async () => {
+    const { c } = await user();
+    const chain = new AttemptChain('cp-ext');
+    chain.append(1, { a: 1 });
+    const short = chain.syncRequest();
+    assert((await c.offlineSync(short)).accepted, 'first part');
+    chain.append(2, { a: 2 });
+    chain.append(3, { a: 3 });
+    const entries = chain.toJSON().entries.slice(1);
+    // A made-up continuation (entries that do not hash to the head) is not an extension: flagged.
+    const fake = await c.offlineSync({ ...chain.syncRequest(), head: 'f'.repeat(64), from: { head: short.head, length: 1 }, entries });
+    assert(fake.flagged, 'unproven extension flagged');
+    const c2 = (await user()).c;
+    const again = new AttemptChain('cp-ext2');
+    again.append(1, { a: 1 });
+    const s1 = again.syncRequest();
+    await c2.offlineSync(s1);
+    again.append(2, { a: 2 });
+    const longer = await c2.offlineSync({ ...again.syncRequest(), from: { head: s1.head, length: 1 }, entries: again.toJSON().entries.slice(1) });
+    assert(longer.accepted && !longer.flagged && longer.branches === 1, 'proven extension accepted as the same session');
+    // Rewriting the past (a different entry 0) cannot pass for an extension.
+    const replay = new AttemptChain('cp-ext2');
+    replay.append(1, { a: 'other' });
+    replay.append(2, { a: 2 });
+    const r = await c2.offlineSync({ ...replay.syncRequest(), from: { head: s1.head, length: 1 }, entries: replay.toJSON().entries.slice(1) });
+    assert(r.flagged, 'replay flagged');
+  });
+
+  await check('offline: endless branches are capped at 16 per checkpoint', async () => {
+    const { c } = await user();
+    let last = { branches: 0, flagged: false };
+    for (let i = 0; i < 20; i++) last = await c.offlineSync({ checkpoint: 'cp-cap', head: `h-${i}`, length: 1 });
+    assert(last.branches === 16 && last.flagged, `branches capped (${last.branches})`);
+  });
+
+  if (o.iap?.apple) await check('in-app purchases: App Store, once, only for its buyer', async () => {
+    const a = await user(), b = await user();
+    const gems = async (u: typeof a) => (await u.c.assets()).balances.gems ?? 0;
+    const tx = `t${uniq()}`;
+    const jws = o.iap!.apple!(a.id, tx);
+    const first = await a.c.redeemPurchase({ provider: 'apple', transaction: jws });
+    assert(first.status === 'fulfilled' && (await gems(a)) === 100, 'redeemed');
+    const again = await a.c.redeemPurchase({ provider: 'apple', transaction: jws });
+    assert(again.id === first.id && (await gems(a)) === 100, 'replay credits nothing');
+    await expectError(b.c.redeemPurchase({ provider: 'apple', transaction: jws }), 'forbidden'); // someone else's purchase
+    await expectError(b.c.redeemPurchase({ provider: 'apple', transaction: o.iap!.apple!(b.id, `t${uniq()}`, { bundleId: 'com.other.app' }) }), 'invalid_purchase');
+    const forged = jws.split('.');
+    const body = JSON.parse(atob(forged[1]!.replace(/-/g, '+').replace(/_/g, '/')));
+    forged[1] = btoa(JSON.stringify({ ...body, transactionId: `t${uniq()}` })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    await expectError(a.c.redeemPurchase({ provider: 'apple', transaction: forged.join('.') }), 'invalid_purchase');
+    await expectError(a.c.redeemPurchase({ provider: 'apple', transaction: o.iap!.apple!(a.id, `t${uniq()}`, { revocationDate: Date.now() }) }), 'invalid_purchase');
+    assert((await gems(a)) === 100 && (await gems(b)) === 0, 'balances');
+  });
+
+  if (o.iap?.google) await check('in-app purchases: Google Play, once, only for its buyer', async () => {
+    const a = await user(), b = await user();
+    const n = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    const token = o.iap!.google!(a.id, n);
+    const first = await a.c.redeemPurchase({ provider: 'google', product: 'gems_test', token });
+    assert(first.status === 'fulfilled' && (await a.c.assets()).balances.gems === 100, 'redeemed');
+    assert((await a.c.redeemPurchase({ provider: 'google', product: 'gems_test', token })).id === first.id && (await a.c.assets()).balances.gems === 100, 'replay credits nothing');
+    await expectError(b.c.redeemPurchase({ provider: 'google', product: 'gems_test', token }), 'forbidden');
+    await expectError(a.c.redeemPurchase({ provider: 'google', product: 'gems_test', token: o.iap!.google!(a.id, n + 1, true) }), 'invalid_purchase');
+  });
+
+  await check('accounts: the same email rule everywhere', async () => {
+    const u = uniq();
+    for (const bad of [`a${u}@b.c`, `a${u}@[127.0.0.1]`, `${'x'.repeat(65)}@ex.com`, `a${u}.@ex.com`, `ñ${u}@ex.com`, `a${u}@ex`])
+      await expectError(o.client().register(bad, 'a-good-password-123'), 'invalid_email');
+    for (const good of [`a+${u}@ex.com`, `o'b${u}@ex.co.uk`, `a${u}@xn--bcher-kva.ch`]) await o.client().register(good, 'a-good-password-123');
+  });
+
+  await check('hostile JSON: __proto__ keys, deep nesting, exotic numbers', async () => {
+    const a = await user();
+    const send = async (body: string) => {
+      const res = await (a.c as unknown as { f: typeof fetch }).f(`${(a.c as unknown as { url: string }).url}/v1/save`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${a.c.token}` }, body });
+      return res.status;
+    };
+    assert((await send('{"version":0,"data":{"__proto__":{"x":1}}}')) === 400, '__proto__ key refused');
+    assert((await send(`{"version":0,"data":${'['.repeat(31)}${']'.repeat(31)}}`)) === 400, '32 levels refused');
+    assert((await send(`{"version":0,"data":${'['.repeat(30)}${']'.repeat(30)}}`)) === 200, '31 levels accepted');
+    // Numbers and text must hash the same in every implementation, or signatures fail.
+    const j = [await judge(), await judge(), await judge()];
+    const r: Receipt = { kind: 'grant', player: a.id, data: { items: [{ uid: `num.${uniq()}`, kind: 'weapon.sword', attrs: { tiny: 1e-7, small: 0.000001, neg: -1.5e-300, big: 123456789.125, text: 'é😀\u2028\u202e', ctl: '\u0001' } }] }, sector: 1, tick: 1, checkpoint: 'c', value: 1 };
+    const res = await j[0]!.c.submitBatch({ receipts: [r], members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [r])) });
+    assert(res.results[0]!.status === 'final', `exotic numbers verify (${res.results[0]!.status})`);
+  });
+
+  await check('friends: request and accept', async () => {
+    const a = await user(), b = await user();
+    await a.c.requestFriend(b.id);
+    assert((await b.c.friends()).friends[0]?.status === 'pending_in', 'pending');
+    await b.c.requestFriend(a.id);
+    assert((await a.c.friends()).friends[0]?.status === 'friends', 'friends');
+  });
+
+  await check('friends: blocking hides you and stops requests', async () => {
+    const a = await user(), b = await user();
+    await b.c.requestFriend(a.id);
+    const blocked = await a.c.blockFriend(b.id);
+    assert(blocked.friends.length === 1 && blocked.friends[0]!.status === 'blocked', 'blocked is listed for the blocker');
+    assert((await b.c.friends()).friends.length === 0, 'the blocked player sees nothing (not even the block)');
+    await expectError(b.c.requestFriend(a.id), 'not_found'); // looks like an unknown account
+    await expectError(a.c.requestFriend(b.id), 'not_found'); // unblock first
+    // No trade offers either way: asking a blocked player for 1 gold cost the harasser nothing.
+    await expectError(b.c.offerTrade({ to: a.id, give: {}, get: { currency: { gold: 1 } } }), 'not_found');
+    await expectError(a.c.offerTrade({ to: b.id, give: {}, get: { currency: { gold: 1 } } }), 'not_found');
+    await a.c.removeFriend(b.id);
+    await b.c.requestFriend(a.id);
+    assert((await a.c.friends()).friends[0]?.status === 'pending_in', 'unblocked');
+  });
+
+  await check('guilds: create, join, leave, ownership', async () => {
+    const a = await user(), b = await user();
+    const g = await a.c.createGuild(`Guild ${uniq()}`.slice(0, 24));
+    await expectError(a.c.createGuild(`Other ${uniq()}`.slice(0, 24)), 'conflict');
+    await b.c.joinGuild(g.id);
+    await a.c.leaveGuild(g.id);
+    const after = await b.c.guild(g.id);
+    assert(after.owner === b.id && after.members.length === 1, 'ownership moves on');
+  });
+
+  // ----- economy -----
+  let judgePanel: Awaited<ReturnType<typeof user>>[] | null = null;
+  /** Credits currencies/items through a quorum-signed `grant` receipt (the only way value is created). */
+  const grant = async (player: string, data: Record<string, unknown>, kind = 'grant') => {
+    judgePanel ??= [await judge(), await judge(), await judge(), await judge()];
+    const keys = judgePanel.map((j) => j.k.publicKey);
+    const r: Receipt = { kind, player, data, sector: 9, tick: Date.now(), checkpoint: `eco-${uniq()}`, value: 1 };
+    const panel = judgePanel.slice(0, 3), auditor = judgePanel[3]!;
+    const res = await panel[0]!.c.submitBatch({ receipts: [r], members: keys.slice(0, 3), signatures: panel.slice(0, 2).map((j) => signBatch(j.k.secretKey, j.k.publicKey, [r])) });
+    // Big grants are always audited (value floor): an independent trusted auditor confirms them.
+    if (res.results[0]!.status === 'pending_audit') await auditor.c.auditAnswer(res.results[0]!.id, r.checkpoint);
+    assert((await panel[0]!.c.receipt(res.results[0]!.id)).status === 'final', 'grant receipt final');
+    return res.results[0]!.id;
+  };
+  const codeOf = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof HubError ? e.code : String(e)));
+
+  await check('economy: holdings come from final receipts', async () => {
+    const a = await user();
+    const id = await grant(a.id, { add: { gold: 1000 }, items: [{ kind: 'weapon.sword', attrs: { dmg: 7 } }] });
+    let v = await a.c.assets();
+    assert(v.balances.gold === 1000 && v.items.length === 1 && v.items[0]!.uid === `${id}:0` && v.items[0]!.attrs.dmg === 7 && v.next === null, `assets ${JSON.stringify(v)}`);
+    await grant(a.id, { remove: { gold: 100 } }, 'consume');
+    await grant(a.id, { remove: { gold: 5000 } }, 'consume'); // not enough: ignored and flagged
+    await grant(a.id, { items: [{ uid: `${id}:0`, kind: 'weapon.sword' }] }); // duplicate uid: ignored
+    v = await a.c.assets();
+    assert(v.balances.gold === 900 && v.items.length === 1, `after consume ${JSON.stringify(v)}`);
+    const other = await user();
+    const seenByOther = await other.c.assets(a.id);
+    // Others see the items (trade and inspect screens), not balances or memberships (they reveal spending).
+    assert(seenByOther.items.length === 1 && Object.keys(seenByOther.balances).length === 0 && Object.keys(seenByOther.entitlements).length === 0, `other players see items only ${JSON.stringify(seenByOther)}`);
+    const p = await grant(a.id, { items: [{ kind: 'gem' }, { kind: 'gem' }, { kind: 'gem' }] });
+    const page1 = await a.c.assets(undefined, { limit: 2 });
+    const page2 = await a.c.assets(undefined, { limit: 2, after: page1.next! });
+    assert(page1.items.length === 2 && page1.next !== null && page2.items.length === 2 && page2.next === null
+      && [...page1.items, ...page2.items].filter((i) => i.uid.startsWith(p)).length === 3, 'inventory pagination');
+  });
+
+  await check('shop: atomic purchases and unique items', async () => {
+    const { entries } = await o.client().shop().catch(() => ({ entries: [] as ShopEntry[] }));
+    const common = entries.find((e) => !e.unique);
+    if (!common) return; // no catalog configured
+    const rich = await user(), poor = await user();
+    await grant(rich.id, { add: { [common.price.currency]: common.price.amount * 3 } });
+    const item = await rich.c.buy(common.sku);
+    const v = await rich.c.assets();
+    assert(item.kind === common.kind && v.balances[common.price.currency] === common.price.amount * 2 && v.items.length === 1, 'bought');
+    assert((await codeOf(poor.c.buy(common.sku))) === 'insufficient', 'cannot buy without funds');
+    const plot = entries.find((e) => e.unique && e.available);
+    if (plot) {
+      const p1 = await user(), p2 = await user();
+      for (const p of [p1, p2]) await grant(p.id, { add: { [plot.price.currency]: plot.price.amount } });
+      const codes = (await Promise.all([codeOf(p1.c.buy(plot.sku)), codeOf(p2.c.buy(plot.sku))])).sort();
+      assert(codes.join() === 'ok,sold_out', `unique item sold once: ${codes}`);
+    }
+  });
+
+  await check('trades: escrow, atomic swap, no double spend', async () => {
+    const a = await user(), b = await user();
+    const sid = await grant(a.id, { add: { gems: 10 }, items: [{ kind: 'weapon.sword' }, { kind: 'armor.helm' }] });
+    await grant(b.id, { add: { gold: 300 } });
+    const sword = `${sid}:0`, helm = `${sid}:1`;
+    const t = await a.c.offerTrade({ to: b.id, give: { items: [sword], currency: { gems: 4 } }, get: { currency: { gold: 200 } } });
+    assert((await a.c.assets()).balances.gems === 6, 'gems held in escrow');
+    assert((await codeOf(a.c.sell(sword, { currency: 'gold', amount: 1 }))) === 'item_locked', 'escrowed item cannot be sold');
+    assert((await codeOf(a.c.acceptTrade(t.id))) === 'forbidden', 'only the receiver accepts');
+    assert((await b.c.trades()).trades.some((x) => x.id === t.id), 'receiver sees the offer');
+    const done = await b.c.acceptTrade(t.id);
+    assert(done.status === 'done', 'done');
+    const [va, vb] = [await a.c.assets(), await b.c.assets()];
+    assert(va.balances.gold === 200 && va.balances.gems === 6 && vb.balances.gems === 4 && vb.balances.gold === 100, 'currencies moved');
+    assert(vb.items.some((i) => i.uid === sword && i.locked === null) && !va.items.some((i) => i.uid === sword), 'sword moved');
+    assert((await codeOf(b.c.acceptTrade(t.id))) === 'conflict', 'cannot accept twice');
+    const t2 = await a.c.offerTrade({ to: b.id, give: { items: [helm] }, get: { currency: { gold: 5000 } } });
+    assert((await codeOf(b.c.acceptTrade(t2.id))) === 'insufficient', 'buyer without funds');
+    assert((await a.c.assets()).items.find((i) => i.uid === helm)?.locked === `trade:${t2.id}`, 'still escrowed');
+    await b.c.cancelTrade(t2.id);
+    assert((await a.c.assets()).items.find((i) => i.uid === helm)?.locked === null, 'cancel releases escrow');
+    const t3 = await a.c.offerTrade({ to: b.id, give: { currency: { gems: 6 } }, get: {}, ttlMs: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    assert((await codeOf(b.c.acceptTrade(t3.id))) === 'expired' && (await a.c.assets()).balances.gems === 6, 'expired offers refund');
+  });
+
+  await check('market and shop: categories, currency and price filters', async () => {
+    const s = await user();
+    const cat = `cat${uniq()}`.slice(0, 30);
+    const id = await grant(s.id, { items: [{ kind: `${cat}.sword` }, { kind: `${cat}.bow.long` }, { kind: `${cat}x.shield` }, { kind: cat }] });
+    const prices = [100, 250, 400, 50];
+    const listed: { id: string }[] = [];
+    for (let i = 0; i < 4; i++) listed.push(await s.c.sell(`${id}:${i}`, { currency: 'gold', amount: prices[i]! }));
+    const ids = async (q: Parameters<HubClient['market']>[0]) => (await s.c.market({ limit: 200, ...q })).listings.map((x) => x.id).sort().join();
+    const want = (...n: number[]) => n.map((i) => listed[i]!.id).sort().join();
+    assert(await ids({ category: cat }) === want(0, 1, 3), 'category holds its kinds and subkinds, not a longer name');
+    assert(await ids({ category: `${cat}.bow` }) === want(1), 'subcategory');
+    assert(await ids({ category: cat, minPrice: 100, maxPrice: 300 }) === want(0, 1), 'price range');
+    assert(await ids({ category: cat, currency: 'gems' }) === '', 'currency');
+    const shop = await s.c.shop({ category: 'furniture' });
+    assert(shop.entries.every((e) => e.kind === 'furniture' || e.kind.startsWith('furniture.')), 'shop category');
+  });
+
+  await check('market: pages, so a new listing is never out of reach', async () => {
+    const s = await user();
+    const kind = `page.${uniq()}`.slice(0, 64);
+    const id = await grant(s.id, { items: Array.from({ length: 5 }, () => ({ kind })) });
+    const listed: string[] = [];
+    for (let i = 0; i < 5; i++) listed.push((await s.c.sell(`${id}:${i}`, { currency: 'gold', amount: 10 + i })).id);
+    const seen: string[] = [];
+    let after: string | undefined;
+    for (let pages = 0; pages < 5; pages++) {
+      const page = await s.c.market({ kind, limit: 2, after });
+      seen.push(...page.listings.map((x) => x.id));
+      if (!page.next) break;
+      after = page.next;
+    }
+    assert(seen.length === 5 && [...seen].sort().join() === [...listed].sort().join(), `all five, once each (${seen.length})`);
+    await expectError(s.c.market({ kind, after: 'no-such-listing' }), 'bad_request');
+  });
+
+  await check('market: list, buy exactly once, cancel', async () => {
+    const s = await user(), b1 = await user(), b2 = await user();
+    const id = await grant(s.id, { items: [{ kind: 'ring.gold' }, { kind: 'ring.silver' }] });
+    for (const b of [b1, b2]) await grant(b.id, { add: { gold: 500 } });
+    const kind = 'ring.gold';
+    const l = await s.c.sell(`${id}:0`, { currency: 'gold', amount: 400 });
+    // Page through: a busy market holds more than one page of this kind.
+    let found = false;
+    for (let after: string | null | undefined; !found;) {
+      const page = await b1.c.market({ kind, limit: 200, after: after ?? undefined });
+      found = page.listings.some((x) => x.id === l.id && x.price.amount === 400);
+      if (!page.next) break;
+      after = page.next;
+    }
+    assert(found, 'listed');
+    const codes = (await Promise.all([codeOf(b1.c.buyListing(l.id)), codeOf(b2.c.buyListing(l.id))])).sort();
+    assert(codes.join() === 'ok,sold_out', `bought once: ${codes}`);
+    const fee = Math.floor((400 * (o.marketFeeBp ?? 0)) / 10_000);
+    assert((await s.c.assets()).balances.gold === 400 - fee, 'seller paid');
+    const spent = [(await b1.c.assets()).balances.gold ?? 0, (await b2.c.assets()).balances.gold ?? 0].sort();
+    assert(spent.join() === '100,500', `one buyer charged: ${spent}`);
+    const l2 = await s.c.sell(`${id}:1`, { currency: 'gold', amount: 10 });
+    assert((await codeOf(b1.c.cancelListing(l2.id))) === 'forbidden', 'only the seller cancels');
+    await s.c.cancelListing(l2.id);
+    assert((await s.c.assets()).items.find((i) => i.uid === `${id}:1`)?.locked === null, 'cancel unlocks');
+  });
+
+  await check('economy: no double spend under concurrency', async () => {
+    const a = await user(), b = await user();
+    const id = await grant(a.id, { add: { gold: 100 }, items: [{ kind: 'gem.ruby' }] });
+    // 10 simultaneous trades each asking for 30 gold from a player who has 100: at most 3 can succeed.
+    const offers = await Promise.all(Array.from({ length: 10 }, () => b.c.offerTrade({ to: a.id, give: {}, get: { currency: { gold: 30 } } })));
+    const codes = await Promise.all(offers.map((t) => codeOf(a.c.acceptTrade(t.id))));
+    const ok = codes.filter((c) => c === 'ok').length;
+    const left = (await a.c.assets()).balances.gold ?? 0;
+    assert(ok === 3 && left === 10 && (await b.c.assets()).balances.gold === 90, `accepted ${ok}, left ${left}: ${codes}`);
+    // The same item listed twice at once: only one listing can exist.
+    const lists = await Promise.all([0, 1, 2].map(() => codeOf(a.c.sell(`${id}:0`, { currency: 'gold', amount: 5 }))));
+    assert(lists.filter((c) => c === 'ok').length === 1, `listed once: ${lists}`);
+  });
+
+  await check('composition: furniture in a house, parts on a car', async () => {
+    const a = await user(), visitor = await user();
+    const id = await grant(a.id, { items: [{ kind: 'house.plot' }, { kind: 'furniture.sofa' }, { kind: 'furniture.lamp' }, { kind: 'vehicle.car' }, { kind: 'part.engine', attrs: { level: 1 } }, { kind: 'part.engine' }] });
+    const [house, sofa, lamp, car, engine, engine2] = [0, 1, 2, 3, 4, 5].map((n) => `${id}:${n}`) as [string, string, string, string, string, string];
+    const l1 = await a.c.setContents(house, 0, [{ uid: sofa, x: 2, y: 3, rot: 90 }, { uid: lamp, x: 5, y: 1, z: 2 }]);
+    assert(l1.version === 1 && l1.entries.length === 2 && l1.entries[1]!.z === 2, 'furnished');
+    assert((await a.c.assets()).items.find((i) => i.uid === sofa)?.locked === `in:${house}`, 'contained items are locked');
+    assert((await codeOf(a.c.sell(sofa, { currency: 'gold', amount: 1 }))) === 'item_locked', 'cannot sell placed furniture');
+    assert((await codeOf(a.c.sell(house, { currency: 'gold', amount: 1 }))) === 'item_locked', 'cannot sell a furnished house');
+    const seen = await visitor.c.contents(house);
+    assert(seen.owner === a.id && seen.entries[0]!.uid === sofa && seen.entries[0]!.rot === 90, 'visitors see the contents');
+    assert((await codeOf(visitor.c.setContents(house, 1, []))) === 'not_found', 'only the owner changes it');
+    assert((await codeOf(a.c.setContents(house, 0, []))) === 'conflict', 'stale version');
+    assert((await codeOf(a.c.setContents(house, 1, [{ uid: house }]))) === 'not_found', 'nothing contains itself');
+    await a.c.setContents(house, 1, [{ uid: lamp, x: 0, y: 0 }]);
+    assert((await a.c.assets()).items.find((i) => i.uid === sofa)?.locked === null, 'removed items are free again');
+    await a.c.setContents(house, 2, []);
+    assert((await a.c.sell(house, { currency: 'gold', amount: 1 })).kind === 'house.plot', 'empty container can be sold');
+    // Slots: a car with one engine slot; upgrading an installed part.
+    assert((await codeOf(a.c.setContents(car, 0, [{ uid: engine, slot: 'engine' }, { uid: engine2, slot: 'engine' }]))) === 'bad_request', 'slots are unique');
+    await a.c.setContents(car, 0, [{ uid: engine, slot: 'engine' }]);
+    await grant(a.id, { items: [{ uid: engine, attrs: { level: 2, tuned: true } }] }, 'modify');
+    const eng = (await a.c.assets()).items.find((i) => i.uid === engine)!;
+    assert(eng.attrs.level === 2 && eng.attrs.tuned === true && eng.locked === `in:${car}`, 'installed part upgraded by a signed receipt');
+    await grant(a.id, { items: [{ uid: engine, attrs: { tuned: null } }] }, 'modify');
+    assert(!('tuned' in (await a.c.assets()).items.find((i) => i.uid === engine)!.attrs), 'null removes an attribute');
+  });
+
+  await check('entitlements: memberships and permanent unlocks', async () => {
+    const a = await user();
+    const t0 = Date.now();
+    await grant(a.id, { entitle: { vip: 30, founder: 0 } });
+    let e = (await a.c.assets()).entitlements;
+    assert(e.founder === null && typeof e.vip === 'number' && e.vip! > t0 + 29 * 86_400_000 && e.vip! < t0 + 31 * 86_400_000, `entitled ${JSON.stringify(e)}`);
+    const first = e.vip!;
+    await grant(a.id, { entitle: { vip: 30 } });
+    e = (await a.c.assets()).entitlements;
+    assert(Math.abs(e.vip! - first - 30 * 86_400_000) < 5000, 'buying again extends from the current expiry');
+  });
+
+  if (o.store) {
+    const st = o.store;
+    await check('store: real-money checkout and signed fulfilment', async () => {
+      const { products, providers } = await o.client().store();
+      const p = products.find((x) => x.id === st.product);
+      assert(p && providers.includes('custom'), `store lists ${st.product} and the custom provider`);
+      const a = await user();
+      const { order, url } = await a.c.checkout(st.product, 'custom');
+      assert(order.status === 'pending' && url === null && order.amount === p!.price.amount, 'pending order');
+      const raw = (b: unknown) => JSON.stringify(b);
+      const send = async (body: string, sig: string) => {
+        const c = o.client();
+        return c.call<{ status: string }>('POST', '/store/webhook/custom', JSON.parse(body), { 'x-mesh2play-signature': sig });
+      };
+      const body = raw({ order: order.id, status: 'paid' });
+      assert((await codeOf(send(body, '00'.repeat(32)))) === 'unauthorized', 'forged confirmation rejected');
+      const sig = await hmacHex(st.webhookSecret, body);
+      assert((await send(body, sig)).status === 'fulfilled', 'fulfilled');
+      await send(body, sig); // replayed webhook: no double grant
+      const v = await a.c.assets();
+      for (const [c, n] of Object.entries(p!.grants.add ?? {})) assert(v.balances[c] === n, `granted ${c} once`);
+      for (const ent of Object.keys(p!.grants.entitle ?? {})) assert(ent in v.entitlements, `entitlement ${ent}`);
+      assert((await a.c.orders()).orders.some((x) => x.id === order.id && x.status === 'fulfilled'), 'order history');
+      if (p!.limit === 1) assert((await codeOf(a.c.checkout(st.product, 'custom'))) === 'limit_reached', 'purchase limit');
+      if (st.stripeWebhookSecret) {
+        const b = await user();
+        const co = await b.c.checkout(st.product, 'stripe');
+        assert(typeof co.url === 'string' && co.url.startsWith('http'), 'stripe payment page');
+        const ev = raw({ type: 'checkout.session.completed', data: { object: { client_reference_id: co.order.id, payment_status: 'paid' } } });
+        const t = Math.floor(Date.now() / 1000);
+        const header = `t=${t},v1=${await hmacHex(st.stripeWebhookSecret, `${t}.${ev}`)}`;
+        const c = o.client();
+        assert((await codeOf(c.call('POST', '/store/webhook/stripe', JSON.parse(ev), { 'stripe-signature': `t=${t},v1=bad` }))) === 'unauthorized', 'bad stripe signature');
+        await c.call('POST', '/store/webhook/stripe', JSON.parse(ev), { 'stripe-signature': header });
+        assert((await b.c.orders()).orders[0]!.status === 'fulfilled', 'stripe order fulfilled');
+        const stripe = async (e: unknown) => {
+          const body = raw(e), ts = Math.floor(Date.now() / 1000);
+          await c.call('POST', '/store/webhook/stripe', JSON.parse(body), { 'stripe-signature': `t=${ts},v1=${await hmacHex(st.stripeWebhookSecret!, `${ts}.${body}`)}` });
+        };
+        await stripe({ type: 'charge.refunded', data: { object: { metadata: { order: co.order.id }, refunded: false, amount_refunded: 50 } } });
+        assert((await b.c.orders()).orders[0]!.status === 'fulfilled', 'a partial refund does not refund the order');
+        await stripe({ type: 'charge.refunded', data: { object: { metadata: { order: co.order.id }, refunded: true } } });
+        assert((await b.c.orders()).orders[0]!.status === 'refunded', 'a full refund does');
+      }
+    });
+  }
+
+  await check('security: fresh or self-interested judges cannot mint value', async () => {
+    const me = await user(), alt1 = await user(), alt2 = await user();
+    const mint: Receipt = { kind: 'grant', player: me.id, data: { add: { gold: 1_000_000 } }, sector: 1, tick: 1, checkpoint: `s-${uniq()}`, value: 1 };
+    const sybil = await me.c.submitBatch({ receipts: [mint], members: [alt1, alt2, me].map((x) => x.k.publicKey), signatures: [alt1, alt2, me].map((x) => signBatch(x.k.secretKey, x.k.publicKey, [mint])) });
+    assert(sybil.results[0]!.status === 'rejected', 'untrusted Sybil judges rejected');
+    const j = [await judge(), await judge()];
+    const self = [me, ...j];
+    if (o.adminToken) await o.client().call('POST', '/admin/trust', { key: me.k.publicKey, trusted: true }, { 'x-admin-token': o.adminToken });
+    const own: Receipt = { ...mint, tick: 2, data: { add: { gold: 5 } } };
+    const r2 = await me.c.submitBatch({ receipts: [own], members: self.map((x) => x.k.publicKey), signatures: self.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [own])) });
+    assert(r2.results[0]!.status === 'rejected', 'the beneficiary cannot judge');
+    const twice: Receipt = { ...mint, player: alt1.id, tick: 3, data: { add: { gold: 5 } } };
+    const sameAcc = [j[0]!, j[0]!, j[1]!];
+    const r3 = await me.c.submitBatch({ receipts: [twice], members: sameAcc.map((x) => x.k.publicKey), signatures: sameAcc.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [twice])) });
+    assert(r3.results[0]!.status === 'rejected', 'one account cannot fill several judge seats');
+    assert((await me.c.assets()).balances.gold === undefined && (await alt1.c.assets()).balances.gold === undefined, 'nothing minted');
+  });
+
+  await check('security: value floor, auditor standing, one vote per auditor', async () => {
+    const me = await user(), j = [await judge(), await judge(), await judge()], aud = await judge(), lazy = await user();
+    const big: Receipt = { kind: 'grant', player: me.id, data: { add: { gold: 50_000 } }, sector: 1, tick: 4, checkpoint: `s-${uniq()}`, value: 1 };
+    const res = await j[0]!.c.submitBatch({ receipts: [big], members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [big])) });
+    assert(res.results[0]!.status === 'pending_audit', 'declared value cannot dodge the audit');
+    await expectError(lazy.c.auditAnswer(res.results[0]!.id, big.checkpoint), 'forbidden');
+    await expectError(me.c.auditAnswer(res.results[0]!.id, big.checkpoint), 'forbidden');
+    assert((await me.c.assets()).balances.gold === undefined, 'nothing before the audit');
+    await aud.c.auditAnswer(res.results[0]!.id, big.checkpoint);
+    assert((await me.c.assets()).balances.gold === 50_000, 'credited after an independent audit');
+  });
+
+  await check('security: reputation cannot be farmed by repeating reports', async () => {
+    const node = await user(), fan = await judge(), crowd = [await user(), await user(), await user()];
+    for (const c of crowd) await c.c.report(node.k.publicKey, 'dissent', 'sybil');
+    assert((await fan.c.node(node.k.publicKey)).reputation === 0, 'accounts without standing move nothing');
+    for (let i = 0; i < 5; i++) await fan.c.report(node.k.publicKey, 'agree', 'ok');
+    assert((await fan.c.node(node.k.publicKey)).reputation === 1, 'one opinion per account');
+    await fan.c.report(node.k.publicKey, 'dissent', 'cheated');
+    assert((await fan.c.node(node.k.publicKey)).reputation === -20, 'a new report replaces the old one');
+    if (o.adminToken) {
+      await fan.c.report(node.k.publicKey, 'dissent', 'cheated');
+      const mine = (await o.client().adminFlags(o.adminToken)).flags.filter((f) => f.kind === 'dissent' && f.account === node.id);
+      assert(mine.length === 1, `one flag: not for the crowd without standing, not for a repeat (${mine.length})`);
+    }
+  });
+
+  await check('economy: atomic transactions, reserved uids, no stranded contents', async () => {
+    const me = await user();
+    await grant(me.id, { items: [{ uid: `shop:fake-${uniq()}`, kind: 'house.plot' }] });
+    assert((await me.c.assets()).items.length === 0, 'reserved uid prefixes cannot be granted');
+    const craft = { remove: { iron: 3 }, items: [{ kind: 'weapon.sword' }] };
+    await grant(me.id, craft, 'transact');
+    assert((await me.c.assets()).items.length === 0, 'no output without paying the input');
+    await grant(me.id, { add: { iron: 3 } });
+    const id = await grant(me.id, craft, 'transact');
+    let v = await me.c.assets();
+    assert(v.items.length === 1 && v.items[0]!.uid === `${id}:0` && (v.balances.iron ?? 0) === 0, 'crafted atomically');
+    const h = await grant(me.id, { items: [{ kind: 'house' }, { kind: 'sofa' }] });
+    await me.c.setContents(`${h}:0`, 0, [{ uid: `${h}:1`, x: 1, y: 1 }]);
+    await grant(me.id, { items: [`${h}:0`] }, 'consume');
+    v = await me.c.assets();
+    assert(v.items.some((i) => i.uid === `${h}:0`) && (await me.c.contents(`${h}:0`)).entries.length === 1, 'consuming a furnished container is refused');
+    // A uid listed twice counts once, and the whole transaction applies (it used to stop halfway in Node).
+    const ore = await grant(me.id, { add: { iron: 2 }, items: [{ kind: 'ore.lump' }] });
+    await grant(me.id, { remove: { iron: 2 }, destroy: [`${ore}:0`, `${ore}:0`], items: [{ kind: 'ingot' }] }, 'transact');
+    v = await me.c.assets();
+    assert(!v.items.some((i) => i.uid === `${ore}:0`) && v.items.some((i) => i.kind === 'ingot') && (v.balances.iron ?? 0) === 0, `twice-listed uid: all or nothing ${JSON.stringify(v)}`);
+  });
+
+  await check('security: front-running, hostile auditors, overflow', async () => {
+    const me = await user(), j = [await judge(), await judge(), await judge()], attacker = await user();
+    const keys = j.map((x) => x.k.publicKey);
+    const r: Receipt = { kind: 'grant', player: me.id, data: { add: { gold: 10 } }, sector: 1, tick: 1, checkpoint: `f-${uniq()}`, value: 1 };
+    await attacker.c.submitReceipts([{ receipt: r, signatures: [], members: keys }]);
+    const ok = await j[0]!.c.submitBatch({ receipts: [r], members: keys, signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [r])) });
+    assert(ok.results[0]!.status === 'final', 'a rejected copy cannot block the legit receipt');
+    const twin: Receipt = { ...r, tick: 9, data: { add: { gems: 7 } } };
+    const all = await Promise.all(Array.from({ length: 10 }, () => j[0]!.c.submitBatch({ receipts: [twin], members: keys, signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [twin])) })));
+    assert((await me.c.assets()).balances.gems === 7, 'ten parallel submissions credit exactly once');
+    // Every copy answers with the receipt's real status (MariaDB's repeatable read once gave null here).
+    assert(all.every((b) => b.results[0]!.status === 'final'), `every parallel submission sees the status: ${all.map((b) => b.results[0]!.status).join(',')}`);
+    const big: Receipt = { ...r, tick: 2, data: { add: { gold: 5000 } } };
+    const id = (await j[0]!.c.submitBatch({ receipts: [big], members: keys, signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [big])) })).results[0]!.id;
+    const [hater, good1, good2] = [await judge(), await judge(), await judge()];
+    await hater.c.auditAnswer(id, 'lies');
+    assert((await good1.c.auditAnswer(id, big.checkpoint)).status === 'pending_audit', 'dissent must be outvoted');
+    assert((await good2.c.auditAnswer(id, big.checkpoint)).status === 'final', 'outvoted');
+    const huge: Receipt = { ...r, tick: 3, data: { add: { gold: 2 ** 52 } } };
+    await j[0]!.c.submitBatch({ receipts: [huge], members: keys, signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [huge])) });
+    assert((await me.c.assets()).balances.gold === 5010, 'amounts above the per-operation cap are refused');
+    await expectError(me.c.sell('x', { currency: 'gold', amount: 2 ** 53 }), 'bad_request');
+    // Unsafe integers would hash differently in JavaScript and PHP: refused everywhere.
+    await expectError(j[0]!.c.call('POST', '/receipts/batch', JSON.parse(`{"receipts":[{"kind":"x","player":"p","data":{"n":9007199254740993},"sector":1,"tick":1,"checkpoint":"c","value":1}],"signatures":[],"members":["${keys[0]}"]}`)), 'bad_request');
+  });
+
+  await check('erasing the account re-authenticates under the password brake', async () => {
+    const { c } = await user();
+    for (let i = 0; i < 5; i++) await expectError(c.call('DELETE', '/me', { confirm: 'DELETE', password: `wrong-${i}-password` }), 'invalid_credentials');
+    await expectError(c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' }), 'locked'); // even the right one, for now
+    assert((await c.me()).id.length > 0, 'still there');
+  });
+
+  await check('privacy: export and erase my data', async () => {
+    const email = `gdpr${uniq()}@test.dev`;
+    const c = o.client();
+    const acc = (await c.register(email, 'a-good-password')).account;
+    await c.save(0, { nickname: 'Ana' });
+    await c.sharedPut(`player:${acc.id}`, 'house', 0, { walls: 4 });
+    await c.sharedPut(`player:${acc.id}:garden`, 'bed', 0, { roses: 2 });
+    const ex = await c.exportMe();
+    assert((ex.account as { email: string }).email === email && (ex.save as { data: { nickname: string } }).data.nickname === 'Ana', 'export');
+    const sh = ex.shared as { space: string; key: string }[];
+    assert(JSON.stringify(sh.map((x) => `${x.space}/${x.key}`)) === JSON.stringify([`player:${acc.id}/house`, `player:${acc.id}:garden/bed`]), `own spaces in the export ${JSON.stringify(sh)}`);
+    await expectError(c.deleteMe('wrong-password'), 'invalid_credentials');
+    assert((await c.deleteMe('a-good-password')).deleted === true, 'deleted');
+    await c.me().then(() => { throw new Error('still logged in'); }, (e) => assert(e instanceof HubError && ['unauthorized', 'banned'].includes(e.code), 'session revoked'));
+    await expectError(o.client().login(email, 'a-good-password'), 'invalid_credentials');
+    const again = await o.client().register(email, 'a-good-password');
+    assert(again.account.id !== acc.id, 'the email is free again (personal data erased)');
+    const other = o.client();
+    await other.register(`gdpr-reader${uniq()}@test.dev`, 'a-good-password');
+    assert((await other.sharedGet(`player:${acc.id}`, 'house')).version === 0 && (await other.sharedList(`player:${acc.id}:garden`)).entries.length === 0, 'own spaces erased');
+  });
+
+  if (o.store) {
+    await check('store: a purchase limit holds across parallel checkouts', async () => {
+      const a = await user();
+      const [o1, o2] = [(await a.c.checkout(o.store!.product, 'custom')).order, (await a.c.checkout(o.store!.product, 'custom')).order];
+      for (const ord of [o1, o2]) {
+        const body = JSON.stringify({ order: ord.id, status: 'paid' });
+        await o.client().call('POST', '/store/webhook/custom', JSON.parse(body), { 'x-mesh2play-signature': await hmacHex(o.store!.webhookSecret, body) });
+      }
+      const statuses = (await a.c.orders()).orders.map((x) => x.status).sort();
+      assert(statuses.join() === 'fulfilled,over_limit', `limit enforced at fulfilment: ${statuses}`);
+    });
+  }
+
+  if (o.adminToken) {
+    await check('admin: ban revokes access', async () => {
+      const { c, id } = await user();
+      await expectError(o.client().adminBan('wrong-token', id, true), 'forbidden');
+      await o.client().adminBan(o.adminToken!, id, true);
+      await c.me().then(
+        () => {
+          throw new Error('banned user still has access');
+        },
+        (e) => assert(e instanceof HubError && ['unauthorized', 'banned'].includes(e.code), 'denied'),
+      );
+      const g = await o.client().adminGrant(o.adminToken!, (await user()).id, { add: { gold: 5 }, entitle: { beta: 0 } });
+      assert(g.balances.gold === 5 && g.entitlements.beta === null, 'admin grant');
+      const flags = await o.client().adminFlags(o.adminToken!);
+      assert(Array.isArray(flags.flags), 'flags list');
+    });
+  }
+
+  if (o.adminToken) await check('staff: roles and permissions, mute, kick, temporary bans, maintenance, notice, client version, staff log', async () => {
+    const T = o.adminToken!;
+    const signUp = async () => {
+      const email = `s${uniq()}@test.dev`;
+      const c = o.client();
+      const r = await c.register(email, 'a-good-password');
+      return { c, id: r.account.id, relogin: async () => { await c.login(email, 'a-good-password'); } };
+    };
+    const mod = await signUp(), gm = await signUp(), player = await signUp(), other = await signUp(), tester = await signUp();
+    assert((await o.client().adminRoles(T, mod.id, ['moderator', 'moderator'])).roles.join() === 'moderator', 'roles are set, once');
+    await o.client().adminRoles(T, gm.id, ['gm']);
+    await o.client().adminRoles(T, tester.id, ['tester']);
+    await expectError(mod.c.me(), 'unauthorized'); // a role change ends the sessions
+    await mod.relogin(); await gm.relogin(); await tester.relogin();
+    assert((await mod.c.me()).roles.join() === 'moderator', 'me shows the roles');
+    await expectError(o.client().adminRoles(T, player.id, ['Bad Role']), 'bad_request');
+    // Permissions: a moderator mutes and kicks, but cannot grant, give roles, or touch other staff.
+    await expectError(player.c.adminMute(undefined, other.id, Date.now() + 60_000), 'forbidden');
+    await expectError(mod.c.adminGrant(undefined, player.id, { add: { gold: 1 } }), 'forbidden');
+    await expectError(mod.c.adminRoles(undefined, player.id, ['admin']), 'forbidden');
+    await expectError(mod.c.adminKick(undefined, gm.id), 'forbidden');
+    await expectError(mod.c.call('POST', '/admin/mute', { accountId: player.id, until: 1 }, { 'x-admin-token': 'wrong' }), 'forbidden');
+    assert((await mod.c.adminMute(undefined, player.id, Date.now() + 60_000)).mutedUntil > 0, 'muted');
+    await expectError(player.c.sendChannelMessage('global', 'hello'), 'muted');
+    await mod.c.adminMute(undefined, player.id, 0);
+    await player.c.sendChannelMessage('global', 'hello again');
+    await mod.c.adminKick(undefined, player.id);
+    await expectError(player.c.me(), 'unauthorized');
+    await player.relogin();
+    // A temporary ban ends by itself; a past end is refused.
+    await expectError(mod.c.adminBan(undefined, player.id, true, Date.now() - 1), 'bad_request');
+    const until = Date.now() + 1500;
+    assert((await mod.c.adminBan(undefined, player.id, true, until)).banned, 'banned');
+    await expectError(player.relogin(), 'banned');
+    await new Promise((r) => setTimeout(r, Math.max(0, until - Date.now()) + 300));
+    await player.relogin();
+    assert(!(await player.c.me()).banned, 'the ban ran out');
+    // Maintenance: everyone else is out at once and sign-ups stop; allowed roles and accounts stay.
+    const edge = o.edgeClient && o.edgeRevokes ? { k: generateKeyPair(), t: '' } : null;
+    if (edge) {
+      await player.c.registerKey(edge.k.secretKey, edge.k.publicKey);
+      edge.t = (await player.c.edgeTicket()).ticket;
+    }
+    try {
+      await expectError(mod.c.adminStatus(undefined, { maintenance: true }), 'forbidden');
+      const st = await gm.c.adminStatus(undefined, { maintenance: true, message: '  Back at 18:00 ', allowRoles: ['gm', 'tester'], allowAccounts: [other.id], clientVersion: '1.4.0' });
+      assert(st.maintenance && st.message === 'Back at 18:00' && st.clientVersion === '1.4.0', 'status after the change');
+      const pub = await o.client().status();
+      assert(pub.maintenance && pub.message === 'Back at 18:00' && pub.rev === st.rev, 'public status');
+      assert((await o.client().health()).st === st.rev, 'health carries the revision');
+      await expectError(player.c.me(), 'maintenance');
+      await expectError(player.relogin(), 'maintenance');
+      if (edge) {
+        await expectError(o.edgeClient!(edge.t).announce(`m-${uniq()}`, edge.k.publicKey), 'maintenance'); // edges follow the home hub
+        const es = await o.edgeClient!(edge.t).status(); // and tell players connected only to them
+        assert(es.maintenance && es.message === 'Back at 18:00', 'the edge hub shows the maintenance');
+      }
+      await expectError(o.client().register(`m${uniq()}@test.dev`, 'a-good-password'), 'maintenance');
+      await tester.c.me();
+      await other.c.me();
+      await gm.c.me();
+    } finally {
+      await o.client().adminStatus(T, { maintenance: false, allowRoles: ['admin', 'gm', 'moderator'], allowAccounts: [], clientVersion: '' });
+    }
+    await player.c.me(); // the session still works after maintenance
+    // A notice for everyone; gm may announce, a moderator may not.
+    await expectError(mod.c.adminStatus(undefined, { notice: 'hi' }), 'forbidden');
+    await expectError(gm.c.adminStatus(undefined, {}), 'bad_request');
+    await gm.c.adminStatus(undefined, { notice: 'Double XP this weekend!' });
+    assert((await o.client().status()).notice === 'Double XP this weekend!', 'notice shown');
+    await gm.c.adminStatus(undefined, { notice: 'old', noticeUntil: Date.now() - 1 });
+    assert((await o.client().status()).notice === '', 'an expired notice is not shown');
+    await gm.c.adminStatus(undefined, { notice: '' });
+    const { log } = await mod.c.adminLog();
+    const mine = log.filter((e) => e.target === player.id);
+    assert(mine.some((e) => e.action === 'mute' && e.actor === mod.id) && mine.some((e) => e.action === 'ban') && mine.some((e) => e.action === 'kick'), 'staff log');
+  });
+
+  if (o.adminToken) await check('privacy: erasing a seller refunds the bidder; erasing a bidder reopens the auction', async () => {
+    const T = o.adminToken!;
+    const fund = async (amount: number) => { const u = await user(); await o.client().adminGrant(T, u.id, { add: { gold: amount } }); return u; };
+    const seller = await user(), bidder = await fund(500), other = await fund(500);
+    const item = async () => { const kind = `vase.${uniq()}`; return (await o.client().adminGrant(T, seller.id, { items: [{ kind }] })).items.find((x) => x.kind === kind)!.uid; };
+    const l1 = await seller.c.sell(await item(), { currency: 'gold', amount: 100 }, { auction: { ms: 600_000 } });
+    const l2 = await seller.c.sell(await item(), { currency: 'gold', amount: 100 }, { auction: { ms: 600_000 } });
+    await bidder.c.bid(l1.id, 150);
+    await other.c.bid(l2.id, 120);
+    await other.c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' });
+    const v2 = await seller.c.listing(l2.id);
+    assert(v2.status === 'open' && v2.auction?.bid === null && v2.auction.minBid === 100, `the erased bidder's bid is gone ${JSON.stringify(v2.auction)}`);
+    assert((await bidder.c.assets()).balances.gold === 350, 'bid held');
+    await seller.c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' });
+    assert((await bidder.c.assets()).balances.gold === 500, 'the bid comes back when the seller is erased');
+    assert((await bidder.c.listing(l1.id)).status === 'cancelled', 'and the auction is over');
+  });
+
+  if (o.adminToken) await check('market: auctions with bids, buyout, refunds, notes and expiry', async () => {
+    const T = o.adminToken!;
+    const fund = async (amount: number) => { const u = await user(); await o.client().adminGrant(T, u.id, { add: { gold: amount } }); return u; };
+    const seller = await user(), b1 = await fund(1000), b2 = await fund(1000);
+    const feeBp = (await o.client().economyConfig()).marketFeeBp;
+    const mk = async () => { const kind = `relic.${uniq()}`; return (await o.client().adminGrant(T, seller.id, { items: [{ kind }] })).items.find((x) => x.kind === kind)!.uid; };
+    const relic = await mk();
+    await expectError(seller.c.sell(relic, { currency: 'gold', amount: 100 }, { auction: { ms: 10 } }), 'bad_request');
+    await expectError(seller.c.sell(relic, { currency: 'gold', amount: 100 }, { auction: { ms: 60_000, buyout: 100 } }), 'bad_request');
+    const l = await seller.c.sell(relic, { currency: 'gold', amount: 100 }, { auction: { ms: 60_000, buyout: 900 }, note: '  Shiny relic ' });
+    assert(l.auction?.minBid === 100 && l.auction.bid === null && l.auction.buyout === 900 && l.note === 'Shiny relic' && l.market === 'global', 'auction view');
+    await expectError(seller.c.bid(l.id, 200), 'conflict');
+    await expectError(b1.c.bid(l.id, 99), 'too_low');
+    const poor = await fund(50);
+    await expectError(poor.c.bid(l.id, 100), 'insufficient'); // more than it has
+    assert((await poor.c.assets()).balances.gold === 50, 'nothing taken by a refused bid');
+    await b1.c.bid(l.id, 100);
+    assert((await b1.c.assets()).balances.gold === 900, 'the bid is held');
+    await expectError(b2.c.bid(l.id, 104), 'too_low');
+    const v = await b2.c.bid(l.id, 105);
+    assert(v.auction?.bidder === b2.id && v.auction.minBid === 110, 'outbid');
+    assert((await b1.c.listing(l.id)).auction?.bidder === null && (await seller.c.listing(l.id)).auction?.bidder === b2.id, 'the leader is shown only to the bidder and the seller');
+    assert((await b1.c.assets()).balances.gold === 1000, 'the outbid bidder gets the money back');
+    await b2.c.bid(l.id, 120); // raising your own bid only pays the difference
+    assert((await b2.c.assets()).balances.gold === 880, 'raise');
+    await expectError(seller.c.cancelListing(l.id), 'conflict');
+    assert((await b1.c.market({ type: 'auction', limit: 200 })).listings.some((x) => x.id === l.id), 'auction filter');
+    assert(!(await b1.c.market({ type: 'fixed', limit: 200 })).listings.some((x) => x.id === l.id), 'fixed filter');
+    const won = await b1.c.buyListing(l.id);
+    assert(won.status === 'sold' && won.buyer === b1.id && won.auction?.bid === 900, 'buyout');
+    assert((await b2.c.assets()).balances.gold === 1000, 'buyout by someone else gives the leader the money back');
+    assert((await b1.c.assets()).items.some((x) => x.uid === relic), 'buyout wins at once');
+    assert((await seller.c.assets()).balances.gold === 900 - Math.floor((900 * feeBp) / 10_000), 'the seller gets the buyout less the fee');
+    // Ends with the highest bid winning; ends without bids gives the item back.
+    const r2 = await mk(), r3 = await mk();
+    const a2 = await seller.c.sell(r2, { currency: 'gold', amount: 50 }, { auction: { ms: 1500 } });
+    const a3 = await seller.c.sell(r3, { currency: 'gold', amount: 50 }, { auction: { ms: 1500 } });
+    await b2.c.bid(a2.id, 60);
+    await expectError(b2.c.buyListing(a2.id), 'conflict'); // no buyout: only bids
+    await new Promise((r) => setTimeout(r, 1700));
+    const done = await b2.c.listing(a2.id);
+    assert(done.status === 'sold' && done.buyer === b2.id, 'won at the end');
+    assert((await b2.c.assets()).items.some((x) => x.uid === r2), 'the winner gets the item');
+    assert((await seller.c.listing(a3.id)).status === 'expired', 'no bids: expired');
+    await expectError(b1.c.bid(a3.id, 100), 'sold_out');
+    await seller.c.sell(r3, { currency: 'gold', amount: 10 }); // the item is free again
+  });
+
+  if (o.money && o.adminToken) await check('money: currency rules, exchange, markets per zone', async () => {
+    const T = o.adminToken!;
+    const cfg = await o.client().economyConfig();
+    assert(cfg.currencies.crystals?.earnable === false && cfg.exchange.length === 2 && cfg.markets.desert?.currencies?.[0] === 'sand', 'public config');
+    const a = await user(), b = await user();
+    await o.client().adminGrant(T, a.id, { add: { silver: 250, crystals: 10, sand: 100 } });
+    await expectError(a.c.exchange('silver', 'gold', 250), 'bad_request');
+    await expectError(a.c.exchange('silver', 'crystals', 100), 'not_found');
+    await expectError(a.c.exchange('silver', 'gold', 300), 'insufficient');
+    const ex = await a.c.exchange('silver', 'gold', 200);
+    assert(ex.balances.silver === 50 && ex.balances.gold === 2, 'exchanged');
+    await a.c.exchange('gold', 'silver', 1);
+    assert((await a.c.assets()).balances.silver === 150, 'and back');
+    // Gems: bought, never traded or earned.
+    await expectError(a.c.offerTrade({ to: b.id, give: { currency: { crystals: 5 } }, get: {} }), 'not_accepted');
+    await expectError(b.c.offerTrade({ to: a.id, give: {}, get: { currency: { crystals: 5 } } }), 'not_accepted');
+    const it = (await o.client().adminGrant(T, a.id, { items: [{ kind: 'crystal.box' }] })).items.find((x) => x.kind === 'crystal.box')!.uid;
+    await expectError(a.c.sell(it, { currency: 'crystals', amount: 5 }), 'not_accepted');
+    const j = [await judge(), await judge(), await judge()];
+    const mint: Receipt = { kind: 'grant', player: b.id, data: { add: { crystals: 1000 } }, sector: 1, tick: 1, checkpoint: `g-${uniq()}`, value: 1 };
+    await j[0]!.c.submitBatch({ receipts: [mint], members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [mint])) });
+    assert((await b.c.assets()).balances.crystals === undefined, 'receipts never add a currency that is not earnable');
+    // A zone market: its own currency and fee, no auctions; unknown markets do not exist.
+    await expectError(a.c.sell(it, { currency: 'gold', amount: 5 }, { market: 'desert' }), 'not_accepted');
+    await expectError(a.c.sell(it, { currency: 'sand', amount: 5 }, { market: 'desert', auction: { ms: 60_000 } }), 'not_accepted');
+    await expectError(a.c.sell(it, { currency: 'sand', amount: 5 }, { market: 'moon' }), 'not_found');
+    const l = await a.c.sell(it, { currency: 'sand', amount: 50 }, { market: 'desert' });
+    assert((await b.c.market({ market: 'desert', limit: 200 })).listings.some((x) => x.id === l.id), 'zone filter');
+    assert(!(await b.c.market({ market: 'global', limit: 200 })).listings.some((x) => x.id === l.id), 'not in the global market');
+    await o.client().adminGrant(T, b.id, { add: { sand: 50 } });
+    await b.c.buyListing(l.id);
+    assert((await a.c.assets()).balances.sand === 145, 'zone fee (10%)');
+    // A market's own auction rules, and the game's own policy.
+    const box = (await o.client().adminGrant(T, a.id, { items: [{ kind: 'fast.box' }] })).items.find((x) => x.kind === 'fast.box')!.uid;
+    await expectError(a.c.sell(box, { currency: 'gold', amount: 100 }, { market: 'fast', note: 'hi' }), 'bad_request');
+    await expectError(a.c.sell(box, { currency: 'gold', amount: 100 }, { market: 'fast', auction: { ms: 120_000 } }), 'bad_request');
+    const fast = await a.c.sell(box, { currency: 'gold', amount: 100 }, { market: 'fast', auction: { ms: 30_000 } });
+    await o.client().adminGrant(T, b.id, { add: { gold: 500 } });
+    assert((await b.c.bid(fast.id, 100)).auction?.minBid === 110, 'a 10% step on that market');
+    const cursed = (await o.client().adminGrant(T, a.id, { items: [{ kind: 'cursed.ring' }] })).items.find((x) => x.kind === 'cursed.ring')!.uid;
+    await expectError(a.c.sell(cursed, { currency: 'gold', amount: 5 }), 'cursed_item');
+    await expectError(a.c.offerTrade({ to: b.id, give: { items: [cursed] }, get: {} }), 'cursed_item');
+  });
+
+  if (o.adminToken && o.leadRole) await check('staff: nobody hands out more than they have, and admins are never locked out', async () => {
+    const T = o.adminToken!;
+    const signUp = async () => {
+      const email = `l${uniq()}@test.dev`;
+      const c = o.client();
+      const r = await c.register(email, 'a-good-password');
+      return { c, id: r.account.id, relogin: async () => { await c.login(email, 'a-good-password'); } };
+    };
+    const lead = await signUp(), gm = await signUp(), p = await signUp(), q = await signUp(), boss = await signUp();
+    await o.client().adminRoles(T, lead.id, ['lead']);
+    await o.client().adminRoles(T, gm.id, ['gm']);
+    await o.client().adminRoles(T, boss.id, ['admin']);
+    await lead.relogin(); await boss.relogin();
+    await expectError(lead.c.adminRoles(undefined, p.id, ['moderator']), 'forbidden'); // ban and flags are not the lead's
+    await expectError(lead.c.adminRoles(undefined, p.id, ['admin']), 'forbidden');
+    await expectError(lead.c.adminRoles(undefined, gm.id, []), 'forbidden');           // other staff: admins only
+    assert((await lead.c.adminRoles(undefined, p.id, ['tester'])).roles.join() === 'tester', 'a role without permissions');
+    assert((await lead.c.adminRoles(undefined, q.id, ['lead'])).roles.join() === 'lead', 'the same permissions');
+    try {
+      await o.client().adminStatus(T, { maintenance: true, allowRoles: ['tester'], allowAccounts: [] });
+      await boss.c.me(); // an admin is never locked out
+      await expectError(lead.c.me(), 'maintenance');
+    } finally {
+      await o.client().adminStatus(T, { maintenance: false, allowRoles: ['admin', 'gm', 'moderator'] });
+    }
+  });
+
+  if (o.lowerBoards) await check('leaderboards where the lowest score wins (lap times)', async () => {
+    const a = await user(), b = await user(), j = [await judge(), await judge(), await judge()];
+    const board = `laps.${uniq()}`;
+    const post = async (player: string, score: number) => {
+      const r: Receipt = { kind: 'score', player, data: { board, score }, sector: 1, tick: 1, checkpoint: `lap-${uniq()}`, value: 1 };
+      await j[0]!.c.submitBatch({ receipts: [r], members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [r])) });
+    };
+    await post(a.id, 6200); await post(a.id, 5900); await post(a.id, 6100); await post(b.id, 6000);
+    const { entries } = await a.c.leaderboard(board);
+    assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:5900,b:6000', `best (lowest) time first: ${JSON.stringify(entries)}`);
+  });
+
+  if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {
+    const owner = await user();
+    const g = await owner.c.createGuild(`Cap ${uniq()}`.slice(0, 24));
+    for (let i = 1; i < o.guildCap!; i++) await (await user()).c.joinGuild(g.id);
+    const late = await user();
+    await expectError(late.c.joinGuild(g.id), 'limit_reached');
+    await owner.c.leaveGuild(g.id);
+    await late.c.joinGuild(g.id); // a place freed up
+    assert((await late.c.guild(g.id)).members.length === o.guildCap, 'full again');
+  });
+
+  return results;
+}

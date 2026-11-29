@@ -1,0 +1,201 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import type { HubClient, HubStatusView } from '@mesh2play/hub';
+import type { RtcSignal, Signaler } from '@mesh2play/net';
+
+/** Options for `HubSignaler`. */
+export interface HubSignalerOptions {
+  hub: HubClient;
+  /** Signalling room (a region, a sector, a match…). */
+  room: string;
+  /** This node's registered public key. */
+  peer: string;
+  /** Poll interval while a handshake is in progress, in ms (default 300: connections open in about a second). */
+  fastPoll?: number;
+  /**
+   * Poll interval when idle, in ms (default 25000). Each poll also keeps this
+   * player present in the room (presence lasts 60 s), so keep it under 30 s.
+   * This is what an idle player costs the hub: 2.4 requests per minute.
+   */
+  slowPoll?: number;
+  /**
+   * Greeters (sector hosts and their standbys) poll every `greeterPoll` ms
+   * when idle (default 5000), so a newcomer's first connection opens within a
+   * few seconds; everyone else can poll slowly, because once a player is in
+   * the mesh further introductions travel through it (`MeshNode.sendTo`).
+   */
+  greeter?: boolean;
+  greeterPoll?: number;
+  /**
+   * Long-poll wait in seconds (default 20). Hubs that support it hold each
+   * poll until a signal arrives, so signals are delivered at once and an idle
+   * player costs ~3 requests per minute. Older hubs simply answer at once and
+   * the interval polling above is used.
+   */
+  longPoll?: number;
+  /**
+   * Ask the hub, in each poll, for the newest message waiting for this player (`onMail`), so a
+   * `ChatInbox` reads only when there is news. Default false (one small query more per poll on
+   * the PHP hub). Turn it on in the signaler of the room the player stays in, not in every one.
+   */
+  mailHints?: boolean;
+  /**
+   * The account is already playing on as many devices, or as many tabs of this device, as the
+   * hub allows (`device_limit`, `tab_limit`): polling stops. Tell the player to close another
+   * one; `start()` again to retry. (`start()` itself throws the same `HubError`.)
+   */
+  onLimit?: (code: 'device_limit' | 'tab_limit') => void;
+  /**
+   * Maintenance, a notice for everyone or a new client version: called once when polling starts
+   * and again whenever the server's status changes (polls carry its revision, so this costs one
+   * request per change). In maintenance the hub refuses this player; polling slows down and goes
+   * on, so play resumes by itself when maintenance ends.
+   */
+  onStatus?: (status: HubStatusView) => void;
+  /** Timer functions (injectable for tests). */
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (h: unknown) => void;
+}
+
+/**
+ * WebRTC signalling through the hub's HTTP API, so the hub can be plain PHP
+ * on shared hosting (no WebSocket server). Polls fast only while a handshake
+ * is in progress and backs off when idle: an idle player costs the hub 2.4
+ * requests per minute, a greeter 12. Once players are connected, further
+ * introductions travel through the mesh itself (`MeshNode.sendTo`).
+ */
+export class HubSignaler implements Signaler {
+  private readonly listeners = new Set<(msg: unknown) => void>();
+  private readonly mailFns = new Set<(latest: number) => void>();
+  private mail = -1;
+  private statusRev = -1;
+  private inMaintenance = false;
+  private cursor = 0;
+  private timer: unknown = null;
+  private hotUntil = 0;
+  private stopped = false;
+  private readonly st: (fn: () => void, ms: number) => unknown;
+  private readonly ct: (h: unknown) => void;
+
+  constructor(private readonly o: HubSignalerOptions) {
+    this.st = o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
+    this.ct = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  }
+
+  /** Announces presence and starts polling. Returns peers already in the room. */
+  async start(): Promise<string[]> {
+    this.stopped = false;
+    const { peers } = await this.o.hub.announce(this.o.room, this.o.peer);
+    this.schedule(0);
+    return peers;
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== null) this.ct(this.timer);
+  }
+
+  send(msg: RtcSignal): void {
+    this.heat();
+    void this.o.hub.signal(this.o.room, this.o.peer, msg.to, JSON.stringify({ ...msg, from: this.o.peer })).catch(() => {});
+  }
+
+  onMessage(fn: (msg: unknown) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /**
+   * Called when the hub has a newer message for this player (to it, its guild or its party):
+   * the polls the player makes anyway carry the hint, so `ChatInbox` fetches only when needed.
+   */
+  onMail(fn: (latest: number) => void): () => void {
+    this.mailFns.add(fn);
+    return () => this.mailFns.delete(fn);
+  }
+
+  /** Whether the hub answered as a long-poll last time. */
+  private held = false;
+
+  /** Polls once now (also used by tests). `wait` = seconds the hub may hold it. */
+  async pollNow(wait = 0): Promise<number> {
+    const r = await this.o.hub.poll(this.o.room, this.o.peer, this.cursor, wait, { mail: this.o.mailHints });
+    this.held = wait > 0 && r.longPoll === true;
+    this.inMaintenance = false;
+    if (typeof r.st === 'number' && r.st !== this.statusRev) void this.refreshStatus(r.st);
+    if (typeof r.mail === 'number' && r.mail > this.mail) {
+      this.mail = r.mail;
+      for (const fn of this.mailFns) fn(r.mail);
+    }
+    this.cursor = r.cursor;
+    for (const m of r.messages) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(m.data);
+      } catch {
+        continue;
+      }
+      // The hub guarantees `from`; never trust the sender's claim.
+      if (parsed && typeof parsed === 'object') (parsed as RtcSignal).from = m.from;
+      this.heat();
+      for (const fn of this.listeners) fn(parsed);
+    }
+    return r.messages.length;
+  }
+
+  private async refreshStatus(rev?: number): Promise<void> {
+    if (!this.o.onStatus) return;
+    try {
+      const s = await this.o.hub.status();
+      if (rev !== undefined && s.rev < rev) return;
+      if (s.rev === this.statusRev && rev !== undefined) return;
+      this.statusRev = s.rev;
+      try {
+        this.o.onStatus(s);
+      } catch {
+        /* the game's handler failed: not the signaller's business, and never an unhandled rejection */
+      }
+    } catch {
+      /* the next poll tries again */
+    }
+  }
+
+  /** Polls failed in a row (reset by a good one). */
+  private failures = 0;
+
+  private heat(): void {
+    this.hotUntil = Date.now() + 15_000;
+  }
+
+  private schedule(ms: number): void {
+    if (this.stopped) return;
+    this.timer = this.st(async () => {
+      try {
+        await this.pollNow(this.o.longPoll ?? 20);
+        this.failures = 0;
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        if (code === 'device_limit' || code === 'tab_limit') {
+          this.stopped = true; // retrying would only be refused again
+          this.o.onLimit?.(code);
+          return;
+        }
+        if (code === 'maintenance') {
+          if (!this.inMaintenance) {
+            this.inMaintenance = true;
+            await this.refreshStatus();
+            this.statusRev = -2; // the first good poll after it reports the status again
+          }
+          return this.schedule(this.o.slowPoll ?? 25_000);
+        }
+        // Hub down, rate-limited or unreachable: back off (1, 2, 4… s, up to the idle pace) with
+        // jitter, so thousands of players neither hammer it nor all come back in the same second.
+        this.failures++;
+        const slow = this.o.slowPoll ?? 25_000;
+        // eslint-disable-next-line no-restricted-properties -- network timing, not game logic: must differ between players
+        return this.schedule(Math.min(slow, 1000 * 2 ** (this.failures - 1)) * (0.5 + Math.random() / 2));
+      }
+      if (this.held) return this.schedule(0); // the hub waited for us: ask again right away
+      this.schedule(Date.now() < this.hotUntil ? (this.o.fastPoll ?? 300) : this.o.greeter ? (this.o.greeterPoll ?? 5000) : (this.o.slowPoll ?? 25_000));
+    }, ms);
+  }
+}

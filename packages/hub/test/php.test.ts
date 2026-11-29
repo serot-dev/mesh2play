@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { HubClient, runConformance } from '@mesh2play/hub';
+import { appleTx, googleToken } from './iap-fixture';
+
+/** Runs the same suite against the PHP hub when M2P_PHP_HUB points at it. */
+const url = process.env.M2P_PHP_HUB;
+describe.skipIf(!url)('PHP hub', () => {
+  it('passes the conformance suite', async () => {
+    const edge = process.env.M2P_PHP_EDGE;
+    const results = await runConformance({
+      client: () => new HubClient({ url: url! }),
+      edgeClient: edge ? (token) => new HubClient({ url: edge, token }) : undefined,
+      edgeRevokes: process.env.M2P_PHP_EDGE_REVOKES === '1',
+      iap: process.env.M2P_PHP_IAP === '1' ? { apple: appleTx, google: googleToken } : undefined,
+      adminToken: process.env.M2P_PHP_ADMIN ?? 'admin-token-123',
+      // The hub's config has the matching extras (see the CI workflow): these checks are skipped without them.
+      money: process.env.M2P_PHP_MONEY === '1',
+      leadRole: process.env.M2P_PHP_STAFF === '1',
+      lowerBoards: process.env.M2P_PHP_LOWER === '1',
+      guildCap: Number(process.env.M2P_PHP_GUILD_CAP ?? 0) || undefined,
+      worlds: process.env.M2P_PHP_WORLDS?.split(','),
+      store: process.env.M2P_PHP_STORE_SECRET
+        ? { product: 'starter', webhookSecret: process.env.M2P_PHP_STORE_SECRET, stripeWebhookSecret: process.env.M2P_PHP_STRIPE_SECRET }
+        : undefined,
+    });
+    const failed = results.filter((r) => !r.ok);
+    expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
+  }, 120_000);
+});

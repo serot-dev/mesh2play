@@ -1,0 +1,320 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import type { Codec } from './codec';
+import { encodeBytes, jsonCodec } from './codec';
+import { Listeners, type ClientChannel, type ClientStatus, type Connection, type SendOptions, type TransportKind } from './transport';
+
+/** Signalling message exchanged through a server to set up a P2P connection. */
+export interface RtcSignal {
+  t: 'rtc';
+  /** Target peer id (the server fills in `from`). */
+  to: string;
+  from?: string;
+  description?: { type: string; sdp?: string };
+  candidate?: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
+  /** Which connection to that peer it is for (e.g. `'voice'`); none for the data connection. */
+  ch?: string;
+  /** "I am ready for your offer" (voice: the side that answers says it when it joins). */
+  hello?: boolean;
+}
+
+/** Anything that can carry signalling messages (e.g. a WebSocketClient). */
+export interface Signaler {
+  send(msg: RtcSignal): void;
+  onMessage(fn: (msg: unknown) => void): () => void;
+}
+
+/** Constructor shape of the standard `RTCPeerConnection`. */
+export type RtcPeerConnectionCtor = new (config?: RTCConfiguration) => RTCPeerConnection;
+
+/** Options for `RtcPeer`. */
+export interface RtcPeerOptions {
+  /** Channel used to exchange offers/answers/candidates. */
+  signaler: Signaler;
+  /** Remote peer id. */
+  remote: string;
+  /** Exactly one side must be the initiator (e.g. the lower id). */
+  initiator: boolean;
+  codec?: Codec;
+  /** STUN/TURN servers. */
+  iceServers?: RTCIceServer[];
+  /**
+   * `'relay'`: hide this player's IP from the other side. Traffic goes only
+   * through your TURN servers (`iceServers`), and only relay candidates are
+   * signalled (a TURN server alone is not enough: the browser would still send
+   * its local and public addresses as candidates). Candidates the other side
+   * sends that are not relays are ignored too. Costs TURN bandwidth and a few ms.
+   */
+  privacy?: 'relay';
+  /** Implementation (default: global `RTCPeerConnection`; in Node: `node-datachannel/polyfill`). */
+  RTCPeerConnectionImpl?: RtcPeerConnectionCtor;
+}
+
+/**
+ * The signalling half of a WebRTC connection: offer/answer, ICE candidates, and the IP privacy
+ * of `privacy: 'relay'`. Shared by the data connection ({@link RtcPeer}) and voice (`VoicePeer`);
+ * `ch` keeps several connections to the same peer apart.
+ */
+export class Negotiator {
+  readonly pc: RTCPeerConnection;
+  private pendingCandidates: RtcSignal['candidate'][] = [];
+  private readonly off: () => void;
+
+  constructor(private readonly o: { signaler: Signaler; remote: string; iceServers?: RTCIceServer[]; privacy?: 'relay'; RTCPeerConnectionImpl?: RtcPeerConnectionCtor; ch?: string }) {
+    const Impl = o.RTCPeerConnectionImpl ?? (globalThis as unknown as { RTCPeerConnection: RtcPeerConnectionCtor }).RTCPeerConnection;
+    if (!Impl) throw new Error('RTCPeerConnection not available');
+    const relayOnly = o.privacy === 'relay';
+    this.pc = new Impl({ iceServers: o.iceServers ?? [], ...(relayOnly ? { iceTransportPolicy: 'relay' as const } : {}) });
+    this.pc.onicecandidate = (e) => {
+      if (e.candidate && (!relayOnly || isRelay(e.candidate.candidate)))
+        this.send({ candidate: { candidate: relayOnly ? hideRelated(e.candidate.candidate) : e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } });
+    };
+    this.off = o.signaler.onMessage((m) => void this.onSignal(m as RtcSignal));
+  }
+
+  private send(m: Pick<RtcSignal, 'description' | 'candidate'>) {
+    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}) });
+  }
+
+  async offer(): Promise<void> {
+    // Callers fire and forget: a connection closed meanwhile made this reject, an unhandled
+    // rejection (in Node, bots and servers using node-datachannel, it stops the process).
+    try {
+      await this.pc.setLocalDescription(await this.pc.createOffer());
+      const d = this.pc.localDescription!;
+      this.send({ description: { type: d.type, sdp: this.sdpOut(d.sdp) } });
+    } catch {
+      /* closed, or the browser refused: the next hello or reconnect tries again */
+    }
+  }
+
+  /** With `privacy: 'relay'`, candidates inside the SDP that are not relays are removed too. */
+  private sdpOut(sdp: string): string {
+    if (this.o.privacy !== 'relay') return sdp;
+    return sdp.split(/\r?\n/).filter((l) => !l.startsWith('a=candidate:') || isRelay(l)).map(hideRelated).join('\r\n');
+  }
+
+  private async onSignal(m: RtcSignal) {
+    if (m?.t !== 'rtc' || m.from !== this.o.remote || (m.ch ?? undefined) !== this.o.ch) return;
+    try {
+      if (m.description) {
+        await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit);
+        // One bad candidate used to stop the loop and the answer below: the connection never opened.
+        for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});
+        if (m.description.type === 'offer') {
+          await this.pc.setLocalDescription(await this.pc.createAnswer());
+          const d = this.pc.localDescription!;
+          this.send({ description: { type: d.type, sdp: this.sdpOut(d.sdp) } });
+        }
+      } else if (m.candidate) {
+        if (this.o.privacy === 'relay' && !isRelay(String(m.candidate.candidate ?? ''))) return;
+        if (this.pc.remoteDescription) await this.pc.addIceCandidate(m.candidate as RTCIceCandidateInit);
+        else if (this.pendingCandidates.length < 64) this.pendingCandidates.push(m.candidate); // a flood before the offer is not kept
+      }
+    } catch {
+      /* malformed signal: ignore */
+    }
+  }
+
+  close(): void {
+    this.off();
+    this.pc.close();
+  }
+}
+
+/**
+ * Direct peer-to-peer channel over WebRTC (UDP). Two data channels:
+ * `reliable` (ordered) and `fast` (unordered, no retransmits, UDP-like).
+ * This is how Mesh mode nodes and players talk directly.
+ *
+ * @example
+ * ```ts
+ * const peer = new RtcPeer({ signaler: wsClient, remote: 'node-42', initiator: myId < 'node-42' });
+ * peer.onStatus((s) => s === 'open' && peer.send({ t: 'hello' }));
+ * peer.send({ t: 'pos', x, y }, { reliable: false });
+ * ```
+ */
+export class RtcPeer implements ClientChannel {
+  readonly kind: TransportKind = 'webrtc';
+  status: ClientStatus = 'connecting';
+  readonly pc: RTCPeerConnection;
+  private readonly neg: Negotiator;
+  private reliableCh: RTCDataChannel | null = null;
+  private fastCh: RTCDataChannel | null = null;
+  private codec: Codec;
+  private msgs = new Listeners<[unknown]>();
+  private statuses = new Listeners<[ClientStatus, string | undefined]>();
+
+  constructor(o: RtcPeerOptions) {
+    this.codec = o.codec ?? jsonCodec;
+    this.neg = new Negotiator(o);
+    this.pc = this.neg.pc;
+    this.pc.onconnectionstatechange = () => {
+      if (['failed', 'closed', 'disconnected'].includes(this.pc.connectionState)) this.setStatus('closed', this.pc.connectionState);
+    };
+    if (o.initiator) {
+      this.bind(this.pc.createDataChannel('reliable', { ordered: true }));
+      this.bind(this.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
+      void this.neg.offer();
+    } else {
+      this.pc.ondatachannel = (e) => this.bind(e.channel);
+    }
+  }
+
+  private setStatus(s: ClientStatus, reason?: string) {
+    if (this.status === s) return;
+    this.status = s;
+    this.statuses.emit(s, reason);
+  }
+
+  private bind(ch: RTCDataChannel) {
+    ch.binaryType = 'arraybuffer';
+    if (ch.label === 'fast') this.fastCh = ch;
+    else this.reliableCh = ch;
+    ch.onopen = () => {
+      if (this.reliableCh?.readyState === 'open') this.setStatus('open');
+    };
+    ch.onclose = () => {
+      if (ch === this.reliableCh) this.setStatus('closed', 'channel_closed');
+    };
+    ch.onmessage = (e) => {
+      try {
+        const data = typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer);
+        this.msgs.emit(this.codec.decode(data));
+      } catch {
+        /* drop corrupt message */
+      }
+    };
+  }
+
+  send(msg: unknown, opts?: SendOptions): void {
+    const ch = opts?.reliable === false && this.fastCh?.readyState === 'open' ? this.fastCh : this.reliableCh;
+    if (ch?.readyState !== 'open') return;
+    const data = encodeBytes(this.codec, msg);
+    ch.send(data as Uint8Array<ArrayBuffer>);
+  }
+
+  onMessage(fn: (msg: unknown) => void): () => void {
+    return this.msgs.add(fn);
+  }
+
+  onStatus(fn: (s: ClientStatus, reason?: string) => void): () => void {
+    return this.statuses.add(fn);
+  }
+
+  close(): void {
+    this.neg.close();
+    this.setStatus('closed', 'closed');
+  }
+}
+
+/** An ICE candidate of type relay (TURN), the only kind that does not reveal an address. */
+function isRelay(candidate: string): boolean {
+  return / typ relay( |$)/.test(candidate);
+}
+
+/** A relay candidate can still carry the player's public address as its "related address": blank it. */
+function hideRelated(candidate: string): string {
+  return candidate.replace(/ raddr \S+ rport \d+/, ' raddr 0.0.0.0 rport 0');
+}
+
+/**
+ * Server-side signalling relay. It only forwards offers/answers/candidates
+ * between authenticated connections, stamps the real sender (no spoofing) and
+ * enforces who may talk to whom.
+ *
+ * @example
+ * ```ts
+ * const relay = new SignalingRelay((from, to) => sameTribunal(from, to));
+ * transport.onConnection((conn) => relay.register(conn.meta.peerId, conn));
+ * router.on('rtc', RtcSignalSchema, (conn, msg) => relay.relay(conn.meta.peerId, msg));
+ * ```
+ */
+export class SignalingRelay {
+  private peers = new Map<string, Connection<unknown>>();
+
+  constructor(private readonly allow: (from: string, to: string) => boolean = () => true) {}
+
+  register(peerId: string, conn: Connection<unknown>): void {
+    this.peers.set(peerId, conn);
+    conn.onClose(() => {
+      if (this.peers.get(peerId) === conn) this.peers.delete(peerId);
+    });
+  }
+
+  /** Forwards a signal. Returns `false` if the target is unknown or not allowed. */
+  relay(from: string, msg: RtcSignal): boolean {
+    const target = this.peers.get(msg.to);
+    if (!target || from === msg.to || !this.allow(from, msg.to)) return false;
+    target.send({ ...msg, from });
+    return true;
+  }
+}
+
+/**
+ * Signalling with no server at all: the two players exchange short codes by
+ * copy/paste, QR code, chat or voice. Perfect for game jams, LAN parties,
+ * local multiplayer on two phones or a match against a friend, without any
+ * hosting. Each side exports everything it has sent so far; importing the
+ * other side's code delivers the messages that were not seen yet.
+ *
+ * @example
+ * ```ts
+ * const sig = new ManualSignaler('host');
+ * const peer = new RtcPeer({ signaler: sig, remote: 'guest', initiator: true });
+ * await sig.settled();                 // ICE candidates gathered
+ * showToFriend(sig.export());          // friend pastes it, sends back theirs
+ * sig.import(await askFriendsCode());
+ * ```
+ */
+export class ManualSignaler implements Signaler {
+  private readonly outbox: RtcSignal[] = [];
+  private readonly seen = new Set<string>();
+  private readonly listeners = new Set<(msg: unknown) => void>();
+  private lastSend = 0;
+
+  constructor(private readonly self: string) {}
+
+  send(msg: RtcSignal): void {
+    this.outbox.push({ ...msg, from: this.self });
+    this.lastSend = Date.now();
+  }
+
+  onMessage(fn: (msg: unknown) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Resolves once nothing new has been sent for `quietMs` (default 600 ms). */
+  async settled(quietMs = 600, timeoutMs = 10_000): Promise<void> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (this.outbox.length && Date.now() - this.lastSend >= quietMs) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  /** Code to give to the other player (everything sent so far). */
+  export(): string {
+    const bytes = new TextEncoder().encode(JSON.stringify(this.outbox));
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return `m2p1.${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }
+
+  /** Delivers the other player's code. Returns how many new messages it contained. */
+  import(code: string): number {
+    if (!code.startsWith('m2p1.')) throw new Error('ManualSignaler: not a Mesh2Play code');
+    const bin = atob(code.slice(5).replace(/-/g, '+').replace(/_/g, '/'));
+    const msgs = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))) as RtcSignal[];
+    if (!Array.isArray(msgs) || msgs.length > 200) throw new Error('ManualSignaler: invalid code');
+    let n = 0;
+    for (const m of msgs) {
+      const key = JSON.stringify(m);
+      if (m?.t !== 'rtc' || m.to !== this.self || this.seen.has(key)) continue;
+      this.seen.add(key);
+      n++;
+      for (const fn of this.listeners) fn(m);
+    }
+    return n;
+  }
+}

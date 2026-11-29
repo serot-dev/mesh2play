@@ -1,0 +1,8 @@
+# Upload the whole folder; requests are routed to public/index.php.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^(src|data|config\.php) - [F,L]
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^install\.php$ public/install.php [L]
+RewriteRule ^ public/index.php [L,QSA]

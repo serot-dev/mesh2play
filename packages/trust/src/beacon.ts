@@ -1,0 +1,87 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
+import { sha256 } from './crypto';
+
+/**
+ * Sealed randomness beacon (hash chain).
+ *
+ * the hub secretly builds `s0 ← H(s1) ← H(s2) ← … ← H(sN)` and only publishes
+ * `s0` (the commitment). Every epoch reveals the next value.
+ * - Nobody can predict the next epoch's value (it would require inverting SHA-256).
+ * - Anyone can verify a revealed value: `H(new) === previous`.
+ *
+ * Those values seed drops, hits and sortitions, so no host can choose or
+ * foresee outcomes.
+ *
+ * @example
+ * ```ts
+ * const beacon = HashChainBeacon.create(10_000);           // hub (secret)
+ * const verifier = new BeaconVerifier(beacon.commitment);  // any node
+ * verifier.accept(1, beacon.reveal(1));                    // true
+ * ```
+ */
+export class HashChainBeacon {
+  private constructor(private readonly chain: string[]) {}
+
+  /** Builds a chain of `epochs` epochs from a secret seed. */
+  static create(epochs: number, secretSeed: string = bytesToHex(randomBytes(32))): HashChainBeacon {
+    const chain = new Array<string>(epochs + 1);
+    chain[epochs] = sha256(secretSeed);
+    for (let i = epochs - 1; i >= 0; i--) chain[i] = sha256(hexToBytes(chain[i + 1]!));
+    return new HashChainBeacon(chain);
+  }
+
+  /** Public initial value (epoch 0). Publish it in advance. */
+  get commitment(): string {
+    return this.chain[0]!;
+  }
+
+  /** Number of available epochs. */
+  get epochs(): number {
+    return this.chain.length - 1;
+  }
+
+  /** Reveals an epoch's value (only the hub can). */
+  reveal(epoch: number): string {
+    const v = this.chain[epoch];
+    if (v === undefined) throw new RangeError(`Epoch out of range: ${epoch}`);
+    return v;
+  }
+}
+
+/** Verifies values revealed by a {@link HashChainBeacon} without knowing the secret. */
+export class BeaconVerifier {
+  private known = new Map<number, string>();
+  private latest = 0;
+
+  constructor(commitment: string) {
+    this.known.set(0, commitment);
+  }
+
+  /**
+   * Accepts an epoch's value if it links to the latest known one.
+   * Skipped epochs are fine (the hash is applied as many times as needed).
+   */
+  accept(epoch: number, value: string): boolean {
+    if (epoch <= this.latest) return this.known.get(epoch) === value;
+    let h = value;
+    try {
+      for (let i = epoch; i > this.latest; i--) h = sha256(hexToBytes(h));
+    } catch {
+      return false;
+    }
+    if (h !== this.known.get(this.latest)) return false;
+    this.known.set(epoch, value);
+    this.latest = epoch;
+    return true;
+  }
+
+  /** Value of an already verified epoch. */
+  get(epoch: number): string | undefined {
+    return this.known.get(epoch);
+  }
+
+  get latestEpoch(): number {
+    return this.latest;
+  }
+}

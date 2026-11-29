@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Mesh2Play · Rollback duel</title>
+<style>
+  :root { color-scheme: dark; --bg: #0a0d14; --panel: #121826; --text: #e6ebf5; --muted: #8a96ad; --accent: #ffd84d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 140px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { color: var(--muted); margin: 0 0 16px; max-width: 70ch; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; background: var(--panel); padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; }
+  .controls label { display: flex; gap: 8px; align-items: center; }
+  input[type=range] { width: 160px; accent-color: var(--accent); }
+  button { background: #22304a; color: var(--text); border: 1px solid #2f4266; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .screens { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .screens { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--panel); border-radius: 10px; padding: 10px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  figcaption b { color: var(--text); }
+  canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+  #stats { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); margin-top: 10px; }
+  #stick { position: fixed; left: 0; bottom: 0; width: 55vw; height: 220px; }
+  #attack { position: fixed; right: 22px; bottom: 40px; width: 86px; height: 86px; border-radius: 50%; background: #b8333a; border: 2px solid #ff7a80; color: #fff; font-weight: 700; touch-action: none; }
+  @media (hover: hover) and (pointer: fine) { #stick, #attack { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rollback duel</h1>
+  <p>You are <b style="color:#4da3ff">blue</b>: move with WASD or the arrow keys and attack with Space (or use the on-screen stick and button on a phone). <b style="color:#ff5a5a">Red</b> plays from the other side of a simulated laggy network. Turn rollback off to feel classic delay-based netcode at the same latency.</p>
+  <div class="controls">
+    <label>One-way latency <input id="latency" type="range" min="0" max="400" step="50" value="200" /> <span id="latlabel"></span></label>
+    <label><input id="mode" type="checkbox" checked /> Rollback netcode</label>
+    <button id="restart">Restart</button>
+  </div>
+  <div class="screens">
+    <figure><figcaption><b>Your screen</b> (blue) — your moves are instant</figcaption><canvas id="screenA" width="520" height="312"></canvas></figure>
+    <figure><figcaption><b>Opponent's screen</b> (red) — sees you late, then corrects</figcaption><canvas id="screenB" width="520" height="312"></canvas></figure>
+  </div>
+  <div id="stats"></div>
+</main>
+<div id="stick"></div>
+<button id="attack">HIT</button>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>

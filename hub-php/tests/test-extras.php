@@ -1,0 +1,37 @@
+<?php
+// Mesh2Play — developed by Serot.Dev — MIT License
+
+/**
+ * Adds to a test hub's config.php what the gated conformance checks need (M2P_PHP_MONEY,
+ * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3): the same options as the Node test hub.
+ * Usage: php hub-php/tests/test-extras.php /path/to/config.php
+ */
+
+declare(strict_types=1);
+
+if (!isset($argv[1])) {
+    fwrite(STDERR, "usage: php test-extras.php config.php\n");
+    exit(1);
+}
+$f = $argv[1];
+$src = (string) file_get_contents($f);
+if (str_contains($src, 'test-extras')) {
+    exit(0); // already added
+}
+$extras = <<<'PHP'
+// test-extras (hub-php/tests/test-extras.php)
+$c['currencies'] = ['crystals' => ['earnable' => false, 'tradeable' => false]];
+$c['exchange'] = [['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1], ['from' => 'gold', 'to' => 'silver', 'give' => 1, 'get' => 100]];
+$c['markets'] = ['global' => [], 'desert' => ['currencies' => ['sand'], 'feeBp' => 1000, 'auctions' => false], 'fast' => ['bidStepBp' => 1000, 'auctionMaxMs' => 60000, 'noteMax' => 0]];
+$c['economy_policy'] = static fn (array $e) => (str_starts_with((string) ($e['kind'] ?? ''), 'cursed') || array_filter($e['kinds'] ?? [], fn ($k) => str_starts_with($k, 'cursed'))) ? 'cursed_item' : null;
+$c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags'], 'lead' => ['roles', 'mute', 'kick']];
+$c['lower_is_better'] = ['laps.*'];
+$c['guild_max_members'] = 3;
+return $c;
+PHP;
+$src = preg_replace('/\breturn\s+(?=array\s*\(|\[)/', '$c = ', $src, 1, $n);
+if ($n !== 1) {
+    fwrite(STDERR, "$f: expected one 'return array(...)'\n");
+    exit(1);
+}
+file_put_contents($f, rtrim($src) . "\n" . $extras . "\n");

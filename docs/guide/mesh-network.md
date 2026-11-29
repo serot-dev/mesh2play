@@ -1,0 +1,177 @@
+# The player mesh
+
+`@mesh2play/mesh` connects players to each other and keeps the world running when some of them leave. It is transport-agnostic: in browsers it runs over WebRTC data channels; in tests and benchmarks over `SimNetwork`, a deterministic simulated network.
+
+```bash
+npm i @mesh2play/mesh
+```
+
+## Joining
+
+1. The player logs in to the [hub](/guide/hub) and registers a device key.
+2. `HubSignaler` announces the player in a room (region, sector or match) and receives a sample of peers already there.
+3. WebRTC handshakes go through the hub's HTTP API (polling fast while handshaking, every 25 s when idle, every 5 s for greeters).
+4. Once connected, **new introductions travel through the mesh** (`MeshNode.sendTo`), not the hub.
+
+```ts
+import { HubSignaler, MeshNode } from '@mesh2play/mesh';
+import { RtcPeer } from '@mesh2play/net';
+
+const signaler = new HubSignaler({ hub, room: 'eu-sector-12', peer: device.publicKey });
+const peers = await signaler.start();
+const link = new RtcPeer({ signaler, remote: peers[0], initiator: device.publicKey < peers[0] });
+```
+
+## What a MeshNode does
+
+```ts
+const node = new MeshNode({ id: device.publicKey, transport, now: () => performance.now() });
+node.addPeer(remoteKey);                       // after a data channel opens
+
+node.subscribe('checkpoint', (data, { origin, hops }) => { /* … */ });
+node.publish('checkpoint', { sector: 12, tick, root });  // reaches the whole mesh
+
+node.onDirect((from, data) => { /* … */ });
+node.sendTo(farKey, offer);                    // relayed through a neighbour if needed
+
+setInterval(() => node.tick(), 250);           // pings, RTT, dead-peer detection
+node.rtt(remoteKey);                           // smoothed ms → latencyWeight()
+```
+
+- **Gossip** with de-duplication and TTL: presence, checkpoints, beacon values, reports.
+- **Relays**: when two players cannot connect directly (strict NAT), traffic goes through a common neighbour — a free alternative to TURN for low-bandwidth messages.
+- **RTT** per neighbour, timed with the node's own clock against the ping it sent (a peer cannot look closer than it is). Feed tribunal weights with `measuredRtt()` of what the players measured, never with what a node says about itself.
+- **Pause-aware**: a phone that slept does not drop all its neighbours on wake-up.
+- **Penalties**: a neighbour that sends forged gossip, or messages your handler rejects (`subscribe(topic, (d) => isValid(d))` returning `false`), gets a strike. Rejected messages are not forwarded, and after 3 strikes the neighbour is disconnected and kept out for 10 minutes.
+- **Eclipse resistance**: `PeerLinks` keeps a quarter of its slots for links you open yourself, so strangers who knock cannot take every link.
+
+## Measured at scale
+
+`npx tsx examples/bench/mesh-scale.ts 1000 5000 10000 20000` (8 neighbours per node, 6 regions, 10–135 ms links):
+
+| Nodes | Reach | Max hops | Avg hops | Full spread | Copies per node | After 20% crash |
+|---|---|---|---|---|---|---|
+| 1,000 | 100% | 7 | 4.4 | 172 ms | 7 | 100% in 203 ms |
+| 5,000 | 100% | 8 | 5.4 | 156 ms | 7 | 99.97% in 171 ms |
+| 10,000 | 100% | 9 | 6.0 | 193 ms | 7 | 99.96% in 200 ms |
+| 20,000 | 100% | 9 | 6.5 | 230 ms | 7 | 99.97% in 226 ms |
+| 50,000 | 100% | 10 | 7.0 | 206 ms | 7 | 99.96% in 207 ms |
+
+Hops grow with log N and per-node cost is constant: doubling the players adds about half a hop.
+
+## Failover
+
+`TribunalSession` keeps a sector's tribunal alive. Members and warm standbys come from one verifiable draw, so a replacement can be checked by anyone; it resumes from the last quorum-signed checkpoint.
+
+```ts
+const s = new TribunalSession({ sector, beacon, candidates, size: 3, standby: 2 });
+s.heartbeat(node, now);         // any message counts
+s.commit(tick, checkpointRoot); // after each co-signed checkpoint
+for (const ev of s.check(now)) migrate(ev.failed, ev.replacement, ev.resumeFrom);
+```
+
+Detection speed is `timeoutMs`: with a heartbeat every tick, 500 ms means ten missed heartbeats, and players feel a freeze of about 0.5 s (0.65 s measured, 1 s for a player on another continent). Lower is faster but risks taking over from a host that is only slow.
+
+What `migrate` must do, all three found while crashing the host of `examples/raid`:
+
+1. **Everyone resumes at the new host's tick.** Followers that got further than the new host (they received frames it never got) restore their snapshot of that tick; otherwise they diverge from it.
+2. **Every player starts a new session** (`rep.welcome` → `mirror.reset` → `rep.ready`, see [sync](/packages/sync)), or they keep entities that died meanwhile.
+3. **Any message from the host counts as alive** on the client, not only state packets: a client waiting for its full resend would otherwise keep asking to reconnect.
+
+## Elastic sectors
+
+A siege with 500 players in one square should not overload one tribunal. `ElasticSectors` splits crowded areas (each part with its own tribunal) and merges empty ones. The region's authority computes the layout once per epoch and publishes it; everyone else loads it. Boss arenas and sieges are pinned so no border ever cuts a fight.
+
+```ts
+const sectors = new ElasticSectors({ width: 4096, height: 4096, maxLoad: 64 });
+sectors.pin('boss:dragon', arena);                 // never cut this area
+sectors.update(playerPositions);                   // authority only, once per epoch
+publish('layout', sectors.toJSON());               // others: sectors.load(layout)
+sectors.ownerOf(owner, x, y, 2);                   // sticky ownership on borders
+```
+
+Sizes, handoffs, sieges and their measured cost: [Sectors in practice](/guide/sectors).
+
+## Time dilation
+
+When even a small sector is too busy, `TimeDilation` slows that sector down for everyone (as EVE Online does) instead of lagging or desyncing. Ticks remain whole and deterministic; only the wall-clock gap grows, down to 10% speed, and recovers gently. It follows the median of the last 5 ticks, so a single GC pause does not slow a fight down. Neighbours that share a fight pass the slowest one's speed (`record(cost, neighbourBp)`) so the whole battlefield keeps the same pace.
+
+```ts
+const dilation = new TimeDilation({ budgetMs: 50 });
+dilation.record(lastTickCostMs);
+setTimeout(nextTick, dilation.intervalMs);
+```
+
+## Latency in practice: a raid fought to the end
+
+`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The host is the player the others measured closest (`rankHosts`), the fight runs at 20 Hz, and the state travels with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
+
+| Player | RTT to the host | Press → seen (median) | Down |
+|---|---|---|---|
+| fibre (the host) | 0 ms | 50 ms (one tick) | — |
+| cable | 28 ms | 66 ms | 3 kbit/s |
+| Wi-Fi, 1.5% loss | 36 ms | 75 ms | 6 kbit/s |
+| DSL | 52 ms | 79 ms | 6 kbit/s |
+| 4G, 5% loss, 4.5 s outage | 78 ms | 143 ms | 8 kbit/s |
+| another continent | 158 ms | 184 ms | 9 kbit/s |
+
+Press → seen is the round trip to the host, plus waiting for the next tick, plus the connection's jitter; the library adds nothing else, and a slow or lossy player does not change anyone else's numbers (tested). To go lower:
+
+- **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the host's answer only corrects.
+- **The tick wait:** run the host at 30 or 60 Hz (the wait averages half a tick).
+- **The host:** `rankHosts` puts the closest player first; keep the second as warm standby (`TribunalSession`), so a crash costs a freeze of about 0.5–1 s, not the fight (`timeoutMs: 500` with a heartbeat every tick; measured in `examples/raid`, no confirmed action lost).
+
+## Thousands in one place: a world boss
+
+`examples/worldboss` (`npx tsx examples/worldboss/run.ts 2000`; a 150-player version runs in CI) fights a world boss with 2,000 players who arrive from every side, dodge telegraphed attacks, die, come back and pick up chests. What one home connection cannot carry is spread out:
+
+- **Sectors follow the crowd** (`ElasticSectors`): about 40 sectors, re-cut every 5 s, each hosted by the closest player with enough upload (`rankHosts`). Players cross borders all the time (12,000 handoffs with `SectorHandoff`), and no hero is ever owned by two hosts or by none.
+- **The hot zone around the boss is hosted by operator nodes.** Hundreds of players stand within a few tiles of it, and no home upload can serve that.
+- **The boss has one owner**, and the sector hosts are the only ones talking to it. They send it their players' damage once per tick, and relay its state (boss, area attacks, chests) to their players. The boss owner gets about 5 messages per tick with 2,000 players, not 2,000.
+- **Each player listens to the few hosts around it** and splits its budget between them (`Replicator.build(…, maxUpdates)`). Every host it listens to uses the same vision radius, chosen by the player (smaller in a dense crowd), so a border never hides anyone. Its budget is split by where the heroes it sees stand, so a sector that has just split fills up at once, and a retired sector keeps showing the heroes it handed over for 1 s. Heroes within 6 tiles in view: 99.98% with 150 players, 99.4% with 400, on either side of a border and while sectors are re-cut.
+
+Measured with 2,000 players: the same press → seen latency as a 6-player raid (fibre 64 ms, cable 70 ms, Wi-Fi 79 ms, 4G 155 ms, another continent 188 ms). Every hit is counted once, and every chest and award reaches the hub once. Each player downloads about 150–185 kbit/s (300–600 players; the 2,000-player run was measured before spawns shared the budget, at 624 kbit/s, and takes two hours to repeat).
+
+What it costs, and what this does not show:
+
+- **Crowds have a price.** The heroes far from you are updated less often (what you see is about 0.2 tiles off near you, more at the edge), and the busiest player host uploads about 7 Mbit/s.
+- **It is a simulation.** Real players on real networks have not been measured yet.
+
+
+### What players see, frame by frame
+
+Each frame shows the truth on the left (every hero, the sectors, the area of interest of three players) and what those three players see. `examples/worldboss/run.ts` writes them, and the same tool can render any mechanic you build.
+
+![2,000 players: each player's hero (white circle) is where it really is, and the crowd has the same shape](/frames/worldboss-2000.png)
+
+![Right after the kill: 16 chests on the ground, in the same places for everyone](/frames/worldboss-chests.png)
+
+![1.5 s later: picked up, and gone for everyone](/frames/worldboss-picked.png)
+
+![Two players walking towards each other over a sector border, 1 s before, at the crossing and 1 s after: each sees the other (dashed ring) the whole time](/frames/worldboss-crossing.png)
+
+![A death and the respawn 8 s later at the edge, where nobody is within sight: the player sees only the boss and its attacks until it walks back in](/frames/worldboss-respawn.png)
+
+`examples/worldboss/moments.ts` finds moments like these in one run and replays them with frames before, during and after (the simulation is deterministic).
+
+**A host crash.** The CI test crashes the busiest operator node (126 heroes) and a player host at half health. Each host sends a snapshot to its warm standby every tick: heroes, handoffs in flight (`SectorHandoff.save()`/`load()`) and who is watching. After 500 ms of silence, the standby takes over and welcomes every watcher itself. Players keep seeing the frozen heroes in the meantime instead of losing them. The heroes of the crashed sector have no owner for 0.5 s, and their players feel a freeze of about 0.6–0.9 s. No hero is lost or doubled, and the damage still adds up exactly.
+
+![Just after the crash: the truth has lost the crashed sector's heroes (left); players still see them, frozen](/frames/worldboss-crash.png)
+
+![2 s later: the standby runs the sector and every view matches the truth again](/frames/worldboss-takeover.png)
+
+## How it compares
+
+Mesh2Play borrows proven ideas instead of inventing new ones:
+
+| Idea | Taken from | Where in Mesh2Play |
+|---|---|---|
+| Lazy repair of lost gossip (`ihave`/`iwant`) | Plumtree, libp2p gossipsub | `MeshNode` (`repairMs`) |
+| Peer penalties, validation before forwarding, back-off after a ban | libp2p gossipsub v1.1 | `MeshNode` (`maxStrikes`, `banMs`, handlers returning `false`) |
+| Reserved outbound links against eclipse attacks | gossipsub (outbound mesh quotas) | `PeerLinks({ reserveOutbound })` |
+| Priority accumulator: far entities are sent less often but never starve | Unreal (Iris), Netcode for Entities (importance scaling) | `Replicator({ maxUpdates })` |
+| Authority handoff with ghosts and hysteresis | SpatialOS-style worker boundaries | `ownerOf`, `ghostSectors` |
+| Time dilation instead of lag | EVE Online | `TimeDilation` |
+| Rollback with input delay | GGPO | `Netplay`, `RollbackSession` |
+
+What Mesh2Play adds on top: verifiable tribunals (VRF sortition), receipts audited by a minimal hub, and a mode ladder that keeps working with one player or none online.

@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: TypeScript (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run docs:check
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:packages
+      - run: npm run examples
+      - name: Two real Chrome pages meet through the hub and talk over WebRTC
+        run: npm run e2e:browser
+        env:
+          CHROME: /usr/bin/google-chrome
+      - run: npm run docs:build
+
+  native:
+    name: Native core (Rust, C, C#)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci
+      - run: npm run native:test
+
+  php-hub:
+    name: PHP hub (PHP ${{ matrix.php }}, ${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.3', '8.4', '8.5']
+        db: [sqlite, mysql, pgsql]
+    services:
+      mysql:
+        image: mariadb:11
+        env: { MARIADB_ROOT_PASSWORD: root, MARIADB_DATABASE: m2p }
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=10
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: root, POSTGRES_DB: m2p }
+        ports: ['5432:5432']
+        options: --health-cmd=pg_isready --health-interval=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: sodium, pdo_sqlite, pdo_mysql, pdo_pgsql, openssl, mbstring, curl
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install and start the hub
+        run: |
+          mkdir -p /tmp/hub
+          case "${{ matrix.db }}" in
+            sqlite) DSN="sqlite:/tmp/hub/hub.db"; U=""; P="" ;;
+            mysql)  DSN="mysql:host=127.0.0.1;port=3306;dbname=m2p;charset=utf8mb4"; U=root; P=root ;;
+            pgsql)  DSN="pgsql:host=127.0.0.1;port=5432;dbname=m2p"; U=postgres; P=root ;;
+          esac
+          node packages/hub/test/stripe-mock.mjs 8799 > /tmp/hub/stripe.log 2>&1 &
+          M2P_CONFIG=/tmp/hub/config.php php hub-php/public/install.php --dsn="$DSN" --db-user="$U" --db-pass="$P"
+          php -r '$f="/tmp/hub/config.php"; $c=require $f; $c["admin_token"]="admin-token-123"; $c["bcrypt_cost"]=4; $c["rate_per_minute"]=100000; $c["signal_wait_max"]=5; $c["worlds"]=[["id"=>"eu1","name"=>"Europe 1"],["id"=>"global","name"=>"Global"]]; $cat=[["sku"=>"chair","kind"=>"furniture.chair","price"=>["currency"=>"gold","amount"=>50]]]; for($i=1;$i<=50;$i++) $cat[]=["sku"=>"plot-$i","kind"=>"house.plot","price"=>["currency"=>"gold","amount"=>500],"unique"=>true]; $c["catalog"]=$cat; $c["store"]=["products"=>[["id"=>"starter","name"=>"Starter pack","price"=>["amount"=>499,"currency"=>"eur"],"grants"=>["add"=>["gems"=>500],"items"=>[["kind"=>"mount.horse"]],"entitle"=>["vip"=>30]],"limit"=>1]],"webhook_secret"=>"custom-webhook-secret","stripe"=>["secret_key"=>"sk_test_x","webhook_secret"=>"whsec_test","api_base"=>"http://127.0.0.1:8799"]]; $c["store"]["products"][]=["id"=>"gems_iap","name"=>"100 gems","price"=>["amount"=>99,"currency"=>"eur"],"grants"=>["add"=>["gems"=>100]],"apple"=>"com.mesh2play.test.gems","google"=>"gems_test"]; $c["store"]["iap"]=["apple"=>["bundle_id"=>"com.mesh2play.test","environment"=>"Sandbox","root_fingerprints"=>["22CA47ECCBDEDEB1BE5AACCD5FE4F9FB115C2F5D032390CE5899DBB76981B55A"]],"google"=>["package_name"=>"com.mesh2play.test","service_account"=>["client_email"=>"tests@mesh2play.iam","private_key"=>file_get_contents("packages/hub/test/fixtures/google-test-sa.key")],"token_url"=>"http://127.0.0.1:8799/google/token","api_base"=>"http://127.0.0.1:8799/google"]]; file_put_contents($f,"<?php return ".var_export($c,true).";");'
+          php hub-php/tests/test-extras.php /tmp/hub/config.php   # currencies, markets, policy, staff roles, lap boards, guild cap
+          php hub-php/tests/migrate.php /tmp/hub/config.php   # upgrading an older install re-creates what is missing
+          php -d error_reporting=-1 hub-php/tests/archive.php /tmp/hub/config.php   # bin/archive.php: rows out, ids kept, file owner-only, Merkle root
+          PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/hub/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8787 hub-php/public/index.php > /tmp/hub/server.log 2>&1 &
+          sleep 1
+      - run: npx vitest run packages/hub/test/php.test.ts
+        env:
+          M2P_PHP_HUB: http://127.0.0.1:8787
+          M2P_PHP_WORLDS: eu1,global
+          M2P_PHP_STORE_SECRET: custom-webhook-secret
+          M2P_PHP_STRIPE_SECRET: whsec_test
+          M2P_PHP_IAP: '1'
+          M2P_PHP_MONEY: '1'
+          M2P_PHP_STAFF: '1'
+          M2P_PHP_LOWER: '1'
+          M2P_PHP_GUILD_CAP: '3'
+      - name: Concurrency storms and economy invariants against the PHP hub
+        run: npx vitest run packages/hub/test/concurrency.test.ts packages/hub/test/economy-invariants.test.ts packages/hub/test/edges.test.ts
+        env:
+          M2P_PHP_HUB: http://127.0.0.1:8787
+      - name: Lifecycle, hostile parameters and a full raid against the PHP hub
+        run: npx vitest run packages/hub/test/lifecycle.test.ts packages/hub/test/paths.test.ts packages/hub/test/privacy.test.ts packages/mesh/test/raid.test.ts
+        env:
+          M2P_PHP_HUB: http://127.0.0.1:8787
+      - name: Node and PHP hubs answer identically (differential)
+        run: npx vitest run packages/hub/test/differential.test.ts
+        env:
+          M2P_PHP_HUB: http://127.0.0.1:8787
+          M2P_DIFF_SEEDS: '10'
+      - name: No PHP warning, notice or deprecation was logged
+        run: '! grep -E "PHP (Warning|Notice|Deprecated|Fatal|Parse)" /tmp/hub/server.log'
+      - if: failure()
+        run: cat /tmp/hub/server.log

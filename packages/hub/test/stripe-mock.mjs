@@ -1,0 +1,27 @@
+/* global URLSearchParams */
+// Minimal Stripe API stand-in for hub tests: answers Checkout Session creation.
+// Also serves the fake Google Play API under /google/ for the PHP hub tests.
+// Usage: node packages/hub/test/stripe-mock.mjs [port]
+import { createServer } from 'node:http';
+import { googlePlayMock } from './google-play-mock.mjs';
+
+const google = googlePlayMock();
+
+const port = Number(process.argv[2] ?? 8799);
+let n = 0;
+createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', async () => {
+    if (req.url.startsWith('/google/')) {
+      const r = await google(`http://mock${req.url.slice(7)}`, { method: req.method, headers: req.headers, body });
+      res.writeHead(r.status, { 'content-type': 'application/json' });
+      return res.end(await r.text());
+    }
+    const ok = req.method === 'POST' && req.url === '/v1/checkout/sessions' && /^Bearer sk_/.test(req.headers.authorization ?? '')
+      && new URLSearchParams(body).get('client_reference_id');
+    res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' });
+    const id = `cs_test_${++n}`;
+    res.end(JSON.stringify(ok ? { id, url: `https://checkout.stripe.test/${id}` } : { error: { message: 'bad request' } }));
+  });
+}).listen(port, () => console.log(`stripe mock on :${port}`));

@@ -1,0 +1,55 @@
+{
+  "name": "@mesh2play/auth",
+  "version": "0.3.0",
+  "description": "Authentication for Mesh2Play: email/password and Google sign-in, revocable sessions, login throttling, cookie and CSRF helpers. Framework-agnostic.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/auth",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/auth"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "auth",
+    "google-login",
+    "jwt",
+    "mesh2play",
+    "anchored-mesh",
+    "verified-p2p",
+    "proof-of-play",
+    "p2p",
+    "multiplayer",
+    "game"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.0",
+    "jose": "^6.2.0",
+    "zod": "^4.6.0"
+  }
+}

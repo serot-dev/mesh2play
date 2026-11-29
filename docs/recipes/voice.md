@@ -1,0 +1,26 @@
+# Voice
+
+Voice between players goes straight from one to the other (WebRTC audio), so there is no voice server to pay for. It uses the same signaling as the game.
+
+Browsers give the microphone only to pages served over HTTPS (or from `localhost`): on plain HTTP `navigator.mediaDevices` does not exist. The rest of Mesh2Play works there too (tested in Chrome on a plain-HTTP origin), voice does not. Tested between two real Chrome pages with `npm run e2e:browser`.
+
+```ts
+import { VoiceChat, proximityVolume } from '@mesh2play/net';
+
+const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+const voice = new VoiceChat({
+  signaler, me, stream: mic,
+  onStream: (peer, stream) => playVoice(peer, stream), // an <audio> element, or Web Audio for 3D sound
+  onLeave: (peer) => stopVoice(peer),
+});
+voice.join(party.members);           // the party, the room, or the players around you
+voice.mute(true);                    // push-to-talk: mute(false) while the key is down
+voice.leave(playerWhoWalkedAway);
+
+gainOf(peer).value = proximityVolume(distanceTo(peer), 5, 30); // full up to 5, silent from 30
+```
+
+- **Only players who joined each other talk.** A call from someone you did not `join` is ignored, so nobody can force their voice on you.
+- **No crossed calls.** The player with the lower id calls; the other says it is ready when it joins, so it does not matter who joins first.
+- **IP privacy:** `privacy: 'relay'` sends voice through a TURN relay only, as for data (see [Security](/guide/security#players-ip-addresses-at-no-cost)).
+- **Upload is the limit.** Each voice you send is a stream you upload (about 30–50 kbit/s with Opus): join the nearest few players, not a whole crowd. For a raid of 40, give the leaders the voice channel, or use a voice service.

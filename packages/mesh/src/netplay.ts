@@ -1,0 +1,305 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { hashState } from '@mesh2play/core';
+import { RollbackSession, type RollbackSim, type RollbackStats } from '@mesh2play/sync';
+import type { SendOptions } from '@mesh2play/net';
+
+/** What Netplay needs from the connections (PeerLinks fits). */
+export interface NetplayLinks {
+  broadcast(msg: unknown, opts?: SendOptions): number;
+  onMessage(fn: (from: string, msg: unknown) => void): () => void;
+}
+
+/** Options for `Netplay`. */
+export interface NetplayOptions<I> {
+  links: NetplayLinks;
+  /** This player's id (its key when using a hub). */
+  me: string;
+  /** Every player in the match, including `me`. */
+  players: string[];
+  /** Your deterministic game: snapshot / restore / step(inputs). */
+  sim: RollbackSim<unknown, I>;
+  /** Input when nothing is pressed. */
+  emptyInput: I;
+  /**
+   * Checks an input that came from the network (e.g. `(v) => typeof v === 'number' && v >= 0 && v < 16`).
+   * One that fails is ignored, as if it had not arrived. Without it, whatever a buggy or hostile peer
+   * sent went straight into your `step` on every screen.
+   */
+  isInput?: (v: unknown) => v is I;
+  /** Ticks of input delay (default 2: fewer rollbacks, ~33 ms at 60 Hz). */
+  inputDelay?: number;
+  /** How many recent inputs ride in every fast packet, to survive packet loss (default 4). */
+  redundancy?: number;
+  /** Match id, so two matches over the same links never mix (default 'match'). */
+  match?: string;
+  /**
+   * Frames (calls to `tick`) without hearing from a player before the others drop it
+   * (default 180: 3 s at 60 Hz; 0 = never). Without it, one crashed player froze the match
+   * for everyone, for good. A dropped player stands still (`emptyInput`) on every screen
+   * from the same tick on; `onDrop` tells the game.
+   */
+  dropAfter?: number;
+  /** Called on every remaining screen when a player is dropped, with the tick it left at. */
+  onDrop?: (player: string, tick: number) => void;
+  /**
+   * Called once when it was **this** player who dropped out: it lost its connection (a phone
+   * that slept, a tunnel), dropped everyone else on its own, and then heard from them again —
+   * the match went on without it. Show "you were disconnected" and rejoin (a new `Netplay`);
+   * this one stops sending.
+   */
+  onLeftBehind?: () => void;
+  /**
+   * Every this many ticks (default 60; 0 = never), peers compare a hash of the settled state.
+   * They must match: if not, the simulation is not deterministic (`Math.random`, the clock,
+   * floats that differ between machines, iteration order…) and the screens have drifted apart.
+   */
+  checkEvery?: number;
+  /**
+   * Called when a peer's settled state differs from ours at `tick`. The screens fix themselves:
+   * the largest group of equal states is right, and the others take its state and roll forward.
+   */
+  onDesync?: (tick: number, player: string) => void;
+  /** Called on a screen that drifted, once it has taken the others' state at `tick`. */
+  onResync?: (tick: number) => void;
+}
+
+interface InputPacket<I> {
+  t: 'm2p.np';
+  m: string;
+  i?: [number, I][];
+  /** Vote to drop a silent player, with the last tick of its inputs the voter has. */
+  drop?: string;
+  last?: number;
+  /** Asks player `of` to send its inputs again from tick `need` (they were lost). */
+  need?: number;
+  of?: string;
+  /** Hash `h` of the settled state before tick `sync`. */
+  sync?: number;
+  h?: number;
+  /** Resync: asks `of` for its state before tick `fix`; the answer carries it in `state`. */
+  fix?: number;
+  state?: unknown;
+}
+
+/**
+ * Online play that feels like local play. Write your game as a deterministic
+ * `step(inputs)` function, call `tick(myInput)` 60 times a second, render
+ * `sim` — Netplay sends inputs to the other players, predicts theirs, and
+ * rolls back and re-simulates when a prediction was wrong (GGPO style).
+ * Nobody waits for the network and every screen converges to the same state.
+ *
+ * @example
+ * ```ts
+ * const play = new Netplay({ links, me, players: [me, rival].sort(), sim: game, emptyInput: { dx: 0, dy: 0, fire: false } });
+ * loop(() => { play.tick(readGamepad()); draw(game.state); });
+ * ```
+ */
+export class Netplay<I> {
+  readonly session: RollbackSession<unknown, I>;
+  private readonly recent: [number, I][] = [];
+  private readonly off: () => void;
+  private readonly match: string;
+  private frames = 0;
+  private readonly heard = new Map<string, number>(); // player → frame we last heard from it
+  private readonly mine = new Map<number, I>(); // my recent inputs, to send again if they were lost
+  private readonly votes = new Map<string, Map<string, number>>(); // silent player → voter → its last tick
+  private nextCheck = 0;
+  private readonly rounds = new Map<number, Map<string, number>>(); // tick → player → hash of its settled state
+  private readonly states = new Map<number, unknown>(); // my settled states at the last check ticks
+  private fixing = -1; // the tick whose state I asked for
+  private fixingFrom = ''; // and who I asked
+  private readonly answered = new Set<string>(); // `${peer}|${tick}` state requests already answered
+  private readonly resentAt = new Map<string, number>(); // peer → frame I last resent my inputs for it
+  /** Players dropped from this match, with the tick they left at. */
+  readonly dropped = new Map<string, number>();
+
+  constructor(private readonly o: NetplayOptions<I>) {
+    this.match = o.match ?? 'match';
+    this.session = new RollbackSession(o.sim, {
+      players: [...o.players].sort(),
+      local: o.me,
+      emptyInput: o.emptyInput,
+      inputDelay: o.inputDelay ?? 2,
+      // Inputs are kept long enough to roll forward from a resync (a few desync checks back).
+      history: Math.max(48, 4 * (o.checkEvery ?? 60)),
+    });
+    // (The first `inputDelay` ticks are empty for everybody: RollbackSession records them itself.)
+    this.off = o.links.onMessage((from, msg) => {
+      const p = msg as InputPacket<I>;
+      if (p?.t !== 'm2p.np' || p.m !== this.match || from === o.me || !o.players.includes(from)) return;
+      if (this.dropped.has(from)) {
+        // Everyone else dropped here, and one of them is still playing: we are the ones who left.
+        if (!this.leftBehind && o.players.every((q) => q === o.me || this.dropped.has(q))) {
+          this.leftBehind = true;
+          o.onLeftBehind?.();
+        }
+        return;
+      }
+      this.heard.set(from, this.frames);
+      if (typeof p.drop === 'string' && Number.isSafeInteger(p.last)) return this.vote(from, p.drop, p.last!);
+      if (p.of === o.me && Number.isSafeInteger(p.need)) return this.resend(from, p.need!);
+      if (Number.isSafeInteger(p.sync) && typeof p.h === 'number') return this.compare(from, p.sync!, p.h);
+      if (Number.isSafeInteger(p.fix) && typeof p.of === 'string') return this.fix(from, p);
+      if (!Array.isArray(p.i)) return;
+      const now = this.session.tick;
+      for (const entry of p.i.slice(0, 64)) {
+        // A peer cannot make us store inputs far in the future or rewrite ancient history.
+        if (Array.isArray(entry) && Number.isSafeInteger(entry[0]) && entry[0] >= now - 120 && entry[0] <= now + 120 && (!o.isInput || o.isInput(entry[1]))) {
+          this.session.addRemoteInput(from, entry[0], entry[1]);
+        }
+      }
+    });
+  }
+
+  /** Current simulation tick. */
+  get currentTick(): number {
+    return this.session.tick;
+  }
+
+  get stats(): RollbackStats {
+    return this.session.stats;
+  }
+
+  /**
+   * Feeds this frame's local input, sends it, and advances one tick.
+   * @returns false if it had to wait for a slow peer (the frame is skipped).
+   */
+  tick(input: I): boolean {
+    if (this.leftBehind) return false; // the match went on without us: rejoin with a new Netplay
+    this.frames++;
+    const after = this.o.dropAfter ?? 180;
+    if (after > 0) {
+      for (const p of this.o.players) {
+        if (p === this.o.me || this.dropped.has(p) || this.votes.get(p)?.has(this.o.me)) continue;
+        if (this.frames - (this.heard.get(p) ?? 0) > after) this.vote(this.o.me, p, 0);
+      }
+    }
+    const sent = this.session.addLocalInput(input);
+    this.mine.set(sent.tick, sent.input);
+    this.mine.delete(sent.tick - 240);
+    this.recent.push([sent.tick, sent.input]);
+    if (this.recent.length > (this.o.redundancy ?? 4)) this.recent.shift();
+    const fast: InputPacket<I> = { t: 'm2p.np', m: this.match, i: [...this.recent] };
+    this.o.links.broadcast(fast, { reliable: false }); // low latency, redundant against loss
+    this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: [[sent.tick, sent.input]] }, { reliable: true }); // guaranteed delivery
+    const moved = this.session.advance();
+    this.check();
+    // Stalled on someone's inputs: they were lost (a reconnect drops what was in flight), and
+    // the fast packets only repeat the last few. Ask for them again, a few times a second.
+    if (!moved && this.frames % 10 === 0) {
+      for (const p of this.o.players) {
+        const k = this.session.knownUntil(p);
+        if (p !== this.o.me && !this.dropped.has(p) && k < this.session.tick) this.o.links.broadcast({ t: 'm2p.np', m: this.match, need: k + 1, of: p }, { reliable: true });
+      }
+    }
+    return moved;
+  }
+
+  /** Hashes the settled state every `checkEvery` ticks and shares it. */
+  private check(): void {
+    const every = this.o.checkEvery ?? 60;
+    if (every <= 0) return;
+    if (this.nextCheck === 0) this.nextCheck = every;
+    while (this.nextCheck < this.session.tick && this.nextCheck <= this.session.confirmedTick + 1) {
+      const t = this.nextCheck;
+      this.nextCheck += every;
+      const state = this.session.settledState(t);
+      if (state === undefined) continue; // no longer kept: skip this one
+      const h = hashState(state);
+      this.states.set(t, state); // kept for a peer that drifted and asks for it
+      for (const old of this.states.keys()) if (old < t - every * 2) this.states.delete(old);
+      this.o.links.broadcast({ t: 'm2p.np', m: this.match, sync: t, h }, { reliable: true });
+      this.compare(this.o.me, t, h);
+    }
+  }
+
+  /**
+   * Collects every player's hash for a tick. Once all are in, the largest group of equal hashes
+   * is right (a tie goes to the group with the lowest player id); a screen outside it asks the
+   * lowest id of that group for its state at that tick and rolls forward from it.
+   */
+  private compare(player: string, tick: number, h: number): void {
+    const every = this.o.checkEvery ?? 60;
+    if (tick < this.nextCheck - every * 4) return; // too old to matter
+    const round = this.rounds.get(tick) ?? new Map<string, number>();
+    if (this.rounds.size >= 16 && !this.rounds.has(tick)) return;
+    round.set(player, h);
+    this.rounds.set(tick, round);
+    const active = this.o.players.filter((p) => !this.dropped.has(p));
+    if (!active.every((p) => round.has(p))) return;
+    this.rounds.delete(tick);
+    const groups = new Map<number, string[]>();
+    for (const p of [...active].sort()) groups.set(round.get(p)!, [...(groups.get(round.get(p)!) ?? []), p]);
+    const best = [...groups.values()].sort((a, b) => b.length - a.length || (a[0]! < b[0]! ? -1 : 1))[0]!;
+    const mine = round.get(this.o.me)!;
+    for (const p of active) if (p !== this.o.me && round.get(p) !== mine) this.o.onDesync?.(tick, p);
+    if (!best.includes(this.o.me)) {
+      this.fixing = tick;
+      this.fixingFrom = best[0]!;
+      this.o.links.broadcast({ t: 'm2p.np', m: this.match, fix: tick, of: best[0]! }, { reliable: true });
+    }
+  }
+
+  /** A drifted peer asked for my state at `tick`; or the state I asked for arrived. */
+  private fix(from: string, p: InputPacket<I>): void {
+    if (p.of === this.o.me && p.state === undefined) {
+      // Once per peer and tick: a peer asking again and again cannot make me send my state in a loop.
+      const k = `${from}|${p.fix}`;
+      const s = this.states.get(p.fix!);
+      if (s === undefined || this.answered.has(k)) return;
+      if (this.answered.size > 256) this.answered.clear();
+      this.answered.add(k);
+      this.o.links.broadcast({ t: 'm2p.np', m: this.match, fix: p.fix, of: from, state: s }, { reliable: true });
+      return;
+    }
+    // Only the state I asked for, from the peer I asked: nobody else can hand me a state.
+    if (p.of !== this.o.me || p.state === undefined || p.fix !== this.fixing || from !== this.fixingFrom) return;
+    this.fixing = -1;
+    if (this.session.resync(p.fix, structuredClone(p.state))) this.o.onResync?.(p.fix);
+  }
+
+  /** Sends my inputs again from `from` (as far back as I keep them), in packets of 64; at most every 10 frames per peer. */
+  private resend(peer: string, from: number): void {
+    if (this.frames - (this.resentAt.get(peer) ?? -Infinity) < 10) return;
+    this.resentAt.set(peer, this.frames);
+    const all = [...this.mine].filter(([t]) => t >= from).sort((x, y) => x[0] - y[0]);
+    for (let i = 0; i < all.length; i += 64) this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: all.slice(i, i + 64) }, { reliable: true });
+  }
+
+  /**
+   * A vote to drop `player`, from `voter` (or from us). Everyone who hears a vote votes too, with
+   * the last tick of the player's inputs it has. Once every player still in the match (not
+   * dropped, not being voted out) has voted, the player leaves at the lowest of those ticks + 1:
+   * the same tick on every screen, and every screen already has its inputs before that.
+   */
+  private vote(voter: string, player: string, last: number): void {
+    if (!this.o.players.includes(player) || player === this.o.me || this.dropped.has(player)) return;
+    // Only for a player that is silent here too: one peer alone cannot kick someone who plays.
+    if (this.frames - (this.heard.get(player) ?? 0) < (this.o.dropAfter ?? 180) / 2) return;
+    const v = this.votes.get(player) ?? new Map<string, number>();
+    this.votes.set(player, v);
+    if (!v.has(this.o.me)) {
+      const mine = this.session.knownUntil(player);
+      v.set(this.o.me, mine);
+      this.o.links.broadcast({ t: 'm2p.np', m: this.match, drop: player, last: mine }, { reliable: true });
+    }
+    if (!v.has(voter)) v.set(voter, last);
+    // Decide every pending drop whose voters are all in.
+    for (const [p, pv] of this.votes) {
+      const voters = this.o.players.filter((q) => q !== p && !this.dropped.has(q) && !this.votes.has(q));
+      if (!voters.every((q) => pv.has(q))) continue;
+      const at = Math.min(...voters.map((q) => pv.get(q)!)) + 1;
+      this.votes.delete(p);
+      this.dropped.set(p, at);
+      this.session.retire(p, at);
+      this.o.onDrop?.(p, at);
+    }
+  }
+
+  /** True once this player found out the match went on without it (`onLeftBehind`). */
+  leftBehind = false;
+
+  dispose(): void {
+    this.off();
+  }
+}

@@ -1,0 +1,55 @@
+// Bundles the browser demo into ONE self-contained HTML file (no server needed).
+// Run: node examples/browser/build.mjs  → examples/browser/dist/duel.html, and the copy the docs
+// publish (docs/public/demos/duel.html), so the playable demo is always built from today's code.
+// Also builds one "Run it" page per terminal example (docs/public/demos/<name>.html): the example's
+// own code, bundled for the browser, with its output printed on the page.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../..');
+const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk'];
+
+const result = await build({
+  entryPoints: [path.join(here, 'duel.ts')],
+  bundle: true,
+  format: 'esm',
+  minify: true,
+  write: false,
+  target: 'es2022',
+  alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+});
+const js = result.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
+const html = fs.readFileSync(path.join(here, 'duel.html'), 'utf8').replace('/*BUNDLE*/', () => js);
+fs.mkdirSync(path.join(here, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(here, 'dist/duel.html'), html);
+fs.mkdirSync(path.join(root, 'docs/public/demos'), { recursive: true });
+fs.writeFileSync(path.join(root, 'docs/public/demos/duel.html'), html);
+console.log(`examples/browser/dist/duel.html and docs/public/demos/duel.html (${(html.length / 1024).toFixed(0)} KiB)`);
+
+const runners = {
+  dungeon: { entry: 'dungeon/run.ts', en: { title: 'Dungeon MMO slice', intro: 'Two bots play a dungeon against the authoritative server: movement, combat, loot, skills and delta replication. The bots send intents; the server decides.' }, es: { title: 'Mazmorra MMO', intro: 'Dos bots juegan una mazmorra contra el servidor autoritativo: movimiento, combate, botín, habilidades y replicación por deltas. Los bots envían intenciones; el servidor decide.' } },
+  mesh: { entry: 'mesh/run.ts', en: { title: 'Mesh mode: catching a cheater', intro: 'A tribunal drawn in private simulates a sector; one node adds itself 5,000 gold. Checkpoint votes, bisection and an audit catch it, and only the honest result becomes final.' }, es: { title: 'Modo Mesh: pillando a un tramposo', intro: 'Un tribunal sorteado en privado simula un sector; un nodo se suma 5.000 de oro. Las votaciones de checkpoints, la bisección y una auditoría lo pillan, y solo el resultado honrado queda como final.' } },
+  whiteboard: { entry: 'whiteboard/run.ts', en: { title: 'Collaborative whiteboard', intro: 'Three users with different latencies draw and erase on a shared board; a late joiner arrives. Every board must end identical.' }, es: { title: 'Pizarra colaborativa', intro: 'Tres usuarios con latencias distintas dibujan y borran en una pizarra compartida; llega uno tarde. Todas las pizarras deben acabar idénticas.' } },
+  worldboss: { entry: 'worldboss/browser.ts', en: { title: 'World boss over elastic sectors', intro: '60 players fight one boss; the world splits into sectors as they crowd in, each simulated by its own host. The frames show the truth next to what three players see.' }, es: { title: 'Jefe de mundo con sectores elásticos', intro: '60 jugadores luchan contra un jefe; el mundo se divide en sectores al agolparse, cada uno simulado por su propio anfitrión. Los fotogramas muestran la verdad junto a lo que ven tres jugadores.' } },
+};
+const template = fs.readFileSync(path.join(here, 'runner.html'), 'utf8');
+for (const [name, r] of Object.entries(runners)) {
+  const b = await build({
+    entryPoints: [path.join(root, 'examples', r.entry)],
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    target: 'es2022',
+    platform: 'browser',
+    define: { 'process.exit': 'globalThis.__m2pExit' },
+    alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+  });
+  const code = b.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
+  const page = template.replace('/*META*/', () => JSON.stringify({ en: r.en, es: r.es }).replace(/</g, '\\u003c')).replace('/*BUNDLE*/', () => code);
+  fs.writeFileSync(path.join(root, `docs/public/demos/${name}.html`), page);
+  console.log(`docs/public/demos/${name}.html (${(page.length / 1024).toFixed(0)} KiB)`);
+}

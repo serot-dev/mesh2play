@@ -1,0 +1,118 @@
+# @mesh2play/hub
+
+El servidor mínimo y opcional: contrato HTTP (`/v1`), cliente tipado, implementación de referencia y suite de conformidad. La edición PHP para hosting compartido está en `hub-php/`. Lee [El hub](/es/guide/hub) para la instalación y la lista completa de endpoints.
+
+```bash
+npm i @mesh2play/hub
+```
+
+## Cliente
+
+```ts
+import { HubClient, HubError } from '@mesh2play/hub';
+
+const hub = new HubClient({ url: 'https://api.mijuego.com' });
+await hub.login('ana@mail.com', 'una-buena-clave');   // guarda el token
+await hub.registerKey(device.secretKey, device.publicKey);
+try {
+  await hub.save(3, data);
+} catch (e) {
+  if (e instanceof HubError && e.code === 'conflict') recargarYFusionar();
+}
+```
+
+## Hub de referencia
+
+Funciona donde funcionen manejadores estilo `fetch` (Node, Bun, Deno, Workers):
+
+```ts
+import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub';
+import { createServer } from 'node:http';
+
+const hub = createHub({ secret: process.env.HUB_SECRET!, adminToken: process.env.ADMIN_TOKEN, allowedOrigins: ['https://mijuego.com'] });
+createServer(toNodeHandler(hub.fetch)).listen(8080);
+```
+
+En un servidor público, da 30 s a cada petición para llegar (`server.requestTimeout = 30_000; server.headersTimeout = 10_000`, como hace `examples/server/dev-hub.ts`): Node espera 5 minutos por defecto, y un cliente que envía un byte cada vez ocupa memoria todo ese tiempo.
+
+En otros entornos, dile al hub la dirección de cada cliente (limita peticiones por dirección; sin ella todos los clientes comparten un mismo límite):
+
+```ts
+// Bun
+Bun.serve({ port: 8080, fetch: (req, server) => hub.fetch(withClientIp(req, server.requestIP(req)?.address)) });
+// Deno
+Deno.serve({ port: 8080 }, (req, info) => hub.fetch(withClientIp(req, info.remoteAddr.hostname)));
+```
+
+Bun y Deno se prueban como Node: la suite de conformidad, las suites de entradas hostiles, las tormentas y los fuzzers pasan en los dos.
+
+**Cloudflare Workers:** no con `export default { fetch: hub.fetch }`. Cloudflare ejecuta un Worker en muchos aislados a la vez y los para cuando quiere, y el hub guarda su estado en memoria: cada aislado tendría sus propias cuentas y salas, y las olvidaría. Pon el hub en un único Durable Object, que guarda una instantánea en su almacenamiento: `examples/server/cloudflare-worker.ts` lo hace (con `trustProxyHeaders: true`, porque Cloudflare pone `cf-connecting-ip`, y el `wrangler.toml` que hay que usar). Probado en workerd (Miniflare): la suite de conformidad pasa, y una cuenta creada antes de un reinicio puede iniciar sesión después. Un Durable Object atiende todas las peticiones desde una región: vale para juegos pequeños.
+
+Guarda el estado en memoria y sobrevive a los reinicios con `hub.snapshot()` / `createHub({ restore })` (consulta [Conservar los datos](/es/guide/hub#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)). Úsalo para desarrollo, tests y despliegues pequeños; los juegos grandes usan el hub PHP con base de datos.
+
+## Suite de conformidad
+
+```ts
+import { runConformance } from '@mesh2play/hub';
+const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
+```
+
+13 comprobaciones: cuentas, prueba de claves, señalización (sin suplantación), guardados optimistas, recibos (quórum, umbral de auditoría, sin autoauditoría, clasificaciones), reputación, faro, loot sellado, ramas offline, amigos, gremios y baneos.
+
+## Lotes de recibos y hubs edge
+
+```ts
+await hub.submitBatch({ receipts, signatures, members });   // firmas de signBatch
+const edgeUrl = pickEdge(room, edgeUrls);                    // hashing de rendezvous
+const edge = await hub.edge(edgeUrl);                        // renueva el ticket ante un 401
+createHub({ secret, edgeOnly: true });                       // hub edge: solo health y señalización
+```
+
+`HubClientOptions.refreshToken` permite a cualquier cliente renovar su token una vez ante un `401` y reintentar. `timeoutMs` (30 s por defecto; las esperas largas suman su espera) corta con `HubError('timeout')` una petición que el hub nunca responde.
+
+## Mundos y libro de cuentas
+
+```ts
+await hub.worlds();                              // { worlds: [{ id, name, region, capacity, online, full }] }
+await hub.ledger({ player, after, limit });      // { entries: [{ seq, id, receipt }], cursor }
+createHub({ secret, worlds: [{ id: 'eu1', name: 'Europa 1', region: 'eu', capacity: 5000 }] });
+```
+
+## Economía
+
+```ts
+await hub.assets(account?);                       // { balances, items }
+await hub.shop(); await hub.buy(sku);
+await hub.offerTrade({ to, give, get, ttlMs }); await hub.acceptTrade(id); await hub.cancelTrade(id); await hub.trades();
+await hub.sell(uid, { currency, amount }); await hub.market({ kind }); await hub.buyListing(id); await hub.cancelListing(id);
+await hub.contents(contenedorUid); await hub.setContents(contenedorUid, version, entries); // casas, coches, bases, cofres…
+await hub.store(); await hub.checkout(productoId, 'stripe'); await hub.orders();          // tienda con dinero real
+await hub.adminGrant(adminToken, accountId, { add, items, entitle });
+createHub({ secret, catalog: [...], marketFeeBp: 500, tradeTtlMs: 600_000, store: { products, stripe, webhookSecret } });
+```
+
+Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, atributos y derechos automáticamente. Mira las recetas Comercio y mercado, Construcción, casas y mejoras, y Tienda con dinero real.
+
+## Servicios sociales y del mundo
+
+| Necesidad | `HubClient` | Receta |
+|---|---|---|
+| Personajes | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Personajes](/es/recipes/characters) |
+| Emparejamiento | `findMatch`, `matchStatus`, `cancelMatch` | [Emparejamiento](/es/recipes/matchmaking) |
+| Grupos | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Emparejamiento](/es/recipes/matchmaking#grupos) |
+| Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas con amigos](/es/recipes/rooms) |
+| Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/recipes/chat) |
+| Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Un mundo compartido persistente](/es/recipes/shared-world) |
+| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags` | [El hub](/es/guide/hub) |
+
+## Otras utilidades
+
+| Export | Para qué sirve |
+|---|---|
+| `HUB_API_VERSION` | Versión de la API, el prefijo de las rutas (`/v1`). |
+| `keyProof(accountId)` | Mensaje que firma un dispositivo para demostrar que posee la clave que registra. |
+| `Receipt`, `ReceiptSignature` | Tipos de un recibo de Proof-of-Play y de las firmas del tribunal (reexportados de `@mesh2play/trust`). |
+| `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
+| `ECONOMY_RULES` | Patrones de validación y límites de la economía (ids de moneda y objeto, tamaño de atributos, duración de subastas), compartidos con el hub PHP. |
+| `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Comprueban la firma de un webhook de Stripe (HMAC-SHA256 con ventana de tiempo). |
+| `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuración y resultado de la verificación de compras in-app (App Store, Google Play). |

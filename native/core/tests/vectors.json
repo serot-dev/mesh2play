@@ -1,0 +1,1133 @@
+{
+ "rng": [
+  {
+   "seed": 0,
+   "next": [
+    1699431568,
+    3485434084,
+    3266533278,
+    47794497,
+    2454270595,
+    3904855535,
+    1618415911,
+    2662957284
+   ],
+   "ints": [
+    6,
+    2,
+    5,
+    1,
+    6,
+    3,
+    5,
+    4
+   ],
+   "wide": [
+    2704719435,
+    844220158,
+    2797779710,
+    499518650
+   ],
+   "chances": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    true
+   ],
+   "state": [
+    2484051489,
+    3830300101,
+    4254022338,
+    41
+   ]
+  },
+  {
+   "seed": 1,
+   "next": [
+    24724473,
+    838574162,
+    2522700496,
+    473542192,
+    3964317691,
+    2295682031,
+    2113742504,
+    3256742822
+   ],
+   "ints": [
+    3,
+    3,
+    1,
+    5,
+    6,
+    3,
+    2,
+    5
+   ],
+   "wide": [
+    781712674,
+    2564696686,
+    664224156,
+    725643220
+   ],
+   "chances": [
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    false
+   ],
+   "state": [
+    1624660437,
+    3149211925,
+    1278095915,
+    41
+   ]
+  },
+  {
+   "seed": 42,
+   "next": [
+    1097915203,
+    1827515267,
+    13503946,
+    2852766471,
+    4136168353,
+    1126838629,
+    1262802217,
+    3628890397
+   ],
+   "ints": [
+    1,
+    6,
+    1,
+    5,
+    5,
+    4,
+    1,
+    2
+   ],
+   "wide": [
+    507877172,
+    2900188511,
+    2491006451,
+    1273870247
+   ],
+   "chances": [
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "state": [
+    307516394,
+    371168059,
+    91948951,
+    84
+   ]
+  },
+  {
+   "seed": 123456789,
+   "next": [
+    4240296083,
+    2164222215,
+    694355826,
+    3489884452,
+    3725702331,
+    12384453,
+    2334712935,
+    3395218174
+   ],
+   "ints": [
+    5,
+    4,
+    2,
+    3,
+    5,
+    5,
+    4,
+    5
+   ],
+   "wide": [
+    2667832746,
+    748242540,
+    2529774390,
+    2190756583
+   ],
+   "chances": [
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   "state": [
+    1253908077,
+    1601355538,
+    4134481857,
+    123456834
+   ]
+  },
+  {
+   "seed": 4294967295,
+   "next": [
+    3199221271,
+    2626743918,
+    1465108279,
+    683205247,
+    1546384827,
+    2951948325,
+    1467489144,
+    2767260193
+   ],
+   "ints": [
+    5,
+    5,
+    4,
+    3,
+    4,
+    4,
+    6,
+    1
+   ],
+   "wide": [
+    2675807867,
+    2958334474,
+    2956580402,
+    1843620876
+   ],
+   "chances": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    true
+   ],
+   "state": [
+    1992579742,
+    3830900459,
+    2072132715,
+    40
+   ]
+  }
+ ],
+ "seeds": [
+  {
+   "parts": [],
+   "seed": 1572119809
+  },
+  {
+   "parts": [
+    "a"
+   ],
+   "seed": 3902555613
+  },
+  {
+   "parts": [
+    "a",
+    1
+   ],
+   "seed": 2735303601
+  },
+  {
+   "parts": [
+    1,
+    "a"
+   ],
+   "seed": 1622696800
+  },
+  {
+   "parts": [
+    "1"
+   ],
+   "seed": 4227714482
+  },
+  {
+   "parts": [
+    1
+   ],
+   "seed": 3903933565
+  },
+  {
+   "parts": [
+    1.5,
+    -3,
+    0.1
+   ],
+   "seed": 463652734
+  },
+  {
+   "parts": [
+    "ñ😀",
+    "z"
+   ],
+   "seed": 1596716211
+  },
+  {
+   "parts": [
+    "sealed",
+    "abababababababababababababababababababababababababababababababab",
+    "boss",
+    7
+   ],
+   "seed": 1861240386
+  },
+  {
+   "parts": [
+    1e+21,
+    9007199254740992
+   ],
+   "seed": 3472092081
+  }
+ ],
+ "json": [
+  {
+   "value": null,
+   "canonical": "null",
+   "hashState": 1996966820,
+   "hashValue": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  },
+  {
+   "value": true,
+   "canonical": "true",
+   "hashState": 1303515621,
+   "hashValue": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+  },
+  {
+   "value": false,
+   "canonical": "false",
+   "hashState": 184981848,
+   "hashValue": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+  },
+  {
+   "value": 0,
+   "canonical": "0",
+   "hashState": 890022063,
+   "hashValue": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "value": 0,
+   "canonical": "0",
+   "hashState": 890022063,
+   "hashValue": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "value": 1,
+   "canonical": "1",
+   "hashState": 873244444,
+   "hashValue": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+  },
+  {
+   "value": -1,
+   "canonical": "-1",
+   "hashState": 348981803,
+   "hashValue": "1bad6b8cf97131fceab8543e81f7757195fbb1d36b376ee994ad1cf17699c464"
+  },
+  {
+   "value": 0.1,
+   "canonical": "0.1",
+   "hashState": 1350610566,
+   "hashValue": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+  },
+  {
+   "value": 1.5,
+   "canonical": "1.5",
+   "hashState": 3896645433,
+   "hashValue": "9f29a130438b81170b92a42650f9a94291ecad60bd47af2a3886e75f7f728725"
+  },
+  {
+   "value": 1e+21,
+   "canonical": "1e+21",
+   "hashState": 3064443381,
+   "hashValue": "241c4643fa70b1dcde1205b71be4e3bebb17e9f880c8e1a33d0ead6c27271d3c"
+  },
+  {
+   "value": 1e-7,
+   "canonical": "1e-7",
+   "hashState": 1378411983,
+   "hashValue": "5b33e02f2c5103a05d32f6ba9cb058294452bfbf393967f68bb30c1bdcbbab22"
+  },
+  {
+   "value": 123456789012,
+   "canonical": "123456789012",
+   "hashState": 676920743,
+   "hashValue": "2a33349e7e606a8ad2e30e3c84521f9377450cf09083e162e0a9b1480ce0f972"
+  },
+  {
+   "value": 9007199254740992,
+   "canonical": "9007199254740992",
+   "hashState": 2914093886,
+   "hashValue": "c681da39d7273a6a24c15c9cac3a75526ff2ecf8ba4ee60346a0c70c8163bdb2"
+  },
+  {
+   "value": -2.5e-300,
+   "canonical": "-2.5e-300",
+   "hashState": 2675880430,
+   "hashValue": "8e6660aec11ccd44f8f9d057037be3531c6976d6c1190f21cbb1a43dc1993dbb"
+  },
+  {
+   "value": "plain",
+   "canonical": "\"plain\"",
+   "hashState": 2977898879,
+   "hashValue": "945603a8f587786b463c3f94fce115c0fae88fac2728cc96ddf5981cf7f61741"
+  },
+  {
+   "value": "quote \" back \\ nl \n tab \t cr \r bs \b ff \f ctl \u0001\u001f del ",
+   "canonical": "\"quote \\\" back \\\\ nl \\n tab \\t cr \\r bs \\b ff \\f ctl \\u0001\\u001f del \"",
+   "hashState": 2754785944,
+   "hashValue": "47e363400667680837c32ed72c3b138ff6a68b0527e2024747081a1fce6d4832"
+  },
+  {
+   "value": "ñandú 😀    €",
+   "canonical": "\"ñandú 😀    €\"",
+   "hashState": 3929088133,
+   "hashValue": "304543fa6404925c25cd394cc86bb067c906eba80a191447587cde7726435c30"
+  },
+  {
+   "value": [],
+   "canonical": "[]",
+   "hashState": 1947613349,
+   "hashValue": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "value": {},
+   "canonical": "{}",
+   "hashState": 1415952421,
+   "hashValue": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+   "value": [
+    1,
+    [
+     2,
+     [
+      3
+     ]
+    ]
+   ],
+   "canonical": "[1,[2,[3]]]",
+   "hashState": 3564846473,
+   "hashValue": "515b8578d7e3f9401f4013b481191a4df6373a4b37fc3e565abd5085344c927f"
+  },
+  {
+   "value": {
+    "9": 9,
+    "10": 8,
+    "b": 1,
+    "a": 2,
+    "A": 3,
+    "é": 4,
+    "z": {
+     "y": [
+      null,
+      {
+       "d": 1,
+       "c": 2
+      }
+     ]
+    },
+    "😀": 5,
+    "ｚ": 6,
+    "": 7
+   },
+   "canonical": "{\"\":7,\"10\":8,\"9\":9,\"A\":3,\"a\":2,\"b\":1,\"z\":{\"y\":[null,{\"c\":2,\"d\":1}]},\"é\":4,\"😀\":5,\"ｚ\":6}",
+   "hashState": 4173417092,
+   "hashValue": "85fe309dbd3f1e397c446cc774f96a349d51156f5c7cf5dcae6133fb51bd5e22"
+  }
+ ],
+ "fnv": [
+  {
+   "s": "",
+   "h": 2166136261
+  },
+  {
+   "s": "a",
+   "h": 3826002220
+  },
+  {
+   "s": "mesh2play",
+   "h": 3469586068
+  },
+  {
+   "s": "ñ😀",
+   "h": 3418350665
+  }
+ ],
+ "keys": {
+  "sk": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "pk": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+ },
+ "signed": [
+  {
+   "value": "quote \" back \\ nl \n tab \t cr \r bs \b ff \f ctl \u0001\u001f del ",
+   "sig": "929e27190d2f9613dfb7e74f3ab5c24b6ebe10a0fdc5ec29857efd3ed6e608dd3f4e6733848f5772758a9e0bb8ab865b755688bff3aea42b4368b05e09de1709"
+  },
+  {
+   "value": "ñandú 😀    €",
+   "sig": "17f3b28351d8c23a59f3a59fa957777daed49793536f2163fdad22da9911b3d8c7ae18e67b0a0461fc5ce1c766e2b1c1d39be120b35eed985fa8c079989cd906"
+  },
+  {
+   "value": [],
+   "sig": "d398f2d1b3e782bf29fb2f5fbedd1cd81a4d8f6aba93d29c9787ee5f91ff5a650b9b9379015671996f6540cd27c0840cfa36eef354884b45d9cceaea358b8e00"
+  },
+  {
+   "value": {},
+   "sig": "b6f4132237e2fd27a45ced0d37d6df5bcbd07f640427afdcde5a4daa1aa1f76e7ff7824da58df2cbb013b217e3a5510491c2e4d7d4df210a0830648e6fdcfa0b"
+  },
+  {
+   "value": [
+    1,
+    [
+     2,
+     [
+      3
+     ]
+    ]
+   ],
+   "sig": "4d24374487602774a1bc7bab05e950ae3c8be2a9d96fe4735314c66f0feacf61ca8d0d31b7b8b103fcab8084544bbf17c85ac5879e08e21079f95aa6237cd304"
+  },
+  {
+   "value": {
+    "9": 9,
+    "10": 8,
+    "b": 1,
+    "a": 2,
+    "A": 3,
+    "é": 4,
+    "z": {
+     "y": [
+      null,
+      {
+       "d": 1,
+       "c": 2
+      }
+     ]
+    },
+    "😀": 5,
+    "ｚ": 6,
+    "": 7
+   },
+   "sig": "6fc819d695eff92bb0abee4fa4f333c3ca97fb3549c53aa748fd8c9d0ffc31dc580a4c3ac14bd6ba8b8e382933c2907040b7a914c79128670d93fc14df9e020a"
+  }
+ ],
+ "receipts": {
+  "receipts": [
+   {
+    "kind": "gold",
+    "player": "p0",
+    "data": {
+     "gold": 0,
+     "note": "ñ"
+    },
+    "sector": 3,
+    "tick": 100,
+    "checkpoint": "cp-1",
+    "value": 0
+   },
+   {
+    "kind": "gold",
+    "player": "p1",
+    "data": {
+     "gold": 10,
+     "note": "ñ"
+    },
+    "sector": 3,
+    "tick": 101,
+    "checkpoint": "cp-1",
+    "value": 10
+   },
+   {
+    "kind": "gold",
+    "player": "p2",
+    "data": {
+     "gold": 20,
+     "note": "ñ"
+    },
+    "sector": 3,
+    "tick": 102,
+    "checkpoint": "cp-1",
+    "value": 20
+   },
+   {
+    "kind": "gold",
+    "player": "p3",
+    "data": {
+     "gold": 30,
+     "note": "ñ"
+    },
+    "sector": 3,
+    "tick": 103,
+    "checkpoint": "cp-1",
+    "value": 30
+   },
+   {
+    "kind": "gold",
+    "player": "p4",
+    "data": {
+     "gold": 40,
+     "note": "ñ"
+    },
+    "sector": 3,
+    "tick": 104,
+    "checkpoint": "cp-1",
+    "value": 40
+   }
+  ],
+  "ids": [
+   "1500ea576e767eb6439d2cf2ce8f8b6f6e45b428dd0dc7178ec12ee935e0ff34",
+   "dbbdc5ad59f49cb6936f8f8cd17ce9c94c52ecb2b1864adac7ee5ff177931d3e",
+   "f03e2034d43025c8eaf689dd4d6a110095960a878366d664e9a745e7a26eca88",
+   "1a5d865204826d0a169c2bd1242607108335461a6bda50e68222383056b61033",
+   "ecf30e2f883de476e7d3ba053a456eaddcbb658f6d1ad4f20e9a0e8282a8957e"
+  ],
+  "merkle": [
+   "c26e5fb1906d88d76188421318567ae42385121d42f995b8dbd749661158bc0e",
+   "a2b387686202906dbfb2808f67fce78cc16d20d2c3e0a960fac87e17e657a47f",
+   "a214dc38cba8278c32e619dcd3e80708386b7c90ae52002d12fd422f10e6a856",
+   "f8a8106e8ed7bf0e7358959a88f1a290d3893a17d0420ccf7fcf1970114748eb",
+   "233bb5d9e1ba9ff66712e131e069b63c7bdb44cd8d94f61be7fd050f1903158b"
+  ],
+  "header": {
+   "t": "mesh2play-batch",
+   "root": "233bb5d9e1ba9ff66712e131e069b63c7bdb44cd8d94f61be7fd050f1903158b",
+   "count": 5
+  },
+  "batchSig": {
+   "node": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+   "sig": "f16f2cd9eb3c7d7968552aae73725964cedb9aed54e4e4d3d302c61d8438654e6dc8a1e2409e659c8c960c5d7a20d6f934c1b4ce9e52ab9e2e415eb7a821e30e"
+  }
+ },
+ "attempt": {
+  "checkpoint": "cp-genesis",
+  "heads": [
+   "e5dd06c8c0987dde897d22f2dccb333ebc0cf11d5b80223ecccfbc914448a7bc",
+   "d2cb2ad3e118130a22b81c112d465fc68af1bd6a6ca1cb7a4be841feb4e6e102",
+   "2f562c2bc84778c4506ecbe08e06a5ac3d7ea67e1b90375670e20f8122d845cc"
+  ],
+  "log": {
+   "checkpoint": "cp-genesis",
+   "entries": [
+    {
+     "i": 0,
+     "prev": "cp-genesis",
+     "tick": 1,
+     "action": {
+      "move": "n"
+     }
+    },
+    {
+     "i": 1,
+     "prev": "e5dd06c8c0987dde897d22f2dccb333ebc0cf11d5b80223ecccfbc914448a7bc",
+     "tick": 5,
+     "action": {
+      "attack": 7
+     },
+     "state": "state-hash"
+    },
+    {
+     "i": 2,
+     "prev": "d2cb2ad3e118130a22b81c112d465fc68af1bd6a6ca1cb7a4be841feb4e6e102",
+     "tick": 5,
+     "action": [
+      1,
+      2.5,
+      "x"
+     ]
+    }
+   ]
+  }
+ },
+ "sealed": {
+  "seed": "abababababababababababababababababababababababababababababababab",
+  "labels": [
+   "boss",
+   7
+  ],
+  "ints": [
+   205,
+   166,
+   671,
+   877,
+   537,
+   916,
+   600,
+   433
+  ]
+ },
+ "delta": {
+  "schema": [
+   [
+    "x",
+    {
+     "step": 0.25
+    }
+   ],
+   [
+    "y",
+    {
+     "step": 0.25
+    }
+   ],
+   [
+    "hp",
+    "int"
+   ],
+   [
+    "alive",
+    "bool"
+   ],
+   [
+    "name",
+    "str"
+   ],
+   [
+    "speed",
+    "f32"
+   ],
+   [
+    "mass",
+    "f64"
+   ]
+  ],
+  "packets": [
+   {
+    "packet": {
+     "tick": 0
+    },
+    "hex": "00000000",
+    "decoded": {
+     "tick": 0
+    }
+   },
+   {
+    "packet": {
+     "tick": 1,
+     "despawn": [
+      7,
+      3,
+      1000000
+     ]
+    },
+    "hex": "010000030608f2887a",
+    "decoded": {
+     "tick": 1,
+     "despawn": [
+      3,
+      7,
+      1000000
+     ]
+    }
+   },
+   {
+    "packet": {
+     "tick": 123456789,
+     "spawn": [
+      [
+       42,
+       {
+        "x": -12.25,
+        "y": 3.5,
+        "hp": 100,
+        "alive": true,
+        "name": "Ana ñ",
+        "speed": 1.5,
+        "mass": 0.1,
+        "guild": "Rojos",
+        "score": -42,
+        "ratio": 0.333,
+        "ok": false,
+        "nada": null
+       }
+      ]
+     ]
+    },
+    "hex": "959aef3a01540c080100056775696c640505526f6a6f7306c8010e9a9999999999b93f00046e616461000a06416e6120c3b100026f6b010005726174696f041d5a643bdf4fd53f000573636f726503530c0000c03f0261041c0000",
+    "decoded": {
+     "tick": 123456789,
+     "spawn": [
+      [
+       42,
+       {
+        "alive": true,
+        "guild": "Rojos",
+        "hp": 100,
+        "mass": 0.1,
+        "nada": null,
+        "name": "Ana ñ",
+        "ok": false,
+        "ratio": 0.333,
+        "score": -42,
+        "speed": 1.5,
+        "x": -12.25,
+        "y": 3.5
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "packet": {
+     "tick": 1099511627776,
+     "update": [
+      [
+       9007199254740991,
+       {
+        "hp": null,
+        "x": 2000.75
+       }
+      ],
+      [
+       3,
+       {
+        "y": -0.25
+       }
+      ],
+      [
+       -5,
+       {
+        "hp": -64
+       }
+      ]
+     ]
+    },
+    "hex": "80808080802000030901067f10010401f8ffffffffffff1f020702867d00",
+    "decoded": {
+     "tick": 1099511627776,
+     "update": [
+      [
+       -5,
+       {
+        "hp": -64
+       }
+      ],
+      [
+       3,
+       {
+        "y": -0.25
+       }
+      ],
+      [
+       9007199254740991,
+       {
+        "hp": null,
+        "x": 2000.75
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "packet": {
+     "tick": 9,
+     "spawn": [
+      [
+       1,
+       {
+        "x": 1000000
+       }
+      ]
+     ],
+     "update": [
+      [
+       2,
+       {
+        "x": 0.1,
+        "y": 0.37
+       }
+      ]
+     ],
+     "despawn": [
+      0
+     ]
+    },
+    "hex": "090102010280a4e803010402020004020100",
+    "decoded": {
+     "tick": 9,
+     "spawn": [
+      [
+       1,
+       {
+        "x": 1000000
+       }
+      ]
+     ],
+     "update": [
+      [
+       2,
+       {
+        "x": 0,
+        "y": 0.25
+       }
+      ]
+     ],
+     "despawn": [
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "sectors": {
+  "width": 500,
+  "height": 300,
+  "size": 64,
+  "margin": 2,
+  "points": [
+   {
+    "x": 62,
+    "y": 63,
+    "sector": 0,
+    "owner": 0
+   },
+   {
+    "x": 62.75,
+    "y": 64,
+    "sector": 8,
+    "owner": 0
+   },
+   {
+    "x": 63.5,
+    "y": 65,
+    "sector": 8,
+    "owner": 0
+   },
+   {
+    "x": 64.25,
+    "y": 63,
+    "sector": 1,
+    "owner": 0
+   },
+   {
+    "x": 65,
+    "y": 64,
+    "sector": 9,
+    "owner": 0
+   },
+   {
+    "x": 62,
+    "y": 65,
+    "sector": 8,
+    "owner": 0
+   },
+   {
+    "x": 62.75,
+    "y": 63,
+    "sector": 0,
+    "owner": 0
+   },
+   {
+    "x": 63.5,
+    "y": 64,
+    "sector": 8,
+    "owner": 0
+   },
+   {
+    "x": 64.25,
+    "y": 65,
+    "sector": 9,
+    "owner": 0
+   },
+   {
+    "x": 65,
+    "y": 63,
+    "sector": 1,
+    "owner": 0
+   },
+   {
+    "x": 72,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 72.75,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 73.5,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 74.25,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 75,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 72,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 72.75,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 73.5,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 74.25,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 75,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 82,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 82.75,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 83.5,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 84.25,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 85,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 82,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 82.75,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 83.5,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 84.25,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 85,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 92,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 92.75,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 93.5,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 94.25,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 95,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 92,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 92.75,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   },
+   {
+    "x": 93.5,
+    "y": 64,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 94.25,
+    "y": 65,
+    "sector": 9,
+    "owner": 9
+   },
+   {
+    "x": 95,
+    "y": 63,
+    "sector": 1,
+    "owner": 9
+   }
+  ]
+ }
+}

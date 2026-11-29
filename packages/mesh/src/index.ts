@@ -1,0 +1,21 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * `@mesh2play/mesh`: the player mesh — overlay with gossip, relays and RTT,
+ * hub signalling over plain HTTP, the mode ladder, tribunal failover,
+ * elastic sectors, time dilation and a simulated network for large-scale tests.
+ * @packageDocumentation
+ */
+export { MeshNode, type MeshNodeOptions, type MeshTransport, type MeshWire, type MeshStats, isMeshWire } from './overlay';
+export { SimNetwork, type SimNetworkOptions } from './simnet';
+export { HubSignaler, type HubSignalerOptions } from './hub-signaler';
+export { chooseMode, ModeController, type MeshMode, type ModeInput, type ModePolicy } from './modes';
+export { TribunalSession, type TribunalSessionOptions, type FailoverEvent } from './failover';
+export { ElasticSectors, type ElasticSectorsOptions, type ElasticSector, type ElasticLayout, type Area } from './elastic';
+export { CrowdShards, type CrowdShardsOptions, type CrowdLayout } from './crowd';
+export { TimeDilation, type TimeDilationOptions } from './dilation';
+export { buildSimMesh, type SimMesh, type SimMeshOptions } from './bootstrap';
+export { ReceiptBatcher, type ReceiptBatcherOptions, type PendingBatch } from './batcher';
+export { PeerLinks, type PeerLinksOptions } from './links';
+export { Netplay, type NetplayOptions, type NetplayLinks } from './netplay';
+export { Chat, type ChatOptions, type ChatLinks, type ChatLine } from './chat';
+export { ChatInbox, type ChatInboxOptions } from './chat-inbox';

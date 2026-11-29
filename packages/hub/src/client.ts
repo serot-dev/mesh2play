@@ -1,0 +1,683 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { canonicalJson } from '@mesh2play/core';
+import { signValue } from '@mesh2play/trust';
+import type { MarketRule } from './economy';
+import type {
+  ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
+  AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView,
+  AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
+  NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView,
+} from './types';
+
+/** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
+const adm = (t: string | undefined): Record<string, string> => (t ? { 'x-admin-token': t } : {});
+
+/** Error thrown by {@link HubClient} with the hub's stable error code. */
+export class HubError extends Error {
+  constructor(readonly code: HubErrorCode | string, readonly status: number) {
+    super(`Hub error ${status}: ${code}`);
+  }
+}
+
+/** Options for `HubClient`. */
+export interface HubClientOptions {
+  /** Base URL, e.g. `https://api.mygame.com` (the hub serves `/v1/...`). */
+  url: string;
+  /** Session token (set automatically after login). */
+  token?: string;
+  /** fetch implementation (default: global fetch). */
+  fetch?: typeof fetch;
+  /**
+   * Called once when a request fails with 401; returns a fresh token (e.g. a
+   * new edge ticket from the home hub) and the request is retried.
+   */
+  refreshToken?: () => Promise<string>;
+  /** This tab's id for the device and tab limits (default: a new random id per client). */
+  tab?: string;
+  /**
+   * Gives up on a request after this many ms (default 30,000; long polls get their wait on top),
+   * with `HubError('timeout', 0)`: a hub that never answers (a dead mobile network) no longer
+   * leaves the call hanging for ever. 0 = no limit.
+   */
+  timeoutMs?: number;
+}
+
+/** Message a device signs to prove it owns a key it registers. */
+export const keyProof = (accountId: string) => ({ t: 'mesh2play-key', account: accountId });
+
+/** A path segment: `:` stays as is (spaces and keys use it, and the hubs match the raw path). */
+const seg = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':');
+
+/**
+ * Typed client for any Mesh2Play hub (TypeScript or PHP).
+ *
+ * @example
+ * ```ts
+ * const hub = new HubClient({ url: 'https://api.mygame.com' });
+ * await hub.login('ana@mail.com', 'a-good-password');
+ * await hub.registerKey(device.secretKey, device.publicKey);
+ * const peers = await hub.announce('sector-12', device.publicKey);
+ * ```
+ */
+export class HubClient {
+  token?: string;
+  /** This tab or window of the game: each one takes its own seat (`maxTabsPerDevice`). */
+  readonly tab: string;
+  private readonly url: string;
+  private readonly f: typeof fetch;
+  private readonly refresh?: () => Promise<string>;
+  private readonly timeoutMs: number;
+  /** The refresh in flight: twenty calls failing at once with an expired token share one. */
+  private refreshing: Promise<string> | null = null;
+
+  constructor(o: HubClientOptions) {
+    this.url = o.url.replace(/\/$/, '');
+    this.token = o.token;
+    this.f = o.fetch ?? ((...a) => fetch(...a));
+    this.refresh = o.refreshToken;
+    this.timeoutMs = o.timeoutMs ?? 30_000;
+    this.tab = o.tab ?? Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** Low-level call. Throws {@link HubError} on non-2xx. */
+  async call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    const sent = this.token;
+    try {
+      return await this.once<T>(method, path, body, headers);
+    } catch (e) {
+      // Only an expired or revoked session is worth a refresh: a wrong password is a 401 too.
+      if (!(e instanceof HubError && e.status === 401 && e.code === 'unauthorized' && this.refresh)) throw e;
+      // Another call may already have refreshed while this one was in flight: then retry with its token.
+      if (this.token === sent) {
+        this.refreshing ??= this.refresh().finally(() => (this.refreshing = null));
+        this.token = await this.refreshing;
+      }
+      return this.once<T>(method, path, body, headers);
+    }
+  }
+
+  private async once<T>(method: string, path: string, body: unknown, headers: Record<string, string>): Promise<T> {
+    // A long poll (`wait=20`) is allowed its wait on top of the usual limit.
+    const ms = this.timeoutMs > 0 ? this.timeoutMs + Number(/[?&]wait=(\d{1,3})(?:&|$)/.exec(path)?.[1] ?? 0) * 1000 : 0;
+    const ctl = ms > 0 && typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+    let res: Response, text: string;
+    try {
+      res = await this.f(`${this.url}/v1${path}`, {
+        method,
+        headers: {
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+          ...headers,
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        ...(ctl ? { signal: ctl.signal } : {}),
+      });
+      text = await res.text();
+    } catch (e) {
+      if (ctl?.signal.aborted) throw new HubError('timeout', 0);
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    let json: { error?: string };
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      // Not the hub talking: a proxy's or host's HTML error page (502, 504…), or a cut-off body.
+      // A proxy or web server answering on the hub's behalf (Apache refuses an encoded slash with its
+      // own 404 page, nginx a big body with its 413 page): the status still says what happened.
+      const byStatus: Record<number, string> = { 400: 'bad_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 413: 'too_large', 429: 'rate_limited' };
+      throw new HubError(res.ok ? 'bad_response' : res.status >= 500 ? 'unavailable' : byStatus[res.status] ?? 'unknown', res.ok ? 502 : res.status);
+    }
+    if (!res.ok) throw new HubError(json.error ?? 'unknown', res.status);
+    return json as T;
+  }
+
+  health() {
+    return this.call<{ ok: true; version: string; time: number; st: number }>('GET', '/health');
+  }
+
+  /** Maintenance, the notice for everyone and the newest client version. No sign-in needed. */
+  status() {
+    return this.call<HubStatusView>('GET', '/status');
+  }
+
+  // ---------- Accounts ----------
+  async register(email: string, password: string): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/register', { email, password });
+    this.token = r.token;
+    return r;
+  }
+  async login(email: string, password: string): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/login', { email, password });
+    this.token = r.token;
+    return r;
+  }
+  async loginWithGoogle(credential: string): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/google', { credential });
+    this.token = r.token;
+    return r;
+  }
+  me() {
+    return this.call<AccountView>('GET', '/me');
+  }
+  /** Registers this device's Ed25519 key, proving possession with a signature. */
+  async registerKey(secretKey: string, publicKey: string): Promise<AccountView> {
+    const me = await this.me();
+    return this.call<AccountView>('POST', '/keys', { publicKey, proof: signValue(secretKey, keyProof(me.id)) });
+  }
+
+  // ---------- Signalling (first contact between peers) ----------
+  announce(room: string, peer: string) {
+    return this.call<{ peers: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab });
+  }
+  signal(room: string, from: string, to: string, data: string) {
+    return this.call<{ id: number }>('POST', '/signal/send', { room, from, to, data });
+  }
+  /**
+   * Reports that `peer` (one of your keys) is being flooded. Needs standing; the hub
+   * correlates reports with who signalled whom and flags a likely attacker for the operator.
+   */
+  reportAttacked(peer: string) {
+    return this.call<{ recorded: boolean }>('POST', '/signal/attacked', { peer });
+  }
+  /**
+   * Fetches signals sent to `peer`. With `waitSeconds`, a hub that supports
+   * long-polling holds the request until a message arrives (`longPoll: true`).
+   */
+  poll(room: string, peer: string, after = 0, waitSeconds = 0, o: { mail?: boolean } = {}) {
+    return this.call<{ messages: SignalMessage[]; cursor: number; longPoll?: boolean; mail?: number; st?: number }>(
+      'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}&tab=${this.tab}`,
+    );
+  }
+
+  // ---------- Progress ----------
+  /** Loads the cloud save. `T` is only a type hint: validate data you rely on. */
+  load<T = Record<string, unknown>>() {
+    return this.call<SaveView<T>>('GET', '/save');
+  }
+  /** Saves with optimistic concurrency: pass the version you loaded. 409 `conflict` if someone saved in between. */
+  save(version: number, data: unknown) {
+    return this.call<SaveView>('PUT', '/save', { version, data });
+  }
+
+  // ---------- Characters ----------
+  /** The account's characters, oldest first, and how many it may have (`maxCharacters`). */
+  characters() {
+    return this.call<{ characters: CharacterView[]; max: number }>('GET', '/characters');
+  }
+  /** New character. 409 `name_taken` (names are unique on the hub, any case), `limit_reached` at the cap. */
+  createCharacter(name: string) {
+    return this.call<CharacterView>('POST', '/characters', { name: name.normalize('NFC') });
+  }
+  renameCharacter(id: string, name: string) {
+    return this.call<CharacterView>('POST', `/characters/${encodeURIComponent(id)}/rename`, { name: name.normalize('NFC') });
+  }
+  /** Deletes the character and its save; its name is free again. */
+  deleteCharacter(id: string) {
+    return this.call<{ ok: true }>('DELETE', `/characters/${encodeURIComponent(id)}`);
+  }
+  /** A character's own save, with the same versions as `load`/`save`. */
+  loadCharacter<T = Record<string, unknown>>(id: string) {
+    return this.call<SaveView<T>>('GET', `/characters/${encodeURIComponent(id)}/save`);
+  }
+  saveCharacter(id: string, version: number, data: unknown) {
+    return this.call<SaveView>('PUT', `/characters/${encodeURIComponent(id)}/save`, { version, data });
+  }
+
+  // ---------- Proof-of-Play ----------
+  submitReceipts(receipts: ReceiptSubmission[]) {
+    return this.call<{ results: ReceiptResult[] }>('POST', '/receipts', { receipts });
+  }
+  /** Submits many receipts signed once as a batch (see `signBatch`). */
+  submitBatch(batch: ReceiptBatchSubmission) {
+    return this.call<{ root: string; results: ReceiptResult[] }>('POST', '/receipts/batch', batch);
+  }
+
+  /** Ticket for regional edge hubs (signalling without touching the home hub). */
+  edgeTicket() {
+    return this.call<EdgeTicket>('POST', '/edge/ticket', {});
+  }
+
+  /** A client for an edge hub that renews its ticket from this (home) client automatically. */
+  async edge(url: string, fetchImpl?: typeof fetch): Promise<HubClient> {
+    const { ticket } = await this.edgeTicket();
+    return new HubClient({ url, token: ticket, fetch: fetchImpl ?? this.f, refreshToken: async () => (await this.edgeTicket()).ticket });
+  }
+
+  receipt(id: string) {
+    return this.call<ReceiptResult>('GET', `/receipts/${id}`);
+  }
+  /** An auditor reports the checkpoint root it computed for a pending receipt. */
+  auditAnswer(receiptId: string, computed: string) {
+    return this.call<ReceiptResult>('POST', '/audits', { receiptId, computed });
+  }
+  node(key: string) {
+    return this.call<NodeView>('GET', `/nodes/${key}`);
+  }
+  report(node: string, kind: 'agree' | 'dissent', evidence: string) {
+    return this.call<NodeView>('POST', '/reports', { node, kind, evidence });
+  }
+  beacon() {
+    return this.call<BeaconView>('GET', '/beacon');
+  }
+
+  // ---------- Solo / offline ----------
+  /** Seed of a loot box. Use stable ids (`boss:7`, `chest:forest:17`): the seed only changes after `claimLoot`. */
+  revealLoot(boxId: string) {
+    return this.call<LootReveal>('POST', '/loot/reveal', { boxId });
+  }
+
+  /** Marks the revealed roll as taken (`n` from `revealLoot`); the next opening gets a new seed. */
+  claimLoot(boxId: string, n: number) {
+    return this.call<{ boxId: string; n: number }>('POST', '/loot/claim', { boxId, n });
+  }
+  offlineSync(req: OfflineSyncRequest) {
+    return this.call<OfflineSyncResult>('POST', '/offline/sync', req);
+  }
+
+  // ---------- Social ----------
+  /** Worlds configured on the hub, with players online (server picker). */
+  worlds() {
+    return this.call<{ worlds: WorldView[] }>('GET', '/worlds');
+  }
+
+  /**
+   * Final receipts credited to a player (default: me), in order. Rebuild
+   * valuable state (gold, items, XP) from this, never from the cloud save.
+   */
+  ledger(o: { player?: string; after?: number; limit?: number } = {}) {
+    const q = new URLSearchParams();
+    if (o.player) q.set('player', o.player);
+    if (o.after) q.set('after', String(o.after));
+    if (o.limit) q.set('limit', String(o.limit));
+    return this.call<{ entries: LedgerEntry[]; cursor: number; archivedBefore?: number }>('GET', `/ledger?${q}`);
+  }
+
+  // ----- economy -----
+
+  /** Balances and items of an account (default: me). Indexed lookup, instant at any scale. */
+  assets(account?: string, page: { after?: string; limit?: number } = {}) {
+    const q = new URLSearchParams();
+    if (account) q.set('account', account);
+    if (page.after) q.set('after', page.after);
+    if (page.limit) q.set('limit', String(page.limit));
+    return this.call<AssetsView>('GET', `/assets${q.size ? `?${q}` : ''}`);
+  }
+
+  /** Everything the hub stores about me (GDPR art. 15/20). */
+  exportMe() {
+    return this.call<Record<string, unknown>>('GET', '/me/export');
+  }
+
+  /** Deletes my account (GDPR art. 17): personal data erased, holdings removed, sessions revoked. */
+  deleteMe(password?: string) {
+    return this.call<{ deleted: true }>('DELETE', '/me', { confirm: 'DELETE', ...(password ? { password } : {}) });
+  }
+
+  /** The game's shop (prices come from the hub configuration); `category` keeps one category (`weapon` = every `weapon.*` kind), `currency` one currency. */
+  shop(q: { category?: string; currency?: string } = {}) {
+    const p = new URLSearchParams();
+    if (q.category) p.set('category', q.category);
+    if (q.currency) p.set('currency', q.currency);
+    const qs = p.toString();
+    return this.call<{ entries: ShopEntry[] }>('GET', `/shop${qs ? `?${qs}` : ''}`);
+  }
+
+  /** Buys a catalog entry: currency debited and item created atomically. */
+  buy(sku: string) {
+    return this.call<ItemView>('POST', '/shop/buy', { sku });
+  }
+
+  /** Open trade offers sent or received. */
+  trades() {
+    return this.call<{ trades: TradeView[] }>('GET', '/trades');
+  }
+
+  /** Offers a trade; what you give is held in escrow until accepted, cancelled or expired. */
+  offerTrade(t: { to: string; give: Bundle; get: Bundle; ttlMs?: number }) {
+    return this.call<TradeView>('POST', '/trades', t);
+  }
+
+  acceptTrade(id: string) {
+    return this.call<TradeView>('POST', `/trades/${encodeURIComponent(id)}/accept`, {});
+  }
+
+  cancelTrade(id: string) {
+    return this.call<TradeView>('POST', `/trades/${encodeURIComponent(id)}/cancel`, {});
+  }
+
+  /**
+   * Open listings, oldest first; pass the `next` of a page as `after` for the next one (`null`: last page).
+   * `market` picks one market (a zone's, the global one…), `type` fixed prices or auctions.
+   */
+  market(q: { market?: string; type?: 'fixed' | 'auction'; kind?: string; category?: string; currency?: string; minPrice?: number; maxPrice?: number; limit?: number; after?: string } = {}) {
+    const p = new URLSearchParams();
+    if (q.market) p.set('market', q.market);
+    if (q.type) p.set('type', q.type);
+    if (q.kind) p.set('kind', q.kind);
+    if (q.category) p.set('category', q.category);
+    if (q.currency) p.set('currency', q.currency);
+    if (q.minPrice !== undefined) p.set('minPrice', String(q.minPrice));
+    if (q.maxPrice !== undefined) p.set('maxPrice', String(q.maxPrice));
+    if (q.limit) p.set('limit', String(q.limit));
+    if (q.after) p.set('after', q.after);
+    return this.call<{ listings: ListingView[]; next: string | null }>('GET', `/market?${p}`);
+  }
+
+  /**
+   * Lists an item for sale; it is locked until sold or cancelled. `market` (default `global`),
+   * a `note` from the seller, and `auction: { ms, buyout? }` to auction it from `price` up.
+   */
+  sell(uid: string, price: Price, o: { market?: string; note?: string; auction?: { ms: number; buyout?: number } } = {}) {
+    return this.call<ListingView>('POST', '/market', { uid, price, ...o });
+  }
+
+  /** One listing, open or not (follow an auction you bid on). */
+  listing(id: string) {
+    return this.call<ListingView>('GET', `/market/${encodeURIComponent(id)}`);
+  }
+
+  /** Bids on an auction; the money is held until someone bids more (then it comes back) or you win. */
+  bid(id: string, amount: number) {
+    return this.call<ListingView>('POST', `/market/${encodeURIComponent(id)}/bid`, { amount });
+  }
+
+  /** Exchanges currencies at a rate the hub configured (100 silver → 1 gold). */
+  exchange(from: string, to: string, amount: number) {
+    return this.call<{ balances: Record<string, number> }>('POST', '/exchange', { from, to, amount });
+  }
+
+  /** Public: currency rules, exchanges and markets, to show money and markets in the game. */
+  economyConfig() {
+    return this.call<{
+      currencies: Record<string, { earnable?: boolean; tradeable?: boolean }>;
+      exchange: { from: string; to: string; give: number; get: number }[];
+      markets: Record<string, MarketRule>;
+      marketFeeBp: number;
+    }>('GET', '/economy');
+  }
+
+  buyListing(id: string) {
+    return this.call<ListingView>('POST', `/market/${encodeURIComponent(id)}/buy`, {});
+  }
+
+  cancelListing(id: string) {
+    return this.call<ListingView>('POST', `/market/${encodeURIComponent(id)}/cancel`, {});
+  }
+
+  /** Items inside / attached to a container (house, car, mount, base, chest). Readable by any player. */
+  contents(container: string) {
+    return this.call<ContentsView>('GET', `/assets/${encodeURIComponent(container)}/contents`);
+  }
+
+  /** Puts your items inside / onto your container (optimistic `version`). */
+  setContents(container: string, version: number, entries: ContentEntry[]) {
+    return this.call<ContentsView>('PUT', `/assets/${encodeURIComponent(container)}/contents`, { version, entries });
+  }
+
+  // ----- real-money store -----
+
+  /** Products sold for real money and the payment providers enabled on this hub. */
+  store() {
+    return this.call<{ products: Product[]; providers: string[] }>('GET', '/store');
+  }
+
+  /** Starts a purchase. With Stripe, open `url` (payment page); with `custom`, your payment backend confirms the order. */
+  checkout(product: string, provider: 'stripe' | 'custom' = 'stripe') {
+    return this.call<{ order: OrderView; url: string | null }>('POST', '/store/checkout', { product, provider });
+  }
+
+  /** My orders (pending, fulfilled, refunded). */
+  orders() {
+    return this.call<{ orders: OrderView[] }>('GET', '/store/orders');
+  }
+
+  /** Resolves a disputed or pending receipt by hand (admin token). */
+  adminResolve(adminToken: string | undefined, receiptId: string, status: 'final' | 'rejected') {
+    return this.call<{ id: string; status: string }>('POST', '/admin/resolve', { receiptId, status }, adm(adminToken));
+  }
+
+  /** Support / compensation: gives currencies, items or entitlements to an account (admin token). */
+  adminGrant(adminToken: string | undefined, accountId: string, grant: Grant) {
+    return this.call<AssetsView>('POST', '/admin/grant', { accountId, grant }, adm(adminToken));
+  }
+
+  leaderboard(id: string, limit = 20) {
+    return this.call<{ entries: LeaderboardEntry[] }>('GET', `/leaderboards/${encodeURIComponent(id)}?limit=${limit}`);
+  }
+  friends() {
+    return this.call<{ friends: FriendView[] }>('GET', '/friends');
+  }
+  /** A value of a shared space (a chunk, a building…): `version` 0 and `data` null if it does not exist yet. */
+  sharedGet(space: string, key: string) {
+    return this.call<{ version: number; data: unknown }>('GET', `/shared/${seg(space)}/${seg(key)}`);
+  }
+  /**
+   * Writes a value if `version` is the current one (0 for a new key), else 409 `conflict`: read again and retry.
+   * `player:<your id>` spaces are yours; the rest need standing (hosts, judges, your servers).
+   */
+  sharedPut(space: string, key: string, version: number, data: unknown) {
+    return this.call<{ version: number; data: unknown }>('PUT', `/shared/${seg(space)}/${seg(key)}`, { version, data });
+  }
+  /** Keys of a space in order with their versions, 100 at a time: pass back `cursor` to go on. */
+  sharedList(space: string, after = '', limit = 100) {
+    return this.call<{ entries: { key: string; version: number }[]; cursor: string }>('GET', `/shared/${seg(space)}?after=${encodeURIComponent(after)}&limit=${limit}`);
+  }
+  /** Sends a message to a friend, kept until read (500 characters, 30 days, 30 a minute). */
+  sendMessage(accountId: string, text: string) {
+    return this.call<{ id: number }>('POST', '/messages', { to: accountId, text });
+  }
+  /** Sends a message to your guild (clan). */
+  sendGuildMessage(text: string) {
+    return this.call<{ id: number }>('POST', '/messages', { guild: true, text });
+  }
+  /** Sends a message to your party (group). */
+  sendPartyMessage(text: string) {
+    return this.call<{ id: number }>('POST', '/messages', { party: true, text });
+  }
+  /** Sends a message to a public channel the hub offers (`chatChannels`: `'global'` by default). */
+  sendChannelMessage(channel: string, text: string) {
+    return this.call<{ id: number }>('POST', '/messages', { channel, text });
+  }
+  /**
+   * Messages to you, your guild and your party, plus the public `channels` you ask for, after
+   * `after`, oldest first; pass back `cursor` next time. Lines from players you blocked are left out.
+   */
+  messages(after = 0, channels: string[] = []) {
+    return this.call<{ messages: MailView[]; cursor: number }>('GET', `/messages?after=${after}${channels.length ? `&channels=${encodeURIComponent(channels.join(','))}` : ''}`);
+  }
+  /**
+   * Queues for a match: `size` players in `queue` (e.g. 'arena-2v2', 'dungeon:crypt'), close in
+   * `skill`. Poll {@link matchStatus} every few seconds; when it says `matched`, join its `room`.
+   */
+  findMatch(queue: string, size: number, skill?: number, o: { party?: boolean } = {}) {
+    return this.call<MatchView>('POST', '/match', { queue, size, ...(skill !== undefined ? { skill } : {}), ...(o.party ? { party: true } : {}) });
+  }
+  /** Creates a party (you lead it; up to `max` players, default 5). You leave any party you were in. */
+  createParty(max?: number) {
+    return this.call<PartyView>('POST', '/party', max !== undefined ? { max } : {});
+  }
+  /** Your party (or null) and the party invites waiting for you. */
+  party() {
+    return this.call<{ party: PartyView | null; invites: { party: string; from: string }[] }>('GET', '/party');
+  }
+  /** Leader only: invites a player (10 minutes). */
+  inviteToParty(accountId: string) {
+    return this.call<{ ok: true }>('POST', '/party/invite', { to: accountId });
+  }
+  /** Joins a party you were invited to (leaving yours). */
+  joinParty(id: string) {
+    return this.call<PartyView>('POST', '/party/join', { id });
+  }
+  leaveParty() {
+    return this.call<{ ok: true }>('POST', '/party/leave', {});
+  }
+  /** Leader only. */
+  kickFromParty(accountId: string) {
+    return this.call<PartyView>('POST', '/party/kick', { member: accountId });
+  }
+  /** Leader only: hands the lead to another member. */
+  promoteInParty(accountId: string) {
+    return this.call<PartyView>('POST', '/party/lead', { member: accountId });
+  }
+  /** Where your ticket stands (polling keeps it alive: 30 s without a poll and it leaves the queue). */
+  matchStatus() {
+    return this.call<MatchView>('GET', '/match');
+  }
+  /** Leaves the queue. */
+  cancelMatch() {
+    return this.call<{ ok: true }>('DELETE', '/match');
+  }
+  /** Invites a friend to a room (only friends; a new invite replaces the previous one; lasts 10 minutes). */
+  invite(accountId: string, room: string) {
+    return this.call<{ ok: true }>('POST', '/invites', { to: accountId, room });
+  }
+  /** Invites received from friends, newest first. Poll it while a menu is open (every 10–20 s is plenty). */
+  invites() {
+    return this.call<{ invites: { from: string; room: string; at: number }[] }>('GET', '/invites');
+  }
+  /** Dismisses the invite from that friend (also after joining). */
+  dismissInvite(accountId: string) {
+    return this.call<{ ok: true }>('DELETE', `/invites/${encodeURIComponent(accountId)}`);
+  }
+  requestFriend(accountId: string) {
+    return this.call<{ friends: FriendView[] }>('POST', `/friends/${accountId}`);
+  }
+  /** Renews a session that is still valid: a fresh token (already applied), for another `sessionTtl`. */
+  async renewSession() {
+    const r = await this.call<AuthResponse>('POST', '/auth/renew', {});
+    this.token = r.token;
+    return r;
+  }
+
+  /** Ends every session of this account on every device (use after a lost device or a suspected leak). */
+  logoutEverywhere() {
+    return this.call<{ ok: true }>('POST', '/auth/logout-all', {});
+  }
+  /** Changes the password; every other session ends. Returns a fresh token for this device (already applied). */
+  async changePassword(password: string, newPassword: string) {
+    const r = await this.call<AuthResponse>('POST', '/auth/password', { password, newPassword });
+    this.token = r.token;
+    return r;
+  }
+  /** Blocks an account: no requests from it, and it cannot tell it was blocked. Undo with `removeFriend`. */
+  blockFriend(accountId: string) {
+    return this.call<{ friends: FriendView[] }>('POST', `/friends/${accountId}/block`);
+  }
+  /**
+   * Redeems an in-app purchase. iOS: the StoreKit 2 `jwsRepresentation`;
+   * Android: the Play product id and purchase token. Set the purchase's
+   * `appAccountToken` / `obfuscatedAccountId` to the account id before buying.
+   */
+  redeemPurchase(p: { provider: 'apple'; transaction: string } | { provider: 'google'; product: string; token: string }) {
+    return this.call<OrderView>('POST', '/store/iap', p);
+  }
+  removeFriend(accountId: string) {
+    return this.call<{ friends: FriendView[] }>('DELETE', `/friends/${accountId}`);
+  }
+  createGuild(name: string) {
+    return this.call<GuildView>('POST', '/guilds', { name: name.normalize('NFC') }); // "José" with a separate accent becomes the usual one
+  }
+  joinGuild(id: string) {
+    return this.call<GuildView>('POST', `/guilds/${id}/join`);
+  }
+  leaveGuild(id: string) {
+    return this.call<{ ok: true }>('POST', `/guilds/${id}/leave`);
+  }
+  guild(id: string) {
+    return this.call<GuildView>('GET', `/guilds/${id}`);
+  }
+
+  // ---------- Admin ----------
+  /** Marks a node key as a judge/auditor the operator trusts (it gets standing). Admin token. */
+  adminTrust(adminToken: string | undefined, key: string, trusted: boolean) {
+    return this.call<{ key: string; trusted: boolean }>('POST', '/admin/trust', { key, trusted }, adm(adminToken));
+  }
+  /** Bans (until a time in ms, or until lifted) or lifts a ban. Permission `ban`. */
+  adminBan(adminToken: string | undefined, accountId: string, banned: boolean, until?: number) {
+    return this.call<AccountView>('POST', '/admin/ban', { accountId, banned, ...(until ? { until } : {}) }, adm(adminToken));
+  }
+  /** Mutes an account's messages until a time (ms); 0 lifts it. Permission `mute`. */
+  adminMute(adminToken: string | undefined, accountId: string, until: number) {
+    return this.call<{ id: string; mutedUntil: number }>('POST', '/admin/mute', { accountId, until }, adm(adminToken));
+  }
+  /** Ends every session of an account now (it may sign in again). Permission `kick`. */
+  adminKick(adminToken: string | undefined, accountId: string) {
+    return this.call<{ ok: true }>('POST', '/admin/kick', { accountId }, adm(adminToken));
+  }
+  /** Sets an account's roles ('admin', 'gm', 'moderator', 'tester'…). Permission `roles`. */
+  adminRoles(adminToken: string | undefined, accountId: string, roles: string[]) {
+    return this.call<AccountView>('POST', '/admin/roles', { accountId, roles }, adm(adminToken));
+  }
+  /**
+   * Maintenance, the notice for everyone and the newest client version (see `HubStatusView`).
+   * Maintenance takes everyone not allowed out at once (503 `maintenance` on their next request).
+   */
+  adminStatus(adminToken: string | undefined, change: {
+    maintenance?: boolean; message?: string; allowRoles?: string[]; allowAccounts?: string[];
+    notice?: string; noticeUntil?: number; clientVersion?: string;
+  }) {
+    return this.call<HubStatusView>('POST', '/admin/status', change, adm(adminToken));
+  }
+  /** What staff did, newest first. Permission `flags`. */
+  adminLog(adminToken?: string) {
+    return this.call<{ log: { at: number; actor: string; action: string; target: string; detail: string }[] }>('GET', '/admin/log', undefined, adm(adminToken));
+  }
+  adminFlags(adminToken?: string) {
+    return this.call<{ flags: { account: string; kind: string; detail: string; at: number }[] }>(
+      'GET', '/admin/flags', undefined, adm(adminToken),
+    );
+  }
+}
+
+/** Canonical JSON used for signatures (same algorithm as the PHP hub). */
+export { canonicalJson };
+
+/**
+ * Picks the edge hub responsible for a signalling room (rendezvous hashing).
+ * Everyone in the same room reaches the same edge, and adding or removing
+ * an edge only moves the rooms that belonged to it.
+ *
+ * @example
+ * ```ts
+ * const url = pickEdge('eu-sector-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
+ * const edge = await home.edge(url);
+ * ```
+ */
+export function pickEdge(room: string, edges: readonly string[]): string {
+  if (!edges.length) throw new Error('pickEdge: no edges');
+  let best = edges[0]!, bestScore = -1;
+  for (const e of edges) {
+    // FNV-1a over "room|edge" + finaliser: cheap, stable across platforms.
+    let h = 0x811c9dc5;
+    for (const ch of `${room}|${e}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+    // Murmur3 finaliser: spreads similar inputs evenly across edges.
+    h ^= h >>> 16;
+    h = Math.imul(h, 0x85ebca6b) >>> 0;
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35) >>> 0;
+    h = (h ^ (h >>> 16)) >>> 0;
+    if (h > bestScore) {
+      best = e;
+      bestScore = h;
+    }
+  }
+  return best;
+}
+
+/** A matchmaking ticket, as the hub reports it. */
+export type MatchView =
+  | { status: 'none' }
+  | { status: 'waiting'; queue: string; size: number; waiting: number; since: number }
+  | { status: 'matched'; queue: string; room: string; players: string[] };
+
+/** A message kept by the hub: to you (`to`), your guild, your party, or a public channel. */
+export interface MailView { id: number; from: string; to?: string; guild?: string; party?: string; channel?: string; text: string; at: number }
+
+/** One of the account's characters (`HubClient.characters`). */
+export interface CharacterView { id: string; name: string; created: number }
+
+/** A party: `room` is where its members connect (`HubSignaler`). */
+export interface PartyView { id: string; leader: string; members: string[]; max: number; room: string }

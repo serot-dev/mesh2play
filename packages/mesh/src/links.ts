@@ -1,0 +1,139 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { RtcPeer, type ClientChannel, type ClientStatus, type RtcPeerOptions, type SendOptions, type Signaler } from '@mesh2play/net';
+
+/** Options for `PeerLinks`. */
+export interface PeerLinksOptions {
+  /** Any signaller: `HubSignaler`, `ManualSignaler`, a WebSocket relay… */
+  signaler: Signaler;
+  /** This node's id (its public key when using a hub). */
+  me: string;
+  /** Extra WebRTC options (iceServers, codec, RTCPeerConnectionImpl…). */
+  rtc?: Omit<RtcPeerOptions, 'signaler' | 'remote' | 'initiator'>;
+  /** Custom channel factory (tests, other transports). Default: `RtcPeer`. */
+  create?: (remote: string, initiator: boolean) => ClientChannel;
+  /** Maximum simultaneous links (default 16): strangers cannot exhaust your connections. */
+  maxPeers?: number;
+  /** Decide who may connect to you (e.g. only match players or friends). Default: everyone. */
+  accept?: (remote: string) => boolean;
+  /**
+   * Slots kept for links YOU open (default a quarter of `maxPeers`: 4 of 16). Strangers who knock can take
+   * at most `maxPeers - reserveOutbound`, so an attacker with many accounts
+   * cannot fill all your links and cut you off from honest players (eclipse).
+   */
+  reserveOutbound?: number;
+  /**
+   * A link that is not open after this many ms is closed and its slot freed (default 20,000; 0 =
+   * never). Knocks that never went any further used to keep their slot for good: a dozen of them
+   * and nobody else could connect to you.
+   */
+  openTimeoutMs?: number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+}
+
+/**
+ * All the direct connections of one player in a room, with the fiddly parts
+ * solved: exactly one side starts each handshake (the lower id), newcomers
+ * are accepted automatically, the higher id "knocks" so the lower one starts,
+ * and closed links can reconnect.
+ *
+ * @example
+ * ```ts
+ * const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+ * links.connectAll(await signaler.start());
+ * links.onMessage((from, msg) => console.log(from, msg));
+ * links.broadcast({ t: 'pos', x, y }, { reliable: false });
+ * ```
+ */
+export class PeerLinks {
+  private readonly links = new Map<string, ClientChannel>();
+  /** Links opened because someone else knocked. */
+  private readonly inbound = new Set<string>();
+  private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
+  private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
+  private readonly off: () => void;
+
+  constructor(private readonly o: PeerLinksOptions) {
+    // A signal from someone we have no link with = a newcomer (or a knock).
+    this.off = o.signaler.onMessage((m) => {
+      const from = (m as { t?: string; from?: string } | null)?.from;
+      if ((m as { t?: string })?.t !== 'rtc' || typeof from !== 'string' || from === o.me || this.links.has(from)) return;
+      if ((m as { ch?: unknown }).ch !== undefined) return; // another connection's signals (e.g. voice): not a knock for a data link
+      if (o.accept && !o.accept(from)) return;
+      const max = o.maxPeers ?? 16;
+      if (this.links.size >= max || this.inbound.size >= max - Math.min(max, o.reserveOutbound ?? Math.floor(max / 4))) return;
+      this.inbound.add(from);
+      this.connect(from);
+    });
+  }
+
+  /** Opens (or reuses) the link with `remote`. */
+  connect(remote: string): ClientChannel {
+    const existing = this.links.get(remote);
+    if (existing && existing.status !== 'closed') return existing;
+    const initiator = this.o.me < remote;
+    const ch = this.o.create
+      ? this.o.create(remote, initiator)
+      : new RtcPeer({ ...this.o.rtc, signaler: this.o.signaler, remote, initiator });
+    this.links.set(remote, ch);
+    ch.onMessage((msg) => this.msgFns.forEach((fn) => fn(remote, msg)));
+    ch.onStatus((s) => {
+      if (s === 'closed' && this.links.get(remote) === ch) {
+        this.links.delete(remote);
+        this.inbound.delete(remote);
+      }
+      this.statusFns.forEach((fn) => fn(remote, s));
+    });
+    const wait = this.o.openTimeoutMs ?? 20_000;
+    if (wait > 0) {
+      const h = (this.o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms)))(() => {
+        if (this.links.get(remote) !== ch || ch.status === 'open') return;
+        ch.close();
+        this.links.delete(remote); // even if this channel does not report 'closed'
+        this.inbound.delete(remote);
+      }, wait) as { unref?: () => void } | undefined;
+      h?.unref?.(); // never keeps a Node process alive
+    }
+    // The lower id starts the handshake; the higher one knocks so it knows we exist.
+    if (!initiator) this.o.signaler.send({ t: 'rtc', to: remote });
+    return ch;
+  }
+
+  connectAll(peers: Iterable<string>): void {
+    for (const p of peers) if (p !== this.o.me) this.connect(p);
+  }
+
+  onMessage(fn: (from: string, msg: unknown) => void): () => void {
+    this.msgFns.add(fn);
+    return () => this.msgFns.delete(fn);
+  }
+
+  onStatus(fn: (peer: string, status: ClientStatus) => void): () => void {
+    this.statusFns.add(fn);
+    return () => this.statusFns.delete(fn);
+  }
+
+  /** Peers with an open link. */
+  get open(): string[] {
+    return [...this.links].filter(([, c]) => c.status === 'open').map(([p]) => p).sort();
+  }
+
+  send(peer: string, msg: unknown, opts?: SendOptions): boolean {
+    const c = this.links.get(peer);
+    if (c?.status !== 'open') return false;
+    c.send(msg, opts);
+    return true;
+  }
+
+  broadcast(msg: unknown, opts?: SendOptions): number {
+    let n = 0;
+    for (const [p] of this.links) if (this.send(p, msg, opts)) n++;
+    return n;
+  }
+
+  close(): void {
+    this.off();
+    for (const c of this.links.values()) c.close();
+    this.links.clear();
+    this.inbound.clear();
+  }
+}

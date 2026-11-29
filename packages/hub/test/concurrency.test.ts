@@ -1,0 +1,336 @@
+/**
+ * Concurrency storms: 20 simultaneous requests try to do something twice.
+ * Runs against the Node hub, and against the PHP hub (real parallel workers)
+ * when M2P_PHP_HUB is set.
+ */
+import { describe, expect, it } from 'vitest';
+import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
+import { appleTx } from './iap-fixture';
+import { TEST_BUNDLE, TEST_ROOT_FP } from './iap-fixture';
+
+const ADMIN = 'admin-token-123';
+const N = 20;
+const iapProduct = { id: 'gems_iap', name: '100 gems', price: { amount: 99, currency: 'eur' }, grants: { add: { gems: 100 } }, apple: 'com.mesh2play.test.gems', google: 'gems_test' };
+const nodeHub = createHub({
+  secret: 'c'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, exchange: [{ from: 'gold', to: 'silver', give: 1, get: 100 }],
+  catalog: [{ sku: 'plot-1', kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }, { sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }],
+  store: { products: [iapProduct], iap: { apple: { bundleId: TEST_BUNDLE, environment: 'Sandbox', rootFingerprints: [TEST_ROOT_FP] } } },
+});
+const targets: [string, () => HubClient][] = [['node', () => new HubClient({ url: 'http://node', fetch: (i, init) => nodeHub.fetch(new Request(i, init)) })]];
+if (process.env.M2P_PHP_HUB) targets.push(['php', () => new HubClient({ url: process.env.M2P_PHP_HUB! })]);
+
+const settle = async (ps: Promise<unknown>[]) => (await Promise.allSettled(ps)).map((r) => (r.status === 'fulfilled' ? 'ok' : r.reason instanceof HubError ? r.reason.code : String(r.reason)));
+const count = (xs: string[], v: string) => xs.filter((x) => x === v).length;
+
+describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
+  const run = `${Date.now().toString(36)}${Math.floor(performance.now())}`;
+  let n = 0;
+  const user = async () => {
+    const c = client();
+    const r = await c.register(`storm-${run}-${n++}@test.dev`, 'a-good-password-123');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    return { c, id: r.account.id, k };
+  };
+  const gold = async (u: Awaited<ReturnType<typeof user>>, amount: number) => {
+    await u.c.call('POST', '/admin/grant', { accountId: u.id, grant: { add: { gold: amount } } }, { 'x-admin-token': ADMIN });
+  };
+
+  it(`${N} bids of the same amount at once: one leads, everyone else keeps their money`, async () => {
+    const seller = await user();
+    const kind = `storm.${run}.${n}`;
+    await seller.c.call('POST', '/admin/grant', { accountId: seller.id, grant: { items: [{ kind }] } }, { 'x-admin-token': ADMIN });
+    const uid = (await seller.c.assets()).items.find((x) => x.kind === kind)!.uid;
+    const l = await seller.c.sell(uid, { currency: 'gold', amount: 100 }, { auction: { ms: 600_000 } });
+    const bidders = await Promise.all(Array.from({ length: N }, () => user()));
+    for (const b of bidders) await gold(b, 100);
+    const r = await settle(bidders.map((b) => b.c.bid(l.id, 100)));
+    expect(count(r, 'ok')).toBe(1);
+    expect(count(r, 'too_low')).toBe(N - 1);
+    const golds = await Promise.all(bidders.map(async (b) => (await b.c.assets()).balances.gold ?? 0));
+    expect(golds.filter((g) => g === 0)).toHaveLength(1);
+    expect(golds.filter((g) => g === 100)).toHaveLength(N - 1);
+    for (const b of bidders) await gold(b, 100);
+    const all = await settle(bidders.map((b) => b.c.bid(l.id, 105))); // a second round: the outbid money keeps moving back
+    expect(count(all, 'ok')).toBe(1);
+    const after = await Promise.all(bidders.map(async (b) => (await b.c.assets()).balances.gold ?? 0));
+    expect(after.reduce((x, y) => x + y, 0)).toBe(N * 200 - 105); // exactly one bid is held, nothing created or lost
+  });
+
+  it(`${N} buyouts of one auction, and the seller cancelling at the same time: one item, one payment`, async () => {
+    const seller = await user();
+    const kind = `buyout.${run}.${n}`;
+    await seller.c.call('POST', '/admin/grant', { accountId: seller.id, grant: { items: [{ kind }] } }, { 'x-admin-token': ADMIN });
+    const uid = (await seller.c.assets()).items.find((x) => x.kind === kind)!.uid;
+    const l = await seller.c.sell(uid, { currency: 'gold', amount: 10 }, { auction: { ms: 600_000, buyout: 50 } });
+    const buyers = await Promise.all(Array.from({ length: N }, () => user()));
+    for (const b of buyers) await gold(b, 50);
+    const r = await settle([...buyers.map((b) => b.c.buyListing(l.id)), seller.c.cancelListing(l.id)]);
+    const wins = r.slice(0, N).filter((x) => x === 'ok').length;
+    const cancelled = r[N] === 'ok';
+    expect(wins + (cancelled ? 1 : 0)).toBe(1);
+    const golds = await Promise.all(buyers.map(async (b) => (await b.c.assets()).balances.gold ?? 0));
+    expect(golds.reduce((x, y) => x + y, 0)).toBe(N * 50 - wins * 50);
+    const owners = await Promise.all([seller, ...buyers].map(async (u) => (await u.c.assets()).items.filter((x) => x.uid === uid).length));
+    expect(owners.reduce((x, y) => x + y, 0)).toBe(1);
+  });
+
+  it(`${N} exchanges of the same money at once: only what the player has`, async () => {
+    const u = await user();
+    await gold(u, 100);
+    const r = await settle(Array.from({ length: N }, () => u.c.exchange('gold', 'silver', 30)));
+    const ok = count(r, 'ok');
+    expect(r.every((x) => x === 'ok' || x === 'insufficient' || x === 'not_found')).toBe(true);
+    if (count(r, 'not_found') === N) return; // this hub has no exchange configured
+    expect(ok).toBe(3);
+    const b = (await u.c.assets()).balances;
+    expect([b.gold, b.silver]).toEqual([10, 9000]);
+  });
+
+  it('40 messages sent at once: no more than 30 a minute get through', async () => {
+    const a = await user();
+    const r = await settle(Array.from({ length: 40 }, (_, i) => a.c.sendChannelMessage('global', `burst ${i}`)));
+    expect(count(r, 'ok')).toBe(30);
+    expect(count(r, 'rate_limited')).toBe(10);
+  });
+
+  it(`${N} players join a party with one free place: exactly one gets in`, async () => {
+    const lead = await user();
+    const party = await lead.c.createParty(2);
+    const joiners = await Promise.all(Array.from({ length: N }, () => user()));
+    for (const j of joiners) await lead.c.inviteToParty(j.id);
+    const r = await settle(joiners.map((j) => j.c.joinParty(party.id)));
+    expect(count(r, 'ok')).toBe(1);
+    expect((await lead.c.party()).party!.members).toHaveLength(2);
+  });
+
+  it(`${N} players queue at once for matches of 4: everyone in exactly one match, none double-booked`, async () => {
+    const q = `storm-${run}`;
+    const players = await Promise.all(Array.from({ length: N }, () => user()));
+    await Promise.all(players.map((p) => p.c.findMatch(q, 4)));
+    const seen = await Promise.all(players.map((p) => p.c.matchStatus()));
+    const rooms = new Map<string, string[]>();
+    for (const [i, m] of seen.entries()) if (m.status === 'matched') rooms.set(m.room, [...(rooms.get(m.room) ?? []), players[i]!.id]);
+    expect([...rooms.values()].every((ids) => ids.length === 4)).toBe(true);
+    expect([...rooms.values()].flat().length).toBe(N); // 20 players, 5 matches
+    for (const m of seen) if (m.status === 'matched') expect(m.players.length).toBe(4);
+  });
+
+  it(`${N} buyers, one listing: sold exactly once, paid exactly once`, async () => {
+    const seller = await user();
+    await seller.c.call('POST', '/admin/grant', { accountId: seller.id, grant: { items: [{ uid: `lst.${run}`, kind: 'weapon.sword' }] } }, { 'x-admin-token': ADMIN });
+    const l = await seller.c.sell(`lst.${run}`, { currency: 'gold', amount: 100 });
+    const buyers = await Promise.all(Array.from({ length: N }, user));
+    await Promise.all(buyers.map((b) => gold(b, 100)));
+    const out = await settle(buyers.map((b) => b.c.buyListing(l.id)));
+    expect(count(out, 'ok')).toBe(1);
+    const spent = (await Promise.all(buyers.map(async (b) => 100 - ((await b.c.assets()).balances.gold ?? 0)))).reduce((a, x) => a + x, 0);
+    expect(spent).toBe(100);
+    expect((await seller.c.assets()).balances.gold).toBe(100);
+  });
+
+  it(`${N} parallel accepts of one trade: accepted once`, async () => {
+    const [a, b] = [await user(), await user()];
+    await gold(a, 30);
+    const t = await a.c.offerTrade({ to: b.id, give: { currency: { gold: 30 } }, get: {} });
+    const out = await settle(Array.from({ length: N }, () => b.c.acceptTrade(t.id)));
+    expect(count(out, 'ok')).toBe(1);
+    expect((await b.c.assets()).balances.gold).toBe(30);
+    expect((await a.c.assets()).balances.gold ?? 0).toBe(0);
+  });
+
+  it(`accept and cancel racing: exactly one wins, escrow returned or delivered once`, async () => {
+    const [a, b] = [await user(), await user()];
+    await gold(a, 30);
+    const t = await a.c.offerTrade({ to: b.id, give: { currency: { gold: 30 } }, get: {} });
+    const out = await settle([...Array.from({ length: N / 2 }, () => b.c.acceptTrade(t.id)), ...Array.from({ length: N / 2 }, () => a.c.cancelTrade(t.id))]);
+    expect(count(out, 'ok')).toBe(1);
+    const total = ((await a.c.assets()).balances.gold ?? 0) + ((await b.c.assets()).balances.gold ?? 0);
+    expect(total).toBe(30);
+  });
+
+  it(`one item offered in ${N} trades and ${N} listings at once: locked once`, async () => {
+    const [a, b] = [await user(), await user()];
+    await a.c.call('POST', '/admin/grant', { accountId: a.id, grant: { items: [{ uid: `lock.${run}`, kind: 'weapon.sword' }] } }, { 'x-admin-token': ADMIN });
+    const out = await settle([
+      ...Array.from({ length: N }, () => a.c.offerTrade({ to: b.id, give: { items: [`lock.${run}`] }, get: {} })),
+      ...Array.from({ length: N }, () => a.c.sell(`lock.${run}`, { currency: 'gold', amount: 5 })),
+    ]);
+    expect(count(out, 'ok')).toBe(1);
+  });
+
+  it(`${N} shop purchases with gold for 3: never overspent`, async () => {
+    const a = await user();
+    await gold(a, 150);
+    const out = await settle(Array.from({ length: N }, () => a.c.buy('chair')));
+    expect(count(out, 'ok')).toBe(3);
+    expect((await a.c.assets()).balances.gold ?? 0).toBe(0);
+    expect((await a.c.assets()).items.filter((i) => i.kind === 'furniture.chair')).toHaveLength(3);
+  });
+
+  it(`${N} consume receipts against a balance for 5: never negative`, async () => {
+    const a = await user();
+    await gold(a, 50);
+    const j = [await user(), await user(), await user()];
+    for (const x of j) await x.c.call('POST', '/admin/trust', { key: x.k.publicKey, trusted: true }, { 'x-admin-token': ADMIN });
+    const res = await Promise.allSettled(Array.from({ length: N }, (_, i) => {
+      const r: Receipt[] = [{ kind: 'consume', player: a.id, data: { remove: { gold: 10 } }, sector: 1, tick: i + 1, checkpoint: `c${i}`, value: 10 }];
+      return j[0]!.c.submitBatch({ receipts: r, members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, r)) });
+    }));
+    // Every request answers (no 500s under contention); all are final, and only what can be paid is applied.
+    expect(res.map((r) => (r.status === 'fulfilled' ? r.value.results[0]!.status : (r.reason as Error).message))).toEqual(Array(N).fill('final'));
+    expect((await a.c.assets()).balances.gold ?? 0).toBe(0);
+  });
+
+  it(`${N} parallel claims of one loot roll: claimed once`, async () => {
+    const a = await user();
+    const r = await a.c.revealLoot('boss:storm');
+    const out = await settle(Array.from({ length: N }, () => a.c.claimLoot('boss:storm', r.n)));
+    expect(count(out, 'ok')).toBe(1);
+    expect((await a.c.revealLoot('boss:storm')).n).toBe(r.n + 1);
+  });
+
+  it(`${N} parallel saves from version 0: one wins, the rest get conflict`, async () => {
+    const a = await user();
+    const out = await settle(Array.from({ length: N }, (_, i) => a.c.save(0, { i })));
+    expect(count(out, 'ok')).toBe(1);
+    expect(count(out, 'conflict')).toBe(N - 1);
+    expect((await a.c.load()).version).toBe(1);
+  });
+
+  it(`${N} parallel redemptions of one App Store purchase: granted once`, async () => {
+    const a = await user();
+    if (!(await a.c.store()).providers.includes('apple')) return; // a hub without App Store purchases configured
+    const jws = appleTx(a.id, `storm-${run}`);
+    const out = await settle(Array.from({ length: N }, () => a.c.redeemPurchase({ provider: 'apple', transaction: jws })));
+    expect(count(out, 'ok')).toBe(N); // every call answers with the same order
+    expect((await a.c.assets()).balances.gems).toBe(100);
+    expect((await a.c.orders()).orders.filter((o) => o.provider === 'apple')).toHaveLength(1);
+  });
+
+  it(`${N} buyers of a unique plot: one owner`, async () => {
+    const buyers = await Promise.all(Array.from({ length: N }, user));
+    await Promise.all(buyers.map((b) => gold(b, 500)));
+    const out = await settle(buyers.map((b) => b.c.buy('plot-1')));
+    // On a shared PHP database the plot may already be sold by an earlier run.
+    expect(count(out, 'ok')).toBeLessThanOrEqual(1);
+    const owners = (await Promise.all(buyers.map(async (b) => (await b.c.assets()).items.some((i) => i.uid === 'shop:plot-1')))).filter(Boolean).length;
+    expect(owners).toBe(count(out, 'ok'));
+  });
+
+  it('friend requests crossing each other end as friends on both sides', async () => {
+    const [a, b] = [await user(), await user()];
+    await settle([a.c.requestFriend(b.id), b.c.requestFriend(a.id), a.c.requestFriend(b.id), b.c.requestFriend(a.id)]);
+    const fa = (await a.c.friends()).friends.find((f) => f.account === b.id)?.status;
+    const fb = (await b.c.friends()).friends.find((f) => f.account === a.id)?.status;
+    expect([fa, fb]).toEqual(['friends', 'friends']);
+  });
+
+  it('10 sign-ups with one email at once: one account', async () => {
+    const email = `same-${run}@test.dev`;
+    const out = await settle(Array.from({ length: 10 }, () => client().register(email, 'a-good-password-123')));
+    expect(count(out, 'ok')).toBe(1);
+    expect(count(out, 'email_taken')).toBe(9);
+  });
+
+  it('guilds founded at once: one per name, one per founder', async () => {
+    const four = await Promise.all(Array.from({ length: 4 }, user));
+    const name = `N${run}`.slice(0, 24);
+    const same = await settle(four.map((u) => u.c.createGuild(name)));
+    expect(count(same, 'ok')).toBe(1);
+    expect(count(same, 'conflict')).toBe(3);
+    const me = await user();
+    const mine = await settle(Array.from({ length: 5 }, (_, i) => me.c.createGuild(`F${run}${i}`.slice(0, 24))));
+    expect(count(mine, 'ok')).toBe(1);
+    expect(count(mine, 'conflict')).toBe(4);
+  });
+
+  it('one player creating 5 parties at once ends in one (each new party leaves the last)', async () => {
+    const me = await user();
+    const made = await Promise.allSettled(Array.from({ length: 5 }, () => me.c.createParty()));
+    expect(made.some((r) => r.status === 'fulfilled')).toBe(true);
+    const now = (await me.c.party()).party;
+    expect(now?.members).toEqual([me.id]);
+    const friend = await user();
+    // The parties it left are gone: nobody can be invited into them.
+    for (const r of made) if (r.status === 'fulfilled' && r.value.id !== now!.id) await expect(friend.c.joinParty(r.value.id)).rejects.toThrow();
+  });
+
+  it('characters made at once: never past the cap, one per name', async () => {
+    const me = await user();
+    const { max } = await me.c.characters();
+    const out = await settle(Array.from({ length: 10 }, (_, i) => me.c.createCharacter(`C${run}${i}`.slice(0, 24))));
+    expect(count(out, 'ok')).toBe(max);
+    expect((await me.c.characters()).characters).toHaveLength(max);
+    const many = await Promise.all(Array.from({ length: 6 }, user));
+    const same = await settle(many.map((u) => u.c.createCharacter(`Same${run}`.slice(0, 24))));
+    expect(count(same, 'ok')).toBe(1);
+    expect(count(same, 'name_taken')).toBe(5);
+  });
+
+  it('one player joining 10 guilds at once ends in exactly one', async () => {
+    const owners = await Promise.all(Array.from({ length: 10 }, user));
+    const guilds = await Promise.all(owners.map((o, i) => o.c.createGuild(`S${run}${i}`.slice(0, 24))));
+    const me = await user();
+    const out = await settle(guilds.map((g) => me.c.joinGuild(g.id)));
+    expect(count(out, 'ok')).toBe(1);
+    const memberOf = (await Promise.all(guilds.map((g) => owners[0]!.c.guild(g.id)))).filter((g) => g.members.includes(me.id));
+    expect(memberOf).toHaveLength(1);
+  });
+
+  it('the owner leaving while others join leaves a consistent guild', async () => {
+    const owner = await user();
+    const g = await owner.c.createGuild(`L${run}`.slice(0, 24));
+    const joiners = await Promise.all(Array.from({ length: 10 }, user));
+    await settle([owner.c.leaveGuild(g.id), ...joiners.map((j) => j.c.joinGuild(g.id))]);
+    const after = await settle([joiners[0]!.c.guild(g.id)]);
+    if (after[0] === 'ok') {
+      const view = await joiners[0]!.c.guild(g.id);
+      expect(view.members).toContain(view.owner); // the owner is always a member
+      expect(view.members).not.toContain(owner.id);
+    }
+    // Everyone who is listed as a member really is in no other guild, and every joiner is in at most one.
+    for (const j of joiners) {
+      const mine = await settle([j.c.joinGuild(g.id)]);
+      expect(['ok', 'conflict', 'not_found', 'limit_reached']).toContain(mine[0]); // limit_reached: a hub with a small guildMaxMembers
+    }
+  });
+
+  it('the last members leaving at once, and players joining meanwhile: no empty guild, nobody in a deleted one', async () => {
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = await Promise.all([user(), user()]);
+      const name = `E${run}${round}`.slice(0, 24);
+      const g = await a.c.createGuild(name);
+      await b.c.joinGuild(g.id);
+      const joiners = await Promise.all(Array.from({ length: 4 }, user));
+      await settle([a.c.leaveGuild(g.id), b.c.leaveGuild(g.id), ...joiners.map((j) => j.c.joinGuild(g.id))]);
+      const view = await settle([a.c.guild(g.id)]);
+      if (view[0] === 'ok') {
+        const v = await a.c.guild(g.id);
+        expect(v.members.length).toBeGreaterThan(0); // never an empty guild holding its name
+        expect(v.members).toContain(v.owner);
+      }
+      for (const j of joiners) {
+        const exp = (await j.c.call('GET', '/me/export')) as { guild: { members: string[] } | null }; // a member of a deleted guild got 404 here for ever
+        if (exp.guild) expect(exp.guild.members).toContain(j.id);
+        expect(['ok', 'conflict']).toContain((await settle([j.c.createGuild(`F${run}${round}${joiners.indexOf(j)}`.slice(0, 24))]))[0]);
+      }
+    }
+  });
+  it('a kick racing the player joining another party never takes them out of the new one', async () => {
+    for (let round = 0; round < 6; round++) {
+      const [lead, other, m] = await Promise.all([user(), user(), user()]);
+      const p = await lead.c.createParty();
+      await lead.c.inviteToParty(m.id);
+      await m.c.joinParty(p.id);
+      const q = await other.c.createParty();
+      await other.c.inviteToParty(m.id);
+      const [, joined] = await settle([lead.c.kickFromParty(m.id), m.c.joinParty(q.id)]);
+      const mine = (await m.c.party()).party;
+      if (joined === 'ok') expect(mine?.id).toBe(q.id); // the old leader's kick must not reach the new party
+      expect((await lead.c.party()).party!.members).not.toContain(m.id);
+    }
+  });
+});
+

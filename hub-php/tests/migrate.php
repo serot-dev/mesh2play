@@ -1,0 +1,31 @@
+<?php
+// Mesh2Play — developed by Serot.Dev — MIT License
+// Upgrades from an older install: drops a table, an index and columns added in later
+// schema versions, runs migrate() twice and checks they are back.
+// Usage: php hub-php/tests/migrate.php <config.php>
+declare(strict_types=1);
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Mesh2Play\\Hub\\';
+    if (str_starts_with($class, $prefix)) {
+        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
+    }
+});
+$cfg = require $argv[1];
+$db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);
+$db->migrate();
+$db->pdo->exec('DROP TABLE m2p_revocations');
+try {
+    $db->pdo->exec(str_starts_with((string) $cfg['dsn'], 'mysql') ? 'DROP INDEX m2p_presence_room ON m2p_presence' : 'DROP INDEX m2p_presence_room');
+} catch (\PDOException) {
+}
+// A column added in a later version (an install from before auctions): re-added by migrate().
+$db->pdo->exec('ALTER TABLE m2p_listings DROP COLUMN buyout');
+$db->pdo->exec('ALTER TABLE m2p_accounts DROP COLUMN muted_until');
+$db->migrate();
+$db->migrate(); // idempotent
+$db->pdo->query('SELECT buyout FROM m2p_listings WHERE 1 = 0');
+$db->pdo->query('SELECT muted_until FROM m2p_accounts WHERE 1 = 0');
+$db->pdo->query('SELECT account, at FROM m2p_revocations WHERE 1 = 0');
+$db->run("INSERT INTO m2p_revocations (account, at) VALUES ('migrate-test', 1)");
+$db->run("DELETE FROM m2p_revocations WHERE account = 'migrate-test'");
+echo "migrate OK\n";

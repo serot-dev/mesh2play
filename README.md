@@ -1,0 +1,115 @@
+<p align="center"><img src="docs/public/banner.jpg" alt="Mesh2Play — online game development library, by Serot.Dev" width="100%"></p>
+
+# Mesh2Play
+
+**Version 0.3.0** · developed by **Serot.Dev** · MIT License
+
+A modular TypeScript library for **developing online multiplayer games and real-time experiences**: action RPGs and MMOs, shooters and battle royales, racing, sports and fighting games, survival and crafting, card, board and quiz games, co-op adventures, and collaborative apps. Built on **[Anchored Mesh](docs/guide/anchored-mesh.md)**: players play together over **Verified P2P**, **Proof-of-Play** makes cheating pointless, and a minimal **anchor hub** keeps what must last (accounts, progress, economy and the anti-cheat verdict). The low cost and speed of P2P, without its classic problems. Deterministic, secure by design, lag-free feel, and it runs on any low-cost web hosting.
+
+**[Documentation](https://serot-dev.github.io/mesh2play/)** · [Español](README.es.md) · [Playable rollback demo](https://serot-dev.github.io/mesh2play/examples/duel) · [Report a bug](https://github.com/serot-dev/mesh2play/issues)
+
+**Why Mesh2Play, in 30 seconds:** an online game on any low-cost web hosting (players run the game, a small PHP or Node anchor hub keeps what matters) · cheating on value caught without your own servers · accounts, characters, guilds, chat, voice, matchmaking, inventory, trading, auction house and real-money store in the box · any genre, from Kahoot-style quizzes, racing and shooters to building, crafting and MMOs with rooms and thousands around one boss · modular: you write the rules, it does the online · MIT, your hosting, nobody can switch it off. [Compared with classic client-server, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB and Trystero →](docs/guide/why.md)
+
+| Package | What it does |
+|---|---|
+| [`@mesh2play/core`](packages/core) | Seeded RNG, integer math, fixed-step loop, typed events, state hashing |
+| [`@mesh2play/ecs`](packages/ecs) | Deterministic, serializable entities–components–systems |
+| [`@mesh2play/world`](packages/world) | Tile maps, terrain, sectors, area of interest, pathfinding |
+| [`@mesh2play/rules`](packages/rules) | Stats, validated content, inventory, equipment (rings, two-handed), status effects, crafting, combat and damage types, loot, active and passive skills, effects, levels, quests, world events, PvP rules |
+| [`@mesh2play/sync`](packages/sync) | Predict/rollback, input relay, reconciliation, delta replication, lag compensation |
+| [`@mesh2play/net`](packages/net) | WebSocket, WebTransport (HTTP/3, UDP), WebRTC (P2P), memory; validated routing; tickets |
+| [`@mesh2play/trust`](packages/trust) | Proof-of-Play: VRF sortition, beacon, Merkle checkpoints, tribunals, audits, bisection disputes, bonds |
+| [`@mesh2play/auth`](packages/auth) | Email/password and Google sign-in, revocable sessions, throttling, cookies/CSRF |
+| [`@mesh2play/hub`](packages/hub) | The optional server: HTTP API, client, reference hub, conformance suite (+ PHP edition in `hub-php/`); staff roles, maintenance, notices, moderation |
+| [`@mesh2play/mesh`](packages/mesh) | Player mesh: gossip, relays, mode ladder, failover, elastic sectors, time dilation, network simulator |
+| [`@mesh2play/sdk`](packages/sdk) | One entry point with safe defaults, asset integrity |
+| [`@mesh2play/client`](packages/client) | Isometric projection, touch joystick, keyboard, interpolation, i18n |
+
+## Quick start
+
+**Using the library?** Follow the [Quick start guide](docs/guide/quick-start.md) (hub + SDK + two players connected over WebRTC, ~15 minutes), then the [Recipes](docs/recipes/index.md), [Good practices](docs/guide/best-practices.md) and [Security & DDoS](docs/guide/security.md). The npm packages contain only compiled code (6–40 KB each, gzip); examples and docs stay in this repository.
+
+**Working on the library itself:**
+
+```bash
+npm install
+npm run check       # types + lint + 350+ tests + build + examples
+npm run examples    # rollback duel, dungeon MMO slice, whiteboard, Mesh mode, recipes
+npm run bench       # load benchmark: 250 / 1000 / 2000 players in one process
+npm run native:test # Rust core vs TypeScript vectors, C ABI, C# bindings
+npm run e2e:browser # two real Chrome pages: login, signalling, WebRTC data and voice, a hub outage (needs Chrome)
+npm run docs:dev    # bilingual documentation site (EN/ES) with API reference
+```
+
+The hub for shared hosting is in [`hub-php/`](hub-php/README.md): upload it, open `install.php`, done.
+
+## A taste
+
+```ts
+import { World, defineComponent } from '@mesh2play/ecs';
+import { attack } from '@mesh2play/rules';
+
+const Health = defineComponent('health', { hp: 45 });
+const world = new World({ seed: 1 });
+const wolf = world.spawn();
+world.add(wolf, Health);
+
+const r = attack(world.rng, { dcMin: 3, dcMax: 8, acc: 8 }, { acMin: 0, acMax: 2, agi: 5 });
+if (r.hit) world.require(wolf, Health).hp -= r.damage;   // same result on every machine
+```
+
+## Highlights
+
+How it compares with client-server and other P2P libraries, with costs and limits: [Why Mesh2Play](docs/guide/why.md) ([español](docs/es/guide/why.md)).
+
+- **Zero-lag feel**: predict/rollback sessions verified to converge bit-identically under 150–300 ms latency.
+- **UDP in the browser**: WebTransport datagrams and WebRTC unreliable channels, tested against real HTTP/3 and WebRTC stacks, with automatic WebSocket fallback.
+- **Proof-of-Play**: VRF sortition checked against the RFC 9381 test vectors, Merkle checkpoints, O(log n) bisection disputes with one-tick arbitration, receipts with value-based finality, canary audits, bonds and reputation.
+- **Measured**: ~2000 players per process within a 50 ms tick budget; gossip reaches 50,000 simulated nodes in 10 hops; aggregated receipts at ~9,000/s on a small PHP server.
+- **Minimal hub**: one HTTP API, two implementations (PHP for any cPanel hosting, TypeScript for Node/edge), one conformance suite run on MariaDB, PostgreSQL and SQLite.
+- **Never stuck**: mode ladder from tribunals down to solo and offline, with sealed loot and replay detection.
+- **Economy built in**: inventories, in-game shop, player trades with escrow, auction house, generic composition (houses, bases, vehicle parts, upgrades) — atomic and race-safe on any SQL database, with an append-only ledger for audits.
+- **Sell your own products**: real-money store with Stripe or any signed provider, memberships and unlocks (entitlements), purchase limits, refunds and admin grants.
+- **Thousands in one spot**: `CrowdShards` gives a world boss or a siege one host per 60 players, growing and shrinking with the crowd; 3,150 players around one boss keep every host under a home upload (simulated, with real packet sizes; [details](docs/guide/sectors.md#thousands-in-one-spot-crowd-shards)).
+- **Online as easy as local**: `Netplay` gives action games rollback netcode in a dozen lines.
+- **Social, for any online game**: matchmaking (skill, parties, blocks respected), parties, rooms and invites, friends, guilds, chat between players and messages to friends and guilds, voice player to player.
+- **A world that stays**: shared data with versions for towns, properties and block worlds (`VoxelWorld`), with player plots only their owner can write.
+- **No server at all** when you want it: copy/paste WebRTC signalling for two players.
+
+## Native core (Rust) — status and plan
+
+**Available now** (`native/`): `mesh2play-core`, a Rust crate with a C ABI (`native/core/include/mesh2play.h`) and C# bindings (Unity, Godot .NET). It implements everything that must be identical across platforms — deterministic RNG and `seedFrom`, canonical JSON and hashes, Ed25519 (strict), receipts, Merkle roots and batch signatures, sealed loot and attempt chains, binary replication packets (`DeltaCodec`) and sector ownership — and is tested bit for bit against vectors generated from the TypeScript packages (Rust, C and C# all checked in CI).
+
+**Planned for future versions** (implementation plan, contributions welcome):
+
+1. **WebAssembly target** of the same crate (`wasm-bindgen`), published as an optional backend for the TypeScript packages.
+2. **Engine packages**: Unity UPM package and Unreal `.uplugin` with prebuilt binaries for Windows, macOS, Linux, Android and iOS; a Godot **GDExtension** for GDScript.
+3. **Simulation layer in Rust**: ports of `@mesh2play/ecs` (snapshot/restore/hash), fixed-point physics and the `rules` formulas, verified with the same vector approach, so native and web clients can share tribunals.
+4. **Mesh runtime in Rust**: overlay (gossip, relays, failover) on native WebRTC (`webrtc-rs`/libdatachannel) and a typed hub client.
+5. **VRF sortition and drand verification** in Rust.
+6. **Release pipeline**: crates.io, NuGet and GitHub Releases artifacts built by CI for every tag.
+
+There is no Rust hub, and none is planned: the two hubs are Node (TypeScript) and PHP. They share one API, one conformance suite and a differential test that sends the same random operations to both and requires identical answers. The Rust crate is the native core for engines, not a server.
+
+## Audit
+
+See [AUDIT.md](AUDIT.md) for the latest internal audit: what was found and fixed, and the open gaps.
+
+## Roadmap
+
+See [Contributing → Roadmap](docs/guide/contributing.md#roadmap). Not done yet and worth knowing: an independent security audit (the material is ready: [threat model](docs/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) and a load test across many real machines and devices (the multi-process test `npm run load` already uses real HTTP and WebRTC).
+
+## Layout
+
+```
+packages/<name>/src     source
+packages/<name>/test    tests (Vitest)
+examples/               runnable examples, recipes, benchmarks and the browser demo
+hub-php/                the hub for shared hosting (PHP ≥ 8.3, no Composer)
+native/                 Rust core, C header, C# bindings, cross-language vectors
+docs/                   VitePress site (EN at /, ES at /es/) + TypeDoc API
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE). Mesh2Play is developed by Serot.Dev.

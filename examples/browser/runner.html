@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mesh2Play</title>
+<style>
+  :root { color-scheme: dark; --bg: #0a0d14; --panel: #121826; --text: #e6ebf5; --muted: #8a96ad; --accent: #5ed6f0; --ok: #7ee787; --bad: #ff7b72; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 18px 16px 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  button { background: var(--accent); color: #062a33; border: 0; border-radius: 8px; padding: 8px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  .status { color: var(--muted); font-size: 14px; }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
+  pre { background: var(--panel); border-radius: 10px; padding: 14px; margin: 0; min-height: 180px; max-height: 420px; overflow: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  #frames { display: grid; gap: 10px; margin-top: 12px; }
+  #frames figure { margin: 0; } #frames figcaption { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  #frames img { width: 100%; border-radius: 8px; display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p id="intro"></p>
+  <div class="bar"><button id="run"></button><span class="status" id="status"></span></div>
+  <pre id="out" aria-live="polite"></pre>
+  <div id="frames"></div>
+</main>
+<script type="text/plain" id="code">/*BUNDLE*/</script>
+<script type="application/json" id="meta">/*META*/</script>
+<script type="module">
+const es = new URLSearchParams(location.search).get('lang') === 'es';
+const meta = JSON.parse(document.getElementById('meta').textContent)[es ? 'es' : 'en'];
+const T = es
+  ? { run: 'Ejecutar', again: 'Ejecutar otra vez', idle: 'El mismo código que el ejemplo del repositorio, ejecutándose en tu navegador.', running: 'Ejecutando…', done: (s) => `Terminado en ${s} s.`, code: (c) => `Terminó con código ${c}.`, error: 'Error' }
+  : { run: 'Run it', again: 'Run it again', idle: "The same code as the repository's example, running in your browser.", running: 'Running…', done: (s) => `Done in ${s} s.`, code: (c) => `Ended with code ${c}.`, error: 'Error' };
+document.title = `Mesh2Play · ${meta.title}`;
+document.documentElement.lang = es ? 'es' : 'en';
+document.getElementById('title').textContent = meta.title;
+document.getElementById('intro').textContent = meta.intro;
+const out = document.getElementById('out'), status = document.getElementById('status'), run = document.getElementById('run'), frames = document.getElementById('frames');
+run.textContent = T.run; status.textContent = T.idle;
+const text = (v) => (typeof v === 'string' ? v : (() => { try { return JSON.stringify(v, null, 1); } catch { return String(v); } })());
+const print = (...a) => { out.textContent += a.map(text).join(' ') + '\n'; out.scrollTop = out.scrollHeight; };
+globalThis.__m2pExit = (code) => { throw Object.assign(new Error(`exit ${code}`), { exitCode: code }); };
+globalThis.__m2pFrame = (svg, caption) => {
+  if (es) caption = caption.replace(/^Tick (\d+): the truth \(left\) next to what three players see$/, 'Tick $1: la verdad (izquierda) junto a lo que ven tres jugadores');
+  const f = document.createElement('figure');
+  f.innerHTML = `<figcaption></figcaption><img alt="">`;
+  f.querySelector('figcaption').textContent = caption;
+  f.querySelector('img').alt = caption;
+  f.querySelector('img').src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  frames.append(f);
+};
+run.onclick = async () => {
+  run.disabled = true; out.textContent = ''; frames.textContent = '';
+  status.className = 'status'; status.textContent = T.running;
+  const saved = { log: console.log, error: console.error, warn: console.warn, table: console.table };
+  console.log = print;
+  // The hub's note about client addresses is for real servers, not for an example in a page.
+  console.warn = (...a) => { if (!String(a[0]).includes('no client IP')) print(...a); }; console.error = (...a) => print('✖', ...a);
+  console.table = (rows) => print(Object.entries(rows).map(([k, v]) => `${k}: ${text(v)}`).join('\n'));
+  const t0 = performance.now();
+  await new Promise((r) => setTimeout(r, 30)); // let "Running…" paint
+  try {
+    const url = URL.createObjectURL(new Blob([document.getElementById('code').textContent], { type: 'text/javascript' }));
+    await import(url);
+    URL.revokeObjectURL(url);
+    status.className = 'status ok'; status.textContent = T.done(((performance.now() - t0) / 1000).toFixed(1));
+  } catch (e) {
+    status.className = 'status bad'; status.textContent = e.exitCode !== undefined ? T.code(e.exitCode) : `${T.error}: ${e.message}`;
+  } finally {
+    Object.assign(console, saved); run.disabled = false; run.textContent = T.again;
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,300 @@
+---
+description: "The anchor hub: accounts, saves, economy and anti-cheat verdicts for your online game, on any low-cost PHP web hosting or on Node."
+---
+# The hub (PHP / cPanel)
+
+The **hub** is Mesh2Play's only server — the anchor of [Anchored Mesh](/guide/anchored-mesh) — and it is small on purpose. It never runs the game: players do. It keeps what needs one trusted place — accounts, device keys, cloud saves, receipts, sealed loot seeds, reputation, leaderboards, friends and guilds — and introduces players to each other.
+
+It speaks a versioned HTTP+JSON API (`/v1`). Two implementations pass the **same conformance suite**:
+
+| | PHP hub (`hub-php/`) | TypeScript hub (`@mesh2play/hub`) |
+|---|---|---|
+| Runs on | Any shared hosting with 64-bit PHP ≥ 8.3 (cPanel, Plesk, DirectAdmin) | Node 20+, Bun, Deno, Cloudflare Workers (in one Durable Object) |
+| Database | MySQL/MariaDB, PostgreSQL or SQLite (PDO) — conformance-tested on all three | In-memory reference (bring your own store) |
+| Signatures | libsodium (native) | OpenSSL on Node, @noble in browsers/edge |
+| Best for | Cheap, zero-ops deployments | Tests, local dev, edge deployments |
+
+::: tip Why HTTP polling and not WebSockets?
+Shared hosting cannot keep thousands of WebSockets open. The hub only handles **signalling** (a few messages per handshake) and **low-frequency** requests; real-time game traffic goes player-to-player over WebRTC. An idle player costs about 2.4 requests per minute.
+:::
+
+## Install on cPanel in 5 minutes
+
+1. **Requirements**: 64-bit PHP 8.3 or newer, tested on 8.3, 8.4 and 8.5 (choose 8.4+ in *Select PHP Version* — 8.2 reaches end of life on 31 Dec 2026), extensions `sodium`, `pdo_mysql` (or `pdo_sqlite`), `openssl`, `mbstring` and `curl` (or `allow_url_fopen`) for payments, store purchases and Google login.
+2. Create a MySQL database and user in *MySQL® Databases*.
+3. Upload the `hub-php` folder (e.g. to `api.mygame.com`). Point the subdomain's document root at `hub-php/public` if you can; otherwise the root `.htaccess` routes everything and blocks `src/`, `data/` and `config.php`.
+4. Open `https://api.mygame.com/install.php` **right after uploading** (until then anyone who finds it could install it; if it says *Already installed* and that was not you, delete `config.php` and install again). For SQLite, use a file in `data/` such as `sqlite:/home/you/hub-php/data/hub.db` (a `.php` file or one inside `public/` is refused). Enter the DSN, e.g. `mysql:host=localhost;dbname=cpuser_game;charset=utf8mb4`, the DB user/password, your game's origin (for CORS) and, optionally, your Google client ID.
+5. Write down the **admin token** it shows, then **delete `install.php`**.
+6. Check: `https://api.mygame.com/v1/health` → `{"ok":true,...,"version":"v1"}`.
+
+From the command line (VPS, CI):
+
+```bash
+php public/install.php --dsn="sqlite:/var/data/hub.db" --origin=https://mygame.com
+```
+
+**nginx + PHP-FPM** (a VPS or a Raspberry Pi; tested with the conformance, hostile-input and storm suites, no PHP warning):
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name api.mygame.com;
+  root /srv/hub-php/public;        # only public/ is served: config.php, data/ and src/ stay outside
+  location / { try_files $uri /index.php$is_args$args; }
+  location = /index.php {
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+  }
+  location ~ \.php$ { return 404; } # install.php too: install from the command line
+}
+```
+
+**Devices and tabs.** An account plays online from at most `maxDevices` devices at once (default 3), and at most `maxTabsPerDevice` tabs or windows on each (default 3). A device is a device key: a browser or an app install. Two different browsers on one computer count as two devices, since telling that they share a computer would mean fingerprinting the player. The limit is checked when a game joins a room, and every signalling poll keeps the seat; a closed tab frees it 60 s after its last poll. Past the limit, `announce` answers 409 `device_limit` or `tab_limit` and `HubSignaler` calls `onLimit`: show "close the game on another device". With edge hubs, each edge counts the seats of its own rooms.
+
+**Upgrading:** upload the new files over the old ones (keep `config.php`). The first request after an upgrade creates the new tables and columns; workers and servers that start at once take turns. Schema 16 (characters) also converts every MySQL/MariaDB table to byte-by-byte comparison (`utf8mb4_bin`), which rewrites each table once: on a large database, upgrade at a quiet hour.
+
+## Use it from the game
+
+```ts
+import { Mesh2Play } from '@mesh2play/sdk';
+
+const game = await Mesh2Play.create({ hubUrl: 'https://api.mygame.com', store: localStorage });
+await game.login('ana@mail.com', 'a-good-password'); // also registers this device's key
+const { version, data } = await game.load();
+await game.save(version, { ...data, level: 7 });     // 409 'conflict' if another device saved first
+```
+
+::: warning Cloud saves are written by the client
+`PUT /v1/save` stores whatever the game sends, so treat it like local storage that follows the player: settings, cosmetics, quest flags. Anything with value (gold, items, ranking) must come from **final receipts** signed by a tribunal, never from the save — see [Economy you can trust](/recipes/economy).
+:::
+
+Or the typed client directly: `new HubClient({ url })` — every endpoint has a method.
+
+## API v1
+
+| Method & path | Purpose |
+|---|---|
+| `GET /v1/health` | Liveness and version |
+| `POST /v1/auth/register`, `/login`, `/google` | Accounts (bcrypt, login throttling, Google ID tokens) |
+| `POST /v1/auth/renew` | A fresh token for a session that is still valid (rolling sessions; the SDK calls it) |
+| `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
+| `GET /v1/me` | Current account |
+| `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled |
+| `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
+| `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
+| `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |
+| `POST /v1/receipts` · `POST /v1/receipts/batch` · `GET /v1/receipts/:id` · `POST /v1/audits` | Proof-of-Play receipts (single or aggregated) and audits |
+| `POST /v1/edge/ticket` | Short-lived ticket for regional edge hubs |
+| `GET /v1/ledger` | Final receipts of a player, in order (source of truth for value) |
+| `GET /v1/worlds` | Configured worlds with players online (server picker) |
+| `GET /v1/assets[?account=]` | Balances and items (indexed holdings, not the ledger) |
+| `GET /v1/shop` · `POST /v1/shop/buy` | Catalog with server-side prices, atomic purchase, unique items |
+| `GET`/`POST /v1/trades` · `POST /v1/trades/:id/accept`, `/cancel` | Player-to-player trades with escrow |
+| `GET`/`POST /v1/market` · `GET /v1/market/:id` · `POST /v1/market/:id/buy`, `/bid`, `/cancel` | Markets (one `global`, or one per zone, with their currencies and fee): fixed prices and auctions with bids and buyout, a seller's note; `GET` pages oldest first (`?after=` the `next` of the previous page) |
+| `GET /v1/economy` · `POST /v1/exchange` | Public currency rules, exchanges and markets; exchange at the hub's fixed rates |
+| `GET`/`PUT /v1/assets/:uid/contents` | Items inside/attached to a container (houses, cars, bases, chests); anyone reads it |
+| `GET /v1/store` · `POST /v1/store/checkout` · `GET /v1/store/orders` | Real-money products, checkout, order history |
+| `POST /v1/store/webhook/stripe`, `/custom` | Signed payment confirmations (Stripe or any provider) |
+| `POST /v1/store/iap` · `POST /v1/store/webhook/apple` | App Store / Google Play purchases verified by the hub; Apple refund notifications |
+| `POST /v1/admin/grant` | Support / compensation grants (admin token or staff with `grant`) |
+| `POST /v1/admin/trust` | Mark a node key as operator-trusted judge/auditor (admin token or staff with `trust`) |
+| `POST /v1/admin/resolve` | Settle a disputed/pending receipt by hand (admin token or staff with `resolve`) |
+| `GET /v1/me/export` · `DELETE /v1/me` | Data export and account erasure (GDPR) |
+| `GET /v1/nodes/:key` · `POST /v1/reports` | Node reputation |
+| `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
+| `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Sealed loot seed (same until claimed) |
+| `POST /v1/offline/sync` | Offline session head (replay detection) |
+| `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times) |
+| `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Friends (≤ 100 pending requests sent, ≤ 500 received, ≤ 1000 friends); a block looks like an unknown account to the blocked player |
+| `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Parties: a leader, its own room, queues together; see [Matchmaking](/recipes/matchmaking#parties) |
+| `POST`/`GET /v1/messages` | Messages to friends, your guild, your party and public channels (`?channels=global`), kept for the reader; see [Chat](/recipes/chat) |
+| `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Shared data with versions (a persistent world); see [A persistent shared world](/recipes/shared-world) |
+| `POST`/`GET`/`DELETE /v1/match` | Matchmaking: one ticket per account, close in skill, blocks respected; see [Matchmaking](/recipes/matchmaking) |
+| `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Room invites between friends (one per friend, 10 minutes); see [Rooms with friends](/recipes/rooms) |
+| `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
+| `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
+| `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` | Moderation: the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, a notice for everyone and the newest client version (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
+
+Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, `403`, `404`, `409`, `413`, `429`).
+
+## Security built in
+
+- Prepared statements only; strict input validation; 256 KB body limit.
+- Tokens are HMAC-signed and revoked instantly on ban (session version bump).
+- Bcrypt passwords, constant-time login (no account enumeration), exponential lockout.
+- Per-IP token bucket (APCu if available, database otherwise). Put Cloudflare (free plan) in front for volumetric DDoS and set `trusted_ip_headers => ['CF-Connecting-IP']`.
+- Receipts are only accepted from **registered keys of non-banned accounts**; signatures verified with libsodium.
+- Nobody can audit their own receipts or rate their own nodes.
+- **Judges need standing**: receipts are only accepted from judges with reputation (`min_reputation_to_host`, default 100) or keys the operator marked trusted (`POST /v1/admin/trust`). Each judge must be a different account and none may be the beneficiary: three fresh accounts cannot mint gold.
+- **Value floor**: an economy receipt is worth at least what it moves (currencies, items, entitlements, configurable with `economy_values`); declaring a tiny `value` cannot skip the audit.
+- **Auditors need standing too** and count once each; with `trusted_auditors_only` only operator-run auditors can confirm valuable receipts (recommended: the hub cannot know whether an auditor really replayed the checkpoint).
+- One reputation report per account and node (repeating replaces it), and **only accounts with standing move reputation**: it is conferred from the operator's trusted nodes outward, so a crowd of fresh accounts can neither pump nor tank anyone.
+- **Audits are votes**: every dissent must be outvoted (`confirmations − dissents ≥ requiredAudits` → final; the reverse by one more → disputed, for an admin to resolve with `POST /v1/admin/resolve`). One hostile auditor delays a receipt; it cannot kill or pass it.
+- **Rejected receipts are not remembered**: a copy submitted first with bad signatures cannot block the legitimate submission.
+- **Exact arithmetic**: one operation moves at most 10¹² units, balances stay ≤ 2⁵³−1, fees are computed exactly; anything beyond is refused, never rounded.
+
+## Privacy (GDPR)
+
+- `GET /v1/me/export` returns everything stored about the player: account, save, holdings, orders, trades, friends, guild and ledger.
+- `DELETE /v1/me` (body `{ "confirm": "DELETE", "password": "…" }`) erases personal data (email, password hash, Google id, keys, save, friends, guild membership, holdings, open offers, and its scores on leaderboards when the game scores by account id or key) and revokes every session. The pseudonymous account id remains only inside receipts and orders, which are kept as fraud and accounting records — mention this in your privacy policy.
+
+## Bootstrapping trust
+
+A new game has no reputation yet. Start with a few **operator-run judge/auditor nodes** (Node processes running your simulation) and mark their keys trusted; as players earn reputation they join tribunals. For real-money value, keep `trusted_auditors_only` on.
+
+## Options in both hubs
+
+The two hubs take the same options under different names. Defaults are the same except where the table says otherwise.
+
+| Node (`createHub`) | PHP (`config.php`) | Default |
+|---|---|---|
+| `secret` · `adminToken` · `googleClientId` | `secret` · `admin_token` · `google_client_id` | — |
+| `verifyGoogle` (your own check of a Google ID token: tests, keys you fetch yourself) | — (`google_jwks`, the URL of Google's keys) | Google's published keys |
+| `hooks.onReceiptFinal` (see [Extending](/guide/extending#_5-hub-hooks-server-side-reactions)) | `on_receipt_final` | — |
+| `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
+| `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
+| `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
+| `ratePerMinute` | `rate_per_minute` | `120` per account when signed in (one IPv4 address or IPv6 /64 may make 64 times that: players behind one shared address each have their own), and per address otherwise (sign-up, login, health) |
+| `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
+| `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
+| `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
+| `signalWaitMaxMs` | `signal_wait_max` (seconds) | 25 s in Node · 0 (off) in PHP, where a waiting poll keeps a worker busy |
+| — | `signal_wait_slots` | 2: polls that may wait at once in PHP; set it a few below your PHP workers |
+| `worlds` · `catalog` · `marketFeeBp` · `tradeTtlMs` · `store` · `economyValues` | `worlds` · `catalog` · `market_fee_bp` · `trade_ttl_ms` · `store` · `economy_values` | see `hub-php/README.md` |
+| `publicHoldings` · `publicLedger` | `public_holdings` · `public_ledger` | `'items'` (others see items, not balances or memberships) · `false` (only your own ledger, and judges/auditors) |
+| `hooks.onReceiptFinal` | `on_receipt_final` | — |
+| `restore` (snapshot) | — (the database) | — |
+| `extraRoutes` (your own endpoints under `/v1`, after the built-in ones) | `extra_routes` | — |
+| `chatChannels` (public chat channels) | `chat_channels` | `['global']` |
+| `maxCharacters` (characters per account) | `max_characters` | `3` |
+| `maxDevices` · `maxTabsPerDevice` (devices and tabs playing online at once; `0` = no limit) | `max_devices` · `max_tabs_per_device` | `3` · `3` |
+| `currencies` · `exchange` · `markets` (see [Trading](/recipes/trading#currencies)) | `currencies` · `exchange` · `markets` | any currency, no exchanges, one `global` market |
+| `lowerIsBetter` (boards where the lowest score wins; names or `prefix*`) | `lower_is_better` | `[]` |
+| `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
+| `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
+| `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
+| `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
+| `maxItems` (items one account may hold; buying and trading past it fail, earned and paid items never do; `0` = no limit) | `max_items` | `100000` |
+| `staffRoles` (role → permissions) | `staff_roles` | `admin: *` · `gm` · `moderator` (see [Running the game](/guide/operations#staff-roles)) |
+| — | `data_dir`, `google_jwks` | — |
+
+Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, saves and purchases 80 KiB), 10,000 admin flags kept, 16 offline branches per checkpoint.
+
+## Errors
+
+| Code | Status | Meaning |
+|---|---|---|
+| `bad_request` | 400 | Invalid body or parameters (a query number that is not an integer, a path parameter with invalid percent-encoding or UTF-8) |
+| `unauthorized` | 401 | Missing/invalid/expired token or signature |
+| `forbidden` / `banned` · `muted` | 403 | Not allowed (wrong owner, self-auditing, banned) · muted by a moderator (messages only) |
+| `not_found` | 404 | Unknown account, item, order… |
+| `conflict` | 409 | Version conflict, already done, duplicate |
+| `insufficient` · `item_locked` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Economy rules (`not_accepted`: that currency cannot be used there; `too_low`: a bid under `minBid`) |
+| `invalid_email` · `too_short` · `too_long` · `too_common` | 400 | Registration or new password refused (email format; password of at least 8 characters, at most 72 bytes, and not a common one) |
+| `bad_signature` | 400 | Device key: the proof is not signed by that key (a sixth device key retires the oldest instead of failing) |
+| `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |
+| `invalid_credentials` · `google_invalid` | 401 | Wrong email or password / Google sign-in token not valid |
+| `email_taken` · `name_taken` | 409 | An account already uses that email / a character already has that name |
+| `device_limit` · `tab_limit` | 409 | The account already plays online on as many devices, or as many tabs of this device, as allowed |
+| `too_large` | 413 | Body over the limit |
+| `locked` · `rate_limited` | 429 | Login lockout / too many requests |
+| `provider_unavailable` · `google_disabled` | 400 | Feature not configured |
+| `maintenance` | 503 | The server is in maintenance and this account is not allowed in (read `GET /v1/status` for the message) |
+| `internal` | 500 | Something failed inside the hub: the detail is in the server's log, never in the answer |
+| `not_installed` · `php_8.3_required` · `php_64bit_required` | 503 · 500 · 500 | PHP hub: `install.php` has not been run / the host's PHP is older than 8.3 / the host's PHP is 32-bit (Raspberry Pi OS 32-bit: use the 64-bit one) |
+| `unavailable` | 503 · 5xx | Database down (PHP); `HubClient` also uses it for a 5xx that is not JSON, such as a proxy's 502 page |
+| `bad_response` | — | `HubClient` only: a 2xx answer that is not JSON (something other than the hub answered) |
+| `timeout` | — | `HubClient` only: no answer within `timeoutMs` (30 s by default) |
+
+## Check any hub: the conformance suite
+
+```ts
+import { HubClient, runConformance } from '@mesh2play/hub';
+const results = await runConformance({ client: () => new HubClient({ url: 'https://api.mygame.com' }), adminToken });
+console.table(results);
+```
+
+In this repository: `M2P_PHP_HUB=http://127.0.0.1:8787 npx vitest run packages/hub`.
+
+The same command also runs the **differential test**. It sends identical random sequences (receipts with edge-case values, shop, trades, market, contents, loot, saves, friends) to the Node hub and to the PHP hub, and requires the same answer to every request and the same final state. It passes on SQLite, MariaDB and PostgreSQL, and CI runs it on every change.
+
+Three fuzzers in `examples/fuzz` send odd requests to both hubs and print any 5xx or any answer that differs: `query.ts` (every GET route with odd query strings: arrays, repeats, huge numbers), `body.ts` (every write route with odd bodies: invalid UTF-8, half characters, deep nesting, a byte-order mark) and `auth.ts` (odd `Authorization` headers). Run them with `M2P_PHP_HUB=http://127.0.0.1:8789 npx tsx examples/fuzz/query.ts`. What they found is now in `packages/hub/test/edges.test.ts`.
+
+## Receipt batches
+
+A tribunal signs **one Merkle root** for hundreds of receipts instead of signing each one. The hub checks `members` signatures once and only hashes each receipt, so aggregated receipts are ~10× cheaper.
+
+```ts
+import { signBatch } from '@mesh2play/trust';
+const signatures = members.map((m) => signBatch(m.secretKey, m.publicKey, receipts));
+const { root, results } = await hub.submitBatch({ receipts, signatures, members: memberKeys });
+```
+
+Inside the mesh, `ReceiptBatcher` queues receipts, seals batches and collects signatures until there is a quorum.
+
+## Edge hubs: signalling near the players
+
+Idle signalling polls are most of the hub's traffic. Move them to **edge hubs**: small servers with no accounts database, one or more per region, sharing the home hub's `secret`.
+
+1. The game logs in to the home hub and asks for an **edge ticket** (`POST /v1/edge/ticket`, valid 15 minutes, lists the account's device keys).
+2. It signals through the edge hub chosen for the room with `pickEdge` (rendezvous hashing: everyone in a room meets on the same edge).
+3. When the ticket expires, the client renews it from the home hub automatically.
+
+```ts
+import { pickEdge } from '@mesh2play/hub';
+const url = pickEdge('eu-sector-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
+const edge = await game.edge(url);                    // HubClient with auto-renewing ticket
+const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key });
+```
+
+Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the home hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the home hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the home hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
+
+**Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
+
+## Keeping data: Node persistence and ledger archiving
+
+**Node hub.** It keeps everything in memory. `hub.snapshot()` returns the whole state as a string, and `createHub({ restore })` loads it back: accounts, sessions, holdings, receipts and the ledger survive a restart exactly. `examples/server/dev-hub.ts` saves it atomically every 10 s and on shutdown. The snapshot holds password hashes and personal data, so store it like a database. For large games use the PHP hub with MariaDB or PostgreSQL.
+
+**Archiving old receipts.** Final receipts pile up forever, while holdings (balances, items) are already applied to their own tables. Archiving moves old receipts to a compressed file with a Merkle root, so any row can still be proven later, and keeps only their ids, so an archived receipt can never be credited twice. After that, `GET /v1/ledger` reports `archivedBefore`.
+
+```bash
+php hub-php/bin/archive.php --days=180 --out=/backups   # PHP: run monthly from cron
+```
+
+```ts
+const { count, root, ndjson } = await hub.archive(Date.now() - 180 * 86_400_000); // Node
+```
+
+Both produce the same Merkle root as `new MerkleTree(rows).root` in `@mesh2play/trust`.
+
+## Capacity
+
+Measured with `examples/bench/hub-load.ts` on a 2 vCPU cloud machine (database on the same machine). Sign-ups and logins are the expensive requests on purpose: each one is a bcrypt hash, ~250 ms of one core at cost 12. The Node hub has one thread, so a burst (everyone logging in again after a restart) queues behind it; PHP spreads it over its workers. Sessions last 7 days and renew themselves, so this happens rarely.
+
+| | Idle poll | Cloud save | Receipts, signed one by one | Receipts, aggregated |
+|---|---|---|---|---|
+| PHP 8.3 + SQLite, 1 process | ~530 req/s | ~285 req/s | ~970 /s | — |
+| PHP 8.3 + MariaDB, 4 workers | ~1,060 req/s | ~600 req/s | ~960 /s | ~8,900 /s |
+| TypeScript hub on Node 22, 1 process | ~7,000–9,900 req/s | ~6,000–8,900 req/s | ~800 /s | ~13,000 /s |
+
+One small PHP server holds roughly **9,000 connected idle players** (2 vCPU); with edge hubs taking the polls, the home hub only sees logins, saves and receipts. See [Scaling to millions](/guide/scaling) for a full plan.
+
+### On a 5 € hosting or a Raspberry Pi
+
+Game traffic goes between players; the hub only sees logins, saves, receipt batches and signalling polls. With the defaults, an idle player polls every 25 s (2.4 requests per minute; each poll also keeps it present in the room), and greeters (sector hosts and standbys, `greeter: true`) poll every 5 s so newcomers connect within a few seconds.
+
+Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **600 polls per second** at full load. A cheap host will not let you use a whole core all the time, so budget a quarter of it, about 150 requests per second:
+
+| Who | Requests per minute | Players in 150 req/s |
+|---|---|---|
+| Idle player | 2.4 | ~3,700 |
+| Greeter (2 per sector) | 12 | — |
+| Chat closed, with `ChatInbox` | 0 (the signalling poll carries a mail hint) | — |
+| Chat open, with `ChatInbox` (3 s while busy, up to 30 s when quiet) | +2 to +20 | — (a short time per session) |
+| Matchmaking, polling every 3 s while searching | +20 | — (a short time per match) |
+| 2,000 players in 40 sectors (80 greeters, saves every 5 min, one receipt batch per sector every 5 s) | — | ~110 req/s: fits |
+
+A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#edge-hubs-signalling-near-the-players)).

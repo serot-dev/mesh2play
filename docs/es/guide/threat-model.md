@@ -1,0 +1,66 @@
+# Modelo de amenazas
+
+Esta página recoge qué protege Mesh2Play, de quién lo protege y dónde quedan riesgos. Es el punto de partida de una revisión de seguridad. `AUDIT.es.md` en el repositorio recoge todos los fallos encontrados hasta ahora y cómo se corrigieron.
+
+## Qué merece la pena atacar
+
+| Activo | Dónde está | Por qué importa |
+|---|---|---|
+| Saldos, objetos, derechos | Base de datos del hub (`m2p_balances`, `m2p_items`, `m2p_entitlements`) | Valor real; se puede vender por dinero |
+| Pedidos con dinero real | Hub (`m2p_orders`) y los proveedores de pago | Fraude, contracargos |
+| Cuentas y sesiones | Hub (`m2p_accounts`, tokens de sesión, tickets de edge) | Robo de cuentas |
+| Datos personales | Hub (email, id de Google) | RGPD |
+| Juego limpio | Simulación en los dispositivos, tribunales | Las trampas arruinan los juegos |
+| Disponibilidad | Hub, edges, la red de jugadores | Caídas, DDoS |
+
+## Quién ataca
+
+1. **Un jugador tramposo** con un cliente modificado: falsifica entradas, paquetes y recibos, repite y reordena mensajes, usa muchas cuentas.
+2. **Un grupo confabulado** que controla varios nodos con reputación e intenta ganar un tribunal o aprobarse los recibos entre sí.
+3. **Un atacante de red** entre jugadores o entre un jugador y el hub: pierde, retrasa, duplica o falsifica paquetes.
+4. **Quien inunda**: DDoS contra el hub, spam por gossip, señalización o solicitudes de amistad.
+5. **Un ladrón** con el recibo de compra, el token de sesión o la transacción de tienda de otro.
+6. **Un operador comprometido o descuidado** (el servidor del propio desarrollador): fuera de lo que la librería puede evitar, aunque el hub deja marcadas las acciones de administración.
+
+## Fronteras de confianza
+
+```
+dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
+      │                         ▲
+      └──(WebRTC, no fiable)──► otros jugadores / tribunales (de confianza solo por quórum + auditorías)
+```
+
+- **El hub es la única parte de confianza para el valor.** Nada de lo que envía un cliente es un resultado; el valor solo cambia con recibos firmados por un quórum de jueces con reputación, y los valiosos esperan auditorías.
+- **Jugadores y tribunales no son de confianza por separado.** La confianza sale del quórum (⌊n/2⌋+1 cuentas distintas con reputación), las auditorías al azar, los exámenes trampa y una reputación que solo pueden dar los nodos de confianza.
+- **Los proveedores de pago solo son de confianza a través de firmas**: Stripe-Signature, HMAC en el webhook genérico, la cadena de certificados de Apple (raíz fijada) y la API de Google por TLS con una cuenta de servicio.
+
+## Defensas, por ataque
+
+| Ataque | Defensa | Probado en |
+|---|---|---|
+| Entradas falsificadas o repetidas | Entradas firmadas con Ed25519, números de secuencia, ventanas de ticks | pruebas de `trust`, `sync` |
+| Crear valor con cuentas nuevas | Los jueces necesitan reputación o confianza del operador; nunca el beneficiario; cuentas distintas | `attacks.test.ts` |
+| Auditorías vagas o copiadas | Exámenes a ciegas, compromiso y revelación, votos (cada desacuerdo debe ser superado), exámenes trampa | `trust.test.ts`, `attacks2.test.ts` |
+| Inflar o hundir la reputación | Solo las cuentas con reputación la mueven; una denuncia por cuenta y nodo | `attacks2.test.ts` |
+| Gastar dos veces, desbordamientos | `transact` atómico, depósito, aritmética entera exacta, topes, actualizaciones condicionales en SQL | conformidad (todas las bases de datos) |
+| Adelantarse con un recibo | Los recibos rechazados no se recuerdan; un solo ganador en envíos simultáneos | conformidad |
+| Repetir tiradas de botín | Una tirada sellada por id de caja estable hasta reclamarla | conformidad |
+| Recibo de compra robado | La compra debe llevar el id de la cuenta compradora; un pedido por transacción de tienda | conformidad (`iap`) |
+| Transacciones de tienda falsificadas | Cadena x5c de Apple hasta la raíz fijada, OIDs, firma; Google verificado con Google | `hub.test.ts`, conformidad |
+| Gossip falsificado, suprimido o basura | Firma del origen verificada antes de deduplicar; faltas y baneos; manejadores que validan | `mesh.test.ts` |
+| Aislamiento (eclipse) | Conexiones salientes reservadas | `mesh.test.ts` |
+| Ping bajo falso | RTT cronometrado contra nuestro propio ping; mediana de lo que miden otros | `mesh.test.ts`, `trust.test.ts` |
+| Abuso de traspasos entre sectores | Filtro `accept`, números de secuencia, sin doble simulación | `world.test.ts` |
+| Paquetes binarios hostiles | Decodificador acotado y sin estado que lanza errores, probado con 5000 entradas aleatorias (TypeScript y Rust) | `sync.test.ts`, `compat.rs` |
+| Jugadores baneados en edges | Lista de revocaciones del hub principal (≤ 10 s) | conformidad (`edgeRevokes`) |
+| Ataques de tiempo, IP falsificada, cuerpos enormes | Comparaciones en tiempo constante, solo cabeceras de proxy de confianza, límites de tamaño | `attacks.test.ts` |
+| DDoS | Límites por IP, CDN delante del hub, edges para la señalización, presupuesto por vecino en la red | `docs/guide/security` |
+
+## Lo que no está cubierto (riesgo residual)
+
+- **La mayoría de un tribunal confabulada.** Las auditorías y los exámenes trampa lo detectan después, con una probabilidad que crece con cada intento (`evasionProbability`). Los resultados valiosos deben seguir siendo provisionales hasta auditarse.
+- **Un auditor confabulado con el tribunal que audita.** Los auditores salen al azar y necesitan reputación, lo que lo encarece pero no lo impide.
+- **Trampas en el cliente que no tocan el estado compartido** (ver a través de paredes, apuntado automático leyendo la memoria local). La protección del cliente es cosa del juego.
+- **La revocación OCSP de Apple** de los certificados de firma no se consulta en línea; un certificado de Apple revocado seguiría verificándose hasta caducar.
+- **Los reembolsos de Google** todavía no se descargan solos (los de Apple llegan por notificación). Consulta periódicamente la API de compras anuladas de Google.
+- **El protocolo no ha tenido una auditoría de seguridad independiente.** Consulta `AUDIT-SCOPE.md` para saber qué debería mirar primero un auditor.

@@ -1,0 +1,14 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * `@mesh2play/hub`: the minimal, optional server of Mesh2Play — HTTP contract,
+ * typed client, reference implementation and conformance suite.
+ * @packageDocumentation
+ */
+export * from './types';
+export { HubClient, HubError, keyProof, pickEdge, type HubClientOptions, type MatchView, type MailView, type PartyView, type CharacterView } from './client';
+export { createHub, toNodeHandler, withClientIp, type HubOptions, type ExtraRoute, type NodeRequestLike, type NodeResponseLike } from './server';
+export { runConformance, type ConformanceResult, type ConformanceOptions } from './conformance';
+export { ECONOMY_RULES, type EconomyAction, type MarketRule } from './economy';
+export { DEFAULT_STAFF_ROLES, type HubStatus } from './server';
+export { verifyStripeSignature, hmacHex, type StoreOptions, type StripeOptions } from './payments';
+export type { IapOptions, AppleIapOptions, GoogleIapOptions, VerifiedPurchase } from './iap';

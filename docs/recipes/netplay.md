@@ -1,0 +1,95 @@
+---
+description: "Rollback netcode made easy: online multiplayer that feels local, tested under heavy packet loss and latency spikes."
+---
+# Online as easy as local
+
+For action games (fighting, racing, sports, co-op shooters, party games) the best feeling comes from **rollback netcode**: your inputs apply instantly, the other players' inputs are predicted, and when a prediction was wrong the game silently rewinds and re-simulates. `Netplay` does all of it; you write the game as if it were local.
+
+## 1. Write a deterministic game
+
+```ts
+type Input = { dx: number; dy: number; fire: boolean };
+
+class Game {
+  state = { players: {} as Record<string, { x: number; y: number; hp: number }>, tick: 0 };
+  snapshot() { return structuredClone(this.state); }
+  restore(s: typeof this.state) { this.state = structuredClone(s); }
+  step(inputs: Readonly<Record<string, Input>>) {
+    for (const [id, i] of Object.entries(inputs)) {
+      const p = (this.state.players[id] ??= { x: 0, y: 0, hp: 100 });
+      p.x += i.dx * 4;
+      p.y += i.dy * 4;
+    }
+    this.state.tick++;
+  }
+}
+```
+
+Integers, no `Math.random` (use `Rng` in the state), no clock — see [Good practices](/guide/best-practices).
+
+## 2. Connect and play
+
+```ts
+import { HubSignaler, Netplay, PeerLinks } from '@mesh2play/mesh';
+
+const signaler = new HubSignaler({ hub: game.hub!, room: `match:${matchId}`, peer: me });
+const links = new PeerLinks({ signaler, me });
+links.connectAll(await signaler.start());
+
+const sim = new Game();
+const play = new Netplay<Input>({ links, me, players: matchPlayers, sim, emptyInput: { dx: 0, dy: 0, fire: false } });
+
+setInterval(() => {               // or your engine's fixed 60 Hz update
+  play.tick(readControls());
+  draw(sim.state);
+}, 1000 / 60);
+```
+
+That is the whole netcode. `Netplay` sends each input twice (a redundant fast packet that survives packet loss, plus a reliable copy), predicts missing inputs, rolls back on mispredictions and pauses a frame only if a peer falls too far behind. It is tested with 3–6 frames of latency and 20% packet loss: both screens end identical.
+
+Pass `isInput` to check what arrives from other players (`isInput: (v): v is Input => …`): an input that fails it is ignored, as if it had not arrived, so a buggy or hostile peer cannot feed your `step` something it does not expect.
+
+## Tuning
+
+| Option | Default | Effect |
+|---|---|---|
+| `inputDelay` | 2 | More delay = fewer rollbacks, a bit more input lag |
+| `redundancy` | 4 | Inputs repeated in every fast packet |
+| `match` | `'match'` | Separates several matches over the same links |
+| `dropAfter` | 180 | Frames without news before a player is dropped (0 = never) |
+| `onDrop` | — | `(player, tick)` when a player is dropped |
+| `onLeftBehind` | — | `()` when it was this player who dropped out and the match went on without it |
+| `checkEvery` | 60 | Ticks between desync checks (hash of the settled state; 0 = never) |
+| `onDesync` | — | `(tick, player)` when that player's screen has drifted from ours. Screens fix themselves: the largest group of equal states is right, and a screen outside it takes that state and rolls forward |
+| `onResync` | — | `(tick)` on a screen that drifted, once it has taken the others' state |
+
+`play.stats` reports rollbacks, re-simulated ticks and stalls. Without a hub, use `ManualSignaler` ([Games without a server](/recipes/serverless)).
+
+## When a player goes away
+
+Every screen needs every player's inputs, so a player who stops sending pauses the match for everyone (after `maxPrediction` frames of prediction). Netplay handles both cases:
+
+- **A short outage** (a reconnect loses what was in flight): the others ask for the missing inputs again and the match resumes where it was. Tested with 0.5–2.8 s offline: nobody is dropped and every screen ends identical.
+- **A player who is gone** (crash, closed tab): after `dropAfter` frames without news (default 180, 3 s at 60 Hz) the others vote, agree on the tick it left at, and go on without it. From that tick it stands still on every screen, and `onDrop(player, tick)` tells your game (show a message, give its share to a bot, end the round…).
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => toast(`${playerName(p)} left`) });
+```
+
+A player cut off from everyone (a phone that went to sleep, a tunnel) drops the others too, on its own. When it hears from them again, it knows it was the one who left: `onLeftBehind()` fires once and that `Netplay` stops, so the game can say "you were disconnected" and rejoin, instead of playing on alone. In a two-player match nobody can tell who left, so both get it.
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => showRejoin('You were disconnected') });
+```
+
+![d's phone sleeps for 400 frames. a, b and c drop it and play on together; when d wakes up it learns the match went on without it, and stops](/frames/party-sleep.png)
+
+ `examples/party` tries both cases with four clients and renders every screen side by side:
+
+![A 4-player match: d leaves at frame 300. The others pause for 3 s, drop it at the same tick, and play on; d stands still on every screen](/frames/party-leave.png)
+
+![d is offline for 1 s and comes back: the match pauses, the lost inputs are sent again, and every screen ends identical](/frames/party-hiccup.png)
+
+## When not to use it
+
+Rollback is ideal up to ~8 players with small states. For persistent worlds with hundreds of players use sectors and tribunals ([Mesh mode](/guide/mesh-mode)); for turn-based games just send moves over `links` and validate them with your rules.

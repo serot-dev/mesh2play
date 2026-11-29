@@ -1,0 +1,95 @@
+---
+description: "Netcode de rollback fácil: multijugador online que se siente local, probado con mucha pérdida de paquetes y picos de latencia."
+---
+# Online tan fácil como en local
+
+Para juegos de acción (lucha, carreras, deportes, shooters cooperativos, juegos de fiesta) la mejor sensación la da el **netcode con rollback**: tus entradas se aplican al instante, las de los demás se predicen y, si una predicción falla, el juego rebobina y vuelve a simular sin que se note. `Netplay` lo hace todo; tú escribes el juego como si fuera local.
+
+## 1. Escribe un juego determinista
+
+```ts
+type Input = { dx: number; dy: number; fire: boolean };
+
+class Game {
+  state = { players: {} as Record<string, { x: number; y: number; hp: number }>, tick: 0 };
+  snapshot() { return structuredClone(this.state); }
+  restore(s: typeof this.state) { this.state = structuredClone(s); }
+  step(inputs: Readonly<Record<string, Input>>) {
+    for (const [id, i] of Object.entries(inputs)) {
+      const p = (this.state.players[id] ??= { x: 0, y: 0, hp: 100 });
+      p.x += i.dx * 4;
+      p.y += i.dy * 4;
+    }
+    this.state.tick++;
+  }
+}
+```
+
+Números enteros, nada de `Math.random` (usa `Rng` dentro del estado) y nada de reloj: mira [Buenas prácticas](/es/guide/best-practices).
+
+## 2. Conecta y juega
+
+```ts
+import { HubSignaler, Netplay, PeerLinks } from '@mesh2play/mesh';
+
+const signaler = new HubSignaler({ hub: game.hub!, room: `match:${matchId}`, peer: me });
+const links = new PeerLinks({ signaler, me });
+links.connectAll(await signaler.start());
+
+const sim = new Game();
+const play = new Netplay<Input>({ links, me, players: matchPlayers, sim, emptyInput: { dx: 0, dy: 0, fire: false } });
+
+setInterval(() => {               // o el update fijo a 60 Hz de tu motor
+  play.tick(leerControles());
+  pintar(sim.state);
+}, 1000 / 60);
+```
+
+Ese es todo el netcode. `Netplay` envía cada entrada dos veces (un paquete rápido redundante que aguanta la pérdida de paquetes, y una copia fiable), predice las entradas que faltan, rebobina cuando se equivoca y solo se detiene un fotograma si un jugador se queda demasiado atrás. Está probado con 3–6 fotogramas de latencia y un 20 % de pérdida: las dos pantallas terminan idénticas.
+
+Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v): v is Input => …`): una entrada que no lo cumple se ignora, como si no hubiera llegado, así que un jugador con fallos u hostil no puede darle a tu `step` algo que no espera.
+
+## Ajustes
+
+| Opción | Por defecto | Efecto |
+|---|---|---|
+| `inputDelay` | 2 | Más retardo = menos rebobinados, algo más de retardo en los controles |
+| `redundancy` | 4 | Entradas repetidas en cada paquete rápido |
+| `match` | `'match'` | Separa varias partidas sobre los mismos enlaces |
+| `dropAfter` | 180 | Fotogramas sin noticias antes de expulsar a un jugador (0 = nunca) |
+| `onDrop` | — | `(jugador, tick)` cuando se expulsa a un jugador |
+| `onLeftBehind` | — | `()` cuando quien se cayó fue este jugador y la partida siguió sin él |
+| `checkEvery` | 60 | Ticks entre comprobaciones de desincronización (hash del estado asentado; 0 = nunca) |
+| `onDesync` | — | `(tick, jugador)` cuando la pantalla de ese jugador se ha separado de la nuestra. Las pantallas se arreglan solas: el grupo más grande de estados iguales tiene razón, y una pantalla fuera de él toma ese estado y sigue desde ahí |
+| `onResync` | — | `(tick)` en una pantalla que se había separado, cuando ya ha tomado el estado de los demás |
+
+`play.stats` informa de rebobinados, ticks re-simulados y paradas. Sin hub, usa `ManualSignaler` ([Juegos sin servidor](/es/recipes/serverless)).
+
+## Cuando un jugador desaparece
+
+Cada pantalla necesita las entradas de todos los jugadores, así que un jugador que deja de enviar pausa la partida para todos (tras `maxPrediction` fotogramas de predicción). Netplay resuelve los dos casos:
+
+- **Un corte breve** (una reconexión pierde lo que estaba en camino): los demás piden de nuevo las entradas que faltan y la partida sigue donde estaba. Probado con 0,5–2,8 s sin conexión: no se expulsa a nadie y todas las pantallas terminan idénticas.
+- **Un jugador que se ha ido** (cuelgue, pestaña cerrada): tras `dropAfter` fotogramas sin noticias suyas (180 por defecto, 3 s a 60 Hz) los demás votan, se ponen de acuerdo en el tick en que se fue y siguen sin él. Desde ese tick se queda quieto en todas las pantallas, y `onDrop(jugador, tick)` avisa a tu juego (muestra un mensaje, pasa su parte a un bot, termina la ronda…).
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => aviso(`${nombre(p)} se ha ido`) });
+```
+
+Un jugador aislado de todos (un móvil que se ha dormido, un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. En una partida de dos nadie puede saber quién se fue, así que les salta a los dos.
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => mostrarVolver('Te has desconectado') });
+```
+
+![El móvil de d se duerme 400 fotogramas. a, b y c lo expulsan y siguen juntos; cuando d despierta sabe que la partida siguió sin él, y se detiene](/frames/party-sleep.png)
+
+ `examples/party` prueba los dos casos con cuatro clientes y dibuja todas las pantallas una al lado de otra:
+
+![Una partida de 4: d se va en el fotograma 300. Los demás se pausan 3 s, lo expulsan en el mismo tick y siguen; d se queda quieto en todas las pantallas](/frames/party-leave.png)
+
+![d se queda 1 s sin conexión y vuelve: la partida se pausa, se reenvían las entradas perdidas y todas las pantallas terminan idénticas](/frames/party-hiccup.png)
+
+## Cuándo no usarlo
+
+El rollback es ideal hasta ~8 jugadores con estados pequeños. Para mundos persistentes con cientos de jugadores usa sectores y tribunales ([modo Mesh](/es/guide/mesh-mode)); para juegos por turnos basta con enviar las jugadas por `links` y validarlas con tus reglas.

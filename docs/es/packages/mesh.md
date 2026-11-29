@@ -1,0 +1,121 @@
+# @mesh2play/mesh
+
+El runtime de la red de jugadores. Lee [La red de jugadores](/es/guide/mesh-network) y [Pocos jugadores, solo y offline](/es/guide/offline) para los conceptos.
+
+```bash
+npm i @mesh2play/mesh
+```
+
+## MeshNode
+
+Nodo de la red independiente del transporte: gossip, enrutado/relés, RTT, detección de caídos.
+
+El gossip se repara: en cada periodo de ping cada nodo lista los mensajes que recibió hace poco (`ihave`) y los vecinos piden los que les faltan (`iwant`). Con un 30 % de pérdida de paquetes todos los nodos siguen recibiendo cada mensaje (probado). La ventana se ajusta con `repairMs`, o `0` para desactivarla. Los mensajes mal formados de otros pares se descartan y cuentan como falta; `isMeshWire()` es la misma comprobación para tus propios adaptadores.
+
+```ts
+const node = new MeshNode({ id, transport, now: () => performance.now(), maxPeers: 12 });
+node.addPeer(otro); node.publish('tema', data); node.sendTo(idLejano, data); node.tick();
+// gossip firmado (recomendado): cada nodo publica con su clave y descarta lo no firmado o falsificado
+new MeshNode({ id: keys.publicKey, identity: keys, requireSigned: true, transport, now });
+```
+
+## PeerLinks
+
+Todas las conexiones directas de un jugador en una sala: el id menor inicia cada apretón de manos, los recién llegados se aceptan y los enlaces caídos se reconectan.
+
+```ts
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+links.connectAll(await signaler.start());
+links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); links.open;
+```
+
+## Netplay
+
+Rollback netcode over `PeerLinks`: online play that feels local. See [Online tan fácil como en local](/es/recipes/netplay).
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, inputDelay: 2 });
+play.tick(localInput); play.stats; play.currentTick;
+```
+
+## HubSignaler
+
+`Signaler` para `RtcPeer` sobre la API HTTP del hub, con sondeo adaptativo.
+
+```ts
+const signaler = new HubSignaler({ hub, room: 'eu-12', peer: device.publicKey });
+const peers = await signaler.start();
+```
+
+## Escalera de modos
+
+```ts
+chooseMode({ players, eligibleHosts, hubReachable });   // → ModePolicy
+new ModeController(inicial, 5000).update(entrada, now); // con histéresis
+```
+
+## Relevo
+
+```ts
+const s = new TribunalSession({ sector, beacon, candidates, size: 3, standby: 2 });
+s.heartbeat(node, now); s.commit(tick, root); s.check(now); // → FailoverEvent[]
+```
+
+## Sectores elásticos
+
+```ts
+const e = new ElasticSectors({ width, height, maxLoad: 64, minSize: 16 });
+e.pin('boss:dragon', arena); e.unpin('boss:dragon');
+e.update(posiciones); e.toJSON(); e.load(distribucion); // la autoridad actualiza y publica; los demás cargan
+e.ownerOf(dueno, x, y, 2); e.sectorAt(x, y); e.sectors(); ElasticSectors.numericId(ruta);
+```
+
+## Fragmentos de multitud
+
+Miles en un mismo punto (un jefe de mundo, un asedio): un host por cada `perShard` jugadores, que crece y decrece con la multitud; el jefe en el ancla. Mira [Sectores](/es/guide/sectors#miles-en-un-mismo-punto-fragmentos-de-multitud).
+
+```ts
+const multitud = new CrowdShards({ perShard: 60, hysteresis: 0.25, maxShards: 64 });
+multitud.update(jugadores, candidatos); multitud.toJSON(); multitud.load(distribucion); // la autoridad actualiza y publica; los demás cargan
+multitud.ownerOf(idJugador); multitud.anchor(); multitud.peersOf(host); multitud.moves(distribucionAnterior, ids);
+```
+
+## Dilatación del tiempo
+
+```ts
+const d = new TimeDilation({ budgetMs: 50, minBp: 1000, window: 5 });
+d.record(costeMs); d.speedBp; d.intervalMs;
+```
+
+## SimNetwork y buildSimMesh
+
+Red de eventos discretos determinista (latencia por región, pérdidas, caídas, particiones) para tests y benchmarks con decenas de miles de nodos.
+
+```ts
+const mesh = buildSimMesh({ nodes: 10_000, regions: 6, seed: 'test' });
+mesh.run(2000); mesh.net.setDown('n42'); mesh.heal();
+```
+
+## ReceiptBatcher
+
+```ts
+const batcher = new ReceiptBatcher({ members, maxSize: 200, maxWaitMs: 10_000 });
+batcher.add(receipt, now);
+const sealed = batcher.seal(now);                        // misma raíz en todos los miembros
+node.publish('batch-sig', { root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
+const ready = batcher.addSignature(root, sig);           // → quórum: hub.submitBatch(ready)
+```
+
+## Chat
+
+Texto entre jugadores conectados: canales, susurros, silenciar, y cada receptor descarta las líneas demasiado largas, las inundaciones, los caracteres de control, los remitentes bloqueados y lo que rechace tu filtro. Mira [Chat](/es/recipes/chat).
+
+```ts
+const chat = new Chat({ links, blocked: (k) => clavesBloqueadas.has(k) });
+chat.onLine((l) => mostrar(l.from, l.channel, l.text));
+chat.say('party', 'listo');
+```
+
+Para los mensajes que guarda el hub (amigos, gremio, grupo, canales públicos), `ChatInbox` lee solo cuando hay novedades: nada mientras está cerrado (sigue el aviso `mail` de un `HubSignaler` creado con `mailHints: true`, mira `onMail`), y 3–30 s con espera creciente mientras está abierto. Mira [Un chat ligero](/es/recipes/chat#un-chat-ligero-chatinbox).
+
+`Netplay` además expulsa a un jugador que se ha ido (`dropAfter`, `onDrop`), vuelve a pedir las entradas perdidas en un corte y devuelve al paso a una pantalla que se ha separado (`onDesync`, `onResync`): mira [Online tan fácil como en local](/es/recipes/netplay).

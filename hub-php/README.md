@@ -1,0 +1,92 @@
+# Mesh2Play hub — PHP edition
+
+The Mesh2Play anchor hub (the anchor of Anchored Mesh) for any low-cost web hosting (cPanel, Plesk, DirectAdmin…). Same HTTP API v1 as `@mesh2play/hub` and verified by the same conformance suite. No Composer, no build step.
+
+Tested with the conformance suite on **MariaDB 10/11, PostgreSQL 16 and SQLite**.
+
+**Requirements**: PHP ≥ 8.3 (8.4+ recommended), extensions `sodium`, `pdo` + a driver (`pdo_mysql`, `pdo_pgsql` or `pdo_sqlite`), `openssl`, `mbstring`. APCu is used for rate limiting when available.
+
+## Install
+
+1. Upload this folder (e.g. as the root of `api.mygame.com`). Prefer pointing the document root at `public/`; otherwise the root `.htaccess` routes requests and blocks `src/`, `data/` and `config.php`.
+2. Open `/install.php` (or run `php public/install.php --dsn="mysql:host=localhost;dbname=game;charset=utf8mb4" --db-user=u --db-pass=p --origin=https://mygame.com`).
+3. Keep the admin token it prints and **delete `public/install.php`**.
+4. `GET /v1/health` must answer `{"ok":true,...}`.
+
+Tested under Apache 2.4 with `mod_php` and the root `.htaccess` (the whole conformance suite and the hostile-input suites pass; `config.php`, `data/`, `src/` and `.htaccess` answer 403). Apache refuses an encoded slash (`%2F`) or broken percent-encoding in a path with its own 404/400 page before PHP runs; `HubClient` reads such pages by their status (`not_found`, `bad_request`). On nginx + PHP-FPM, point the root at `public/` and send every request to `index.php` (a tested server block is in the hub guide); nginx refuses headers over 8 KiB with its own 400 page, which `HubClient` reads as `bad_request`.
+
+To upgrade, upload the new files over the old ones and keep `config.php`: the first request migrates the database (workers take turns). Schema 16 converts MySQL/MariaDB tables to `utf8mb4_bin` once; on a large database, do it at a quiet hour.
+
+## Configuration (`config.php`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dsn`, `db_user`, `db_pass` | — | PDO connection |
+| `secret` | generated | HMAC secret for tokens, loot seeds and beacon (keep it secret, never change it) |
+| `admin_token` | generated | `X-Admin-Token` for `/v1/admin/*` |
+| `google_client_id` | `''` | Enables Google sign-in |
+| `allowed_origins` | `[]` | CORS origins of your game |
+| `trusted_ip_headers` | `[]` | e.g. `['CF-Connecting-IP']` behind Cloudflare, `['X-Forwarded-For']` behind your own proxy (its last address is used); only when the hub is reachable through that proxy alone |
+| `rate_per_minute` | `120` | Requests per IP per minute |
+| `audit_above_value`, `required_audits` | `1000`, `1` | Proof-of-Play receipt policy |
+| `min_reputation_to_host` | `100` | Reputation needed to host sectors |
+| `session_ttl` | 7 days | Session lifetime (seconds) |
+| `bcrypt_cost` | `12` | Password hashing cost |
+| `edge_only` | `false` | Serve only health + signalling (an edge hub; share `secret` with the home hub) |
+| `edge_ticket_ttl` | `900` | Edge ticket lifetime in seconds |
+| `worlds` | `[]` | Worlds for the server picker (`id`, `name`, `region`, `capacity`) |
+| `catalog` | `[]` | Shop entries (`sku`, `kind`, `price` => [`currency`, `amount`], `attrs`, `unique`) |
+| `market_fee_bp` | `0` | Market fee in basis points (gold sink) |
+| `trade_ttl_ms` | `600000` | Default lifetime of trade offers |
+| `judge_min_reputation` | `min_reputation_to_host` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
+| `trusted_auditors_only` | `false` | Only operator-trusted keys may audit (recommended with real-money value) |
+| `economy_values` | currency 1, item 100, entitlement day 10, permanent 10000, modify 100 | Value floor of economy receipts (`currencies` => per-currency overrides) |
+| `on_receipt_final` | `null` | Callable `fn ($receipt, $id, $db)` run after each final receipt |
+| `extra_routes` | `[]` | Your endpoints: `[['GET', '/game/x', fn ($ctx, $db, $app) => [...]]]` (served under `/v1`) |
+| `chat_channels` | `["global"]` | Public chat channels players post to and read (`/v1/messages`); `[]` for none |
+| `max_characters` | `3` | Characters per account (`/v1/characters`), 1–100 |
+| `max_devices`, `max_tabs_per_device` | `3`, `3` | Devices and tabs per device an account may play online from at once; `0` = no limit |
+| `max_items` | `100000` | Items one account may hold; buying and trading past it fail (`limit_reached`), earned and paid items never do; `0` = no limit |
+| `max_open_trades`, `max_open_listings` | `50`, `500` | Open trade offers sent and open market listings per account (`limit_reached`); `0` = no limit |
+| `guild_max_members` | `500` | Members per guild (`limit_reached` on join); `0` = no limit |
+| `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
+| `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `*`) |
+| `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |
+| `exchange` | `[]` | Fixed-rate exchanges: `[['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1]]` |
+| `markets` | `['global' => []]` | Markets and their rules (`currencies`, `feeBp`, `auctions`, `bidStepBp`, `auctionMinMs`, `auctionMaxMs`, `noteMax`) |
+| `economy_policy` | `null` | Callable `fn (array $e): ?string` asked before every purchase, listing, bid, trade and exchange; a returned code refuses it (409) |
+| `chat_limits` | 500 chars, 30/min, 200 kept, 30 days | `['maxLength' => …, 'perMinute' => …, 'keep' => …, 'keepDays' => …]` |
+| `home_url`, `revocation_poll_seconds` | `''`, `10` | Edge hubs: the home hub to pull bans, erasures and the maintenance status from, and how often |
+| `signal_wait_max` | `0` | Longest a signalling poll may wait (long-poll, seconds; each waiting poll keeps a PHP worker busy) |
+| `data_dir` | `data/` (the installer picks it; it is never served) | Where the hub keeps small files: the beacon's hash chain (it holds future beacon values: never in a served folder), schema flags, Google's keys |
+| `google_jwks` | Google's URL | Where Google's sign-in keys are fetched |
+| `public_holdings`, `public_ledger` | `'items'`, `false` | What a player sees of another account (`'none'`, `'items'`, `'all'`), and whether anyone may read anyone's ledger (judges and auditors always may) |
+| `store` | `[]` | Real-money products and providers: `products`, `success_url`, `cancel_url`, `stripe` => [`secret_key`, `webhook_secret`], `webhook_secret` (generic provider) |
+
+## Layout
+
+```
+public/index.php     front controller
+public/install.php   installer (delete after use)
+src/App.php          routes and logic
+src/Canonical.php    canonical JSON + Ed25519 (compatible with @mesh2play/core)
+src/Db.php           PDO wrapper, schema and automatic migrations (MySQL, PostgreSQL, SQLite)
+src/Economy.php      holdings, shop, trades, market, container contents, entitlements, orders (atomic, race-safe)
+src/Payments.php     Stripe Checkout + signed webhooks, generic signed webhook
+src/Jwt.php          Google ID token verification (RS256)
+```
+
+## Test it
+
+```bash
+M2P_CONFIG=/tmp/hub/config.php php public/install.php --dsn="sqlite:/tmp/hub/hub.db"
+M2P_CONFIG=/tmp/hub/config.php php -S 127.0.0.1:8787 public/index.php
+# from the monorepo root:
+M2P_PHP_HUB=http://127.0.0.1:8787 M2P_PHP_ADMIN=<token> npx vitest run packages/hub
+```
+
+Documentation: see the "The hub (PHP / cPanel)" guide in the Mesh2Play docs. License: MIT.
+
+---
+
+Mesh2Play 0.3.0 · developed by Serot.Dev · MIT License

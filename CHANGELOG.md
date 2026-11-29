@@ -1,0 +1,329 @@
+# Changelog
+
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [0.3.0] - 2026-11-25
+
+### Added
+- `VERSION` in `@mesh2play/core` and the SDK, `App::VERSION` in the PHP hub and `Mesh2PlayInfo.Version` in C# (the Rust crate already had `VERSION`); each bundle starts with its release number.
+- Shop and market **categories and filters**: `category` (a kind and every `kind.*`) and `currency` on both, `minPrice` / `maxPrice` on the market, in both hubs, with a conformance check.
+- `@mesh2play/sync`: **`History`**, lag compensation for host-authoritative shooters (shots checked against the world the shooter saw, rewind capped).
+- Hub (both editions, schema 18): **staff roles** with permissions (`staffRoles` / `staff_roles`), **maintenance mode** with a message and an allow-list, a **notice** for everyone and the newest **client version** (`POST /v1/admin/status`, public `GET /v1/status`, `st` in polls and `/health`), **mute**, **kick**, **temporary bans** (`until`), a **staff log** (`GET /v1/admin/log`); errors `maintenance` and `muted`; `AccountView.roles`. `HubSignaler` `onStatus`; `needsUpdate` in the SDK. Guide **Running the game**.
+- Hub: **`economyPolicy`** / `economy_policy` (your rule before every purchase, listing, bid, trade and exchange), per-market `bidStepBp`, `auctionMinMs`, `auctionMaxMs`, `noteMax`, and **`chatLimits`** / `chat_limits`.
+- Hub (both editions, schema 19): **auctions** (bids, buyout, refunds, settlement), **several markets** with their own currencies, fee and auctions, seller **notes**, currency rules **`earnable` / `tradeable`**, fixed-rate **`exchange`**, public `GET /v1/economy`; errors `not_accepted` and `too_low`. `@mesh2play/rules`: **`formatMoney` / `parseMoney` / `splitMoney`**.
+- `@mesh2play/rules`: `InventoryOptions` (`maxSlots` to grow, `accept` for your own rule), `Inventory.sum` / `list` / `sort`, item `tags`; skills `canLearn` / `canCast` and optional class, level and resource; quest `canAccept`; `AttackKind.hit` / `dodge`. Hub: `maxItems` / `max_items` (100,000 by default).
+- `@mesh2play/rules`: **`equipItem`** and **`checkLoadout`** (loadouts without a bag, checked when a peer announces them), `Wearer` level and class optional, `useItem` without a target and from one slot, `Inventory.compact`; a kart racer example.
+- `@mesh2play/rules`: equipment `slots` / `blocks` (two rings, two-handed weapons), effect immunities and `prevents`, **`craft`** / `craftable`.
+- `@mesh2play/rules`: **`QuestBook`** (quests, chains, dailies, timed), **`EventCalendar`** (world events), passive skills (`SkillBook` `passive` / `passives`), **`useItem`** (consumables), **`damageType`** and `resist` (elemental damage with resistances and weaknesses), **`canHarm`** (safe, PvE, PvP and arena zones, guild wars, duels). Recipe **Quests, events, items and PvP**.
+- Recipe **Mounts, pets and skills**; "Make it yours" in the trading recipe; racing, sports and quiz rows in "Which pieces for which game"; a comparison with Nakama, Colyseus, Photon, PlayFab, SpacetimeDB and Trystero in "Why".
+
+### Changed
+- PHP: the archive file is owner-only, with a test (`hub-php/tests/archive.php`, in CI); the installer cannot be framed or cached.
+- Sync: a stalled `RollbackSession` keeps the input it already sent for a tick (screens drifted under jitter). Hubs: signed-in requests are rate-limited per account (64× per address); chat keeps ZWJ/ZWNJ and left/right marks. PHP: schema 23 (expiry indexes); atomic rate buckets, PostgreSQL commits of ephemeral state without waiting for the disk, `signal_wait_slots`. Client: `<html dir>` for right-to-left languages; `translateDom` fills `aria-label`, `title` and `alt`.
+- Hubs: names accept up to 3 combining marks per letter (Hindi, Bengali, Tamil, Arabic), not after Latin, Greek or Cyrillic; `HubClient` sends names in NFC. Edge hubs sign with the home hub's time and keep polling after a clock is set back; revocations are kept 5 min longer. SDK: a tab lock from before the clock was set back is stale. New `examples/server/cloudflare-worker.ts` (the hub in one Durable Object).
+- Hub: `toNodeHandler` is typed by shape (`NodeRequestLike`, `NodeResponseLike`), so browser builds importing `@mesh2play/hub` need no `@types/node`, and it keeps several `Set-Cookie` headers apart. PHP: a 32-bit PHP is refused (`php_64bit_required`). Docs: a tested nginx + PHP-FPM block. Build: `scripts/check-overrides.mjs` says when each dependency override can go; `check:packages` type-checks a browser app without `@types/node`.
+- SDK: the offline log is stored in pieces of 64 entries (a `record()` rewrites one piece); `game.storageFailed` says when the store refused a write, and unsaved entries are written again. Dev: `typedoc` gets `minimatch` 11 through an override and `scripts/minimatch-for-typedoc` (`npm audit`: 0).
+- Hubs: erasing an account removes its leaderboard scores. PHP: schema 22 (SQLite `-wal`/`-shm` owner-only); no `curl_close()` (deprecated in 8.5); the installer refuses a SQLite file named `.php` or inside `public/`. SDK: a second game with another hub on the same origin keeps its data under `m2p@<hub host>`. CI: PHP 8.5, Node 24, and the PHP jobs fail on any PHP warning or deprecation.
+- Net: `WebSocketClient` says to pass `WebSocketImpl` on Node 20; the `ws` server side is typed by shape (`UpgradeRequest`), so browser builds need no `@types/node`. Hub (Node): leaderboard reads keep the best 100 (0.9 ms instead of 16 ms at 50,000 players). Packages ship `LICENSE` and `engines: node >=20`. `npm run e2e:browser` also covers a hub outage and a TURN relay (`TURN=`).
+- Hubs answer HEAD as GET. PHP: schema 21; the SQLite file and the beacon chain are owner-only; the installer puts `data_dir` in `data/`. Net: `WsServerTransport` sets its limit on the `ws` server (no 100 MiB messages). `HubClient` reads a non-JSON 4xx by its status. New `npm run e2e:browser`: two real Chrome pages, data and voice over WebRTC.
+- Hub (Node): `toNodeHandler` can no longer be stopped by a malformed request (bad Host header, TRACE, a body cut off). Names may not mix Latin, Greek and Cyrillic. PHP answers 400 to a signed Stripe body that is not JSON. Net: WebSocket/WebTransport clients stay closed after `close()`; `Negotiator.offer()` never rejects. SDK: a throwing Web Storage or asset cache no longer breaks login or loading. Examples: request timeouts on the Node servers; `examples/bench/soak.ts`. `docs:check` also requires every hub option to be documented.
+- Core: `applyBp`/`lerpBp` exact past 2^53; `ipow`/`isqrt` refuse what has no whole answer. Mesh: `PeerLinks` frees a link that does not open in `openTimeoutMs` (20 s). Hub: `verifyGoogle` option. Rules: events refuse NaN times. World: `TileMap` reads the tile a fractional position is in. TypeScript: `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` on. The load test explains a one-machine setup.
+- Hubs: a block also stops trade offers; `dissent` and `offline_branch` flags only for new, meaningful events; Node applies a receipt naming an item twice all or nothing; every error code typed and documented (`internal`, `not_installed`, `php_8.3_required`; `economy_overflow` is a flag, not an HTTP error). Trust: `selectTribunal` gives one seat per node and per account (a tribunal drawn with repeated accounts may differ from before); `BondLedger` refuses totals past 2^53 − 1. Mesh: `Netplay` `isInput`. Client: `<html lang>` set at start.
+- Hubs: partial Stripe refunds no longer refund the order (`order_partial_refund`); bids past an auction's end are refused (`expired`); rate limits survive a clock set back, and PHP's is race-free without APCu; edges catch up on bans made while the home hub was down; Google sign-in applies the one email rule in both hubs; `nosniff` in Node, no `X-Powered-By` in PHP. Net: a bad early WebRTC candidate no longer blocks the answer. Client: the joystick lets go on `blur`. Rules: recipes with NaN or negative amounts are `invalid`; `formatMoney` never prints "-0" or "NaN".
+- Hubs: `guildMaxMembers` / `guild_max_members` (500); `player:` spaces are their owner's (and trusted servers') only; the last `x-forwarded-for` address is used; the login dummy hash has the configured cost; erasing the account is under the password brake. PHP: guild and party changes are locked against races; `bin/archive.php` reads its file back before deleting anything; the installer requires its form token. Node: `withClientIp` (Bun, Deno), snapshots keep tag-like player data, exact minimum bids. `HubClient`: `timeoutMs`. Net: `FrameReader` stays refused after an oversized frame; no phantom WebSocket connections. Trust: never a receipt without a valid signature. Native: checked grid sizes and null handles; C# binding guards. CI runs every gated conformance check against PHP.
+- SDK: offline `loot()` after `record()` no longer throws; damaged stored device keys are ignored. `AttemptChain.lastTick`. Native core: `Rng::int` and `m2p_rng_int` no longer overflow with extreme bounds.
+- `MessageRouter` and `MeshNode` strikes fade (a minute / 10 minutes), so long-lived honest clients and relays are not disconnected or banned in the end.
+- `Rng.int` rounds fractional bounds down; `AttemptChain` never stores an entry it cannot hash; `selectTribunal` handles fractional weights and huge pools; leaderboards with `lowerIsBetter` / `lower_is_better` (lap times).
+- Part-by-part review: `Rng.int` refuses ranges over 2^32 and non-integers (it could loop for ever); `canonicalJson` writes holes as `null`; `FixedLoop` ignores `NaN`; ECS snapshots keep entities without components; `findPath` is real A* (long paths were not found); `FixedPhysics` no longer tunnels through walls; input maps accept any player id; `TokenBucket` survives a clock set back; edge hubs answer `/status`; `clearCookie(name, secure, path)`; `AuthService.changePassword` is throttled and emails are ASCII only.
+- Hub (both, schema 20): `maxOpenTrades` (50) / `maxOpenListings` (500) per account; exchange rates that create money in a circle are refused at start; closed trades and listings are dropped after 30 days; an auction's leader is shown only to the bidder and the seller.
+- Node `hub.fetch` stops reading a body at 512 KiB; `ExpTable`, `QuestBook` and `History` ignore `NaN`; `DEFAULT_STAFF_ROLES` and `HubStatus` exported.
+- Removed the error code `too_many_keys` (nothing returns it since a sixth device key retires the oldest).
+- `equipFromInventory` never loses an item a bag with its own rule refuses; `Inventory.put(stack, at?)`.
+- Staff cannot hand out roles with permissions they lack; full admins are never locked out by maintenance.
+- PHP hub: maintenance status cached in APCu; bids and exchanges validate the body first, as Node does.
+- PHP hub: a receipt submitted by several judges at once no longer answers one of them with a `null` status on MariaDB.
+- Node hub: open auctions and chat rate limits no longer scan everything on each request.
+- Dev dependencies: `vitest` 5.1.2.
+- Project renamed from Forja to **Mesh2Play** (`@mesh2play/*`). "Verified Mesh" is now **Mesh mode**; the protocol keeps the name **Proof-of-Play**. The optional server is called the **hub**.
+- `@mesh2play/net`: `SignalingHub` renamed to **`SignalingRelay`** (the word "hub" now means the HTTP server).
+- Runtime dependencies moved to their current majors: `@noble/curves` and `@noble/hashes` 2, `zod` 4, `jose` 6, `bcryptjs` 3, `i18next` 27, `msgpackr` 2. `npm audit --omit=dev` reports 0 vulnerabilities.
+- `@mesh2play/trust`: `verifyValue` enforces strict RFC 8032 Ed25519 rules everywhere and uses native OpenSSL on Node ≥ 22.3 (~3–10× faster receipt verification).
+
+### Added and fixed (thirty-second pass: honest players, devices, economy)
+- Hubs: device and tab limits per account (`maxDevices`/`max_devices`, `maxTabsPerDevice`/`max_tabs_per_device`, default 3 and 3; errors `device_limit`, `tab_limit`); `HubClient.tab`; `HubSignaler` `onLimit`.
+- Hubs: a sixth device key retires the oldest instead of refusing (`too_many_keys` no longer locks players out); offline syncs can prove they extend the previous one (`from`, `entries`); the market pages (`?after=`, `next`). PHP schema 17; every PHP pattern is anchored strictly at the end.
+- `@mesh2play/sdk`: new offline logs start from a unique point; lost sync answers are proven on the next sync; a retired device key is registered again; ids use `getRandomValues` (no HTTPS needed).
+- Node hub: an erased account's offline heads are deleted.
+- Economy invariant test on both hubs.
+
+### Fixed (thirty-first pass: real life breaks things)
+- `@mesh2play/sdk`: the offline log is read from the store before every write and sync, and one tab records at a time (lock lapsing 15 s after its last action), so two tabs no longer flag an honest player.
+- `@mesh2play/mesh` `Netplay`: `onLeftBehind()` and `leftBehind` when this player dropped out and the match went on without it; it stops instead of playing on alone.
+
+### Added (thirtieth pass: gaps of the first week)
+- Hubs: `POST /v1/auth/renew` (rolling sessions). `HubClient.renewSession()`.
+- `@mesh2play/sdk`: the session is renewed at every start and once a day while the game is open; `game.reconnect()` goes back online after starting offline (`sync()` calls it).
+
+### Fixed (twenty-ninth pass: very few players)
+- `@mesh2play/mesh` `ModeController`: going down is immediate when fewer hosts are left than the current quorum. `chooseMode`: `mixed` with a single host is provisional, with the attempt chain.
+- Example `examples/few` (1 to 6 players, together and apart, with a frame) and the section "How many players does it take?" in the guide.
+
+### Fixed (twenty-eighth pass: breaking it piece by piece)
+- `@mesh2play/sync` `RollbackSession`: with an `inputDelay`, the first delayed ticks are recorded as empty for everybody (the session used to freeze after `maxPrediction` frames); `inputDelay` must be a whole number ≥ 0.
+- `@mesh2play/world` `AOIGrid`: huge ranges scan the items instead of every cell; results are checked against the real cell (keys repeat every 65,536 cells); NaN or negative ranges find nothing.
+- `@mesh2play/rules`: equipment slots, stats and skill state use own keys only; `"__proto__"` is refused as an item or skill id.
+- `@mesh2play/ecs` `World.restore()` validates the whole snapshot before changing anything; `@mesh2play/core` `Rng.setState` refuses bad states.
+- `@mesh2play/mesh`: `TimeDilation` ignores broken costs and requires a positive `budgetMs`; `CrowdShards.update` computes the shard count. `@mesh2play/client` `InterpolationBuffer` ignores non-finite samples.
+- Fuzzers `examples/fuzz/library.ts` and `examples/fuzz/edges.ts`, described in the contributing guide.
+
+### Added (twenty-seventh pass: thousands in one spot)
+- `@mesh2play/mesh`: `CrowdShards` gives a hot spot one host per `perShard` players, growing and shrinking with the crowd (slots by rendezvous hashing, hysteresis, anchor for shared entities, `moves()` for handoffs). Example `examples/crowd` (3,150 players around one boss, frames) and guide section "Thousands in one spot".
+- Docs: cost chart (`examples/compare/costs.ts`, EN/ES) and a scorecard in "Why Mesh2Play".
+
+### Fixed (twenty-seventh pass)
+- `@mesh2play/world` `RemoteActions`: the owner remembers every action a sender may still retry, not only the last 256 per entity (a boss hit by thousands applied late retries twice); actions sent before the first `tick()` no longer give up at once.
+
+### Fixed (twenty-sixth pass: when things around the hub fail)
+- PHP hub: migrations take a database lock, so workers and servers starting on a new schema take turns. Upgrade notes in the hub guide.
+- `@mesh2play/hub` `HubClient`: one shared token refresh for concurrent 401s; refresh only on `unauthorized`; non-JSON answers become `HubError` (`unavailable`, `unknown`, `bad_response`).
+- `@mesh2play/mesh` `HubSignaler`: failed polls back off (1 s doubling up to `slowPoll`) with jitter.
+- Login brake (`LoginThrottle` and the PHP hub): pruning forgets every never-locked key and locks that ended a day ago, so memory and the table stay bounded.
+
+### Added (docs)
+- Guide page **Why Mesh2Play** (EN/ES): against client-server and other P2P libraries, costs, where each model wins, and what can be built.
+
+### Added (twenty-fifth pass: characters)
+- Hubs: several characters per account (`maxCharacters` / `max_characters`, default 3, up to 100), each with a hub-wide unique name and its own versioned save: `GET`/`POST /v1/characters`, `POST /v1/characters/:id/rename`, `DELETE /v1/characters/:id`, `GET`/`PUT /v1/characters/:id/save`. In the data export, erased with the account, kept in Node snapshots. PHP schema 16. New error code `name_taken`.
+- `HubClient`: `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter`; type `CharacterView`. Recipe: [Characters](docs/recipes/characters.md).
+
+### Fixed (twenty-fifth pass)
+- PHP hub on MySQL/MariaDB: every table uses `utf8mb4_bin`, so text compares byte by byte as in the other databases (existing tables are converted on upgrade).
+- Both hubs share one rule for guild and character names (3–24 code points after PHP-style trimming) and lower only A–Z in emails; a save without `data` is `null` in both.
+
+### Fixed (twenty-fourth pass: odd requests and races)
+- Node hub: concurrent sign-ups with one email no longer create several accounts; a session token must be exactly two parts; request bodies with invalid UTF-8 or lone surrogates are refused.
+- PHP hub: a unique-index violation from a lost race answers 409 `conflict`, not 500; the query string is parsed like `URLSearchParams` (literal names, first wins); a leading byte-order mark in a body is skipped.
+- Fuzzers in `examples/fuzz` (`query.ts`, `body.ts`, `auth.ts`) and regression tests in `packages/hub/test/edges.test.ts`.
+
+### Added (twenty-third pass: a chat that does not weigh)
+- `@mesh2play/mesh`: `ChatInbox` reads hub messages only when there is news (nothing while closed, 3–30 s with backoff while open); `HubSignaler` option `mailHints` and `onMail`.
+- Hubs: the signalling poll returns `mail` (newest message id for the player, its guild or party) when asked with `mail=1`; not on edge hubs. `HubClient.poll` takes `{ mail }`.
+
+### Fixed (twenty-third pass)
+- `ChatInbox` acts on each mail hint once (a line from a blocked sender no longer makes it refetch on every poll) and backs off while the hub is down.
+
+### Fixed (twenty-second pass: trying to break it)
+- Hubs: a player's own shared spaces have a quota (1,000 keys, 4 MiB; PHP schema 15); PHP counts messages per minute with the sender locked.
+- `@mesh2play/mesh`: `Netplay` takes a resync state only from the peer it asked; resends inputs at most every 10 frames per peer and a state once per peer and tick. `@mesh2play/net`: `VoiceChat` makes at most one new offer per player every 2 s.
+
+### Fixed (twenty-first pass: coherence)
+- Hubs: a player's own shared spaces are exported and erased with the account. Node hub: expired party invites, tickets and old messages are cleaned periodically.
+- `@mesh2play/mesh`: `PeerLinks` ignores signals of other connections (voice). `HubClient.adminTrust`.
+- Differential test covers messages, parties, matchmaking and shared data; package reference pages list every new piece.
+
+### Added (twentieth pass: every kind of chat, and 3D)
+- Hubs: party and public-channel messages (`sendPartyMessage`, `sendChannelMessage`, `messages(cursor, channels)`; `chatChannels` / `chat_channels`); lines from blocked players are left out. PHP schema 14.
+- `@mesh2play/world`: `AOIGrid({ layerHeight })` for 3D. `@mesh2play/client`: `InterpolationBuffer` with z, `lerpAngle`.
+- New example `examples/sky`; guide: 3D games.
+
+### Added and fixed (nineteenth pass: parties, messages, shared world, blocks, voice)
+- Hubs: parties (`/v1/party…`; `createParty`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty`; `findMatch(…, { party: true })`), messages to friends and guilds (`/v1/messages`; `sendMessage`, `sendGuildMessage`, `messages`), shared data with versions (`/v1/shared/…`; `sharedGet`, `sharedPut`, `sharedList`). PHP schema 13. The Node hub's snapshot now keeps shared data and messages.
+- `@mesh2play/world`: `VoxelWorld`, `chunkKey`, `chunksAround`. `@mesh2play/net`: `VoiceChat`, `proximityVolume`, `Negotiator` (shared WebRTC signalling; signals carry an optional channel).
+- New example `examples/voxels`; recipes: A persistent shared world, Voice; parties and messages in Matchmaking and Chat.
+- Fixed: client path segments keep `:`; PHP party join locks the party before reading it (MySQL snapshot).
+
+### Added (eighteenth pass: matchmaking and chat)
+- Hubs: matchmaking (`POST`/`GET`/`DELETE /v1/match`; `HubClient.findMatch`, `matchStatus`, `cancelMatch`). PHP schema 10.
+- `@mesh2play/mesh`: `Chat` (channels, whispers, mutes; length, flood, control-character, block and filter checks on every receiver).
+- Recipes: Matchmaking, Chat.
+
+### Added (seventeenth pass: across sector borders)
+- `@mesh2play/mesh`: `Netplay` resyncs a drifted screen from the largest group of equal states (`onResync`). `@mesh2play/sync`: `RollbackSession.resync()`, `history` option.
+- `@mesh2play/world`: `RemoteActions` — actions on entities another host owns (hits, heals, requests across a border): retried, forwarded after a handoff, applied exactly once, no impersonation.
+
+### Added and fixed (sixteenth pass: extending without changing the library)
+- Node hub: `extraRoutes` (your own endpoints, like PHP `extra_routes`). Both hubs: your endpoints come after the built-in ones and cannot shadow them.
+- `@mesh2play/mesh`: `Netplay` desync detection (`checkEvery`, `onDesync`). `@mesh2play/sync`: `RollbackSession.settledState()`.
+
+### Added (fifteenth pass: drops of every kind)
+- `@mesh2play/rules`: `assign: 'last-hit'` / `'top'`, `onGround` (items reserved for their owner, personal ones private), `canSee`, `canPickUp`, `pickUpError` (another player's private drop answers `not_found`), `pickedUp`, `GroundDrop`.
+- `@mesh2play/rules`: your own conditions: `assign` takes a deterministic function (`LootRule`), `personal` a per-player function; `distributeLoot` is generic over your participant type.
+- New example `examples/loot`: four clients, one cheating, every screen rendered; frame in the drops recipe.
+
+### Added and fixed (fourteenth pass: a player goes away)
+- `@mesh2play/mesh`: `Netplay` drops a player who left (`dropAfter`, `onDrop`, agreed tick), asks again for inputs lost in an outage, and ignores a drop vote for a player it still hears. `@mesh2play/sync`: `RollbackSession.retire()` and `knownUntil()`.
+- New example `examples/party` (4 clients, every screen rendered) with `leave.ts` and `hiccup.ts`; frames in the Netplay recipe.
+
+### Added and fixed (thirteenth pass: frames before, during and after)
+- World boss example: `moments.ts` replays a border crossing and a death/respawn with frames; `focus`, `crossings`, `deathLog`; budget split by where heroes stand; retired sectors keep showing handed-over heroes for 1 s (no flicker after a re-cut); frames have their own background.
+
+### Added and fixed (twelfth pass: rooms with friends, borders)
+- Hubs: room invites between friends (`POST`/`GET /v1/invites`, `DELETE /v1/invites/:id`; `HubClient.invite`, `invites`, `dismissInvite`). PHP schema 9. New recipe: Rooms with friends.
+- World boss example: one vision radius per player for every host around it (players near a border no longer miss each other); `aoi` option, refused if too small for the speed; `near` metric.
+- Node hub: refuses to start with an unknown route parameter. Both hubs: attack-attribution state is cleaned periodically.
+
+### Added and fixed (eleventh pass: a 5 € hosting, free IP protection)
+- Hubs: polling keeps a player present (idle players vanished after 60 s and nobody could connect to them); both hubs list the most recently active peers first.
+- Hubs: `POST /v1/signal/attacked` (`HubClient.reportAttacked`). The hub remembers who signalled whom for 10 minutes (no addresses) and flags an account that signalled three attacked hosts as `ddos_suspect`; reports from accounts without standing are ignored. PHP schema 8.
+- `@mesh2play/net`: `FloodWatch` tells a host its line is being flooded (most peers losing half their packets for two seconds), so it hands over before it falls.
+- `@mesh2play/mesh`: `HubSignaler` polls every 25 s when idle (2.4 requests per minute; was 10 s) and every 5 s with `greeter: true`. Docs: what fits in a 5 € hosting or a Raspberry Pi.
+
+### Added and fixed (tenth pass: nothing leaks, nothing hangs)
+- Hubs: other players see items, not balances or memberships (`publicHoldings` / `public_holdings`); ledgers are private to their owner, judges and auditors (`publicLedger` / `public_ledger`). PHP logs no longer quote database values.
+- `@mesh2play/net`: `privacy: 'relay'` hides players' IP addresses (relay-only, filtered candidates).
+- `@mesh2play/world`: `SectorHandoff.save()` / `load()` for sector host failover.
+- Examples: failover after 500 ms (freeze ~0.5 s), sector host crashes in the world boss, frames in the docs.
+
+### Added and fixed (ninth pass: a world boss with 2,000 players)
+- `@mesh2play/sync`: `Replicator.build(…, maxUpdates)` per-client budget; spawns share the budget (closest first); a session never builds or acknowledges ticks older than its start (fixes entities that could vanish for good after a reconnect); faster `ack` and diff; `ReplicaStore.changedAt`.
+- `@mesh2play/world`: `AOIGrid` uses numeric cell keys (faster).
+- `examples/worldboss` and `packages/mesh/test/worldboss.test.ts`: frames of the truth next to what players see.
+
+### Added (eighth pass: a real game, end to end)
+- `@mesh2play/rules`: `distributeLoot` and `lootGrants`: personal, shared or mixed loot with seven assignment rules, split pots, minimum contribution and deterministic uids.
+- `@mesh2play/sync`: `ReplicaStore.reset(fromTick)`, `Replicator.welcome()` / `ready()` for reconnects and host changes.
+- `@mesh2play/trust`: `rankHosts()`.
+- `examples/raid` and `packages/mesh/test/raid.test.ts`: a boss fought to the end by six players on realistic connections, with a host crash, a rejoin, a cheater and loot through the hub.
+
+### Fixed (seventh pass: limits, decoders, hub differences)
+- `@mesh2play/sync`: `DeltaCodec` (TypeScript and Rust) refuses NaN/Infinity, `__proto__` fields, ticks and ids beyond 2^53 and `f32` overflow; the Rust decoder cannot panic on crafted keys or overflow on 32-bit targets. `ReplicaStore.apply` validates packets. `RollbackSession.addRemoteInput` / `addConfirmedFrame` return `false` for ticks outside the window a real peer can be in.
+- `@mesh2play/net`: `FrameReader` runs in linear time.
+- Hubs: rate limits per IPv6 /64; bounded rooms, inboxes, flags (10,000), offline branches (16), rate-limit and login-throttle state; the same body limits (512 KiB / 64 KiB / 80 KiB) and password rules in both; expired trade offers can never be accepted; PHP upgrades add missing columns.
+- Docs: every error code, every option in both hubs.
+
+### Added (seventh pass)
+- `native/test.sh`: differential fuzzing of the binary codec, TypeScript against Rust. `HubErrorCode` `unavailable`.
+
+### Added (sixth pass)
+- Hubs: `POST /v1/auth/logout-all` and `POST /v1/auth/password` (`HubClient.logoutEverywhere()`, `changePassword()`; same in the SDK).
+- `@mesh2play/sync`: `Replicator` `acks` mode for unreliable channels (`rep.ack(client, tick)`).
+- `@mesh2play/mesh`: gossip repair (`ihave`/`iwant`, `repairMs`), `isMeshWire()`, `stats.repaired`.
+- Test suites in CI: concurrency storms, lifecycle, hostile path and query parameters, PHP canonical JSON, packed-package and browser-bundle check. [Questions we test](docs/guide/qa-questions.md).
+
+### Fixed (sixth pass: questions from seven angles)
+- Browser bundles no longer pull in `node:crypto` (IAP verification on WebCrypto).
+- PHP canonical JSON writes numbers exactly like JavaScript (signatures matched only for some values).
+- Both hubs refuse `__proto__` keys, nesting deeper than 31 and NUL-leading keys.
+- PHP: row locks and automatic retries under concurrency (no more 500s on deadlocks, duplicate saves or lost races).
+- One email rule, one trade order, one rule for path and query parameters (invalid encoding is `bad_request`, never 500).
+- SDK `rebuild()` cannot loop when the cursor does not advance.
+
+### Fixed (fifth pass: Node ↔ PHP coherence, production readiness)
+- Differential test (`packages/hub/test/differential.test.ts`, in CI): Node and PHP give identical answers to random operation sequences.
+- Aligned between hubs:
+  - Negative save version is `bad_request`.
+  - Friends are sorted by account id.
+  - Empty trades are refused.
+  - A malformed node id is `404`.
+  - Body sizes are counted in bytes; saves are limited to 64 KiB.
+- SDK: offline logs, loot seeds and device keys are per account. A second account on the same device no longer inherits the first one's data and can log in (no 409).
+- PHP: a single outbound HTTP client (cURL, with streams as fallback); the installer checks for outbound HTTPS.
+- `ElasticSectors.load` validates pinned areas.
+
+### Added (fourth pass: everything that was open)
+- `npm run docs:check`: every TypeScript doc snippet is compiled against the packages and PHP snippets are linted, in CI.
+- `@mesh2play/sync`: `DeltaCodec`, a stateless binary format for `DeltaPacket`s (3.5× smaller than JSON on siege packets); `Replicator` sends removed fields as `null`.
+- `@mesh2play/world`: `SectorHandoff`, the packaged handoff protocol.
+- Hubs:
+  - Revocation feed for edges (`GET /v1/edge/revocations`, `homeUrl` / `home_url`).
+  - Long-poll signalling (`?wait=`, `HubSignaler({ longPoll })`).
+  - Friend limits and `POST /v1/friends/:id/block`.
+  - In-app purchases: `POST /v1/store/iap` and `POST /v1/store/webhook/apple`; products gain `apple`, `google` and `googleType`; Node helpers live in `@mesh2play/hub/iap`.
+- Node hub: `hub.snapshot()`, `createHub({ restore })` and `hub.archive()`. The ledger is indexed per player.
+- PHP hub: `bin/archive.php`, schema 7 (`m2p_revocations`).
+- `@mesh2play/trust`: `blindAuditTask`, `commitAudit` and `verifyReveal`. `AuditTask.claimed` is optional, because auditors never receive it.
+- SDK: `store` accepts `localStorage` (any Web Storage); `load<T>()` is typed.
+- Native core: `DeltaCodec` and `SectorGrid` (`m2p_delta_*`, `m2p_sector_*`, C# `DeltaCodec`, `SectorGrid`).
+- `npm run load`: multi-process load test with real HTTP and WebRTC.
+- `docs/guide/threat-model.md`, `AUDIT-SCOPE.md`, `SECURITY.md`.
+
+### Real-time robustness (third pass: sectors, fights, latency)
+- **Sticky ownership**: `SectorGrid.ownerOf` / `ElasticSectors.ownerOf(current, x, y, margin)` keep an entity with its sector until it is clearly inside another (border strafing: 603 → 0 handoffs per minute). Replaces `SectorGrid.crossing`, which caused ping-pong handoffs (removed).
+- **Encounters are never cut**: `ElasticSectors.pin/unpin`; cut lines move around pinned areas (a boss fight on a quadrant line: 4 sectors → 1). Several levels can split in one update.
+- **One layout for everyone**: `ElasticSectors.toJSON()` / `load()` (the region's authority publishes, everyone loads; validated and bounded).
+- **Time dilation ignores spikes**: median of the last `window` ticks (default 5) replaces the `smoothing` average; a single GC pause no longer slows a fight. `record(cost, capBp)` lets neighbours sharing a fight keep the same pace.
+- **Crowd replication ~2.3× cheaper**: `Replicator` detects changes once per tick for all clients, computes field deltas only for what is sent and picks the top `maxUpdates` in O(n). Removed fields are sent as `null`. New `forget(id)`.
+- **RTT cannot be faked**: pongs are timed against the ping actually sent (the wire no longer carries a timestamp). New `measuredRtt(samples)`: median of what others measured, for `latencyWeight`.
+- **Peer penalties (gossipsub-style)**: handlers can reject a message by returning `false`; invalid messages are not forwarded; 3 strikes disconnect and ban a neighbour for 10 minutes (`maxStrikes`, `banMs`, `stats.banned`, `penalize`).
+- **Eclipse resistance**: `PeerLinks({ reserveOutbound })` keeps a quarter of the slots for links you open.
+- **`TribunalSession.isLegitimate`** now accepts only current members and warm standbys (it accepted any candidate).
+- **Loot without a round trip in the fight**: `Mesh2Play.loot()` caches the sealed seed (and de-duplicates in-flight requests), so it can be fetched at the pull and answered from memory at the kill.
+- New guide: *Sectors in practice* (sizes, handoffs, layouts, sieges, validator latency) and `npm run bench:sectors`.
+
+### Security (second audit pass)
+- Rejected receipts are no longer remembered: front-running a receipt with bad signatures cannot block it (race-safe in PHP: only the winning submission finalizes).
+- Audits are votes: every dissent must be outvoted (`confirmations − dissents ≥ requiredAudits`); disputes need a clear majority; `POST /v1/admin/resolve` settles them.
+- Reputation is conferred only by accounts with standing (fresh accounts can neither pump nor tank a node).
+- Exact arithmetic: ≤ 10¹² per operation, balances ≤ 2⁵³−1, entitlements ≤ 100 years, exact market fees; overflows are refused (`economy_overflow`), never rounded.
+- Purchase limits are re-checked when payment arrives (`over_limit` orders, admin flag).
+- Sealed loot: one roll per stable box id until `POST /v1/loot/claim` — renaming, reloading or not claiming no longer re-rolls.
+- Signed gossip: `MeshNode` `identity` + `requireSigned` (verified before de-duplication, so forged copies cannot suppress real messages).
+
+### Added (second audit pass)
+- Privacy: `GET /v1/me/export` and `DELETE /v1/me` (GDPR export and erasure) in both hubs.
+- Inventory pagination (`after`, `limit`, `next`).
+- `Mesh2Play.claimLoot`, `HubClient.claimLoot`, `exportMe`, `deleteMe`, `adminResolve`.
+
+### Security (audit of 2026-11-25)
+- **Sybil minting closed**: judges need reputation or operator trust (`judgeMinReputation`, `POST /v1/admin/trust`), must be distinct accounts and never the beneficiary.
+- **Value floor**: economy receipts are worth at least what they move (`economyValues`); a small declared `value` no longer skips audits.
+- **Audits**: auditors need standing (or must be operator-trusted with `trustedAuditorsOnly`), count once each, and cannot audit receipts that benefit them.
+- **Reputation**: one report per account and node.
+- Reserved uid prefixes (`shop:`, `order:`, `admin:`); unique shop items use `shop:<sku>`.
+- Consuming a container with contents is refused (no stranded items).
+- Constant-time comparison of session tokens, edge tickets and admin tokens (TS hub).
+- TS hub: client IP no longer taken from spoofable headers unless `trustProxyHeaders`; `toNodeHandler` caps bodies at 1 MB; rate-limit buckets bounded; open trades/listings indexed.
+- Stripe webhooks check the paid amount and currency against the order.
+- `MeshNode` per-neighbour message budget (flooders are dropped, then disconnected); `PeerLinks` `maxPeers`/`accept`; `Netplay` ignores inputs outside a ±120-tick window.
+
+### Added
+- **`transact` receipts**: remove, destroy, modify, add, items and entitle in one atomic step (crafting, paid upgrades).
+- Extension points: `hooks.onReceiptFinal` / `on_receipt_final`, `hub.authenticate(req)` / `extra_routes` for custom endpoints; guide "Adding new mechanics".
+- `HubSignaler` polls every 300 ms during handshakes (faster connections).
+
+- **`@mesh2play/hub`** (new): versioned HTTP API v1, typed `HubClient`, in-memory reference hub (`createHub`, `toNodeHandler`) and `runConformance` suite.
+- **PHP hub** (`hub-php/`): same API for any shared hosting (PHP ≥ 8.3, MySQL/MariaDB, PostgreSQL or SQLite), web/CLI installer, `.htaccess` routing, libsodium signatures, Google sign-in without Composer. Passes the conformance suite.
+- **`@mesh2play/mesh`** (new): `MeshNode` overlay (gossip, relays, RTT, pause-aware liveness), `HubSignaler` (WebRTC signalling over HTTP polling), mode ladder (`chooseMode`, `ModeController`), `TribunalSession` failover with verifiable standbys, `ElasticSectors`, `TimeDilation`, `SimNetwork` and `buildSimMesh`.
+- **`@mesh2play/sdk`** (new): `Mesh2Play.create` facade (accounts, device keys, saves, sealed loot, attempt chains, modes) and asset integrity (`buildManifest`, `verifyAsset`, `AssetLoader` with mirrors).
+- `@mesh2play/trust`: `DrandVerifier` (League of Entropy quicknet, BLS), `sealedRng`, `AttemptChain`.
+- `@mesh2play/world`: `FixedPhysics` (integer-only circles, tile collisions, mass separation).
+- **Receipt aggregation**: `batchHeader`, `signBatch`, `evaluateBatch` (trust), `POST /v1/receipts/batch` (both hubs), `HubClient.submitBatch`, `ReceiptBatcher` (mesh). ~10× cheaper receipts on the hub.
+- **Edge hubs**: `POST /v1/edge/ticket`, stateless edge tickets accepted for signalling, `edgeOnly` / `edge_only` mode, `pickEdge` rendezvous routing, `HubClient.edge()` with automatic renewal (`refreshToken`), `Mesh2Play.edge()`, `examples/server/edge-hub.ts`.
+- PHP hub: concurrency-safe upserts on MySQL/MariaDB, PostgreSQL and SQLite; conformance-tested on all three.
+- **Ledger**: `GET /v1/ledger` (both hubs), `HubClient.ledger`, `Mesh2Play.rebuild` — valuable state rebuilt from final receipts.
+- **Worlds**: `GET /v1/worlds` with online counts (configured worlds, or room prefixes discovered on edge hubs), `HubClient.worlds`, `Mesh2Play.worlds(edgeUrls)` for server pickers.
+- **`ManualSignaler`** (`@mesh2play/net`): WebRTC with no server at all, by exchanging copy/paste codes (tested with real WebRTC).
+- **Real-money store** (both hubs): products with grants and purchase limits, Stripe Checkout + verified `Stripe-Signature` webhooks, generic HMAC-signed webhook for any provider, order history, refunds flagged, admin grants; **entitlements** (memberships, permanent unlocks) that extend on repurchase.
+- **Composition** replaces house layouts: `GET/PUT /v1/assets/:uid/contents` with named `slot`s and `x/y/z/rot` for houses, bases, tunnels, vehicle parts or chests; **`modify` receipts** for upgrades.
+- **`Netplay`** (`@mesh2play/mesh`): rollback netcode over `PeerLinks` with redundant inputs; tested under latency and 20% loss.
+- Docs: recipes for composition, real-money store, drops and loot, online-as-local; guide "Which pieces for which game".
+- **Economy** (both hubs, same conformance checks): holdings tables updated by final `grant`/`consume` receipts (`GET /v1/assets`), shop with server-side catalog and unique items, player-to-player trades with escrow and expiry, market with optional fee, house/container layouts that lock placed furniture. Every operation is atomic and race-safe (conditional updates), verified with simultaneous requests on MariaDB, PostgreSQL and SQLite. Inventory lookups measured at 0.24 ms with 2M items.
+- **`PeerLinks`** (`@mesh2play/mesh`): all direct connections of a player in a room (who starts each handshake, newcomers, reconnection, broadcast).
+- Docs: Quick start (EN/ES) backed by the runnable `examples/quick-start/run.ts` (real HTTP hub + real WebRTC), Good practices, DDoS and abuse hardening, package sizes; `npm run hub:dev`.
+- **Native core** (`native/`): Rust crate `mesh2play-core` with C ABI and C# bindings (Unity, Godot .NET), tested bit for bit against vectors generated from the TypeScript packages.
+- PHP hub: automatic schema migrations on upgrade, safe `503 unavailable` when the database is down (no credential leaks).
+- Docs: Recipes section (randomness, games without a server, worlds and server picker, economy, deployment and scaling, native engines) with a runnable `examples/recipes/run.ts`.
+- CI: native job (Rust, C, C#) and PHP hub job (PHP 8.3/8.4 × SQLite/MariaDB/PostgreSQL).
+- Benchmarks: `examples/bench/mesh-scale.ts` (up to 50,000 simulated nodes) and `examples/bench/hub-load.ts` (single vs aggregated receipts).
+- Docs (EN/ES): the hub on cPanel, the player mesh, few players/solo/offline, scaling to millions, SDK quick start, new package pages.
+
+## [0.2.0] - 2026-11-25
+
+### Added
+- **`@mesh2play/sync`** (new): `RollbackSession` (predict/rollback), `InputRelay`, `Reconciler`, `Replicator` + `ReplicaStore` (delta replication with bandwidth budget), `quantize`.
+- **`@mesh2play/net`**: reliable/unreliable lanes (`send(msg, { reliable })`); `WebTransportServerTransport` and `WebTransportClient` (HTTP/3, datagrams); `RtcPeer` and `SignalingHub` (WebRTC, P2P); `connectBest` with automatic fallback; `TicketIssuer`; length-prefixed framing; simulated packet loss in `MemoryTransport`; `now` clock option in `MessageRouter`; `ClientChannel` interface.
+- **`@mesh2play/trust`**: ECVRF-EDWARDS25519-SHA512-TAI (RFC 9381) VRF; private sortition (`sortitionTicket`, `verifyTicket`, `resolveSortition`); `latencyWeight`; `shadowMembership`; `MerkleTree`, `verifyMerkleProof`, `snapshotLeaves`, `snapshotMerkleRoot`; bisection disputes (`findDivergence`, `arbitrateStep`); `BondLedger`.
+- **`@mesh2play/rules`**: `SkillBook` (learning, costs, cooldowns, global cooldown, range, targets, training levels) and `EffectBook` (buffs, debuffs, DoTs, stacking, tags, modifiers).
+- Examples: playable browser rollback duel, Dungeon MMO slice with bots, collaborative whiteboard, full Mesh mode flow, minimal real server, load benchmark.
+- Bilingual documentation (English default, Spanish under `/es/`).
+
+### Changed
+- Everything (code, comments, errors, API docs) is now in English.
+- `GameClient` renamed to `WebSocketClient` and implements `ClientChannel`.
+- `Connection` gained `kind`; transports implement `rawSend(msg, reliable)`.
+- `CheckpointChain.append` accepts a precomputed state root.
+
+## [0.1.0] - 2026-11-25
+
+### Added
+- First release: `core`, `ecs`, `world`, `rules`, `net`, `trust`, `auth`, `client`.

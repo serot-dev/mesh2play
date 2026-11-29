@@ -1,0 +1,128 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/** Per-message delivery options. */
+export interface SendOptions {
+  /**
+   * `true` (default): delivered, in order (TCP-like).
+   * `false`: may be dropped or reordered but never waits for lost packets
+   * (UDP-like). Use it for positions and effects; never for purchases.
+   * Transports without an unreliable lane simply deliver it reliably.
+   */
+  reliable?: boolean;
+}
+
+/** Transport kinds. */
+export type TransportKind = 'websocket' | 'webtransport' | 'webrtc' | 'memory';
+
+/**
+ * Transport abstraction. The game only knows {@link Connection}; underneath it
+ * can be WebSocket, WebTransport (HTTP/3, UDP), WebRTC (P2P, UDP) or memory.
+ */
+export interface Connection<Meta = Record<string, unknown>> {
+  /** Unique id of the connection in this process. */
+  readonly id: number;
+  /** Underlying transport. */
+  readonly kind: TransportKind;
+  /** Data attached on authentication (account, character…). */
+  meta: Meta;
+  /** Sends a message (encoded with the transport's codec). */
+  send(msg: unknown, opts?: SendOptions): void;
+  /** Closes the connection with a readable reason. */
+  close(reason?: string): void;
+  /** Receives decoded messages. */
+  onMessage(fn: (msg: unknown) => void): void;
+  /** Called once when closed (by either side). */
+  onClose(fn: (reason: string) => void): void;
+  /** `true` while open. */
+  readonly open: boolean;
+}
+
+/** Server that accepts connections. */
+export interface ServerTransport<Meta = Record<string, unknown>> {
+  onConnection(fn: (conn: Connection<Meta>) => void): void;
+  close(): Promise<void>;
+}
+
+let nextConnId = 1;
+/** Generates connection ids (internal use by transports). */
+export const newConnectionId = (): number => nextConnId++;
+
+/**
+ * Reusable base: handles listeners and state. Concrete transports only
+ * implement `rawSend` and `rawClose`.
+ */
+export abstract class BaseConnection<Meta = Record<string, unknown>> implements Connection<Meta> {
+  readonly id = newConnectionId();
+  abstract readonly kind: TransportKind;
+  private msgFns: ((m: unknown) => void)[] = [];
+  private closeFns: ((r: string) => void)[] = [];
+  private _open = true;
+
+  constructor(public meta: Meta) {}
+
+  get open(): boolean {
+    return this._open;
+  }
+
+  protected abstract rawSend(msg: unknown, reliable: boolean): void;
+  protected abstract rawClose(reason: string): void;
+
+  send(msg: unknown, opts?: SendOptions): void {
+    if (this._open) this.rawSend(msg, opts?.reliable !== false);
+  }
+
+  close(reason = 'closed'): void {
+    if (!this._open) return;
+    this.rawClose(reason);
+    this.handleClose(reason);
+  }
+
+  onMessage(fn: (msg: unknown) => void): void {
+    this.msgFns.push(fn);
+  }
+
+  onClose(fn: (reason: string) => void): void {
+    this.closeFns.push(fn);
+  }
+
+  /** For transports: delivers a received message. */
+  handleMessage(msg: unknown): void {
+    if (this._open) for (const fn of this.msgFns) fn(msg);
+  }
+
+  /** For transports: reports the close (only once). */
+  handleClose(reason: string): void {
+    if (!this._open) return;
+    this._open = false;
+    for (const fn of this.closeFns) fn(reason);
+  }
+}
+
+/** Connection status seen by a client. */
+export type ClientStatus = 'connecting' | 'open' | 'closed';
+
+/**
+ * Client side of any transport: the same API whether you got WebTransport,
+ * WebSocket or WebRTC (see `connectBest`).
+ */
+export interface ClientChannel {
+  readonly kind: TransportKind;
+  readonly status: ClientStatus;
+  send(msg: unknown, opts?: SendOptions): void;
+  onMessage(fn: (msg: unknown) => void): () => void;
+  onStatus(fn: (s: ClientStatus, reason?: string) => void): () => void;
+  close(): void;
+}
+
+/** Small helper for client implementations: listener lists with unsubscribe. */
+export class Listeners<A extends unknown[]> {
+  private fns: ((...a: A) => void)[] = [];
+  add(fn: (...a: A) => void): () => void {
+    this.fns.push(fn);
+    return () => {
+      this.fns = this.fns.filter((f) => f !== fn);
+    };
+  }
+  emit(...a: A): void {
+    for (const fn of this.fns.slice()) fn(...a);
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "name": "@mesh2play/net",
+  "version": "0.3.0",
+  "description": "Networking for Mesh2Play: WebSocket, WebTransport (HTTP/3, UDP) and WebRTC transports with reliable and unreliable lanes, validated routing, rate limits and tickets.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/net",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/net"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "gamedev",
+    "networking",
+    "websocket",
+    "msgpack",
+    "mesh2play",
+    "anchored-mesh",
+    "verified-p2p",
+    "proof-of-play",
+    "p2p",
+    "multiplayer",
+    "game"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "msgpackr": "^2.1.0",
+    "zod": "^4.6.0"
+  },
+  "peerDependencies": {
+    "ws": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
+  }
+}
