@@ -56,6 +56,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Node hub: an erased account's offline heads are deleted.
 - Economy invariant test on both hubs.
 
+### Fixed
+- PHP hub on MariaDB 11.6+: a row changed by a parallel request (error 1020, `innodb_snapshot_isolation` is on by default there) answered `500`; the transaction is now retried like a deadlock.
+- CI: the documentation coverage check runs after the build it reads.
+
 ### Fixed (thirty-first pass: real life breaks things)
 - `@mesh2play/sdk`: the offline log is read from the store before every write and sync, and one tab records at a time (lock lapsing 15 s after its last action), so two tabs no longer flag an honest player.
 - `@mesh2play/mesh` `Netplay`: `onLeftBehind()` and `leftBehind` when this player dropped out and the match went on without it; it stops instead of playing on alone.

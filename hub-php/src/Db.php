@@ -124,7 +124,11 @@ final class Db
         return in_array((string) ($e->errorInfo[0] ?? $e->getCode()), ['23000', '23505'], true);
     }
 
-    /** Deadlock or serialization failure: the database asks us to try again. */
+    /**
+     * Deadlock or serialization failure: the database asks us to try again.
+     * MariaDB 11.6+ (`innodb_snapshot_isolation`, on by default) reports a row
+     * changed by another transaction since our snapshot as error 1020.
+     */
     private static function isRetryable(\Throwable $e): bool
     {
         if ($e instanceof Retry) {
@@ -135,7 +139,7 @@ final class Db
         }
         $state = (string) ($e->errorInfo[0] ?? $e->getCode());
         $code = (int) ($e->errorInfo[1] ?? 0);
-        return in_array($state, ['40001', '40P01'], true) || in_array($code, [1213, 1205], true) || str_contains($e->getMessage(), 'database is locked');
+        return in_array($state, ['40001', '40P01'], true) || in_array($code, [1213, 1205, 1020], true) || str_contains($e->getMessage(), 'database is locked');
     }
 
     /**

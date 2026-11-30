@@ -13,17 +13,17 @@ jobs:
       matrix:
         node: [20, 22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run build
       - run: npm run docs:check
       - run: npm test
-      - run: npm run build
       - run: npm run check:packages
       - run: npm run examples
       - name: Two real Chrome pages meet through the hub and talk over WebRTC
@@ -36,8 +36,8 @@ jobs:
     name: Native core (Rust, C, C#)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -67,12 +67,12 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd=pg_isready --health-interval=5s --health-retries=10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           extensions: sodium, pdo_sqlite, pdo_mysql, pdo_pgsql, openssl, mbstring, curl
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm

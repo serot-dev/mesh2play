@@ -10,6 +10,10 @@ const esDocs = read('docs/es/guide') + read('docs/es/recipes');
 const problems = [];
 let total = 0;
 for (const p of fs.readdirSync('packages')) {
+  if (!fs.existsSync(`packages/${p}/dist/index.d.ts`)) {
+    console.error(`check-doc-coverage: packages/${p}/dist is missing; run \`npm run build\` first`);
+    process.exit(1);
+  }
   const dts = fs.readFileSync(`packages/${p}/dist/index.d.ts`, 'utf8');
   const names = new Set();
   for (const m of dts.matchAll(/export \{([^}]+)\}/g)) {
