@@ -22,7 +22,7 @@ final class Db
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
-        ] + (str_starts_with($dsn, 'mysql:') ? [PDO::MYSQL_ATTR_FOUND_ROWS => true] : []));
+        ] + (str_starts_with($dsn, 'mysql:') ? [self::mysqlFoundRows() => true] : []));
         // ↑ MySQL reports *matched* rows, like PostgreSQL and SQLite: conditional
         //   UPDATEs ("… WHERE amount >= ?") are how every economy operation stays atomic.
         $this->driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
@@ -217,6 +217,15 @@ final class Db
      * start on a new schema at once take turns: on MySQL an upgrade can rewrite whole tables, and
      * doing it twice at the same time only makes both slower.
      */
+    /**
+     * PDO::MYSQL_ATTR_FOUND_ROWS is deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_FOUND_ROWS,
+     * which PHP 8.3 does not have: use the new name where it exists, without touching the old one there.
+     */
+    private static function mysqlFoundRows(): int
+    {
+        return \defined('Pdo\\Mysql::ATTR_FOUND_ROWS') ? \constant('Pdo\\Mysql::ATTR_FOUND_ROWS') : \constant('PDO::MYSQL_ATTR_FOUND_ROWS');
+    }
+
     public function migrate(): void
     {
         // The database holds password hashes: owner-only. PDO creates the file with the process

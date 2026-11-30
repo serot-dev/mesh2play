@@ -60,6 +60,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - PHP hub on MariaDB 11.6+: a row changed by a parallel request (error 1020, `innodb_snapshot_isolation` is on by default there) answered `500`; the transaction is now retried like a deadlock.
 - PHP hub on PostgreSQL with a linguistic locale (`en_US.UTF-8`, the default of many hosts): shared-data listings came back empty and the per-space key limit was not counted, because text was compared ignoring punctuation and case. Text columns now use `COLLATE "C"` (byte by byte, as MySQL, SQLite and the Node hub); existing installs are converted on upgrade (schema 24).
 - CI: the documentation coverage check runs after the build it reads.
+- PHP hub on PHP 8.5 with MySQL/MariaDB: a deprecation notice (`PDO::MYSQL_ATTR_FOUND_ROWS`) on every request; it now uses `Pdo\Mysql::ATTR_FOUND_ROWS` where it exists.
 - CI: one failing combination no longer cancels the others.
 - CI: PHP is set up without Xdebug, whose startup warning (JIT disabled) failed the PHP-warning check; GitHub actions updated to their Node 24 versions.
 
