@@ -43,13 +43,13 @@ El inglés es la fuente; el español vive en `docs/es/`. Actualiza ambos cuando 
 
 ## Publicar una versión
 
-1. Sube las versiones en `packages/*/package.json` y las dependencias internas.
-2. Mueve «Unreleased» a la nueva versión en `CHANGELOG.md`.
-3. `npm run check && npm publish --workspaces --access public`
+El número de versión está en el `package.json` raíz y debe coincidir en cada paquete (y en sus dependencias `@mesh2play/*`), en `VERSION` (que exportan `@mesh2play/core` y el SDK), en `App::VERSION` del hub PHP, en el crate de Rust, en los bindings de C#, en los README y en la entrada más reciente de `CHANGELOG.md`: `npm run docs:check` lista cualquier sitio que no coincida.
 
-## Publicar una versión
+1. Cambia el número donde pida `npm run docs:check` y mueve «Unreleased» a la nueva versión en `CHANGELOG.md`.
+2. `npm run check` y sube los cambios a `main`.
+3. En GitHub, crea una release con la etiqueta `v<versión>` (por ejemplo `v0.3.1`) y publícala.
 
-El número de versión está en el `package.json` raíz y debe coincidir en cada paquete, en `VERSION` (que exportan `@mesh2play/core` y el SDK), en `App::VERSION` del hub PHP, en el crate de Rust, en los bindings de C#, en los README y en la entrada más reciente de `CHANGELOG.md`: `npm run docs:check` lista cualquier sitio que no coincida.
+Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los 12 paquetes en npm con procedencia y adjunta a la release `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions). Un paquete nuevo hay que publicarlo una vez a mano (`npm publish -w packages/<nombre> --access public`) antes de que pueda confiar en el workflow.
 
 ## Overrides temporales de dependencias
 

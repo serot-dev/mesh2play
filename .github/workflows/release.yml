@@ -1,0 +1,72 @@
+# Publishes a version when a GitHub release is published (tag `v<version>`, e.g. `v0.3.1`):
+#  1. checks that the tag matches the version in package.json and runs the checks,
+#  2. publishes the 12 @mesh2play/* packages on npm with provenance, without any stored token
+#     (npm trusted publishing: each package trusts this repository and this file, release.yml),
+#  3. attaches the PHP hub, ready to upload to any web hosting, to the release.
+# How to release: CONTRIBUTING.md → "Releasing a version".
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    name: Publish on npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets npm verify that this workflow, in this repository, is publishing
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: The tag matches the version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::The release tag is ${GITHUB_REF_NAME} but package.json says ${version}: tag it v${version}."
+            exit 1
+          fi
+      - run: npm install -g npm@latest # trusted publishing needs npm 11.5.1 or later
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run docs:check
+      - run: npm test
+      - run: npm run check:packages
+      - name: Publish the packages
+        run: npm publish --workspaces --access public --provenance
+
+  php-hub:
+    name: Attach the PHP hub
+    runs-on: ubuntu-latest
+    needs: npm
+    permissions:
+      contents: write # upload the zip to the release
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build mesh2play-hub-php-<version>.zip
+        run: |
+          name="mesh2play-hub-php-${GITHUB_REF_NAME#v}"
+          mkdir -p "dist/$name"
+          cp -r hub-php/. "dist/$name/"
+          rm -rf "dist/$name/tests"
+          cp LICENSE "dist/$name/"
+          (cd dist && zip -qr "$name.zip" "$name")
+          echo "ZIP=dist/$name.zip" >> "$GITHUB_ENV"
+      - name: Upload it to the release
+        run: gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

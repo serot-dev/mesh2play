@@ -17,7 +17,13 @@ On GitHub, `.github/workflows/docs.yml` publishes the site on GitHub Pages at `h
 
 ## Releasing a version
 
-The release number lives in the root `package.json` and must match every package (and its `@mesh2play/*` dependencies), `VERSION` in `packages/core/src/version.ts`, `App::VERSION` in the PHP hub, `native/core/Cargo.toml`, the C# bindings, the READMEs and the newest `CHANGELOG.md` entry. `npm run docs:check` lists any place that differs (`scripts/check-version.mjs`); each bundle gets the number in its header from `tsup.config.mjs`.
+The release number lives in the root `package.json` and must match every package (and its `@mesh2play/*` dependencies), `VERSION` in `packages/core/src/version.ts`, `App::VERSION` in the PHP hub, the Rust crate, the C# bindings, the READMEs and the newest `CHANGELOG.md` entry: `npm run docs:check` lists any place that differs.
+
+1. Change the number everywhere `npm run docs:check` asks, and move "Unreleased" to the new version in `CHANGELOG.md`.
+2. `npm run check`, then push to `main`.
+3. On GitHub, create a release with the tag `v<version>` (e.g. `v0.3.1`) and publish it.
+
+`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the 12 packages on npm with provenance and attaches `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) to the release. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions). A new package must be published once by hand (`npm publish -w packages/<name> --access public`) before it can trust the workflow.
 
 ## Temporary dependency overrides
 
