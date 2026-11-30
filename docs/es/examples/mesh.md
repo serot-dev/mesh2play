@@ -1,7 +1,3 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Modo Mesh
 
 `examples/mesh/run.ts` ejecuta el flujo completo de [Proof-of-Play](/es/guide/mesh-mode) en un sector pequeño donde dos jugadores luchan contra slimes por oro. El tercer miembro del tribunal se suma 5000 de oro en secreto en el tick 137.
@@ -10,7 +6,7 @@ import { withBase } from 'vitepress';
 
 Pulsa **Ejecutar**: es el mismo código que `examples/mesh`, empaquetado para el navegador. No se instala nada.
 
-<iframe :src="withBase('/demos/mesh.html?lang=es')" loading="lazy" style="width:100%;height:560px;border:0;border-radius:12px;background:#0a0d14" title="Pruébalo en tu navegador"></iframe>
+<Demo src="/demos/mesh.html" code="examples/mesh/run.ts" title="Modo mesh y Proof-of-Play" :height="560" />
 
 ```
 1) Tribunal (private VRF sortition): node8, node1, node5

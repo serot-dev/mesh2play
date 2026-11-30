@@ -28,7 +28,8 @@ expect('README.es.md', /\*\*Versión ([^*]+)\*\*/.exec(read('README.es.md'))?.[1
 for (const p of [...readdirSync(new URL('packages/', root)).map((d) => `packages/${d}/README.md`), 'hub-php/README.md', 'native/README.md']) {
   expect(p, /^Mesh2Play (\S+) · developed by Serot\.Dev/m.exec(read(p))?.[1]);
 }
-expect('CHANGELOG.md (newest entry)', /^## \[([^\]]+)\]/m.exec(read('CHANGELOG.md'))?.[1]);
+// "Unreleased" (Keep a Changelog) collects what is not released yet: the newest numbered entry must match.
+expect('CHANGELOG.md (newest entry)', /^## \[(?!Unreleased\])([^\]]+)\]/m.exec(read('CHANGELOG.md'))?.[1]);
 
 if (found.length) {
   for (const f of found) console.error(`✖ ${f}`);

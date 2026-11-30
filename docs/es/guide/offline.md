@@ -35,7 +35,15 @@ Los anfitriones elegibles de un sector son los jugadores de **fuera** de él (na
 
 El ejemplo `examples/few` comprueba todos los casos de 1 a 6 jugadores, juntos, de dos en dos y cada uno en su sector. En todos **el juego en sí va a velocidad normal**: la validación siempre ocurre por detrás del juego, así que tener pocos jugadores cambia cuánto se comprueba, nunca si se puede jugar.
 
-![De 1 a 6 jugadores: el modo de cada sector y quién lo valida](/frames/few-players.png)
+<Shot src="/frames/few-players.png" alt="De 1 a 6 jugadores: el modo de cada sector y quién lo valida">
+
+**Qué ves:** todas las situaciones de 1 a 6 jugadores conectados: todos juntos, por parejas y cada uno en su propio sector. Cada caja es un sector: qué jugadores tiene, su modo y quién lo valida.
+
+**Leyenda:** morado *solo*, un jugador solo (no hay contra quién validar); naranja *hub*, valida el hub; azul *mixed*, validan otros jugadores con ayuda del hub (*provisional* significa que el hub lo confirma después); verde *tribunal*, valida un tribunal de otros jugadores. Los nombres después del modo son los validadores.
+
+**Fíjate en:** ningún sector lo validan sus propios jugadores, y el juego funciona en todos los casos: con menos jugadores solo cambia quién comprueba, nunca si se puede jugar.
+
+</Shot>
 
 Dos jugadores en dos sectores son el único juez el uno del otro, así que ahí los resultados quedan provisionales hasta que el hub los confirma: dos amigos, o una persona con dos cuentas, no pueden firmarse valor sin control.
 

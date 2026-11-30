@@ -33,7 +33,15 @@ Mesh2Play mezcla dos modelos. El juego se ejecuta entre los jugadores, como en P
 
 ## El coste, en una gráfica
 
-![Coste mensual para 1.500, 5.000 y 10.000 jugadores conectados: clásico en una nube grande, clásico en máquinas dedicadas y Mesh2Play](/frames/costs-es.png)
+<Shot src="/frames/costs-es.png" alt="Coste mensual para 1.500, 5.000 y 10.000 jugadores conectados: clásico en una nube grande, clásico en máquinas dedicadas y Mesh2Play">
+
+**Qué ves:** el coste mensual estimado de mantener un juego online con 1.500, 5.000 y 10.000 jugadores conectados a la vez, de tres formas.
+
+**Leyenda:** rojo, un servidor clásico en una nube grande (AWS, Google Cloud…); naranja, un servidor clásico en máquinas dedicadas alquiladas; verde, Mesh2Play, donde solo pagas el hub. La escala es logarítmica: cada línea es diez veces la de abajo.
+
+**Fíjate en:** las barras verdes quedan una o dos órdenes de magnitud por debajo, porque la simulación y su tráfico van en los dispositivos de los jugadores.
+
+</Shot>
 
 Son estimaciones, no facturas: los supuestos (jugadores por servidor, precios tras las subidas de junio de 2026, tráfico por jugador) están en `examples/compare/costs.ts`, así que puedes cambiarlos y volver a dibujarla. La diferencia sale de dónde se hace el trabajo: un servidor clásico paga la simulación de cada jugador y el tráfico que les envía; aquí las dos cosas se quedan en los jugadores, y el hub guarda cuentas, partidas y economía.
 
@@ -110,7 +118,15 @@ Escribir el juego es casi como escribirlo sin conexión: un `step(state, inputs)
 
 - **Mundos únicos muy densos, más allá de unos miles.** Los fragmentos de multitud dan a un punto un host por cada 60 jugadores: con 3.150 alrededor de un jefe, cada host se queda por debajo de una subida doméstica (simulado, con tamaños de paquete reales). Cada host sigue oyendo a toda la multitud, así que a partir de unos 4.000 en un mismo punto un clúster clásico de servidores grandes (estilo EVE Online) sigue por delante.
 
-![Subida del host más cargado mientras 3.150 jugadores se reúnen alrededor de un jefe y se van](/frames/crowd-chart.png)
+<Shot src="/frames/crowd-chart.png" alt="Subida del host más cargado mientras 3.150 jugadores se reúnen alrededor de un jefe y se van">
+
+**Qué ves:** 90 segundos de un evento simulado: los jugadores se reúnen alrededor de un jefe (hasta 3.150) y después se van.
+
+**Leyenda:** área azul, jugadores en la zona; rojo, lo que tendría que subir un solo host que atendiera a toda la multitud (se sale del gráfico, hasta 8 MB/s); verde, el host más cargado con *crowd shards*; gris discontinuo, la subida de una conexión doméstica típica (4 Mbit/s).
+
+**Fíjate en:** la línea verde nunca cruza la discontinua: la conexión de ningún jugador se satura, ni en el pico.
+
+</Shot>
 - **Anticheat competitivo.** En un shooter clasificatorio, un servidor que decide cada disparo es más difícil de engañar que unos pares que se comprueban entre sí.
 - **Un mundo que vive sin nadie conectado.** PNJ o una economía que siguen funcionando sin jugadores necesitan algo siempre encendido.
 - **Demostrado a gran escala.** Los grandes juegos llevan años en producción, con equipos de operaciones y protección DDoS. Las cifras de Mesh2Play más allá de una máquina son estimaciones, y el protocolo aún no ha pasado una auditoría de seguridad independiente ([lo que sigue siendo difícil](/es/guide/scaling#lo-que-sigue-siendo-dificil)).

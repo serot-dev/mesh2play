@@ -1,7 +1,3 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Mazmorra MMO
 
 Un trozo de MMO con servidor autoritativo hecho solo con paquetes de Mesh2Play (`examples/dungeon/server.ts`, ~300 líneas):
@@ -10,7 +6,7 @@ Un trozo de MMO con servidor autoritativo hecho solo con paquetes de Mesh2Play (
 
 Pulsa **Ejecutar**: es el mismo código que `examples/dungeon`, empaquetado para el navegador. No se instala nada.
 
-<iframe :src="withBase('/demos/dungeon.html?lang=es')" loading="lazy" style="width:100%;height:560px;border:0;border-radius:12px;background:#0a0d14" title="Pruébalo en tu navegador"></iframe>
+<Demo src="/demos/dungeon.html" code="examples/dungeon/server.ts" title="Porción de MMO de mazmorra" :height="560" />
 
 - **Mundo**: mapa generado, jugadores y lobos como entidades ECS, rejilla AOI. Los lobos duermen si no hay jugadores cerca.
 - **Reglas**: combate estilo Mir, tablas de botín, inventario «todo o nada», niveles y dos habilidades (`power_strike` con niveles de entrenamiento y `second_wind`, que aplica dos efectos temporales).

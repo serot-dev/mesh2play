@@ -82,13 +82,37 @@ A player cut off from everyone (a phone that went to sleep, a tunnel) drops the 
 const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => showRejoin('You were disconnected') });
 ```
 
-![d's phone sleeps for 400 frames. a, b and c drop it and play on together; when d wakes up it learns the match went on without it, and stops](/frames/party-sleep.png)
+<Shot src="/frames/party-sleep.png" alt="d's phone sleeps for 400 frames. a, b and c drop it and play on together; when d wakes up it learns the match went on without it, and stops">
+
+**What you see:** a 4-player match where d's phone goes to sleep for 400 frames, at three moments.
+
+**Legend:** one panel per player's screen (a, b, c, d); its title says the tick (simulation step) and each player's score. Dots: players (the one with a white ring is the owner of that screen). Hollow squares: each player's coin, in its colour. A ✕ before the title: that screen has stopped.
+
+**Notice:** a, b and c drop d and keep playing with identical scores; when d wakes up it learns the match went on without it, and stops instead of playing a different game.
+
+</Shot>
 
  `examples/party` tries both cases with four clients and renders every screen side by side:
 
-![A 4-player match: d leaves at frame 300. The others pause for 3 s, drop it at the same tick, and play on; d stands still on every screen](/frames/party-leave.png)
+<Shot src="/frames/party-leave.png" alt="A 4-player match: d leaves at frame 300. The others pause for 3 s, drop it at the same tick, and play on; d stands still on every screen">
 
-![d is offline for 1 s and comes back: the match pauses, the lost inputs are sent again, and every screen ends identical](/frames/party-hiccup.png)
+**What you see:** a 4-player match where d leaves at frame 300, at frames 270, 360 and 600.
+
+**Legend:** one panel per player's screen (a, b, c, d); its title says the tick (simulation step) and each player's score. Dots: players (the one with a white ring is the owner of that screen). Hollow squares: each player's coin, in its colour. A ✕ before the title: that screen has stopped.
+
+**Notice:** a, b and c show the same tick and the same scores in every row: they paused, dropped d at the same tick and played on together. d's screen stays at tick 300.
+
+</Shot>
+
+<Shot src="/frames/party-hiccup.png" alt="d is offline for 1 s and comes back: the match pauses, the lost inputs are sent again, and every screen ends identical">
+
+**What you see:** a 4-player match where d is offline for 1 s and comes back, at three moments.
+
+**Legend:** one panel per player's screen (a, b, c, d); its title says the tick (simulation step) and each player's score. Dots: players (the one with a white ring is the owner of that screen). Hollow squares: each player's coin, in its colour. A ✕ before the title: that screen has stopped.
+
+**Notice:** the match pauses while d is away, the lost inputs are sent again, and in the last row all four screens are identical: nobody was dropped.
+
+</Shot>
 
 ## When not to use it
 

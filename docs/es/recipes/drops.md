@@ -111,7 +111,15 @@ if (!error && cerca(player, drop)) premiar(pickedUp(drop, player)); // después 
 
 `examples/loot` lo ejecuta con cuatro clientes, uno de ellos modificado para hacer trampas (va a por todo, pide el cofre desde lejos, adivina los uid de los demás, recoge dos veces):
 
-![Izquierda: lo que tiene la autoridad. Después, cada pantalla: cada jugador solo ve sus objetos privados (discontinuos) y el cofre reservado a cai, que dio el último golpe. Abajo: todo recogido por su dueño; el tramposo solo consiguió su propio oro](/frames/loot-ground.png)
+<Shot src="/frames/loot-ground.png" alt="Izquierda: lo que tiene la autoridad. Después, cada pantalla: cada jugador solo ve sus objetos privados (discontinuos) y el cofre reservado a cai, que dio el último golpe. Abajo: todo recogido por su dueño; el tramposo solo consiguió su propio oro">
+
+**Qué ves:** un slime al que mata cai. Fila de arriba, justo después: lo que tiene la autoridad y lo que ve cada uno de los cuatro jugadores. Fila de abajo, más tarde: todo recogido.
+
+**Leyenda:** puntos, jugadores (el del anillo blanco es el dueño de esa pantalla); cuadrados pequeños, objetos soltados; el cuadrado grande, el cofre; relleno amarillo, oro. El color de un objeto dice quién puede recogerlo; un borde discontinuo significa que es privado y solo lo ve su dueño. *eve* es un cliente modificado que hace trampas.
+
+**Fíjate en:** cada pantalla solo muestra sus propios objetos privados, y el cofre está reservado a cai, que dio el golpe final. En la fila de abajo cada cosa la recogió su dueño: el tramposo solo consiguió su propio oro.
+
+</Shot>
 
 ## 6. Tus propias condiciones
 

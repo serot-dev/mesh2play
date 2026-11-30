@@ -142,23 +142,73 @@ Lo que cuesta, y lo que esto no demuestra:
 
 Cada captura muestra la realidad a la izquierda (todos los héroes, los sectores y el área de interés de tres jugadores) y lo que ven esos tres jugadores. Las genera `examples/worldboss/run.ts`, y la misma herramienta puede dibujar cualquier mecánica que construyas.
 
-![2.000 jugadores: el héroe de cada jugador (círculo blanco) está donde está de verdad, y la multitud tiene la misma forma](/frames/worldboss-2000.png)
+<Shot src="/frames/worldboss-2000.png" alt="2.000 jugadores: el héroe de cada jugador (círculo blanco) está donde está de verdad, y la multitud tiene la misma forma">
 
-![Justo después de la muerte del jefe: 16 cofres en el suelo, en el mismo sitio para todos](/frames/worldboss-chests.png)
+**Qué ves:** 2.000 héroes luchando contra un jefe, y lo que ven tres de ellos (p3, p7 y p11) en sus pantallas.
 
-![1,5 s después: recogidos, y desaparecidos para todos](/frames/worldboss-picked.png)
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
 
-![Dos jugadores que caminan el uno hacia el otro cruzando una frontera de sector, 1 s antes, al cruzar y 1 s después: cada uno ve al otro (anillo discontinuo) todo el tiempo](/frames/worldboss-crossing.png)
+**Fíjate en:** cada anillo blanco está en el mismo sitio en la verdad y en su propia pantalla, y la multitud tiene la misma forma: cada jugador ve el mundo bien, aunque solo recibe la parte que tiene cerca.
 
-![Una muerte y la reaparición 8 s después en el borde, donde no hay nadie a la vista: el jugador solo ve al jefe y sus ataques hasta que vuelve a entrar](/frames/worldboss-respawn.png)
+</Shot>
+
+<Shot src="/frames/worldboss-chests.png" alt="Justo después de la muerte del jefe: 16 cofres en el suelo, en el mismo sitio para todos">
+
+**Qué ves:** el momento justo después de la muerte del jefe: ha soltado 16 cofres (cuadrados amarillos).
+
+**Fíjate en:** los cofres están exactamente en el mismo sitio en la verdad y en las tres pantallas: el botín se decide una vez y todos los jugadores ven el mismo.
+
+</Shot>
+
+<Shot src="/frames/worldboss-picked.png" alt="1,5 s después: recogidos, y desaparecidos para todos">
+
+**Qué ves:** la misma escena 1,5 s después.
+
+**Fíjate en:** los cofres han desaparecido de la verdad y de todas las pantallas a la vez: cada uno lo recogió un solo jugador, y nadie ve un cofre que otro ya se llevó.
+
+</Shot>
+
+<Shot src="/frames/worldboss-crossing.png" alt="Dos jugadores que caminan el uno hacia el otro cruzando una frontera de sector, 1 s antes, al cruzar y 1 s después: cada uno ve al otro (anillo discontinuo) todo el tiempo">
+
+**Qué ves:** tres filas separadas 1 s: antes, durante y después de que el jugador p130 cruce el borde de un sector mientras p143 camina en sentido contrario cerca de él.
+
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
+
+**Fíjate en:** en cada pantalla el otro jugador (anillo discontinuo) está en las tres filas: cambiar de sector, que pasa al héroe a otro dispositivo, es invisible para los jugadores.
+
+</Shot>
+
+<Shot src="/frames/worldboss-respawn.png" alt="Una muerte y la reaparición 8 s después en el borde, donde no hay nadie a la vista: el jugador solo ve al jefe y sus ataques hasta que vuelve a entrar">
+
+**Qué ves:** el jugador p227 muere (arriba), la escena un momento después (en medio) y p227 reaparecido 8 s después en el borde del mapa (abajo), junto a lo que ve p228.
+
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
+
+**Fíjate en:** en la fila de abajo la pantalla de p227 solo tiene 3 entidades: él mismo, el jefe y su ataque. Lejos de todos, no recibe nada más, y la multitud reaparece cuando vuelve.
+
+</Shot>
 
 `examples/worldboss/moments.ts` encuentra momentos como estos en una ejecución y los repite con capturas de antes, durante y después (la simulación es determinista).
 
 **Una caída de host.** El test de CI tira el nodo del operador más cargado (126 héroes) y un host jugador a media vida del jefe. Cada host envía en cada tick una instantánea a su reserva en caliente: los héroes, los traspasos en curso (`SectorHandoff.save()`/`load()`) y quién lo está mirando. Tras 500 ms de silencio, la reserva toma el relevo y da la bienvenida ella misma a cada espectador. Mientras tanto, los jugadores siguen viendo a los héroes congelados en lugar de perderlos. Los héroes del sector caído pasan 0,5 s sin dueño, y sus jugadores notan un parón de unos 0,6–0,9 s. No se pierde ni se duplica ningún héroe, y el daño sigue cuadrando exactamente.
 
-![Justo después de la caída: la realidad ha perdido los héroes del sector caído (izquierda); los jugadores aún los ven, congelados](/frames/worldboss-crash.png)
+<Shot src="/frames/worldboss-crash.png" alt="Justo después de la caída: la realidad ha perdido los héroes del sector caído (izquierda); los jugadores aún los ven, congelados">
 
-![2 s después: la reserva lleva el sector y todas las vistas vuelven a coincidir con la realidad](/frames/worldboss-takeover.png)
+**Qué ves:** el momento en que se cae un host: el dispositivo que simulaba un sector se desconecta.
+
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
+
+**Fíjate en:** en la verdad (izquierda) faltan los héroes del sector caído; los jugadores aún los dibujan, congelados, en vez de verlos desaparecer.
+
+</Shot>
+
+<Shot src="/frames/worldboss-takeover.png" alt="2 s después: la reserva lleva el sector y todas las vistas vuelven a coincidir con la realidad">
+
+**Qué ves:** la misma escena 2 s después.
+
+**Fíjate en:** el host de reserva ha tomado el sector: los héroes vuelven a estar en la verdad y todas las pantallas coinciden otra vez. Los jugadores vieron una pausa breve, no una desconexión.
+
+</Shot>
 
 ## Cómo se compara
 

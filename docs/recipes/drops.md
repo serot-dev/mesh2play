@@ -111,7 +111,15 @@ if (!error && near(player, drop)) award(pickedUp(drop, player)); // then lootGra
 
 `examples/loot` runs it with four clients, one of them modified to cheat (it walks to anything, asks for the chest from afar, guesses the others' uids, picks twice):
 
-![Left: what the authority has. Then each screen: every player sees only its own private drops (dashed) and the chest reserved for cai, who landed the killing blow. Below: everything picked up by its owner; the cheater got only its own gold](/frames/loot-ground.png)
+<Shot src="/frames/loot-ground.png" alt="Left: what the authority has. Then each screen: every player sees only its own private drops (dashed) and the chest reserved for cai, who landed the killing blow. Below: everything picked up by its owner; the cheater got only its own gold">
+
+**What you see:** a slime killed by cai. Top row, the moment after: what the authority has and what each of the four players sees. Bottom row, later: everything picked up.
+
+**Legend:** dots, players (the one with a white ring is the owner of that screen); small squares, drops; the big square, the chest; yellow fill, gold. The colour of a drop says who may pick it up; a dashed border means it is private, only its owner sees it. *eve* is a modified client that cheats.
+
+**Notice:** each screen shows only its own private drops, and the chest is reserved for cai, who landed the killing blow. In the bottom row everything was picked up by its owner: the cheater got only its own gold.
+
+</Shot>
 
 ## 6. Your own conditions
 

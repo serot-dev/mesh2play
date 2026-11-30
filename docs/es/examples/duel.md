@@ -1,14 +1,8 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Duelo con rollback (jugable)
 
 Una arena mínima para 2 jugadores que muestra la red con **predicción/rollback**. Tú eres el azul; el rojo es un bot al otro lado de una red con lag simulado. Muévete con **WASD / flechas** y ataca con **Espacio** (en el móvil: la mitad izquierda de la pantalla es un joystick, más el botón HIT).
 
-<iframe :src="withBase('/demos/duel.html')" style="width:100%;height:640px;border:0;border-radius:12px;background:#0a0d14" title="Demo del duelo con rollback"></iframe>
-
-<a :href="withBase('/demos/duel.html')" target="_blank" rel="noopener">Abrir la demo a pantalla completa</a>
+<Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Duelo con rollback" :height="640" eager />
 
 **Prueba esto:** pon la latencia a 300 ms. Con rollback activado, el azul sigue respondiendo al instante en tu pantalla y la del rival se corrige sola. Desactívalo: ahora esperas un viaje de ida y vuelta completo antes de que tu propio personaje se mueva; así es la red clásica con retardo.
 

@@ -1,22 +1,30 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Jefe de mundo con sectores elásticos
 
 `examples/worldboss` es una incursión de jugadores contra un jefe en un mundo abierto compartido. Al agolparse la multitud, el mundo se divide en [sectores elásticos](/es/guide/sectors), cada uno simulado por su propio anfitrión jugador; quien cruza una frontera se traspasa; el jefe suelta cofres que todos corren a recoger. Cada golpe se comprueba: el daño que recibe el jefe es igual al que hacen los héroes, y cada cofre se recoge exactamente una vez.
 
-![Tick 600: la verdad a la izquierda, junto a lo que ven tres jugadores](/examples/worldboss-crowd.png)
+<Shot src="/examples/worldboss-crowd.png" alt="Tick 600: la verdad a la izquierda, junto a lo que ven tres jugadores">
 
-![Tras la muerte del jefe: los cofres en el suelo y la carrera por recogerlos](/examples/worldboss-chests.png)
+**Qué ves:** el *tick* 600 del ejemplo: la verdad a la izquierda, junto a lo que ven tres jugadores.
 
-A la izquierda, la verdad con las fronteras de los sectores (discontinuas); después, lo que ven tres jugadores en sus pantallas. Cada uno dibuja solo lo que tiene cerca, un poco por detrás en el tiempo y suavizado, por eso los puntos difieren ligeramente.
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
+
+**Fíjate en:** cada pantalla dibuja solo lo que tiene cerca su jugador, un poco atrasado en el tiempo y suavizado; por eso los puntos difieren un poco de la verdad.
+
+</Shot>
+
+<Shot src="/examples/worldboss-chests.png" alt="Tras la muerte del jefe: los cofres en el suelo y la carrera por recogerlos">
+
+**Qué ves:** tras la muerte del jefe: los cofres (cuadrados amarillos) en el suelo y los jugadores corriendo a recogerlos.
+
+**Fíjate en:** todas las pantallas muestran los mismos cofres en los mismos sitios.
+
+</Shot>
 
 ## Pruébalo en tu navegador
 
 Pulsa **Ejecutar**: 60 jugadores, el mismo código que `examples/worldboss`, empaquetado para el navegador. Tarda unos segundos y dibuja los fotogramas al terminar.
 
-<iframe :src="withBase('/demos/worldboss.html?lang=es')" loading="lazy" style="width:100%;height:760px;border:0;border-radius:12px;background:#0a0d14" title="Pruébalo en tu navegador"></iframe>
+<Demo src="/demos/worldboss.html" code="examples/worldboss/worldboss.ts" title="Jefe de mundo con sectores elásticos" :height="760" />
 
 ## Ejecútalo en tu ordenador
 

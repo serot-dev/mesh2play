@@ -35,7 +35,15 @@ Eligible hosts for a sector are players **outside** it (nobody judges the sector
 
 The example `examples/few` checks every case from 1 to 6 players, together, two by two, and each in their own sector. In all of them **the game itself runs at full speed**: validation always happens behind the game, so few players changes how much is checked, never whether you can play.
 
-![1 to 6 players: the mode of each sector and who validates it](/frames/few-players.png)
+<Shot src="/frames/few-players.png" alt="1 to 6 players: the mode of each sector and who validates it">
+
+**What you see:** every situation from 1 to 6 players online: all together, in pairs, and each in their own sector. Each box is a sector: which players are in it, its mode, and who validates it.
+
+**Legend:** purple *solo*, one player alone (nothing to validate against); orange *hub*, the hub validates; blue *mixed*, other players validate with the hub's help (*provisional* means the hub confirms it later); green *tribunal*, a tribunal of other players validates. The names after the mode are the validators.
+
+**Notice:** no sector is ever validated by its own players, and the game runs in every case: fewer players only changes who checks, never whether you can play.
+
+</Shot>
 
 Two players in two sectors are each other's only judge, so results there stay provisional until the hub confirms them: two friends, or one person with two accounts, cannot sign value for each other unchecked.
 

@@ -154,9 +154,23 @@ for (const [id, de, a] of multitud.moves(distribucionAnterior, idsDeJugadores)) 
 
 El ejemplo `examples/crowd` simula **3.150 jugadores alrededor de un jefe**. Los hosts pasan de 3 a 53 según llegan, cuatro hosts se desconectan en mitad del combate, y los hosts se van con la multitud:
 
-![Antes, durante y después: jugadores coloreados según el host que los simula, y la subida de cada host](/frames/crowd-moments.png)
+<Shot src="/frames/crowd-moments.png" alt="Antes, durante y después: jugadores coloreados según el host que los simula, y la subida de cada host">
 
-![Subida del host más cargado a lo largo del tiempo, frente a un solo host que sirve a toda la multitud](/frames/crowd-chart.png)
+**Qué ves:** el mismo evento en tres momentos: a los 5 s (150 jugadores, 3 hosts), a los 50 s (3.150 jugadores, 53 hosts) y a los 85 s (270 jugadores, 6 hosts).
+
+**Leyenda:** a la izquierda, cada punto es un jugador, coloreado según el host (el dispositivo de un jugador) que lo simula; el disco rojo es el jefe. A la derecha, una barra por host: cuánto sube. La línea discontinua es la subida de una conexión doméstica (4 Mbit/s).
+
+**Fíjate en:** al crecer la multitud se suman hosts y el trabajo se reparte; todas las barras quedan por debajo de la línea discontinua. Cuando la multitud se va, los hosts también.
+
+</Shot>
+
+<Shot src="/frames/crowd-chart.png" alt="Subida del host más cargado a lo largo del tiempo, frente a un solo host que sirve a toda la multitud">
+
+**Qué ves:** el mismo evento a lo largo del tiempo. Área azul: jugadores en la zona; rojo: un solo host para todos; verde: el host más cargado con *crowd shards*; discontinua: la subida de una conexión doméstica.
+
+**Fíjate en:** el verde queda por debajo de la línea discontinua todo el rato.
+
+</Shot>
 
 | Jugadores en el punto | Hosts | Sube el host más cargado | Baja el host más cargado | Un solo host para todos subiría |
 |---|---|---|---|---|

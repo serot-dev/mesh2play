@@ -46,7 +46,15 @@ for (const key of chunksAround(me.x, me.y, me.z, 4)) { /* load the nearest chunk
 
 `examples/voxels` builds a small town: a player builds a house on her own plot, a host places the town wall, and a player who arrives later loads both and sees exactly the same. The player without standing is refused when it tries to write the town or her plot:
 
-![Top view of each screen: the house (roof in red) on ana's plot and the town wall (grey). What ben loads later is identical](/frames/voxels-build.png)
+<Shot src="/frames/voxels-build.png" alt="Top view of each screen: the house (roof in red) on ana's plot and the town wall (grey). What ben loads later is identical">
+
+**What you see:** a small voxel town seen from above, on three screens.
+
+**Legend:** red blocks, the roof of the house ana built on her own plot; grey blocks, the town wall placed by the host.
+
+**Notice:** the third panel, what ben loads when he arrives later, is identical to what was built: the shared data kept the town after everyone left.
+
+</Shot>
 
 ## 3D games
 

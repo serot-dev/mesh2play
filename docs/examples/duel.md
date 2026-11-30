@@ -1,14 +1,8 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Rollback duel (playable)
 
 A tiny 2-player arena that shows **predict/rollback** netcode. You are blue; red is a bot on the other side of a simulated laggy network. Move with **WASD / arrows**, attack with **Space** (on a phone: the left half of the screen is a joystick, plus the HIT button).
 
-<iframe :src="withBase('/demos/duel.html')" style="width:100%;height:640px;border:0;border-radius:12px;background:#0a0d14" title="Rollback duel demo"></iframe>
-
-<a :href="withBase('/demos/duel.html')" target="_blank" rel="noopener">Open the demo full screen</a>
+<Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Rollback duel" :height="640" eager />
 
 **Try this:** set latency to 300 ms. With rollback on, blue still reacts instantly on your screen and red's screen corrects itself. Turn rollback off: you now wait a full round trip before your own character moves — that is classic delay-based netcode.
 

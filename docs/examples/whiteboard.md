@@ -1,7 +1,3 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Collaborative whiteboard (not a game)
 
 Mesh2Play is not only for games. `examples/whiteboard/run.ts` is a shared drawing board for several users with different latencies:
@@ -10,7 +6,7 @@ Mesh2Play is not only for games. `examples/whiteboard/run.ts` is a shared drawin
 
 Press **Run it**: it is the same code as `examples/whiteboard`, bundled for the browser. Nothing is installed.
 
-<iframe :src="withBase('/demos/whiteboard.html')" loading="lazy" style="width:100%;height:480px;border:0;border-radius:12px;background:#0a0d14" title="Try it in your browser"></iframe>
+<Demo src="/demos/whiteboard.html" code="examples/whiteboard/run.ts" title="Collaborative whiteboard" :height="480" />
 
 - Users send **operations** (`stroke`, `erase`); the `InputRelay` orders them into confirmed frames.
 - Every client applies the same frames with one **deterministic reducer**, so every board ends identical.

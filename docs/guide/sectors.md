@@ -154,9 +154,23 @@ for (const [id, from, to] of crowd.moves(previousLayout, playerIds)) handOver(id
 
 The crowd example (`examples/crowd`) runs **3,150 players around one boss**. Hosts grow from 3 to 53 as they arrive, four hosts log off mid-fight, and the hosts go away with the crowd:
 
-![Before, during and after: players coloured by the host that simulates them, and the upload of each host](/frames/crowd-moments.png)
+<Shot src="/frames/crowd-moments.png" alt="Before, during and after: players coloured by the host that simulates them, and the upload of each host">
 
-![Upload of the busiest host over time, against one host serving the whole crowd](/frames/crowd-chart.png)
+**What you see:** the same event at three moments: 5 s (150 players, 3 hosts), 50 s (3,150 players, 53 hosts) and 85 s (270 players, 6 hosts).
+
+**Legend:** on the left, each dot is a player, coloured by the host (a player's device) that simulates it; the red disc is the boss. On the right, one bar per host: how much it uploads. The dashed line is a home upload (4 Mbit/s).
+
+**Notice:** as the crowd grows, more hosts join and the work is shared; every bar stays under the dashed line. When the crowd leaves, the hosts go away too.
+
+</Shot>
+
+<Shot src="/frames/crowd-chart.png" alt="Upload of the busiest host over time, against one host serving the whole crowd">
+
+**What you see:** the same event over time. Blue area: players in the spot; red: one host for everyone; green: the busiest host with crowd shards; dashed: a home upload.
+
+**Notice:** green stays under the dashed line the whole time.
+
+</Shot>
 
 | Players in the spot | Hosts | Busiest host uploads | Busiest host downloads | One host for everyone would upload |
 |---|---|---|---|---|

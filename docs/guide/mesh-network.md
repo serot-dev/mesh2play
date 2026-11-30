@@ -142,23 +142,73 @@ What it costs, and what this does not show:
 
 Each frame shows the truth on the left (every hero, the sectors, the area of interest of three players) and what those three players see. `examples/worldboss/run.ts` writes them, and the same tool can render any mechanic you build.
 
-![2,000 players: each player's hero (white circle) is where it really is, and the crowd has the same shape](/frames/worldboss-2000.png)
+<Shot src="/frames/worldboss-2000.png" alt="2,000 players: each player's hero (white circle) is where it really is, and the crowd has the same shape">
 
-![Right after the kill: 16 chests on the ground, in the same places for everyone](/frames/worldboss-chests.png)
+**What you see:** 2,000 heroes fighting a boss, and what three of them (p3, p7, p11) see on their screens.
 
-![1.5 s later: picked up, and gone for everyone](/frames/worldboss-picked.png)
+**Legend:** the left panel, *Truth*, is the real state of the world; each other panel is what that player's screen shows. Solid lines: sector borders (each sector is simulated by one player's device). Coloured dots: heroes (one colour per hero, only to tell them apart). Red disc with a bar: the boss and its health. Orange circle: the boss's area attack. Yellow squares: chests. White ring: the player being watched; on its screen, a dashed white ring is another watched player. Dashed square (Truth only): a watched player's area of interest, the part of the world its screen receives.
 
-![Two players walking towards each other over a sector border, 1 s before, at the crossing and 1 s after: each sees the other (dashed ring) the whole time](/frames/worldboss-crossing.png)
+**Notice:** each white ring is in the same place in the truth and on its own screen, and the crowd has the same shape: every player sees the world correctly, even though each one only receives the part near it.
 
-![A death and the respawn 8 s later at the edge, where nobody is within sight: the player sees only the boss and its attacks until it walks back in](/frames/worldboss-respawn.png)
+</Shot>
+
+<Shot src="/frames/worldboss-chests.png" alt="Right after the kill: 16 chests on the ground, in the same places for everyone">
+
+**What you see:** the moment after the kill: the boss has dropped 16 chests (yellow squares).
+
+**Notice:** the chests are in exactly the same places in the truth and on all three screens: the drop is decided once and every player sees the same one.
+
+</Shot>
+
+<Shot src="/frames/worldboss-picked.png" alt="1.5 s later: picked up, and gone for everyone">
+
+**What you see:** 1.5 s later, the same scene.
+
+**Notice:** the chests are gone from the truth and from every screen at once: each was picked up by one player only, and nobody sees a chest that someone else already took.
+
+</Shot>
+
+<Shot src="/frames/worldboss-crossing.png" alt="Two players walking towards each other over a sector border, 1 s before, at the crossing and 1 s after: each sees the other (dashed ring) the whole time">
+
+**What you see:** three rows, 1 s apart: before, at and after the moment player p130 walks over a sector border while p143 walks the other way nearby.
+
+**Legend:** the left panel, *Truth*, is the real state of the world; each other panel is what that player's screen shows. Solid lines: sector borders (each sector is simulated by one player's device). Coloured dots: heroes (one colour per hero, only to tell them apart). Red disc with a bar: the boss and its health. Orange circle: the boss's area attack. Yellow squares: chests. White ring: the player being watched; on its screen, a dashed white ring is another watched player. Dashed square (Truth only): a watched player's area of interest, the part of the world its screen receives.
+
+**Notice:** on each screen the other player (dashed ring) is there in all three rows: changing sector, which moves the hero to another device, is invisible to the players.
+
+</Shot>
+
+<Shot src="/frames/worldboss-respawn.png" alt="A death and the respawn 8 s later at the edge, where nobody is within sight: the player sees only the boss and its attacks until it walks back in">
+
+**What you see:** player p227 dies (top), the scene a moment later (middle), and p227 respawned 8 s later at the edge of the map (bottom), next to what p228 sees.
+
+**Legend:** the left panel, *Truth*, is the real state of the world; each other panel is what that player's screen shows. Solid lines: sector borders (each sector is simulated by one player's device). Coloured dots: heroes (one colour per hero, only to tell them apart). Red disc with a bar: the boss and its health. Orange circle: the boss's area attack. Yellow squares: chests. White ring: the player being watched; on its screen, a dashed white ring is another watched player. Dashed square (Truth only): a watched player's area of interest, the part of the world its screen receives.
+
+**Notice:** in the bottom row p227's screen holds only 3 entities: itself, the boss and its attack. Far from everyone, it receives nothing else, and the crowd reappears when it walks back in.
+
+</Shot>
 
 `examples/worldboss/moments.ts` finds moments like these in one run and replays them with frames before, during and after (the simulation is deterministic).
 
 **A host crash.** The CI test crashes the busiest operator node (126 heroes) and a player host at half health. Each host sends a snapshot to its warm standby every tick: heroes, handoffs in flight (`SectorHandoff.save()`/`load()`) and who is watching. After 500 ms of silence, the standby takes over and welcomes every watcher itself. Players keep seeing the frozen heroes in the meantime instead of losing them. The heroes of the crashed sector have no owner for 0.5 s, and their players feel a freeze of about 0.6–0.9 s. No hero is lost or doubled, and the damage still adds up exactly.
 
-![Just after the crash: the truth has lost the crashed sector's heroes (left); players still see them, frozen](/frames/worldboss-crash.png)
+<Shot src="/frames/worldboss-crash.png" alt="Just after the crash: the truth has lost the crashed sector's heroes (left); players still see them, frozen">
 
-![2 s later: the standby runs the sector and every view matches the truth again](/frames/worldboss-takeover.png)
+**What you see:** the moment a host crashes: the device simulating one sector disconnects.
+
+**Legend:** the left panel, *Truth*, is the real state of the world; each other panel is what that player's screen shows. Solid lines: sector borders (each sector is simulated by one player's device). Coloured dots: heroes (one colour per hero, only to tell them apart). Red disc with a bar: the boss and its health. Orange circle: the boss's area attack. Yellow squares: chests. White ring: the player being watched; on its screen, a dashed white ring is another watched player. Dashed square (Truth only): a watched player's area of interest, the part of the world its screen receives.
+
+**Notice:** in the truth (left) the crashed sector's heroes are gone; the players still draw them, frozen in place, instead of seeing them vanish.
+
+</Shot>
+
+<Shot src="/frames/worldboss-takeover.png" alt="2 s later: the standby runs the sector and every view matches the truth again">
+
+**What you see:** the same scene 2 s later.
+
+**Notice:** the standby host has taken over the sector: the heroes are back in the truth and every screen matches it again. Players saw a short freeze, not a disconnection.
+
+</Shot>
 
 ## How it compares
 

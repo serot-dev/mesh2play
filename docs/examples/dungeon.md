@@ -1,7 +1,3 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Dungeon MMO slice
 
 A server-authoritative MMO slice built only with Mesh2Play packages (`examples/dungeon/server.ts`, ~300 lines):
@@ -10,7 +6,7 @@ A server-authoritative MMO slice built only with Mesh2Play packages (`examples/d
 
 Press **Run it**: it is the same code as `examples/dungeon`, bundled for the browser. Nothing is installed.
 
-<iframe :src="withBase('/demos/dungeon.html')" loading="lazy" style="width:100%;height:560px;border:0;border-radius:12px;background:#0a0d14" title="Try it in your browser"></iframe>
+<Demo src="/demos/dungeon.html" code="examples/dungeon/server.ts" title="Dungeon MMO slice" :height="560" />
 
 - **World**: generated map, players and wolves as ECS entities, AOI grid. Wolves sleep when no player is near.
 - **Rules**: Mir-style combat, loot tables, all-or-nothing inventory, levels, two skills (`power_strike` with training levels, `second_wind` that applies two timed effects).

@@ -82,13 +82,37 @@ Un jugador aislado de todos (un móvil que se ha dormido, un túnel) expulsa tam
 const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => mostrarVolver('Te has desconectado') });
 ```
 
-![El móvil de d se duerme 400 fotogramas. a, b y c lo expulsan y siguen juntos; cuando d despierta sabe que la partida siguió sin él, y se detiene](/frames/party-sleep.png)
+<Shot src="/frames/party-sleep.png" alt="El móvil de d se duerme 400 fotogramas. a, b y c lo expulsan y siguen juntos; cuando d despierta sabe que la partida siguió sin él, y se detiene">
+
+**Qué ves:** una partida de 4 en la que el móvil de d se duerme 400 fotogramas, en tres momentos.
+
+**Leyenda:** un panel por pantalla de jugador (a, b, c, d); su título dice el *tick* (paso de la simulación) y la puntuación de cada jugador. Puntos: jugadores (el del anillo blanco es el dueño de esa pantalla). Cuadrados huecos: la moneda de cada jugador, de su color. Una ✕ antes del título: esa pantalla se ha detenido.
+
+**Fíjate en:** a, b y c expulsan a d y siguen jugando con puntuaciones idénticas; cuando d despierta sabe que la partida siguió sin él, y se detiene en vez de jugar otra partida distinta.
+
+</Shot>
 
  `examples/party` prueba los dos casos con cuatro clientes y dibuja todas las pantallas una al lado de otra:
 
-![Una partida de 4: d se va en el fotograma 300. Los demás se pausan 3 s, lo expulsan en el mismo tick y siguen; d se queda quieto en todas las pantallas](/frames/party-leave.png)
+<Shot src="/frames/party-leave.png" alt="Una partida de 4: d se va en el fotograma 300. Los demás se pausan 3 s, lo expulsan en el mismo tick y siguen; d se queda quieto en todas las pantallas">
 
-![d se queda 1 s sin conexión y vuelve: la partida se pausa, se reenvían las entradas perdidas y todas las pantallas terminan idénticas](/frames/party-hiccup.png)
+**Qué ves:** una partida de 4 en la que d se va en el fotograma 300, en los fotogramas 270, 360 y 600.
+
+**Leyenda:** un panel por pantalla de jugador (a, b, c, d); su título dice el *tick* (paso de la simulación) y la puntuación de cada jugador. Puntos: jugadores (el del anillo blanco es el dueño de esa pantalla). Cuadrados huecos: la moneda de cada jugador, de su color. Una ✕ antes del título: esa pantalla se ha detenido.
+
+**Fíjate en:** a, b y c muestran el mismo *tick* y las mismas puntuaciones en cada fila: se pausaron, expulsaron a d en el mismo *tick* y siguieron juntos. La pantalla de d se queda en el *tick* 300.
+
+</Shot>
+
+<Shot src="/frames/party-hiccup.png" alt="d se queda 1 s sin conexión y vuelve: la partida se pausa, se reenvían las entradas perdidas y todas las pantallas terminan idénticas">
+
+**Qué ves:** una partida de 4 en la que d se queda 1 s sin conexión y vuelve, en tres momentos.
+
+**Leyenda:** un panel por pantalla de jugador (a, b, c, d); su título dice el *tick* (paso de la simulación) y la puntuación de cada jugador. Puntos: jugadores (el del anillo blanco es el dueño de esa pantalla). Cuadrados huecos: la moneda de cada jugador, de su color. Una ✕ antes del título: esa pantalla se ha detenido.
+
+**Fíjate en:** la partida se pausa mientras d no está, se reenvían las entradas perdidas, y en la última fila las cuatro pantallas son idénticas: no se expulsó a nadie.
+
+</Shot>
 
 ## Cuándo no usarlo
 

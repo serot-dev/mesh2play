@@ -33,7 +33,15 @@ Mesh2Play mixes two models. The game runs between the players, as in P2P. What h
 
 ## Cost, in one chart
 
-![Monthly cost for 1,500, 5,000 and 10,000 players online: classic on a big cloud, classic on dedicated machines, and Mesh2Play](/frames/costs.png)
+<Shot src="/frames/costs.png" alt="Monthly cost for 1,500, 5,000 and 10,000 players online: classic on a big cloud, classic on dedicated machines, and Mesh2Play">
+
+**What you see:** the estimated monthly cost of running an online game for 1,500, 5,000 and 10,000 players connected at once, in three ways.
+
+**Legend:** red, a classic server on a big cloud (AWS, Google Cloud…); orange, a classic server on rented dedicated machines; green, Mesh2Play, where you only pay for the hub. The scale is logarithmic: each line is ten times the one below.
+
+**Notice:** the green bars stay one or two orders of magnitude lower, because the simulation and its traffic run on the players' devices.
+
+</Shot>
 
 Estimates, not invoices: the assumptions (players per server, prices after the June 2026 increases, traffic per player) are in `examples/compare/costs.ts`, so you can change them and redraw. The gap comes from where the work runs: a classic server pays for the simulation of every player and the traffic it sends them; here both stay with the players, and the hub keeps accounts, saves and the economy.
 
@@ -110,7 +118,15 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 
 - **Very dense single shards, beyond a few thousand.** Crowd shards give a spot one host per 60 players: 3,150 around one boss keep every host under a home upload (simulated, with real packet sizes). Each host still hears the whole crowd, so past about 4,000 in one spot a classic cluster of big servers (EVE Online style) is still ahead.
 
-![Upload of the busiest host as 3,150 players gather around one boss and leave](/frames/crowd-chart.png)
+<Shot src="/frames/crowd-chart.png" alt="Upload of the busiest host as 3,150 players gather around one boss and leave">
+
+**What you see:** 90 seconds of a simulated event: players gather around one boss (up to 3,150) and then leave.
+
+**Legend:** blue area, players in the spot; red, what a single host serving the whole crowd would have to upload (it goes off the chart, up to 8 MB/s); green, the busiest host with crowd shards; dashed grey, a typical home upload (4 Mbit/s).
+
+**Notice:** the green line never crosses the dashed one: no player's connection is overloaded, even at the peak.
+
+</Shot>
 - **Competitive anti-cheat.** In a ranked shooter, a server that decides every shot is harder to fool than peers checking each other.
 - **A world that lives with nobody online.** NPCs or an economy that keep running with no player connected need something always on.
 - **Proven at scale.** Big games have years in production, operations teams and DDoS protection. Mesh2Play's numbers beyond one machine are estimates, and the protocol has not had an independent security audit yet ([what stays hard](/guide/scaling#what-stays-hard)).

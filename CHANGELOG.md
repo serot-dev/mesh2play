@@ -2,6 +2,16 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Docs: every screenshot has a visible explanation under it (what you see, a legend, what to notice) and opens full size on click; five world-boss pictures had a transparent background that hid their titles in the light theme.
+- Docs: the live demos have a toolbar: full screen and back, open in a new tab, view the code on GitHub, restart.
+- Docs: new page **Where each piece runs** (the hub on PHP hosting, a Node server, Cloudflare Workers or none; the game in browsers, apps and engines, and what Unity, Godot and Unreal can use today), and the menu grouped by purpose.
+
+### Fixed
+- Docs: the world-boss example said the dashed squares were sector borders; they are each watched player's area of interest.
+
 ## [0.3.0] - 2026-11-25
 
 ### Added

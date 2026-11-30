@@ -46,7 +46,15 @@ for (const key of chunksAround(me.x, me.y, me.z, 4)) { /* carga primero los troz
 
 `examples/voxels` construye un pueblo pequeño: una jugadora construye una casa en su parcela, un host coloca la muralla del pueblo, y un jugador que llega después carga las dos cosas y ve exactamente lo mismo. Al jugador sin reputación se le rechaza cuando intenta escribir en el pueblo o en la parcela de ella:
 
-![Vista desde arriba de cada pantalla: la casa (tejado en rojo) en la parcela de ana y la muralla del pueblo (gris). Lo que ben carga después es idéntico](/frames/voxels-build.png)
+<Shot src="/frames/voxels-build.png" alt="Vista desde arriba de cada pantalla: la casa (tejado en rojo) en la parcela de ana y la muralla del pueblo (gris). Lo que ben carga después es idéntico">
+
+**Qué ves:** un pequeño pueblo de vóxeles visto desde arriba, en tres pantallas.
+
+**Leyenda:** bloques rojos, el tejado de la casa que ana construyó en su parcela; bloques grises, la muralla del pueblo que puso el host.
+
+**Fíjate en:** el tercer panel, lo que carga ben cuando llega más tarde, es idéntico a lo construido: los datos compartidos guardaron el pueblo cuando todos se fueron.
+
+</Shot>
 
 ## Juegos 3D
 

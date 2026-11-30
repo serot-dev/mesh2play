@@ -1,7 +1,3 @@
-<script setup>
-import { withBase } from 'vitepress';
-</script>
-
 # Pizarra colaborativa (no es un juego)
 
 Mesh2Play no es solo para juegos. `examples/whiteboard/run.ts` es una pizarra compartida por varios usuarios con latencias distintas:
@@ -10,7 +6,7 @@ Mesh2Play no es solo para juegos. `examples/whiteboard/run.ts` es una pizarra co
 
 Pulsa **Ejecutar**: es el mismo código que `examples/whiteboard`, empaquetado para el navegador. No se instala nada.
 
-<iframe :src="withBase('/demos/whiteboard.html?lang=es')" loading="lazy" style="width:100%;height:480px;border:0;border-radius:12px;background:#0a0d14" title="Pruébalo en tu navegador"></iframe>
+<Demo src="/demos/whiteboard.html" code="examples/whiteboard/run.ts" title="Pizarra colaborativa" :height="480" />
 
 - Los usuarios envían **operaciones** (`stroke`, `erase`); el `InputRelay` las ordena en frames confirmados.
 - Cada cliente aplica los mismos frames con un único **reductor determinista**, así que todas las pizarras acaban idénticas.
