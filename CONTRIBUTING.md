@@ -15,6 +15,17 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `fe
 
 On GitHub, `.github/workflows/docs.yml` publishes the site on GitHub Pages at `https://<owner>.github.io/<repository>/` on every push to `main` (turn it on once: Settings → Pages → Source: GitHub Actions); it takes the address from the repository. Elsewhere, `SITE_URL=https://your-docs-domain npm run docs:build` builds the site into `docs/.vitepress/dist` with a `sitemap.xml`, a `robots.txt`, canonical links and full addresses for the image shared links show. Without `SITE_URL` the site builds the same, without those. Under a sub-path, also set `DOCS_BASE` (e.g. `/mesh2play/`).
 
+## Adding a concept example
+
+A concept example shows one idea in a page with its code beside it. Each one is a folder in `examples/concepts/`:
+
+1. `main.ts`: the example, under 150 lines, built on `playground` from `kit.ts` (two players side by side, each a complete client, through a hub inside the page). Check everything that arrives from another player; no comma tricks or clever one-liners: readers copy this code.
+2. `meta.json`: title, one-line intro and "how to try it", in English and Spanish.
+3. A check in `examples/concepts/test.mjs` of what the example promises to show, played in Chrome. CI fails if an example has no check.
+4. A page in `docs/examples/concepts/` and `docs/es/examples/concepts/` (what it shows, the code with `<<<`, things to try, how to use it in your game), plus its line in the examples index and the sidebar.
+
+`node examples/browser/build.mjs` builds the pages; `npm run e2e:browser` builds and checks them.
+
 ## Releasing a version
 
 The release number lives in the root `package.json` and must match every package (and its `@mesh2play/*` dependencies), `VERSION` in `packages/core/src/version.ts`, `App::VERSION` in the PHP hub, the Rust crate, the C# bindings, the READMEs and the newest `CHANGELOG.md` entry: `npm run docs:check` lists any place that differs.

@@ -49,7 +49,7 @@
     "docs:check": "node scripts/check-doc-snippets.mjs && node scripts/check-doc-comments.mjs && node scripts/check-error-codes.mjs && node scripts/check-overrides.mjs && node scripts/check-version.mjs && node scripts/check-doc-coverage.mjs",
     "load": "tsx examples/load/run.ts",
     "check:packages": "node scripts/check-packages.mjs",
-    "e2e:browser": "node examples/browser/e2e/run.mjs && node examples/browser/e2e/run.mjs voice && node examples/browser/e2e/run.mjs outage"
+    "e2e:browser": "node examples/browser/build.mjs && node examples/concepts/test.mjs && node examples/browser/e2e/run.mjs && node examples/browser/e2e/run.mjs voice && node examples/browser/e2e/run.mjs outage"
   },
   "engines": {
     "node": ">=20"

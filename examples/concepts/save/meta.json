@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Save progress in the cloud, from several devices",
+    "intro": "The two panels are two devices of the same player. Each save says which version it came from, so a device can never overwrite, without knowing, what the other one saved.",
+    "how": "Add gold on the phone and save. Then, on the computer, level up and save without loading first: the hub answers 'conflict', and the computer loads the phone's save and redoes its change. Nothing is lost."
+  },
+  "es": {
+    "title": "Guardar el progreso en la nube, desde varios dispositivos",
+    "intro": "Los dos paneles son dos dispositivos del mismo jugador. Cada guardado dice de qué versión partió, así que un dispositivo nunca puede sobrescribir sin saberlo lo que guardó el otro.",
+    "how": "Suma oro en el móvil y guarda. Después, en el ordenador, sube de nivel y guarda sin cargar antes: el hub responde «conflicto», y el ordenador carga la partida del móvil y rehace su cambio. No se pierde nada."
+  }
+}

@@ -1,6 +1,25 @@
 # Ejemplos
 
-Programas pequeños y completos que muestran cómo trabajan juntas las partes de Mesh2Play. Todos están en `examples/` en el repositorio; los marcados **en el navegador** se pueden probar aquí mismo, sin instalar nada.
+Tres tipos, para tres necesidades:
+
+- **Por concepto**: una idea cada uno, en menos de 150 líneas, funcionando aquí mismo con su código al lado. Léelos para entender una parte de la librería y cópiala en tu juego.
+- **Proyectos completos** *(en preparación)*: juegos pequeños enteros que puedes jugar, descargar y cambiar: un plataformas y un juego de cartas por salas, un RPG online isométrico y un juego 3D sencillo.
+- **Demostraciones técnicas**: la librería al máximo (multitudes, tribunales, carga), para ver lo que puede hacer.
+
+## Por concepto
+
+Cada uno muestra a dos jugadores lado a lado, conectados por WebRTC real a través de un hub que funciona dentro de la página.
+
+| Ejemplo | Enseña |
+|---|---|
+| [Mover un jugador y verlo en otra pantalla](/es/examples/concepts/move) | conectar de igual a igual a través del hub, enviar posiciones, comprobar lo que llega |
+| [Rollback: online que se siente local](/es/examples/concepts/rollback) | `Netplay`, un juego determinista, predicción y rollback, con un control de latencia |
+| [Chat entre jugadores](/es/examples/concepts/chat) | `Chat`: las comprobaciones que hace cada pantalla, un filtro de palabras, silenciar |
+| [Guardar el progreso en la nube](/es/examples/concepts/save) | `load` y `save` con versiones, y un conflicto entre dos dispositivos |
+
+Próximamente: salas y emparejamiento, crafteo, habilidades, eventos de mundo, decorar tu propio espacio, botín justo, un resultado de Proof-of-Play, jugar sin conexión y voz.
+
+## Demostraciones técnicas
 
 | Ejemplo | Muestra | Pruébalo |
 |---|---|---|

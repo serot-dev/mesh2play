@@ -1,0 +1,34 @@
+---
+description: "Netcode con rollback usando Netplay: controles instantáneos, rivales predichos y las dos pantallas siempre iguales. Con un control de latencia simulada."
+---
+
+# Rollback: online que se siente local
+
+En los juegos de acción la mejor sensación la da el rollback: tus movimientos se aplican al instante, los del otro se predicen y, cuando los reales llegan tarde, el juego retrocede y rehace los fotogramas que cambiaron.
+
+<Demo src="/demos/concepts/rollback.html" code="examples/concepts/rollback/main.ts" title="Rollback: online que se siente local" :height="560" />
+
+## Qué enseña
+
+- **Un juego determinista** (`Game`): enteros, sin reloj, sin `Math.random`, con `snapshot`, `restore` y `step`. Con las mismas entradas da el mismo resultado en todos los dispositivos.
+- **`Netplay`** hace el netcode: envía tu entrada, predice la del otro, retrocede si la predicción falló y se pausa si un jugador deja de responder.
+- **Solo viajan las entradas** (`{ dx, dy }`), nunca las posiciones: no hay nada que un tramposo pueda editar.
+- **`play.stats`**: rollbacks, fotogramas rehechos y esperas, debajo de cada panel.
+
+## El código
+
+`Game` es el juego entero. La conexión es `p.join()` (los tres pasos del [primer ejemplo](/es/examples/concepts/move)). Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control.
+
+<<< @/../examples/concepts/rollback/main.ts
+
+Los paneles, las cuentas y el hub dentro de la página salen de `examples/concepts/kit.ts`, un escenario para estos ejemplos que tu juego no necesita. Para ejecutarlo en tu ordenador: `npm ci && npm run build && node examples/browser/build.mjs` y abre `docs/public/demos/concepts/rollback.html`.
+
+## Pruébalo tú
+
+- Sube la latencia a 250 ms y mueve los dos cuadrados a la vez: más rollbacks, pero las pantallas siguen iguales.
+- Añade `inputDelay: 4` a `new Netplay(...)`: menos rollbacks y un poco más de retraso en tus propios movimientos.
+- Rompe el determinismo a propósito: usa `Math.random()` en `step`. Con `onDesync` verás que las pantallas lo detectan y se corrigen.
+
+## En tu juego
+
+Tu clase de juego solo necesita `snapshot`, `restore` y `step`. Lee [Online como en local](/es/recipes/netplay) para las opciones (`inputDelay`, `dropAfter`, `onDesync`…) y qué pasa cuando un jugador se va.

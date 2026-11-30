@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Rollback: online that feels local",
+    "intro": "Your moves apply at once; the other player's are predicted and corrected when the real ones arrive. Only inputs travel, and both screens always agree, because the game is deterministic.",
+    "how": "Hold the pointer (or the arrow keys) on a panel to move its square and hit the ball. Raise the simulated lag and watch the rollbacks counter: the game stays smooth and both panels match."
+  },
+  "es": {
+    "title": "Rollback: online que se siente local",
+    "intro": "Tus movimientos se aplican al instante; los del otro jugador se predicen y se corrigen cuando llegan los reales. Solo viajan las entradas, y las dos pantallas siempre coinciden porque el juego es determinista.",
+    "how": "Mantén pulsado sobre un panel (o las flechas) para mover su cuadrado y golpear la pelota. Sube la latencia simulada y mira el contador de rollbacks: el juego sigue fluido y los dos paneles coinciden."
+  }
+}

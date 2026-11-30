@@ -41,6 +41,17 @@ Every problem they found has its own test, so the normal test run keeps it fixed
 
 English is the source; Spanish lives under `docs/es/`. Update both when you change behaviour.
 
+## Adding a concept example
+
+A concept example shows one idea in a page with its code beside it. Each one is a folder in `examples/concepts/`:
+
+1. `main.ts`: the example, under 150 lines, built on `playground` from `kit.ts` (two players side by side, each a complete client, through a hub inside the page). Check everything that arrives from another player; no comma tricks or clever one-liners: readers copy this code.
+2. `meta.json`: title, one-line intro and "how to try it", in English and Spanish.
+3. A check in `examples/concepts/test.mjs` of what the example promises to show, played in Chrome. CI fails if an example has no check.
+4. A page in `docs/examples/concepts/` and `docs/es/examples/concepts/` (what it shows, the code with `<<<`, things to try, how to use it in your game), plus its line in the examples index and the sidebar.
+
+`node examples/browser/build.mjs` builds the pages; `npm run e2e:browser` builds and checks them.
+
 ## Releasing a version
 
 The release number lives in the root `package.json` and must match every package (and its `@mesh2play/*` dependencies), `VERSION` (exported by `@mesh2play/core` and the SDK), `App::VERSION` in the PHP hub, the Rust crate, the C# bindings, the READMEs and the newest `CHANGELOG.md` entry: `npm run docs:check` lists any place that differs.

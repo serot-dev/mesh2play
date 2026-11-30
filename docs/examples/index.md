@@ -1,6 +1,25 @@
 # Examples
 
-Small, complete programs that show each part of Mesh2Play working together. All of them live in `examples/` in the repository; the ones marked **in the browser** can be tried right here, without installing anything.
+Three kinds, for three needs:
+
+- **By concept**: one idea each, in under 150 lines, running right here with its code beside it. Read them to understand a part of the library and copy it into your game.
+- **Complete projects** *(in preparation)*: whole small games you can play, download and change: a platformer and a card game by rooms, an isometric online RPG and a simple 3D game.
+- **Technical demos**: the library at full stretch (crowds, tribunals, load), to see what it can do.
+
+## By concept
+
+Each one shows two players side by side, connected over real WebRTC through a hub that runs in the page.
+
+| Example | Shows |
+|---|---|
+| [Move a player and see it on another screen](/examples/concepts/move) | connecting peer to peer through the hub, sending positions, checking what arrives |
+| [Rollback: online that feels local](/examples/concepts/rollback) | `Netplay`, a deterministic game, prediction and rollback, with a lag slider |
+| [Chat between players](/examples/concepts/chat) | `Chat`: the checks every screen makes, a word filter, mutes |
+| [Save progress in the cloud](/examples/concepts/save) | `load` and `save` with versions, and a conflict between two devices |
+
+Coming next: rooms and matchmaking, crafting, skills, world events, decorating your own space, fair loot, a Proof-of-Play result, playing offline and voice.
+
+## Technical demos
 
 | Example | Shows | Try it |
 |---|---|---|

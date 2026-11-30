@@ -53,3 +53,26 @@ for (const [name, r] of Object.entries(runners)) {
   fs.writeFileSync(path.join(root, `docs/public/demos/${name}.html`), page);
   console.log(`docs/public/demos/${name}.html (${(page.length / 1024).toFixed(0)} KiB)`);
 }
+
+// Concept examples (examples/concepts/<name>/main.ts + meta.json): one page each, several players
+// side by side, connected through a hub that runs in the page (or a real hub with ?hub=).
+const conceptPage = fs.readFileSync(path.join(root, 'examples/concepts/page.html'), 'utf8');
+const conceptsDir = path.join(root, 'examples/concepts');
+fs.mkdirSync(path.join(root, 'docs/public/demos/concepts'), { recursive: true });
+for (const name of fs.readdirSync(conceptsDir).filter((d) => fs.existsSync(path.join(conceptsDir, d, 'main.ts'))).sort()) {
+  const b = await build({
+    entryPoints: [path.join(conceptsDir, name, 'main.ts')],
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    target: 'es2022',
+    platform: 'browser',
+    alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+  });
+  const meta = fs.readFileSync(path.join(conceptsDir, name, 'meta.json'), 'utf8');
+  const code = b.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
+  const page = conceptPage.replace('/*META*/', () => JSON.stringify(JSON.parse(meta)).replace(/</g, '\\u003c')).replace('/*BUNDLE*/', () => code);
+  fs.writeFileSync(path.join(root, `docs/public/demos/concepts/${name}.html`), page);
+  console.log(`docs/public/demos/concepts/${name}.html (${(page.length / 1024).toFixed(0)} KiB)`);
+}

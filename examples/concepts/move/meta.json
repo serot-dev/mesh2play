@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Move a player and see it on another screen",
+    "intro": "Each player sends its position straight to the others, peer to peer; the hub only introduces them.",
+    "how": "Click or tap inside a panel to walk there (or focus it and use the arrow keys). Watch the other panel."
+  },
+  "es": {
+    "title": "Mover un jugador y verlo en otra pantalla",
+    "intro": "Cada jugador envía su posición directamente a los demás, de igual a igual; el hub solo los presenta.",
+    "how": "Haz clic o toca dentro de un panel para caminar hasta ahí (o selecciónalo y usa las flechas). Mira el otro panel."
+  }
+}

@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+### Added
+- **Concept examples** (`examples/concepts/`): one idea each, running in the docs with its code beside it, two players side by side over real WebRTC through a hub inside the page (or one player per device with `?hub=`): moving and seeing each other, rollback with a lag slider, chat, cloud saves with a conflict between two devices. Played in Chrome by `npm run e2e:browser`.
+
 ### Changed
 - Docs: every screenshot has a visible explanation under it (what you see, a legend, what to notice) and opens full size on click; five world-boss pictures had a transparent background that hid their titles in the light theme.
 - Docs: the live demos have a toolbar: full screen and back, open in a new tab, view the code on GitHub, restart.

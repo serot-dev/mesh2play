@@ -131,10 +131,19 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     { text: t('Project', 'Proyecto'), items: [{ text: t('Contributing', 'Contribuir'), link: `${p}/guide/contributing` }] },
   ];
   const examples: DefaultTheme.SidebarItem[] = [
+    { text: t('Examples', 'Ejemplos'), items: [{ text: t('Overview', 'Resumen'), link: `${p}/examples/` }] },
     {
-      text: t('Examples', 'Ejemplos'),
+      text: t('By concept', 'Por concepto'),
       items: [
-        { text: t('Overview', 'Resumen'), link: `${p}/examples/` },
+        { text: t('Move and see each other', 'Moverse y verse'), link: `${p}/examples/concepts/move` },
+        { text: t('Rollback', 'Rollback'), link: `${p}/examples/concepts/rollback` },
+        { text: t('Chat', 'Chat'), link: `${p}/examples/concepts/chat` },
+        { text: t('Cloud saves', 'Partidas en la nube'), link: `${p}/examples/concepts/save` },
+      ],
+    },
+    {
+      text: t('Technical demos', 'Demostraciones técnicas'),
+      items: [
         { text: t('Rollback duel (playable)', 'Duelo con rollback (jugable)'), link: `${p}/examples/duel` },
         { text: t('Dungeon MMO slice', 'Mazmorra MMO'), link: `${p}/examples/dungeon` },
         { text: t('Collaborative whiteboard', 'Pizarra colaborativa'), link: `${p}/examples/whiteboard` },

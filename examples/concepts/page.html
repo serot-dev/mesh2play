@@ -1,0 +1,153 @@
+<!doctype html>
+<!-- Mesh2Play — developed by Serot.Dev — MIT License -->
+<!-- The page of a concept example. examples/browser/build.mjs fills META and BUNDLE. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mesh2Play</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 10px;
+        background: #0a0d14;
+        color: #dfe6f0;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 17px;
+      }
+      .intro {
+        margin: 0 0 4px;
+        color: #a9b4c4;
+      }
+      .how {
+        margin: 0 0 12px;
+        color: #5ed6f0;
+      }
+      #players {
+        display: grid;
+        grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr));
+        gap: 12px;
+      }
+      @media (max-width: 460px) {
+        #players {
+          grid-template-columns: 1fr;
+        }
+      }
+      .player {
+        border: 1px solid #1f2633;
+        border-radius: 10px;
+        background: #0f131c;
+        overflow: hidden;
+      }
+      .player header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        background: #121722;
+        border-bottom: 1px solid #1f2633;
+      }
+      .player header small {
+        margin-left: auto;
+        color: #8b96a8;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+      .view {
+        padding: 8px;
+      }
+      .view canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 6px;
+        outline: none;
+        touch-action: none;
+      }
+      .view canvas:focus {
+        box-shadow: 0 0 0 2px #5ed6f0;
+      }
+      .info {
+        padding: 4px 10px;
+        color: #c9d1dd;
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        border-top: 1px solid #1f2633;
+      }
+      .info:empty {
+        display: none;
+      }
+      .log {
+        height: 5.5em;
+        margin: 0;
+        padding: 6px 10px;
+        overflow: auto;
+        border-top: 1px solid #1f2633;
+        color: #8b96a8;
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+      }
+      .note {
+        margin-top: 12px;
+        color: #6f7a8c;
+        font-size: 12.5px;
+      }
+      #invite {
+        margin: 0 0 12px;
+        padding: 8px 10px;
+        border: 1px solid #2c3a52;
+        border-radius: 8px;
+      }
+      #invite code {
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title"></h1>
+    <p class="intro" id="intro"></p>
+    <p class="how" id="how"></p>
+    <div id="invite" hidden>
+      <span id="invite-text"></span> <code></code> <button type="button" id="invite-copy"></button>
+    </div>
+    <div id="players"></div>
+    <p class="note" id="note"></p>
+    <script>
+      const META = /*META*/;
+      const q = new URLSearchParams(location.search);
+      const es = q.get('lang') === 'es' || (!q.has('lang') && navigator.language.startsWith('es'));
+      const m = es ? META.es : META.en;
+      document.documentElement.lang = es ? 'es' : 'en';
+      document.title = `${m.title} · Mesh2Play`;
+      document.getElementById('title').textContent = m.title;
+      document.getElementById('intro').textContent = m.intro;
+      document.getElementById('how').textContent = m.how;
+      document.getElementById('invite-text').textContent = es ? 'Abre este enlace en otro dispositivo para jugar juntos:' : 'Open this link on another device to play together:';
+      document.getElementById('invite-copy').textContent = es ? 'Copiar' : 'Copy';
+      document.getElementById('note').textContent = q.has('hub')
+        ? (es ? 'Conectado al hub ' + q.get('hub') + '. Cada dispositivo que abra el enlace es un jugador más.' : 'Connected to the hub ' + q.get('hub') + '. Every device that opens the link is one more player.')
+        : (es ? 'Los dos jugadores están en esta página: cada uno es un cliente completo, con su cuenta y sus claves, y se conectan por WebRTC real a través de un hub que funciona dentro de la propia página.' : 'Both players are on this page: each one is a complete client, with its own account and keys, and they connect over real WebRTC through a hub that runs inside the page itself.');
+    </script>
+    <script type="module">
+      /*BUNDLE*/
+    </script>
+  </body>
+</html>
