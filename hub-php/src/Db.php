@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 23; // 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 24; // 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -255,8 +255,9 @@ final class Db
             'pgsql' => 'BIGSERIAL PRIMARY KEY',
             default => 'INTEGER PRIMARY KEY AUTOINCREMENT',
         };
-        // utf8mb4_bin: MySQL/MariaDB compare text byte by byte, as SQLite, PostgreSQL and the Node hub
-        // do. Their default collations call "José" and "Jose", or "Lobby" and "lobby", the same.
+        // utf8mb4_bin: MySQL/MariaDB compare text byte by byte, as SQLite and the Node hub do. Their
+        // default collations call "José" and "Jose", or "Lobby" and "lobby", the same. PostgreSQL
+        // gets the same through COLLATE "C" on its text columns (below).
         $suffix = $this->driver === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
         $text = $this->driver === 'mysql' ? 'MEDIUMTEXT' : 'TEXT';
         $tables = [
@@ -347,6 +348,21 @@ final class Db
                 $this->pdo->query("SELECT $column FROM $table WHERE 1 = 0");
             } catch (\PDOException) {
                 $this->pdo->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+            }
+        }
+        if ($this->driver === 'pgsql') {
+            // PostgreSQL compares text with the database locale. Linguistic ones (en_US.UTF-8, the
+            // default of many hosts and of the official image) ignore punctuation and case at first:
+            // shared-data ranges such as `k < '<space>;'` came back empty, and "Lobby" sorted like
+            // "lobby". COLLATE "C" compares byte by byte, as the other databases and the Node hub do.
+            $old = $this->all("SELECT table_name AS t, column_name AS c, data_type AS ty, character_maximum_length AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name LIKE 'm2p\\_%' AND data_type IN ('character varying', 'character', 'text') AND (collation_name IS NULL OR collation_name <> 'C')");
+            foreach ($old as $r) {
+                $type = match ($r['ty']) {
+                    'character varying' => 'VARCHAR(' . (int) $r['n'] . ')',
+                    'character' => 'CHAR(' . (int) $r['n'] . ')',
+                    default => 'TEXT',
+                };
+                $this->pdo->exec('ALTER TABLE "' . $r['t'] . '" ALTER COLUMN "' . $r['c'] . "\" TYPE $type COLLATE \"C\"");
             }
         }
         $indexes = [

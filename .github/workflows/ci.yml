@@ -10,6 +10,7 @@ jobs:
     name: TypeScript (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false # one failing combination must not cancel the others: see every failure at once
       matrix:
         node: [20, 22, 24]
     steps:
@@ -52,6 +53,7 @@ jobs:
     name: PHP hub (PHP ${{ matrix.php }}, ${{ matrix.db }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false # one failing combination must not cancel the others: see every failure at once
       matrix:
         php: ['8.3', '8.4', '8.5']
         db: [sqlite, mysql, pgsql]

@@ -58,7 +58,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ### Fixed
 - PHP hub on MariaDB 11.6+: a row changed by a parallel request (error 1020, `innodb_snapshot_isolation` is on by default there) answered `500`; the transaction is now retried like a deadlock.
+- PHP hub on PostgreSQL with a linguistic locale (`en_US.UTF-8`, the default of many hosts): shared-data listings came back empty and the per-space key limit was not counted, because text was compared ignoring punctuation and case. Text columns now use `COLLATE "C"` (byte by byte, as MySQL, SQLite and the Node hub); existing installs are converted on upgrade (schema 24).
 - CI: the documentation coverage check runs after the build it reads.
+- CI: one failing combination no longer cancels the others.
 
 ### Fixed (thirty-first pass: real life breaks things)
 - `@mesh2play/sdk`: the offline log is read from the store before every write and sync, and one tab records at a time (lock lapsing 15 s after its last action), so two tabs no longer flag an honest player.
