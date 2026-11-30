@@ -213,11 +213,6 @@ final class Db
     }
 
     /**
-     * Creates every table if missing (idempotent). Several workers (or several hub servers) that
-     * start on a new schema at once take turns: on MySQL an upgrade can rewrite whole tables, and
-     * doing it twice at the same time only makes both slower.
-     */
-    /**
      * PDO::MYSQL_ATTR_FOUND_ROWS is deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_FOUND_ROWS,
      * which PHP 8.3 does not have: use the new name where it exists, without touching the old one there.
      */
@@ -226,6 +221,11 @@ final class Db
         return \defined('Pdo\\Mysql::ATTR_FOUND_ROWS') ? \constant('Pdo\\Mysql::ATTR_FOUND_ROWS') : \constant('PDO::MYSQL_ATTR_FOUND_ROWS');
     }
 
+    /**
+     * Creates every table if missing (idempotent). Several workers (or several hub servers) that
+     * start on a new schema at once take turns: on MySQL an upgrade can rewrite whole tables, and
+     * doing it twice at the same time only makes both slower.
+     */
     public function migrate(): void
     {
         // The database holds password hashes: owner-only. PDO creates the file with the process

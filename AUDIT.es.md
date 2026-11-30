@@ -1,15 +1,15 @@
-# Auditoría de Mesh2Play — del 25 al 27-11-2026
+# Auditoría de Mesh2Play — del 25 al 30-11-2026
 
 ## En cifras
 
 | | |
 |---|---|
-| Pasadas de revisión | 261 |
-| Hallazgos registrados | **365** |
-| Arreglados en el código (la mayoría con un test automático, el resto comprobado a mano; la mayoría en los dos hubs) | **362** |
+| Pasadas de revisión | 262 |
+| Hallazgos registrados | **369** |
+| Arreglados en el código (la mayoría con un test automático, el resto comprobado a mano; la mayoría en los dos hubs) | **366** |
 | Revisados sin nada que arreglar (no eran fallos: ángulos comprobados que se quedan como tests) | 3 (#238, #240, #243) |
 | Abiertos | 0 conocidos |
-| Tests al final | 404 tests de TypeScript (también en Node 20 y 24), el hub de Node bajo Bun, Deno y workerd, dos páginas reales de Chrome por WebRTC (datos, voz, un relé TURN, una caída del hub), 200 jugadores con WebRTC real en el hub PHP con MariaDB y con PostgreSQL, el hub PHP bajo Apache con MariaDB, detrás de nginx + PHP-FPM y en PHP 8.4 y 8.5, los paquetes npm empaquetados en un proyecto vacío, la suite de conformidad en Node y en PHP con SQLite, MariaDB y PostgreSQL (incluidas todas las pruebas opcionales), 82 tests de la suite PHP por base de datos, los cuatro fuzzers, 11 tests de Rust, la API C y el binding de C# ejecutados contra la biblioteca nativa, 430 fragmentos de documentación comprobados |
+| Tests al final | 404 tests de TypeScript (también en Node 20 y 24), el hub de Node bajo Bun, Deno y workerd, dos páginas reales de Chrome por WebRTC (datos, voz, un relé TURN, una caída del hub), 200 jugadores con WebRTC real en el hub PHP con MariaDB y con PostgreSQL, el hub PHP bajo Apache con MariaDB, detrás de nginx + PHP-FPM y en PHP 8.4 y 8.5, los paquetes npm empaquetados en un proyecto vacío, la suite de conformidad en Node y en PHP con SQLite, MariaDB y PostgreSQL (incluidas todas las pruebas opcionales), 82 tests de la suite PHP por base de datos, los cuatro fuzzers, 11 tests de Rust, la API C y el binding de C# ejecutados contra la biblioteca nativa, 430 fragmentos de documentación comprobados; desde la publicación, el CI de GitHub: Node 20, 22 y 24, y PHP 8.3, 8.4 y 8.5, cada uno con SQLite, MariaDB 11 y PostgreSQL 16 (`en_US.UTF-8`) |
 
 
 Revisión interna de la versión 0.3.0. **No** sustituye a una auditoría de seguridad independiente, que sigue siendo recomendable antes de que haya dinero real en juego.
@@ -858,3 +858,16 @@ Lo que aún estaba al alcance: todo el código buscando restos (`TODO`, `any`, `
 Ejecutado y sin nada que arreglar: un archivo de 12.204 recibos reales de las ejecuciones de tests, cuya raíz de Merkle calcula igual el `MerkleTree` de TypeScript; un recibo archivado enviado de nuevo no se acredita dos veces; la conformidad y las suites pasan sobre la base de datos archivada; licencias: solo MIT, BSD-3-Clause (`bcryptjs`) y Apache-2.0, todas compatibles con la licencia MIT; toda la matriz (404 tests de TypeScript, conformidad en las tres bases de datos, las suites, los fuzzers, Chrome tres veces seguidas, Node 20, `npm audit`: 0).
 
 **En esta última pasada no se ha encontrado ningún problema grave. Las revisiones quedan cerradas.**
+
+## Después de publicar: las primeras ejecuciones en GitHub
+
+El repositorio se hizo público y su CI se ejecutó por primera vez en las máquinas de GitHub: Node 20, 22 y 24; PHP 8.3, 8.4 y 8.5, cada uno con SQLite, MariaDB 11 y PostgreSQL 16 de las imágenes oficiales. Su configuración por defecto no es la de la máquina de las pasadas anteriores, y ahí aparecieron estos.
+
+| # | Parte | Hallazgo | Arreglo |
+|---|---|---|---|
+| 366 | hub-php · idioma de PostgreSQL | **En una base PostgreSQL con un idioma lingüístico (`en_US.UTF-8`, el de la imagen oficial y el de muchos hostings), las listas de datos compartidos salían vacías y nunca se alcanzaba el límite de claves por espacio**: ese idioma ignora la puntuación y las mayúsculas al comparar, así que el rango `k < '<espacio>;'` no encontraba nada. Las pasadas anteriores usaban una base `C.UTF-8`, que compara byte a byte; el #172 arregló el mismo tipo de problema solo en MySQL | Las columnas de texto usan `COLLATE "C"` en PostgreSQL (byte a byte, como MySQL con `utf8mb4_bin`, SQLite y el hub de Node); las instalaciones existentes se convierten al actualizar (esquema 24); reproducido en una base `en_US.UTF-8` (falla antes, pasa después) y comprobada la actualización de una instalación antigua (126 columnas convertidas) |
+| 367 | hub-php · MariaDB 11.6+ | Una fila cambiada por una petición en paralelo respondía `500`: MariaDB 11.6 activa por defecto `innodb_snapshot_isolation` y lo indica con el error 1020, que el hub no reintentaba | Se reintenta como un interbloqueo |
+| 368 | hub-php · PHP 8.5 con MySQL | `PDO::MYSQL_ATTR_FOUND_ROWS` está obsoleta en PHP 8.5: un aviso en cada petición, en el registro de errores de cada hosting | `Pdo\Mysql::ATTR_FOUND_ROWS` donde existe y el nombre antiguo en PHP 8.3; el CI comprueba que no se registra ningún aviso |
+| 369 | CI | La comprobación de cobertura de la documentación se ejecutaba antes de la compilación que lee; una combinación que fallaba cancelaba las demás y ocultaba su resultado; setup-php activaba Xdebug, cuyo aviso al arrancar hacía fallar la revisión del registro; acciones aún en Node 20 | Compilar primero, `fail-fast: false`, `coverage: none`, acciones en Node 24 |
+
+Detectado por el CI antes de cualquier versión: una función auxiliar añadida para el #368 dejó una descripción sin su función (`check-doc-comments`), arreglado esa misma noche. Fuera de alcance aquí, como antes: Firefox, Safari, móviles y un hosting real con jugadores reales.

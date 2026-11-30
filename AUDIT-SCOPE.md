@@ -2,7 +2,7 @@
 
 *Español más abajo.*
 
-Mesh2Play has been through 261 internal review passes (see `AUDIT.md`), but never by an independent auditor. This file tells an auditor where the risk is, how to run everything, and what we already know.
+Mesh2Play has been through 262 internal review passes (see `AUDIT.md`), but never by an independent auditor. This file tells an auditor where the risk is, how to run everything, and what we already know.
 
 ## Priorities
 
@@ -51,7 +51,7 @@ Use the repository's private vulnerability reporting (see `SECURITY.md`).
 
 # Alcance para una auditoría de seguridad independiente
 
-Mesh2Play ha pasado 261 pasadas de revisión interna (consulta `AUDIT.es.md`), pero nunca lo ha hecho un auditor independiente. Este fichero le indica a un auditor dónde está el riesgo, cómo ejecutarlo todo y qué sabemos ya.
+Mesh2Play ha pasado 262 pasadas de revisión interna (consulta `AUDIT.es.md`), pero nunca lo ha hecho un auditor independiente. Este fichero le indica a un auditor dónde está el riesgo, cómo ejecutarlo todo y qué sabemos ya.
 
 ## Prioridades
 
