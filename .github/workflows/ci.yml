@@ -43,7 +43,7 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
       - run: npm ci
@@ -74,6 +74,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: sodium, pdo_sqlite, pdo_mysql, pdo_pgsql, openssl, mbstring, curl
+          coverage: none # no Xdebug: it turns the JIT off with a startup warning, which the log check below rejects
       - uses: actions/setup-node@v5
         with:
           node-version: 22
