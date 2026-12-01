@@ -4,6 +4,8 @@ Una arena mínima para 2 jugadores que muestra la red con **predicción/rollback
 
 <Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Duelo con rollback" :height="640" eager />
 
+Empieza con 40 ms de ida, lo normal dentro del mismo continente; la etiqueta dice qué significa cada valor (otro continente son unos 80–150 ms). Las reglas van a 20 ticks por segundo y cada luchador se dibuja entre sus dos últimas posiciones, así que el movimiento es fluido; cuando un rollback corrige al rival, su círculo se desliza hasta su sitio en vez de saltar.
+
 **Prueba esto:** pon la latencia a 300 ms. Con rollback activado, el azul sigue respondiendo al instante en tu pantalla y la del rival se corrige sola. Desactívalo: ahora esperas un viaje de ida y vuelta completo antes de que tu propio personaje se mueva; así es la red clásica con retardo.
 
 ## Cómo está hecho

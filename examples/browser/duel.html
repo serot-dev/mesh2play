@@ -29,21 +29,21 @@
 </head>
 <body>
 <main>
-  <h1>Rollback duel</h1>
-  <p>You are <b style="color:#4da3ff">blue</b>: move with WASD or the arrow keys and attack with Space (or use the on-screen stick and button on a phone). <b style="color:#ff5a5a">Red</b> plays from the other side of a simulated laggy network. Turn rollback off to feel classic delay-based netcode at the same latency.</p>
+  <h1 data-es="Duelo con rollback">Rollback duel</h1>
+  <p data-es="Eres <b style=&quot;color:#4da3ff&quot;>azul</b>: muévete con WASD o las flechas y ataca con Espacio (en el móvil, con el joystick y el botón de la pantalla). <b style=&quot;color:#ff5a5a&quot;>Rojo</b> juega desde el otro lado de una red con latencia simulada. Desactiva el rollback para sentir el netcode clásico por retardo con la misma latencia.">You are <b style="color:#4da3ff">blue</b>: move with WASD or the arrow keys and attack with Space (or use the on-screen stick and button on a phone). <b style="color:#ff5a5a">Red</b> plays from the other side of a simulated laggy network. Turn rollback off to feel classic delay-based netcode at the same latency.</p>
   <div class="controls">
-    <label>One-way latency <input id="latency" type="range" min="0" max="400" step="50" value="200" /> <span id="latlabel"></span></label>
-    <label><input id="mode" type="checkbox" checked /> Rollback netcode</label>
-    <button id="restart">Restart</button>
+    <label><span data-es="Latencia (un sentido)">One-way latency</span> <input id="latency" type="range" min="0" max="300" step="10" value="40" /> <span id="latlabel"></span></label>
+    <label><input id="mode" type="checkbox" checked /> <span data-es="Netcode con rollback">Rollback netcode</span></label>
+    <button id="restart" data-es="Reiniciar">Restart</button>
   </div>
   <div class="screens">
-    <figure><figcaption><b>Your screen</b> (blue) — your moves are instant</figcaption><canvas id="screenA" width="520" height="312"></canvas></figure>
-    <figure><figcaption><b>Opponent's screen</b> (red) — sees you late, then corrects</figcaption><canvas id="screenB" width="520" height="312"></canvas></figure>
+    <figure><figcaption data-es="<b>Tu pantalla</b> (azul): tus movimientos son instantáneos"><b>Your screen</b> (blue) — your moves are instant</figcaption><canvas id="screenA" width="520" height="312"></canvas></figure>
+    <figure><figcaption data-es="<b>Pantalla del rival</b> (rojo): te ve tarde y luego corrige"><b>Opponent's screen</b> (red) — sees you late, then corrects</figcaption><canvas id="screenB" width="520" height="312"></canvas></figure>
   </div>
   <div id="stats"></div>
 </main>
 <div id="stick"></div>
-<button id="attack">HIT</button>
+<button id="attack" data-es="GOLPE">HIT</button>
 <script type="module">/*BUNDLE*/</script>
 </body>
 </html>

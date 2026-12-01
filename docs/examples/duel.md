@@ -4,6 +4,8 @@ A tiny 2-player arena that shows **predict/rollback** netcode. You are blue; red
 
 <Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Rollback duel" :height="640" eager />
 
+It starts at 40 ms one way, a typical link within the same continent; the label says what each value means (another continent is about 80–150 ms). The rules run at 20 ticks per second and each fighter is drawn between its last two positions, so the motion stays smooth; when a rollback corrects the opponent, its circle glides to the right place instead of jumping.
+
 **Try this:** set latency to 300 ms. With rollback on, blue still reacts instantly on your screen and red's screen corrects itself. Turn rollback off: you now wait a full round trip before your own character moves — that is classic delay-based netcode.
 
 ## How it is built

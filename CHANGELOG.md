@@ -20,6 +20,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ### Fixed
 - `@mesh2play/net`: **a message sent the moment a WebRTC link turned `open` could be lost** when the other side was still opening (rare; seen on CI). `RtcPeer` now turns `open` only when both sides are: each announces it on its reliable channel. A 0.3.0 peer, which does not, is taken as open after 1.5 s.
 - `@mesh2play/auth` test "rejects tampered tokens" failed 1 run in 256 (it changed only base64 padding bits); it now changes real bytes of each part.
+- Rollback duel demo: it moved in visible 50 ms steps and got slower the longer it ran (each frame replayed the whole match to check the confirmed state). The fighters are now drawn between their last two positions, rollback corrections glide, the check steps only the new ticks, the latency slider goes 0–300 ms (default 40 ms, "same continent") and says what each value means, and the demo speaks Spanish on the Spanish pages.
 - Docs: with a long title, the demo buttons wrapped under it; now the title is cut with "…" and the buttons stay on the right.
 - Docs: the world-boss example said the dashed squares were sector borders; they are each watched player's area of interest.
 
