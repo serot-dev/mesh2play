@@ -5,6 +5,7 @@
 import { InterpolationBuffer } from '@mesh2play/client';
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 import { playground, type Player } from '../kit';
+import { PointerTarget } from '../../shared/pointer';
 
 type Pos = { t: 'pos'; name: string; color: string; x: number; y: number };
 // Never trust what arrives from another player: check its shape before using it.
@@ -48,7 +49,7 @@ playground(async (p: Player) => {
     p.view.querySelector('label b')!.textContent = String(loss);
   });
   const me = { x: 60 + Math.random() * 200, y: 60 + Math.random() * 100 };
-  const target = { ...me };
+  const SPEED = 180; // pixels per second, the same on a 60 Hz or a 120 Hz screen
   // Each other player is drawn the way shooters and MMOs do it: 130 ms in the past (two of its
   // updates), between two real positions, so it never jumps; if an update is late or lost it keeps
   // moving for up to 150 ms instead of freezing (`extrapolateMs`).
@@ -64,20 +65,7 @@ playground(async (p: Player) => {
   });
   canvas.addEventListener('keyup', (e) => held.delete(e.key));
   canvas.addEventListener('blur', () => held.clear()); // a key released elsewhere must not stick
-  let dragging = false;
-  const aim = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    target.x = ((e.clientX - r.left) / r.width) * W;
-    target.y = ((e.clientY - r.top) / r.height) * H;
-  };
-  canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    canvas.focus();
-    dragging = true;
-    aim(e);
-  });
-  canvas.addEventListener('pointermove', (e) => dragging && aim(e));
-  canvas.addEventListener('pointerup', () => (dragging = false));
+  const pointer = new PointerTarget(canvas, W, H);
 
   // Receive: keep the latest position of each player.
   links.onMessage((from, msg) => {
@@ -109,22 +97,33 @@ playground(async (p: Player) => {
 
   // Draw 60 times a second: me where I am, the others where their buffer says.
   const ctx = canvas.getContext('2d')!;
+  let last = performance.now();
   const draw = () => {
+    const now = performance.now();
+    const step = (SPEED * Math.min(100, now - last)) / 1000; // how far to move this frame
+    last = now;
     const kx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
     const ky = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
+    let vx = 0, vy = 0;
     if (kx || ky) {
-      // Keys win over a click target: move, and make the target follow so it does not pull back.
-      me.x = Math.min(W - 10, Math.max(10, me.x + kx * 3));
-      me.y = Math.min(H - 10, Math.max(10, me.y + ky * 3));
-      target.x = me.x;
-      target.y = me.y;
-    } else {
-      me.x += Math.sign(target.x - me.x) * Math.min(3, Math.abs(target.x - me.x));
-      me.y += Math.sign(target.y - me.y) * Math.min(3, Math.abs(target.y - me.y));
+      pointer.clear(); // keys win over a click target
+      [vx, vy] = [kx, ky];
+    } else if (pointer.target) {
+      // Straight to the point clicked, at the same speed in every direction.
+      [vx, vy] = [pointer.target.x - me.x, pointer.target.y - me.y];
+      if (Math.hypot(vx, vy) <= step) {
+        Object.assign(me, pointer.target);
+        pointer.clear();
+        [vx, vy] = [0, 0];
+      }
+    }
+    const len = Math.hypot(vx, vy);
+    if (len) {
+      me.x = Math.min(W - 10, Math.max(10, me.x + (vx / len) * step));
+      me.y = Math.min(H - 10, Math.max(10, me.y + (vy / len) * step));
     }
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, W, H);
-    const now = performance.now();
     for (const o of others.values()) {
       const at = o.path.sample(now);
       dot(ctx, at.x, at.y, o.look.color, o.look.name, false);

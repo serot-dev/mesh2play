@@ -7,6 +7,7 @@ import { hashState } from '@mesh2play/core';
 import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/sync';
 import { KeyboardDirection, VirtualJoystick, type DirectionState } from '@mesh2play/client';
 import { ARENA_H, ARENA_W, ATTACK, DOWN, DuelSim, LEFT, RIGHT, UP, botInput, type DuelState } from '../duel/game';
+import { PointerTarget, eightWay } from '../shared/pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HZ = 60; // the game rules run at 60 ticks per second, like a fighting game
@@ -23,7 +24,19 @@ if (es) {
 // ---------- Input (screen direction → bitmask) ----------
 const DIR_BITS = [UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, UP | LEFT];
 let moveBits = 0, attackHeld = false;
-const onDir = (s: DirectionState) => (moveBits = s.dir < 0 ? 0 : DIR_BITS[s.dir]!);
+// Click or tap on your screen to walk there (hold and drag to steer).
+const pointer = new PointerTarget($('screenA'), ARENA_W, ARENA_H);
+const onDir = (s: DirectionState) => {
+  moveBits = s.dir < 0 ? 0 : DIR_BITS[s.dir]!;
+  if (moveBits) pointer.clear(); // keys and the stick win over a click
+};
+/** Blue's direction this tick: the keys or stick, else towards the point clicked until reached. */
+function blueBits(s: DuelState): number {
+  if (moveBits || !pointer.target) return moveBits;
+  const { dx, dy } = eightWay(s.fighters.a!, pointer.target, 5); // 5 = one tick's step for blue
+  if (!dx && !dy) pointer.clear();
+  return (dx > 0 ? RIGHT : dx < 0 ? LEFT : 0) | (dy > 0 ? DOWN : dy < 0 ? UP : 0);
+}
 new KeyboardDirection().onChange(onDir);
 new VirtualJoystick($('stick')).onChange(onDir);
 addEventListener('keydown', (e) => e.code === 'Space' && (attackHeld = true));
@@ -53,6 +66,10 @@ const positions = (s: DuelState): Positions =>
 /** Where the opponent is drawn on each screen, so a rollback correction glides instead of jumping. */
 const shown = new Map<string, { x: number; y: number }>();
 type Mode = 'rollback' | 'mixed' | 'delay';
+/** Blue, the human, is 25% faster than the bot so it can get away. */
+const FAST = ['a'];
+/** Draw the opponent only as it really was (from confirmed inputs), not as it is guessed to be now. */
+let showReal = true;
 let peers: Peer[] = [], relay: InputRelay<number>, now = 0, latency = 1, mode: Mode = 'mixed';
 let startedAt = performance.now();
 // The confirmed state both screens must agree on, built step by step as ticks are confirmed.
@@ -73,12 +90,13 @@ const latencyHint = (ms: number) =>
 function newMatch() {
   latency = Number(($('latency') as HTMLInputElement).value) / TICK_MS; // one way, in ticks
   mode = ($('mode') as HTMLSelectElement).value as Mode;
+  showReal = ($('real') as HTMLInputElement).checked;
   relay = new InputRelay<number>({ emptyInput: 0, lateTicks: Math.ceil(latency * 2) + 4 });
   relay.join('a');
   relay.join('b');
   now = 0;
   startedAt = performance.now();
-  reference = new DuelSim(HZ);
+  reference = new DuelSim(HZ, FAST);
   confirmed = [];
   shown.clear();
   // How long your own input waits before it counts, in ticks:
@@ -87,8 +105,11 @@ function newMatch() {
   //   It adapts to the connection, as fighting games do.
   // - delay: a full round trip, so nothing is ever guessed (classic delay-based netcode).
   const inputDelay = mode === 'rollback' ? 0 : mode === 'mixed' ? Math.min(MAX_DELAY, Math.round(latency)) : Math.ceil(latency * 2);
+  // The first `inputDelay` ticks are empty on every screen by design: tell the relay, so it does not
+  // wait for inputs that nobody will send.
+  for (let t = 0; t < inputDelay; t++) for (const id of ['a', 'b']) relay.submit(id, t, 0);
   peers = (['a', 'b'] as const).map((id) => {
-    const sim = new DuelSim(HZ);
+    const sim = new DuelSim(HZ, FAST);
     const session = new RollbackSession(sim, { players: ['a', 'b'], local: id, emptyInput: 0, inputDelay, maxPrediction: 60 });
     return { id, sim, session, up: [], down: [], before: positions(sim.state), after: positions(sim.state) };
   });
@@ -98,6 +119,7 @@ function newMatch() {
 }
 $('latency').addEventListener('input', newMatch);
 $('mode').addEventListener('change', newMatch);
+$('real').addEventListener('change', () => (showReal = ($('real') as HTMLInputElement).checked));
 $('restart').addEventListener('click', newMatch);
 newMatch();
 
@@ -105,7 +127,7 @@ newMatch();
 /** One tick of the whole simulated match: both players, the network and the relay. */
 function tick() {
   for (const p of peers) {
-    const input = p.id === 'a' ? moveBits | (attackHeld ? ATTACK : 0) : botInput(p.sim.state, 'b', 'a', now, HZ);
+    const input = p.id === 'a' ? blueBits(p.sim.state) | (attackHeld ? ATTACK : 0) : botInput(p.sim.state, 'b', 'a', now, HZ);
     const sent = p.session.addLocalInput(input);
     p.up.push({ at: now + latency, msg: sent });
     for (const f of p.down.filter((d) => d.at <= now)) p.session.addConfirmedFrame(f.msg.tick, f.msg.inputs);
@@ -116,6 +138,15 @@ function tick() {
       if (p.session.confirmedTick >= p.session.tick) p.session.advance();
     } else p.session.advance();
     p.after = positions(p.sim.state);
+    // The opponent as it really was: the state every screen agrees on, which runs behind by the lag.
+    // It is never wrong, so it never has to be corrected; your own fighter stays in the present.
+    if (showReal && p.session.confirmedTick + 1 < p.session.tick) {
+      const other = p.id === 'a' ? 'b' : 'a';
+      const settled = p.session.settledState(p.session.confirmedTick + 1);
+      // Not known this tick (a correction is pending): hold the last real position rather than
+      // jump to the guessed present and back.
+      p.after[other] = settled ? positions(settled)[other]! : p.before[other]!;
+    }
   }
   for (const p of peers) {
     for (const m of p.up.filter((u) => u.at <= now)) relay.submit(p.id, m.msg.tick, m.msg.input);

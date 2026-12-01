@@ -46,7 +46,14 @@ export class DuelSim implements RollbackSim<DuelState, number> {
   private readonly cooldown: number;
   private readonly flash: number;
 
-  constructor(readonly hz = 20) {
+  /**
+   * @param fast players that move 25% faster (the demo's human player, so it can get away from the
+   *   bot). Part of the rules: every screen of a match must pass the same list.
+   */
+  constructor(
+    readonly hz = 20,
+    private readonly fast: readonly string[] = [],
+  ) {
     if (!Number.isInteger(240 / hz)) throw new RangeError('hz must divide 240');
     this.speed = 240 / hz; // 2.4 tiles per second
     this.cooldown = Math.round(hz * 0.6); // one attack every 0.6 s
@@ -68,10 +75,11 @@ export class DuelSim implements RollbackSim<DuelState, number> {
     const ids = Object.keys(s.fighters).sort(); // fixed order = determinism
     for (const id of ids) {
       const f = s.fighters[id]!, k = inputs[id] ?? 0;
+      const speed = this.fast.includes(id) ? Math.round(this.speed * 1.25) : this.speed;
       if (f.cooldown > 0) f.cooldown--;
       if (f.flash > 0) f.flash--;
-      f.x = Math.max(0, Math.min(ARENA_W, f.x + ((k & RIGHT ? 1 : 0) - (k & LEFT ? 1 : 0)) * this.speed));
-      f.y = Math.max(0, Math.min(ARENA_H, f.y + ((k & DOWN ? 1 : 0) - (k & UP ? 1 : 0)) * this.speed));
+      f.x = Math.max(0, Math.min(ARENA_W, f.x + ((k & RIGHT ? 1 : 0) - (k & LEFT ? 1 : 0)) * speed));
+      f.y = Math.max(0, Math.min(ARENA_H, f.y + ((k & DOWN ? 1 : 0) - (k & UP ? 1 : 0)) * speed));
     }
     for (const id of ids) {
       const f = s.fighters[id]!;

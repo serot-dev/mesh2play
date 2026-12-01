@@ -1,6 +1,8 @@
 # Rollback duel (playable)
 
-A tiny 2-player arena that shows **predict/rollback** netcode. You are blue; red is a bot on the other side of a simulated laggy network. Move with **WASD / arrows**, attack with **Space** (on a phone: the left half of the screen is a joystick, plus the HIT button).
+A tiny 2-player arena that shows **predict/rollback** netcode. You are blue; red is a bot on the other side of a simulated laggy network. Move with **WASD / arrows** or click on your screen to walk there (hold and drag to steer), attack with **Space** (on a phone: the left half of the screen is a joystick, plus the HIT button). Blue is 25% faster than red, so you can get away.
+
+By default red is drawn **only as it really was**: from the inputs that have arrived, never guessed, so it never has to be corrected. It runs behind by the latency, which at a normal latency goes unnoticed; untick the box to see the guessed present instead. Your own fighter is always in the present.
 
 <Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Rollback duel" :height="640" eager />
 

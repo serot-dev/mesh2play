@@ -5,6 +5,7 @@
 // Math.random) and only inputs travel.
 import { Netplay, type NetplayLinks } from '@mesh2play/mesh';
 import { playground, type Player } from '../kit';
+import { PointerTarget, eightWay } from '../../shared/pointer';
 
 type Input = { dx: -1 | 0 | 1; dy: -1 | 0 | 1 };
 const isInput = (v: unknown): v is Input =>
@@ -61,9 +62,9 @@ playground(async (p: Player) => {
     <label style="display:block">${p.t("While the other player's input is on its way", 'Mientras la entrada del otro jugador viene de camino')}:
       <select class="mode" style="width:100%">
         <option value="repeat">${p.t('guess: keep doing the same (overshoots by the whole lag)', 'inventar: sigue haciendo lo mismo (se pasa toda la latencia)')}</option>
-        <option value="bit" selected>${p.t('guess a little (0.1 s), then assume a stop', 'inventar un poco (0,1 s) y después suponer que se para')}</option>
+        <option value="bit">${p.t('guess a little (0.1 s), then assume a stop', 'inventar un poco (0,1 s) y después suponer que se para')}</option>
         <option value="stop">${p.t('assume a stop (never overshoots, starts late)', 'suponer que se para (nunca se pasa, arranca tarde)')}</option>
-        <option value="real">${p.t('show only what really happened (arrives late)', 'mostrar solo lo que pasó de verdad (llega con retraso)')}</option>
+        <option value="real" selected>${p.t('show only what really happened (arrives late)', 'mostrar solo lo que pasó de verdad (llega con retraso)')}</option>
       </select></label>
     <label style="display:block"><input type="checkbox" class="smooth" checked> ${p.t('Smooth corrections on screen', 'Suavizar las correcciones en pantalla')}</label>`;
   const canvas = p.view.querySelector('canvas')!;
@@ -71,7 +72,8 @@ playground(async (p: Player) => {
   // How to show the other player while their input travels, and on-screen smoothing: change them to
   // compare (see the page for what each does).
   type Mode = 'repeat' | 'bit' | 'stop' | 'real';
-  const opt = { mode: 'bit' as Mode, smooth: true };
+  // Default: the other player as they really were. Never wrong, so nothing to correct; late by the lag.
+  const opt = { mode: 'real' as Mode, smooth: true };
   p.view.querySelector<HTMLSelectElement>('.mode')!.onchange = (e) =>
     (opt.mode = (e.target as HTMLSelectElement).value as Mode);
   p.view.querySelector<HTMLInputElement>('.smooth')!.onchange = (e) =>
@@ -87,25 +89,15 @@ playground(async (p: Player) => {
       links.onMessage((from, msg) => (lag.ms ? setTimeout(() => fn(from, msg), lag.ms) : fn(from, msg))),
   };
 
-  // Input: hold a pointer on the canvas to move towards it, or hold the arrow keys.
+  // Input: click or tap to walk there (hold and drag to steer), or hold the arrow keys.
   const held = new Set<string>();
-  let aim: { x: number; y: number } | null = null;
   canvas.addEventListener('keydown', (e) => {
     held.add(e.key);
     if (e.key.startsWith('Arrow')) e.preventDefault();
   });
   canvas.addEventListener('keyup', (e) => held.delete(e.key));
-  const point = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    aim = { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
-  };
-  canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    canvas.focus();
-    point(e);
-  });
-  canvas.addEventListener('pointermove', (e) => aim && point(e));
-  canvas.addEventListener('pointerup', () => (aim = null));
+  canvas.addEventListener('blur', () => held.clear()); // a key released elsewhere must not stick
+  const pointer = new PointerTarget(canvas, W, H);
 
   // Wait for the other player, then both start the same match with the same, sorted player list.
   p.log(p.t('waiting for the other player…', 'esperando al otro jugador…'));
@@ -128,14 +120,18 @@ playground(async (p: Player) => {
   const ctx = canvas.getContext('2d')!;
   const shown = new Map<string, { x: number; y: number }>(); // where each square is drawn
   setInterval(() => {
-    const mine = sim.s.players[p.me]!;
-    const sign = (v: number) => (Math.abs(v) < 4 ? 0 : (Math.sign(v) as -1 | 1));
-    const input: Input = aim
-      ? { dx: sign(aim.x - mine.x), dy: sign(aim.y - mine.y) }
-      : {
-          dx: held.has('ArrowLeft') ? -1 : held.has('ArrowRight') ? 1 : 0,
-          dy: held.has('ArrowUp') ? -1 : held.has('ArrowDown') ? 1 : 0,
-        };
+    // The game's input is a direction (deterministic, the same on every screen): towards the point
+    // clicked, in the closest of 8 directions, until it is reached. Keys win over a click.
+    const keys: Input = {
+      dx: held.has('ArrowLeft') ? -1 : held.has('ArrowRight') ? 1 : 0,
+      dy: held.has('ArrowUp') ? -1 : held.has('ArrowDown') ? 1 : 0,
+    };
+    if (keys.dx || keys.dy) pointer.clear();
+    let input = keys;
+    if (pointer.target) {
+      input = eightWay(sim.s.players[p.me]!, pointer.target, 4); // 4 = one tick's step
+      if (!input.dx && !input.dy) pointer.clear();
+    }
     play.tick(input); // send my input, predict the other's, roll back if a prediction was wrong
     draw(ctx, sim, p, opt.smooth ? shown : null, opt.mode === 'real' ? settled(play) : null);
     const st = play.stats;

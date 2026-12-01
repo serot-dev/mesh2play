@@ -1,6 +1,8 @@
 # Duelo con rollback (jugable)
 
-Una arena mínima para 2 jugadores que muestra la red con **predicción/rollback**. Tú eres el azul; el rojo es un bot al otro lado de una red con lag simulado. Muévete con **WASD / flechas** y ataca con **Espacio** (en el móvil: la mitad izquierda de la pantalla es un joystick, más el botón HIT).
+Una arena mínima para 2 jugadores que muestra la red con **predicción/rollback**. Tú eres el azul; el rojo es un bot al otro lado de una red con lag simulado. Muévete con **WASD / flechas** o haz clic en tu pantalla para ir allí (mantén y arrastra para dirigirlo), y ataca con **Espacio** (en el móvil: la mitad izquierda de la pantalla es un joystick, más el botón GOLPE). El azul es un 25% más rápido que el rojo, para que puedas escapar.
+
+Por defecto el rojo se dibuja **solo como estaba de verdad**: con las entradas que ya han llegado, sin adivinar, así que nunca hay que corregirlo. Va por detrás lo que dure la latencia, y con una latencia normal no se nota; desmarca la casilla para ver el presente adivinado. Tu propio luchador siempre está en el presente.
 
 <Demo src="/demos/duel.html" code="examples/browser/duel.ts" title="Duelo con rollback" :height="640" eager />
 
