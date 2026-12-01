@@ -57,8 +57,7 @@ for (let now = 0; now < 300; now++) {
     }
     u.inbox = u.inbox.filter((m) => m.at > now);
   }
-  const frame = relay.confirmNext();
-  if (frame) for (const u of users) u.inbox.push({ at: now + u.latency, frame });
+  for (const frame of relay.confirmDue()) for (const u of users) u.inbox.push({ at: now + u.latency, frame });
 }
 
 // A late joiner receives a snapshot of the board and nothing else.

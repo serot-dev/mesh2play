@@ -39,7 +39,7 @@ Server piece for rollback/lockstep games. Confirms ticks at a fixed pace; a late
 const relay = new InputRelay({ emptyInput: 0, lateTicks: 2, maxAheadTicks: 30 });
 relay.join('a'); relay.join('b');
 relay.submit('a', tick, input);                 // from the network
-const frame = relay.confirmNext();              // each server tick → broadcast if not null
+for (const frame of relay.confirmDue()) broadcast(frame); // each server tick: every tick now ready
 ```
 
 ## Reconciler

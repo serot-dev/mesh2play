@@ -46,9 +46,9 @@ The simulation must be [deterministic](/guide/determinism) and implement `snapsh
 
 ### The relay
 
-`InputRelay` is the tiny server piece: it confirms one tick at a fixed pace and replaces a missing input with a fallback, so **a player with a bad connection cannot freeze the others**. It never runs game logic, so it costs almost nothing.
+`InputRelay` is the tiny server piece: it confirms one tick at a fixed pace and replaces a missing input with a fallback, so **a player with a bad connection cannot freeze the others**. It never runs game logic, so it costs almost nothing. Call `confirmDue()` once per server tick: after waiting for a late tick it confirms the backlog at once, so the relay never stays behind.
 
-Try it: the [playable rollback duel](/examples/duel) lets you switch between rollback and classic delay-based netcode at the same latency.
+Try it: the [playable rollback duel](/examples/duel) lets you compare rollback, rollback with a small input delay (what fighting games do) and classic delay-based netcode at the same latency.
 
 ## Reconciliation (server-authoritative MMOs)
 

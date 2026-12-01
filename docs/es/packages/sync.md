@@ -39,7 +39,7 @@ Pieza de servidor para juegos con rollback o lockstep. Confirma ticks a ritmo fi
 const relay = new InputRelay({ emptyInput: 0, lateTicks: 2, maxAheadTicks: 30 });
 relay.join('a'); relay.join('b');
 relay.submit('a', tick, input);                 // desde la red
-const frame = relay.confirmNext();              // cada tick del servidor → difundir si no es null
+for (const frame of relay.confirmDue()) broadcast(frame); // cada tick del servidor: todos los ticks ya listos
 ```
 
 ## Reconciler

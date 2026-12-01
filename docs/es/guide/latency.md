@@ -46,9 +46,9 @@ La simulación debe ser [determinista](/es/guide/determinism) e implementar `sna
 
 ### El relay
 
-`InputRelay` es la pieza mínima de servidor: confirma un tick a ritmo fijo y sustituye una entrada que falte por una de respaldo, así **un jugador con mala conexión no congela a los demás**. Nunca ejecuta lógica de juego, así que apenas cuesta nada.
+`InputRelay` es la pieza mínima de servidor: confirma un tick a ritmo fijo y sustituye una entrada que falte por una de respaldo, así **un jugador con mala conexión no congela a los demás**. Nunca ejecuta lógica de juego, así que apenas cuesta nada. Llama a `confirmDue()` una vez por tick del servidor: tras esperar un tick que llega tarde, confirma de golpe los pendientes, así el relay nunca se queda atrás.
 
-Pruébalo: el [duelo jugable con rollback](/es/examples/duel) te deja alternar entre rollback y la red clásica con retardo a la misma latencia.
+Pruébalo: el [duelo jugable con rollback](/es/examples/duel) te deja comparar el rollback, el rollback con un retardo pequeño (lo que hacen los juegos de lucha) y la red clásica con retardo a la misma latencia.
 
 ## Reconciliación (MMOs con servidor autoritativo)
 

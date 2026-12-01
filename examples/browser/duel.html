@@ -30,10 +30,14 @@
 <body>
 <main>
   <h1 data-es="Duelo con rollback">Rollback duel</h1>
-  <p data-es="Eres <b style=&quot;color:#4da3ff&quot;>azul</b>: muévete con WASD o las flechas y ataca con Espacio (en el móvil, con el joystick y el botón de la pantalla). <b style=&quot;color:#ff5a5a&quot;>Rojo</b> juega desde el otro lado de una red con latencia simulada. Desactiva el rollback para sentir el netcode clásico por retardo con la misma latencia.">You are <b style="color:#4da3ff">blue</b>: move with WASD or the arrow keys and attack with Space (or use the on-screen stick and button on a phone). <b style="color:#ff5a5a">Red</b> plays from the other side of a simulated laggy network. Turn rollback off to feel classic delay-based netcode at the same latency.</p>
+  <p data-es="Eres <b style=&quot;color:#4da3ff&quot;>azul</b>: muévete con WASD o las flechas y ataca con Espacio (en el móvil, con el joystick y el botón de la pantalla). <b style=&quot;color:#ff5a5a&quot;>Rojo</b> juega desde el otro lado de una red con latencia simulada. Cambia el netcode para comparar los tres con la misma latencia.">You are <b style="color:#4da3ff">blue</b>: move with WASD or the arrow keys and attack with Space (or use the on-screen stick and button on a phone). <b style="color:#ff5a5a">Red</b> plays from the other side of a simulated laggy network. Switch the netcode to compare the three at the same latency.</p>
   <div class="controls">
     <label><span data-es="Latencia (un sentido)">One-way latency</span> <input id="latency" type="range" min="0" max="300" step="10" value="40" /> <span id="latlabel"></span></label>
-    <label><input id="mode" type="checkbox" checked /> <span data-es="Netcode con rollback">Rollback netcode</span></label>
+    <label><span data-es="Netcode">Netcode</span> <select id="mode">
+      <option value="rollback" data-es="Rollback (tu tecla al instante)">Rollback (your input at once)</option>
+      <option value="mixed" selected data-es="Rollback + retardo pequeño (como los juegos de lucha)">Rollback + small delay (as fighting games do)</option>
+      <option value="delay" data-es="Solo retardo (clásico)">Delay only (classic)</option>
+    </select> <span id="delaylabel"></span></label>
     <button id="restart" data-es="Reiniciar">Restart</button>
   </div>
   <div class="screens">

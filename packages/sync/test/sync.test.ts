@@ -57,8 +57,7 @@ describe('RollbackSession + InputRelay', () => {
         if (now < 380) sessions[i]!.advance(); // afterwards just listen, so every frame arrives
       });
       for (const c of clients) for (const m of c.up.receive(now)) relay.submit(m.p, m.tick, m.input);
-      const frame = relay.confirmNext();
-      if (frame) {
+      for (const frame of relay.confirmDue()) {
         confirmed.push(frame);
         for (const c of clients) c.down.send(now, frame);
       }
@@ -377,5 +376,35 @@ describe('review: player ids that look like object built-ins', () => {
     expect(r.submit('toString', 0, 7)).toBe(true);
     const f = r.confirmNext();
     expect(Object.entries(f!.inputs).sort()).toEqual([['__proto__', 6], ['constructor', 5], ['toString', 7]]);
+  });
+});
+
+describe('InputRelay catches up after a late tick', () => {
+  // Two players send every tick on time, except that nobody sends tick 0 (as with an input delay,
+  // where the first ticks are filled locally). The relay waits `lateTicks` for it once.
+  const run = async (drain: boolean) => {
+    const { InputRelay } = await import('../src');
+    const r = new InputRelay<number>({ emptyInput: 0, lateTicks: 5 });
+    r.join('a');
+    r.join('b');
+    const behind: number[] = [];
+    for (let clock = 1; clock <= 30; clock++) {
+      if (clock > 1) for (const p of ['a', 'b']) r.submit(p, clock - 1, 1);
+      if (drain) r.confirmDue();
+      else r.confirmNext();
+      behind.push(clock - r.nextTick); // ticks sent but not yet confirmed
+    }
+    return behind;
+  };
+
+  it('confirmDue confirms the backlog at once, then keeps up', async () => {
+    const behind = await run(true);
+    expect(Math.max(...behind.slice(0, 6))).toBeLessThanOrEqual(6); // waiting for tick 0
+    expect(behind.slice(7)).toEqual(behind.slice(7).map(() => 0)); // then nothing waits
+  });
+
+  it('confirmNext (deprecated) stays behind for the rest of the match', async () => {
+    const behind = await run(false);
+    expect(behind.at(-1)).toBeGreaterThanOrEqual(5);
   });
 });

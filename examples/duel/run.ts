@@ -45,8 +45,7 @@ for (let now = 0; now < 900; now++) {
     for (const m of p.up.filter((u) => u.at <= now)) relay.submit(p.id, m.msg.tick, m.msg.input);
     p.up = p.up.filter((u) => u.at > now);
   }
-  const frame = relay.confirmNext();
-  if (frame) {
+  for (const frame of relay.confirmDue()) {
     confirmed.push(frame);
     for (const p of peers) p.down.push({ at: now + LATENCY[p.id], msg: frame });
   }
