@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Playing offline, and replays caught",
+    "intro": "With no connection the game goes on: each action that matters goes into an attempt chain kept on the device, and chests roll from it. Back online the hub checks it; restoring a backup to play a stretch again is caught.",
+    "how": "Fight once and make a backup. Turn the connection off and restart: the game starts offline. Fight and open a chest, turn the connection on and sync: accepted. Now restore the backup, fight again and sync: flagged."
+  },
+  "es": {
+    "title": "Jugar sin conexión, y repeticiones detectadas",
+    "intro": "Sin conexión el juego sigue: cada acción que importa va a una cadena de intentos guardada en el dispositivo, y los cofres tiran de ella. Al volver la conexión el hub la comprueba; restaurar una copia para jugar otra vez un tramo se detecta.",
+    "how": "Lucha una vez y haz una copia. Quita la conexión y reinicia: el juego arranca sin conexión. Lucha y abre un cofre, vuelve a poner la conexión y sincroniza: aceptado. Ahora restaura la copia, lucha otra vez y sincroniza: marcado."
+  }
+}

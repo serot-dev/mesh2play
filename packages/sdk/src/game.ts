@@ -108,7 +108,25 @@ export class Mesh2Play {
     failed.to = () => g.storeFailed();
     await g.pickNamespace();
     await g.restore();
+    // Closing or reloading the page frees the offline log at once: the game opened again right
+    // after found it still taken "by another tab" for up to 15 s (a crash still waits those 15 s).
+    (globalThis as { addEventListener?: (type: string, fn: () => void) => void }).addEventListener?.('pagehide', () => void g.close());
     return g;
+  }
+
+  /**
+   * Frees this instance's hold on the offline log, so another instance (the game opened again, a
+   * new tab) can record at once. Called for you when the page is closed or reloaded; call it
+   * yourself when you drop a `Mesh2Play` and create another in the same page.
+   */
+  async close(): Promise<void> {
+    const key = this.k(`attempts.lock.${this.chainOwner ?? 'anon'}`);
+    try {
+      const held = JSON.parse((await this.store.get(key)) ?? '{}') as { tab?: string };
+      if (held.tab === this.tab) await this.store.remove?.(key);
+    } catch {
+      /* unreadable: nothing of ours to free */
+    }
   }
 
   private ns = 'm2p';
@@ -454,11 +472,22 @@ export class Mesh2Play {
    * Takes the roll revealed by `loot(boxId)`: the next opening of the same box
    * (next boss kill, next daily chest) gets a new seed. Until then, every
    * retry returns the same roll — there is nothing to gain by not claiming.
+   *
+   * Throws `HubError` `conflict` when that roll was already taken, on another device of the
+   * same account: do not grant it. The roll this device remembered is forgotten, so the next
+   * `loot(boxId)` asks the hub for the current one.
    */
   async claimLoot(boxId: string): Promise<void> {
     const sealed = this.lootSeeds.get(boxId);
     if (!sealed) throw new Error('Mesh2Play: call loot(boxId) before claimLoot(boxId)');
-    await this.needHub().claimLoot(boxId, (await sealed).n);
+    try {
+      await this.needHub().claimLoot(boxId, (await sealed).n);
+    } catch (e) {
+      // Taken elsewhere: without this, the old roll stayed in memory and every later loot() and
+      // claimLoot() on this device returned it and failed again, until the game was reloaded.
+      if (e instanceof HubError && e.code === 'conflict') this.lootSeeds.delete(boxId);
+      throw e;
+    }
     this.lootSeeds.delete(boxId);
   }
 

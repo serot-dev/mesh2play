@@ -141,6 +141,13 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Cloud saves', 'Partidas en la nube'), link: `${p}/examples/concepts/save` },
         { text: t('Crafting', 'Crafteo'), link: `${p}/examples/concepts/craft` },
         { text: t('Skills and effects', 'Habilidades y efectos'), link: `${p}/examples/concepts/skills` },
+        { text: t('Rooms and matchmaking', 'Salas y emparejamiento'), link: `${p}/examples/concepts/rooms` },
+        { text: t('World events', 'Eventos de mundo'), link: `${p}/examples/concepts/events` },
+        { text: t('Your own space', 'Tu propio espacio'), link: `${p}/examples/concepts/space` },
+        { text: t('Fair loot', 'Botín justo'), link: `${p}/examples/concepts/loot` },
+        { text: t('Playing offline', 'Jugar sin conexión'), link: `${p}/examples/concepts/offline` },
+        { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/examples/concepts/proof` },
+        { text: t('Proximity voice', 'Voz por proximidad'), link: `${p}/examples/concepts/voice` },
       ],
     },
     {

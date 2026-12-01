@@ -22,12 +22,13 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
-  args: ['--no-sandbox', '--headless=new'],
+  // Sound starts without a click here (a real player clicks Start voice), and no microphone is needed.
+  args: ['--no-sandbox', '--headless=new', '--autoplay-policy=no-user-gesture-required'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (page, fn, ms = 15000) => {
+const until = async (page, fn, ms = 15000, ...args) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(150))
-    if (await page.evaluate(fn)) return true;
+    if (await page.evaluate(fn, ...args)) return true;
   return false;
 };
 const texts = (page, sel) =>
@@ -237,7 +238,10 @@ const checks = {
     const click = (i, c) =>
       page.evaluate((i, c) => document.querySelectorAll('.player')[i].querySelector(c).click(), i, c);
     await click(1, '.spam'); // 5 fireballs at once: the cooldown lets one through
-    await sleep(1500);
+    // The host's answers come back over the network: wait for them (a busy machine is slower), then
+    // a moment more, so a fifth refusal would be seen too.
+    await until(page, () => (document.querySelectorAll('.log')[1].textContent.match(/refused, still recharging/g) ?? []).length >= 4, 8000);
+    await sleep(500);
     const log = (await texts(page, '.log'))[1];
     const refused = (log.match(/refused, still recharging/g) ?? []).length;
     if (refused !== 4) return `expected 4 fireballs refused by the cooldown, got ${refused}: ${log}`;
@@ -249,6 +253,198 @@ const checks = {
       3000,
     );
     return stunned || 'the stun did not stop the other player';
+  },
+  async rooms(page) {
+    const panels = () => page.$$('section.player');
+    const ready = () =>
+      [...document.querySelectorAll('section.player small')].length === 4 &&
+      [...document.querySelectorAll('section.player small')].every((e) => e.textContent.includes('in the hub'));
+    if (!(await until(page, ready))) return 'the four players never reached the hub';
+    const [ana, ben, cai, dan] = await panels();
+    for (const panel of [ana, ben, cai, dan]) await (await panel.$('.find')).click();
+    const roomOf = (i) => page.evaluate((i) => document.querySelectorAll('.room')[i].textContent, i);
+    const matched = () =>
+      [...document.querySelectorAll('.room')].every((r) => r.textContent.startsWith('Match') && !r.textContent.includes('nobody'));
+    if (!(await until(page, matched, 20000)))
+      return `the queue did not pair everyone: ${JSON.stringify(await texts(page, '.room'))}`;
+    const [ra, rc] = [await roomOf(0), await roomOf(2)];
+    if (!ra.includes('Ben') || !rc.includes('Dan'))
+      return `players close in skill were not paired: Ana ${ra}, Cai ${rc}`;
+    // A private room: Ana opens it, Cai types the code.
+    await (await ana.$('.open')).click();
+    if (!(await until(page, () => /^[0-9a-f]{8}$/.test(document.querySelectorAll('.code')[0].value))))
+      return 'no room code';
+    const code = await page.evaluate(() => document.querySelectorAll('.code')[0].value);
+    await (await cai.$('.code')).type(code);
+    await (await cai.$('.enter')).click();
+    const together = () => {
+      const r = [...document.querySelectorAll('.room')].map((e) => e.textContent);
+      return r[0].includes('Cai') && r[2].includes('Ana') && r[0].startsWith('Room');
+    };
+    if (!(await until(page, together, 20000)))
+      return `the private room did not connect Ana and Cai: ${JSON.stringify(await texts(page, '.room'))}`;
+    await (await cai.$('.wave')).click();
+    return (
+      (await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('👋 Cai'))) ||
+      'Ana did not see the wave'
+    );
+  },
+  async events(page) {
+    // Both screens show the same events, also when Ben's clock is wrong, because they use the hub's time.
+    const ready = () =>
+      [...document.querySelectorAll('.events')].filter((e) => e.textContent.includes(' s')).length === 2;
+    if (!(await until(page, ready, 20000))) return 'no events shown';
+    await page.evaluate(() => {
+      const s = document.querySelectorAll('.skew')[1];
+      s.value = '12';
+      s.dispatchEvent(new Event('input'));
+    });
+    await sleep(400);
+    const times = async () =>
+      (await texts(page, '.info')).map((t) => {
+        const [h, m, s] = (t.match(/(\d\d):(\d\d):([\d.]+)/) ?? []).slice(1).map(Number);
+        return h * 3600 + m * 60 + s;
+      });
+    const [ta, tb] = await times();
+    if (!(Math.abs(ta - tb) < 0.5)) return `with a wrong device clock the hub's time should not change: ${ta} vs ${tb}`;
+    const [ea, eb] = (await texts(page, '.events')).map((e) => e.replace(/\d+ s/g, ''));
+    if (ea !== eb) return `the screens show different events: ${ea} | ${eb}`;
+    await page.evaluate(() => document.querySelectorAll('.shared')[1].click());
+    await sleep(400);
+    const [ua, ub] = await times();
+    return Math.abs(ub - ua - 12) < 0.6 || `Ben's own clock should be 12 s ahead: ${ua} vs ${ub}`;
+  },
+  async space(page) {
+    const ready = () => document.querySelectorAll('[data-cell]').length === 80 && document.querySelectorAll('.whose')[1]?.textContent.includes('v0');
+    if (!(await until(page, ready, 20000))) return 'the rooms did not load';
+    const [ana, ben] = await page.$$('section.player');
+    // Ana decorates two cells.
+    await (await ana.$('[data-item="🪴"]')).click();
+    await (await ana.$('[data-cell="3"]')).click();
+    if (!(await until(page, () => document.querySelectorAll('.whose')[0].textContent.includes('v1')))) return 'Ana could not save';
+    // Ben visits once Ana has told him her account (the visit button says so in the log otherwise).
+    for (let i = 0; i < 20; i++) {
+      await (await ben.$('.visit')).click();
+      if (await until(page, () => document.querySelectorAll('.whose')[1].textContent.includes('Visiting'), 1000)) break;
+    }
+    const benCell = (n) => page.evaluate((n) => document.querySelectorAll('section.player')[1].querySelectorAll('[data-cell]')[n].textContent, n);
+    if ((await benCell(3)) !== '🪴') return `Ben does not see Ana's plant: ${await benCell(3)}`;
+    // Ana changes her room again: Ben's view follows.
+    await (await ana.$('[data-item="📺"]')).click();
+    await (await ana.$('[data-cell="10"]')).click();
+    if (!(await until(page, () => document.querySelectorAll('section.player')[1].querySelectorAll('[data-cell]')[10].textContent === '📺')))
+      return "Ben's view did not follow Ana's change";
+    // Ben tries to write into Ana's room: the hub refuses.
+    await (await ben.$('.cheat')).click();
+    return (
+      (await until(page, () => document.querySelectorAll('.log')[1].textContent.includes('forbidden'))) ||
+      `the cheat was not refused: ${(await texts(page, '.log'))[1]}`
+    );
+  },
+  async loot(page) {
+    if (!(await until(page, () => document.querySelectorAll('.open').length === 2, 20000))) return 'no chest';
+    await sleep(1500); // both devices logged in
+    const [phone, computer] = await page.$$('section.player');
+    const drop = (i) => page.evaluate((i) => document.querySelectorAll('.drop')[i].textContent, i);
+    const openOn = async (panel, i) => {
+      await (await panel.$('.open')).click();
+      await until(page, (i) => document.querySelectorAll('.drop')[i].textContent !== '—', 10000, i);
+      return drop(i);
+    };
+    const first = await openOn(phone, 0);
+    if ((await openOn(phone, 0)) !== first) return 'opening again changed the drop';
+    if ((await openOn(computer, 1)) !== first) return `the other device of the same account got another drop: ${await drop(1)} vs ${first}`;
+    await (await phone.$('.take')).click();
+    if (!(await until(page, () => document.querySelectorAll('.bag')[0].textContent !== '—'))) return 'the phone could not take it';
+    await (await computer.$('.take')).click();
+    if (!(await until(page, () => document.querySelectorAll('.log')[1].textContent.includes('not twice'))))
+      return 'the computer took a drop already taken';
+    // A new roll (it may look the same by chance, so only agreement is checked), the same on both.
+    const next = await openOn(computer, 1);
+    return (await openOn(phone, 0)) === next || 'the two devices disagree on the new drop';
+  },
+  async offline(page) {
+    const mode = () => page.evaluate(() => document.querySelector('.mode').textContent);
+    if (!(await until(page, () => document.querySelector('.mode')?.textContent.includes('online'), 20000))) return 'never online';
+    const click = async (c) => {
+      await page.click(`.${c}`);
+      await sleep(300);
+    };
+    const logHas = (text) => until(page, (t) => document.querySelector('.log').textContent.includes(t), 10000, text);
+    await click('fight'); // the chain starts
+    await click('backup');
+    await click('wifi'); // connection off
+    await click('restart');
+    if (!(await mode()).includes('offline')) return `restarting with no connection should start offline: ${await mode()}`;
+    await click('fight');
+    await click('chest');
+    if (!(await logHas('🧰'))) return 'no chest offline';
+    await click('sync');
+    if (!(await logHas('no connection'))) return 'a sync with no connection should say so';
+    await click('wifi'); // connection back
+    await click('sync');
+    if (!(await logHas('✅ accepted'))) return `the honest offline session was not accepted: ${(await texts(page, '.log'))[0]}`;
+    await click('restore');
+    await click('fight');
+    await click('sync');
+    return (await logHas('🚩 flagged')) || `the replay from a backup was not flagged: ${(await texts(page, '.log'))[0]}`;
+  },
+  async proof(page) {
+    // Wait until every player knows the others' accounts (they say so when a link opens).
+    const ready = () => [...document.querySelectorAll('section.player small')].filter((e) => e.textContent.includes('connected to 2')).length === 3;
+    if (!(await until(page, ready, 25000))) return 'the three players did not connect';
+    await sleep(800);
+    const [ana, ben] = await page.$$('section.player');
+    await (await ana.$('.start')).click();
+    if (!(await until(page, () => !document.querySelectorAll('.tap')[0].disabled, 5000))) return 'the race did not start';
+    for (let i = 0; i < 8; i++) {
+      await (await ana.$('.tap')).click();
+      if (i < 4) await (await ben.$('.tap')).click();
+      await sleep(220);
+    }
+    await (await ben.$('.burst')).click(); // 20 taps in one tick: only one counts
+    await (await ana.$('.forge')).click(); // a tap in another player's name: ignored
+    // The race ends, each player claims its own score, the judges sign, the hub records it.
+    const board = () => page.evaluate(() => document.querySelectorAll('.board')[0].textContent);
+    if (!(await until(page, () => /Ana: 8/.test(document.querySelectorAll('.board')[0].textContent) && /Ben: 5/.test(document.querySelectorAll('.board')[0].textContent), 15000)))
+      return `the leaderboard does not show the true scores (Ana 8, Ben 4 + 1 from the autoclicker): ${await board()}`;
+    await (await ana.$('.claim99')).click();
+    if (!(await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('hub: rejected (0/2'), 8000)))
+      return `the fake claim was not rejected: ${(await texts(page, '.log'))[0]}`;
+    return /Ana: 8/.test(await board()) || `the fake claim changed the board: ${await board()}`;
+  },
+  async voice(page) {
+    if (!(await until(page, () => [...document.querySelectorAll('section.player small')].every((e) => e.textContent.includes('connected to 1')), 20000)))
+      return 'the players did not connect';
+    const [ana, ben] = await page.$$('section.player');
+    await (await ana.$('.start')).click();
+    await (await ben.$('.start')).click();
+    const level = (i) => page.evaluate((i) => Number((document.querySelectorAll('.meter')[i].textContent.match(/(\d+)%$/) ?? [])[1] ?? -1), i);
+    if (!(await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('hearing Ben'), 20000)))
+      return 'Ana never received Ben\'s voice';
+    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) > 5, 10000)))
+      return `Ana does not hear Ben close by: ${await level(0)}%`;
+    // Walk apart, past the outer circle: silent.
+    const click = async (panel, fx, fy) => {
+      const box = await (await panel.$('canvas')).boundingBox();
+      await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+    };
+    await click(ana, 0.02, 0.03);
+    await click(ben, 0.98, 0.97);
+    if (!(await until(page, () => document.querySelectorAll('.meter')[0].textContent.includes('volume 0%'), 10000)))
+      return `far apart the volume should be 0: ${(await texts(page, '.meter'))[0]}`;
+    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) <= 1, 5000)))
+      return `far apart Ana still hears Ben: ${await level(0)}%`;
+    // Close again, then Ben mutes.
+    await click(ana, 0.5, 0.5);
+    await click(ben, 0.55, 0.5);
+    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) > 5, 10000)))
+      return 'close again, Ana does not hear Ben';
+    await (await ben.$('.mute')).click();
+    return (
+      (await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) <= 1, 8000)) ||
+      `Ben is muted but Ana still hears him: ${await level(0)}%`
+    );
   },
 };
 

@@ -9,7 +9,7 @@
 // - With `?hub=https://your-hub` the page is ONE player connected to that hub: open the same link on
 //   two devices to play between them. `&room=name` picks the room (the link shares it).
 import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
-import { createHub } from '@mesh2play/hub';
+import { createHub, type HubOptions } from '@mesh2play/hub';
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 
 /** One player of the playground: everything a concept example needs, already logged in. */
@@ -31,10 +31,22 @@ export interface Player {
   /** Picks the English or Spanish text, following the page language. */
   t: (en: string, es: string) => string;
   /**
-   * Joins the room and connects directly to everyone in it: the 3 steps of the first example
-   * ("Move a player and see it on another screen"), so the other examples can skip them.
+   * Joins a room (the page's room by default) and connects directly to everyone in it: the 3 steps
+   * of the first example ("Move a player and see it on another screen"), so the other examples can
+   * skip them. Joining another room leaves the previous one.
    */
-  join: () => Promise<PeerLinks>;
+  join: (room?: string) => Promise<PeerLinks>;
+  /** Leaves the room joined last (closes its connections). */
+  leave: () => void;
+  /** The signaling of the room joined last (voice can share it: its signals are kept apart). */
+  signaler: () => HubSignaler | null;
+  /**
+   * Cuts or restores this player's connection to the hub, like turning the Wi-Fi off (requests
+   * fail as with no network; the direct connections between players are not touched).
+   */
+  online: (on: boolean) => void;
+  /** The hub as this player reaches it (follows `online`): to create another `Mesh2Play`. */
+  hubAccess: { url: string; fetch: typeof fetch | undefined };
   /** Shows a status line under this player's panel (counters, state…). */
   info: (text: string) => void;
   /** Name and colour of another player in the room (known once `join` has connected to it). */
@@ -48,11 +60,12 @@ const COLORS = ['#5ed6f0', '#f0a35e', '#9be07a', '#d98cf0'];
 const NAMES = ['Ana', 'Ben', 'Cai', 'Dan'];
 
 /** A hub inside this page, reached through `fetch`: the same code and API as a real hub. */
-function pageHub(): { url: string; fetch: typeof fetch } {
+function pageHub(extra: Partial<HubOptions> = {}): { url: string; fetch: typeof fetch } {
   const hub = createHub({
     secret: crypto.randomUUID() + crypto.randomUUID(),
     bcryptCost: 4,
     ratePerMinute: 1e6,
+    ...extra,
   });
   const url = 'https://hub.in-this-page';
   return {
@@ -64,15 +77,18 @@ function pageHub(): { url: string; fetch: typeof fetch } {
 /** Builds the page (one panel per player) and calls `play` once per player. */
 export function playground(
   play: (p: Player) => void | Promise<void>,
-  /** `sameAccount`: the panels are two devices of ONE player (Ana's phone and Ana's computer). */
-  o: { players?: number; sameAccount?: boolean } = {},
+  /**
+   * `sameAccount`: the panels are two devices of ONE player (Ana's phone and Ana's computer).
+   * `hub`: options for the in-page hub (an example that needs a setting a real game would choose).
+   */
+  o: { players?: number; sameAccount?: boolean; hub?: Partial<HubOptions> } = {},
 ): void {
   const remote = q.get('hub');
   const room = q.get('room') ?? `room-${crypto.randomUUID().slice(0, 8)}`;
-  const hub = remote ? { url: remote, fetch: undefined } : pageHub();
+  const hub = remote ? { url: remote, fetch: undefined } : pageHub(o.hub);
   const count = remote ? 1 : (o.players ?? 2);
   const grid = document.getElementById('players')!;
-  grid.style.setProperty('--n', String(count));
+  grid.style.setProperty('--n', String(Math.min(count, 2))); // two columns at most: 4 players are 2 rows
   if (remote) showInvite(room);
   // With sameAccount the first panel creates the account and the others log in to it.
   const shared = { email: `ana-${crypto.randomUUID()}@demo.mesh2play.dev`, password: crypto.randomUUID() };
@@ -101,11 +117,17 @@ export function playground(
       logEl.textContent = `${text}\n${logEl.textContent}`.split('\n').slice(0, 40).join('\n');
     };
 
+    // This player's way to the hub, which `online(false)` cuts like a network that is down.
+    let connected = true;
+    const real = hub.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+    const playerFetch: typeof fetch = (input, init) =>
+      connected ? real(input, init) : Promise.reject(new TypeError('Failed to fetch (offline)'));
+
     void (async () => {
       // Each player keeps its own storage (MemoryStore), so the two panels are two separate clients.
       const game = await Mesh2Play.create({
         hubUrl: hub.url,
-        fetch: hub.fetch,
+        fetch: playerFetch,
         store: remote ? localStorage : new MemoryStore(),
       });
       if (o.sameAccount && !remote) {
@@ -125,12 +147,23 @@ export function playground(
       // Players introduce themselves (name and colour) when a link opens, so every screen can label them.
       const names = new Map<string, { name: string; color: string }>();
       const who = (id: string) => names.get(id) ?? { name: id.slice(0, 6), color: '#aaa' };
-      const join = async () => {
-        const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300 });
+      let current: { signaler: HubSignaler; links: PeerLinks; timer: ReturnType<typeof setInterval> } | null =
+        null;
+      const leave = () => {
+        if (!current) return;
+        clearInterval(current.timer);
+        current.links.close();
+        current.signaler.stop();
+        current = null;
+        stateEl.textContent = t('in the hub', 'en el hub');
+      };
+      const join = async (where = room) => {
+        leave();
+        const signaler = new HubSignaler({ hub: game.hub!, room: where, peer: me, fastPoll: 300 });
         const links = new PeerLinks({ signaler, me });
         links.connectAll(await signaler.start());
         // The other player may arrive later: look for newcomers every couple of seconds.
-        setInterval(
+        const timer = setInterval(
           () =>
             void signaler.start().then(
               (peers) => links.connectAll(peers),
@@ -138,6 +171,7 @@ export function playground(
             ),
           2000,
         );
+        current = { signaler, links, timer };
         links.onStatus((peer, status) => {
           if (status === 'open') links.send(peer, { t: 'hello', name, color: COLORS[n]! });
           stateEl.textContent = `${t('connected to', 'conectado con')} ${links.open.length}`;
@@ -160,6 +194,10 @@ export function playground(
         info: (text) => (infoEl.textContent = text),
         t,
         join,
+        leave,
+        signaler: () => current?.signaler ?? null,
+        online: (on) => (connected = on),
+        hubAccess: { url: hub.url, fetch: playerFetch },
         who,
       });
     })().catch((e: unknown) => {

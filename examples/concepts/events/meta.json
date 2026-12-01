@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "World events on the hub's time",
+    "intro": "A world boss every 40 s and double gold for 10 s every 25 s (hours and days in a real game). The calendar is data, and both screens agree without a single message because they use the same time: the hub's, which no player can change.",
+    "how": "Watch both panels count down together. Set Ben's clock wrong by 12 s: nothing changes. Untick Use the hub's time on Ben: now his events start 12 s early. Gather gold during the double gold."
+  },
+  "es": {
+    "title": "Eventos de mundo con la hora del hub",
+    "intro": "Un jefe de mundo cada 40 s y oro doble durante 10 s cada 25 s (horas y días en un juego de verdad). El calendario son datos, y las dos pantallas coinciden sin un solo mensaje porque usan la misma hora: la del hub, que ningún jugador puede cambiar.",
+    "how": "Mira cómo los dos paneles cuentan a la vez. Pon el reloj de Ben mal por 12 s: no cambia nada. Desmarca Usar la hora del hub en Ben: ahora sus eventos empiezan 12 s antes. Recoge oro durante el oro doble."
+  }
+}

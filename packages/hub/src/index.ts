@@ -7,6 +7,7 @@
 export * from './types';
 export { HubClient, HubError, keyProof, pickEdge, type HubClientOptions, type MatchView, type MailView, type PartyView, type CharacterView } from './client';
 export { createHub, toNodeHandler, withClientIp, type HubOptions, type ExtraRoute, type NodeRequestLike, type NodeResponseLike } from './server';
+export { HubClock, type HubTimeSource } from './clock';
 export { runConformance, type ConformanceResult, type ConformanceOptions } from './conformance';
 export { ECONOMY_RULES, type EconomyAction, type MarketRule } from './economy';
 export { DEFAULT_STAFF_ROLES, type HubStatus } from './server';

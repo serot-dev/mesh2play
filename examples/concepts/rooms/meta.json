@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Rooms and matchmaking",
+    "intro": "A room is only a name: everyone who joins it connects to each other. The hub's queue puts players close in skill in the same match room; a private room is a code you give to your friends.",
+    "how": "Press Find a match on all four: Ana meets Ben and Cai meets Dan (close in skill). Or open a private room on Ana, copy its code into Cai and Join, then wave."
+  },
+  "es": {
+    "title": "Salas y emparejamiento",
+    "intro": "Una sala es solo un nombre: todos los que entran se conectan entre sí. La cola del hub pone en la misma partida a jugadores de habilidad parecida; una sala privada es un código que das a tus amigos.",
+    "how": "Pulsa Buscar partida en los cuatro: Ana coincide con Ben y Cai con Dan (habilidad parecida). O abre una sala privada en Ana, copia su código en Cai y pulsa Entrar, y saluda."
+  }
+}

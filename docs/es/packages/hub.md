@@ -21,6 +21,21 @@ try {
 }
 ```
 
+### La hora del hub
+
+El reloj de un dispositivo puede ir mal segundos o días (los jugadores lo cambian para saltarse una espera). `HubClock` da a cada dispositivo la hora del hub: `sync()` pregunta al hub unas cuantas veces y se queda con la respuesta más rápida, y desde ahí el reloj avanza con el reloj monótono del dispositivo, al que no le afecta cambiar la fecha.
+
+```ts
+import { HubClock } from '@mesh2play/hub';
+
+const clock = new HubClock(hub);
+await clock.sync();                        // al arrancar el juego (y cada pocos minutos)
+clock.now();                               // ms desde 1970, igual en todos los dispositivos (± clock.uncertainty)
+if (calendar.isOn('double_xp', clock.now())) exp *= 2;
+```
+
+Úsalo para eventos de mundo, reinicios diarios, cuentas atrás, el inicio de una partida: todo lo que deba pasar en el mismo momento en todas las pantallas. Míralo en [Eventos de mundo con la hora del hub](/es/examples/concepts/events).
+
 ## Hub de referencia
 
 Funciona donde funcionen manejadores estilo `fetch` (Node, Bun, Deno, Workers):

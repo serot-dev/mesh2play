@@ -149,7 +149,7 @@ const exp = calendar.isOn('double_xp', now) ? 2 * baseExp : baseExp;
 const nextBoss = calendar.next('world_boss', now);     // para la cuenta atrás
 ```
 
-El calendario son datos: publícalo con el juego o guárdalo en los datos compartidos del hub para cambiarlo sin actualizar. Usa la hora de la partida (su inicio más el tick), no el reloj de cada jugador, para que un tribunal que repite un recibo vea los mismos eventos que vieron los jugadores.
+El calendario son datos: publícalo con el juego o guárdalo en los datos compartidos del hub para cambiarlo sin actualizar. Usa la hora de la partida (su inicio más el tick), no el reloj de cada jugador, para que un tribunal que repite un recibo vea los mismos eventos que vieron los jugadores. Fuera de una partida, usa la hora del hub (`HubClock`): el reloj de un jugador puede estar mal. Pruébalo en [Eventos de mundo con la hora del hub](/es/examples/concepts/events).
 
 ## Consumibles
 

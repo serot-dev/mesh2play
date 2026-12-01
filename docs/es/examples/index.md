@@ -18,6 +18,13 @@ Cada uno muestra a dos jugadores lado a lado, conectados por WebRTC real a trav�
 | [Guardar el progreso en la nube](/es/examples/concepts/save) | `load` y `save` con versiones, y un conflicto entre dos dispositivos |
 | [Crafteo decidido por una autoridad](/es/examples/concepts/craft) | `craft` y `craftable`, un host que guarda las mochilas y comprueba cada intención |
 | [Habilidades y efectos](/es/examples/concepts/skills) | `SkillBook` y `EffectBook` en un duelo: maná, recargas, un aturdimiento, una pasiva |
+| [Salas y emparejamiento](/es/examples/concepts/rooms) | la cola del hub juntando a jugadores de habilidad parecida, y una sala privada con un código |
+| [Eventos de mundo con la hora del hub](/es/examples/concepts/events) | `EventCalendar` y `HubClock`: los mismos eventos en todas las pantallas, diga lo que diga el reloj de cada dispositivo |
+| [Decora tu propio espacio](/es/examples/concepts/space) | un espacio de jugador que solo escribe su dueño, versiones, visitar el cuarto de otro jugador |
+| [Botín justo que nadie puede repetir](/es/examples/concepts/loot) | `game.loot` y `claimLoot`: el mismo botín en cada intento y dispositivo, recogido una vez |
+| [Jugar sin conexión, y repeticiones detectadas](/es/examples/concepts/offline) | cadena de intentos, cofres sin conexión, `sync`, y una repetición desde una copia marcada |
+| [Proof-of-Play: un resultado que nadie puede falsificar](/es/examples/concepts/proof) | toques firmados, jueces que los repiten, una puntuación que el hub solo apunta con sus firmas |
+| [Voz que se apaga con la distancia](/es/examples/concepts/voice) | `VoiceChat` con la señalización del juego, `proximityVolume`, silenciar |
 
 Próximamente: salas y emparejamiento, eventos de mundo, decorar tu propio espacio, botín justo, un resultado de Proof-of-Play, jugar sin conexión y voz.
 

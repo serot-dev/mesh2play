@@ -11,8 +11,9 @@ npm i @mesh2play/sdk
 | `Mesh2Play.create({ hubUrl?, store?, fetch?, namespace? })` | Restores session, device key and offline log |
 | `register` / `login` / `loginWithGoogle` / `logout` | Accounts (device key registered automatically) |
 | `load()` / `save(version, data)` | Cloud save with optimistic versioning |
-| `loot(boxId)` / `claimLoot(boxId)` | Sealed `Rng` (hub, same until claimed) or chained `Rng` (offline) |
+| `loot(boxId)` / `claimLoot(boxId)` | Sealed `Rng` (hub, same until claimed) or chained `Rng` (offline); `claimLoot` throws `conflict` if another device of the account already took it |
 | `record(tick, action)` / `sync()` / `attempts()` | Attempt chain and replay detection |
+| `close()` | Lets go of the offline log so the game opened again can record at once (done for you when the page closes or reloads) |
 | `observe(input, now)` / `mode` | Mode ladder |
 | `edge(url)` | Client for a regional edge hub (auto-renewing ticket) |
 | `worlds(edgeUrls?)` | Server picker data, online counts summed across edges |

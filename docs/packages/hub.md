@@ -21,6 +21,21 @@ try {
 }
 ```
 
+### The hub's time
+
+A device's own clock can be wrong by seconds or by days (players change it to skip a wait). `HubClock` gives every device the hub's time: `sync()` asks the hub a few times and keeps the fastest answer, and from then on the clock moves with the device's monotonic clock, which changing the date does not touch.
+
+```ts
+import { HubClock } from '@mesh2play/hub';
+
+const clock = new HubClock(hub);
+await clock.sync();                        // when the game starts (and every few minutes)
+clock.now();                               // ms since 1970, the same on every device (± clock.uncertainty)
+if (calendar.isOn('double_xp', clock.now())) exp *= 2;
+```
+
+Use it for world events, daily resets, countdowns, the start of a match: anything that must happen at the same moment on every screen. See it in [World events on the hub's time](/examples/concepts/events).
+
 ## Reference hub
 
 Runs anywhere `fetch`-style handlers run (Node, Bun, Deno, Workers):

@@ -26,6 +26,36 @@ describe('Mesh2Play SDK', () => {
     expect(g2.observe({ players: 1, eligibleHosts: 0 }, 6000)?.mode).toBe('solo');
   });
 
+  it('a roll taken on another device of the same account is not offered again on this one', async () => {
+    const f = hubFetch();
+    const phone = await Mesh2Play.create({ hubUrl: 'http://hub', fetch: f, store: new MemoryStore() });
+    await phone.register('two-devices@test.dev', 'a-good-password');
+    const computer = await Mesh2Play.create({ hubUrl: 'http://hub', fetch: f, store: new MemoryStore() });
+    await computer.login('two-devices@test.dev', 'a-good-password');
+    const roll = (r: { int: (a: number, b: number) => number }) => r.int(1, 1e9);
+    const first = roll(await phone.loot('boss:1'));
+    expect(roll(await computer.loot('boss:1'))).toBe(first); // same account, same box: same roll
+    await phone.claimLoot('boss:1'); // taken on the phone
+    await expect(computer.claimLoot('boss:1')).rejects.toMatchObject({ code: 'conflict' }); // not twice
+    // The computer asks the hub again instead of showing the taken roll forever.
+    const next = roll(await computer.loot('boss:1'));
+    expect(next).not.toBe(first);
+    expect(roll(await phone.loot('boss:1'))).toBe(next);
+    await computer.claimLoot('boss:1');
+  });
+
+  it('the game opened again right after it was closed can play offline at once', async () => {
+    const store = new MemoryStore();
+    const first = await Mesh2Play.create({ store });
+    await first.record(1, { fight: 'slime' }); // takes the offline log for 15 s
+    const second = await Mesh2Play.create({ store });
+    await expect(second.record(2, { fight: 'slime' })).rejects.toThrow(/another tab/); // still open: two tabs
+    await first.close(); // closed (the page's pagehide does this)
+    const third = await Mesh2Play.create({ store });
+    await third.record(2, { fight: 'slime' });
+    expect(third.attempts().length).toBe(2); // the same log, carried on
+  });
+
   it('stores a long offline log in pieces: each record rewrites one piece, and the log survives reloads, logins and syncs', async () => {
     const f = hubFetch();
     const writes: string[] = [];

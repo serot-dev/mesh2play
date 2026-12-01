@@ -5,6 +5,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ## [Unreleased]
 
 ### Added
+- `@mesh2play/hub`: `HubClock`, the hub's time on every device (measured with `/health`, then moved by the monotonic clock), for world events, daily resets and countdowns that must agree whatever each device's clock says.
+- `@mesh2play/sdk`: `game.close()` lets go of the offline log (see Fixed).
+- Seven concept examples, each with a page in English and Spanish and a check in Chrome: rooms and matchmaking, world events on the hub's time, decorating your own space, fair loot, playing offline, Proof-of-Play and proximity voice. The examples' kit can join any room, leave it, cut a player's connection to the hub and pass options to the in-page hub.
 - `@mesh2play/sync`: `InputRelay.confirmDue()` confirms every tick that is ready, once per server tick. `confirmNext()` is deprecated (see Fixed).
 - `@mesh2play/client`: `InterpolationBuffer` takes **`extrapolateMs`**: when the next position is late or lost, the entity keeps moving at its last speed for that long instead of freezing (default 0). The old `(delayMs, maxSamples)` form still works.
 - `@mesh2play/mesh`: `Netplay` takes **`predict`**, what to assume while a player's input has not arrived, and `@mesh2play/sync`'s `predict` gets **`ahead`** (ticks since that player's last real input): guess for a few ticks and then assume a stop, so a character runs past where its player let go by those ticks at most instead of by the whole lag (44 px → 12 px at 200 ms in the rollback example). The default still repeats the last input.
@@ -19,6 +22,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Docs: new page **Where each piece runs** (the hub on PHP hosting, a Node server, Cloudflare Workers or none; the game in browsers, apps and engines, and what Unity, Godot and Unreal can use today), and the menu grouped by purpose.
 
 ### Fixed
+- `@mesh2play/sdk`: **a loot roll taken on one device was offered forever on another device of the same account**. The second device kept the old roll in memory, so every `loot()` there returned it and every `claimLoot()` failed with `conflict` until the game was reloaded. `claimLoot` now forgets it on `conflict`, so the next `loot()` gets the current roll.
+- `@mesh2play/sdk`: **the game opened again right after closing it could not play offline for up to 15 s** ("being played offline in another tab"): the closed instance kept its hold on the offline log. It is now released when the page is closed or reloaded, and by `game.close()`.
 - `@mesh2play/net`: **a message sent the moment a WebRTC link turned `open` could be lost** when the other side was still opening (rare; seen on CI). `RtcPeer` now turns `open` only when both sides are: each announces it on its reliable channel. A 0.3.0 peer, which does not, is taken as open after 1.5 s.
 - `@mesh2play/auth` test "rejects tampered tokens" failed 1 run in 256 (it changed only base64 padding bits); it now changes real bytes of each part.
 - `@mesh2play/sync`: **after one late tick, `InputRelay` stayed behind for the rest of the match**: `confirmNext()` confirms at most one tick per call, so the wait was never made up and every player guessed `lateTicks` longer than needed. `confirmDue()` confirms the backlog at once; the examples and docs use it.

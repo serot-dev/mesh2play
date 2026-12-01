@@ -149,7 +149,7 @@ const exp = calendar.isOn('double_xp', now) ? 2 * baseExp : baseExp;
 const nextBoss = calendar.next('world_boss', now);     // for the countdown
 ```
 
-The calendar is data: ship it with the game, or keep it in hub shared data to change it without an update. Use the match's time (its start plus the tick), not each player's clock, so a tribunal replaying a receipt sees the same events the players did.
+The calendar is data: ship it with the game, or keep it in hub shared data to change it without an update. Use the match's time (its start plus the tick), not each player's clock, so a tribunal replaying a receipt sees the same events the players did. Outside a match, use the hub's time (`HubClock`): a player's clock can be set wrong. Try it in [World events on the hub's time](/examples/concepts/events).
 
 ## Consumables
 

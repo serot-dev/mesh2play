@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Voice that fades with distance",
+    "intro": "The audio goes straight from one player to the other over WebRTC, through the same signaling as the game: no voice server. Each screen sets how loud the other sounds from how far apart they are, and mute is push-to-talk. Each voice is a tone made in the page, or your microphone.",
+    "how": "Press Start voice on both players and tick Play what I hear on one. Click to walk closer and further: the volume follows the distance and is silent past the outer circle. Press Mute on the other player."
+  },
+  "es": {
+    "title": "Voz que se apaga con la distancia",
+    "intro": "El audio va directo de un jugador al otro por WebRTC, con la misma señalización que el juego: sin servidor de voz. Cada pantalla decide lo fuerte que suena el otro según lo lejos que estén, y silenciar es el pulsar para hablar. Cada voz es un tono hecho en la página, o tu micrófono.",
+    "how": "Pulsa Activar voz en los dos jugadores y marca Reproducir lo que oigo en uno. Haz clic para acercarte y alejarte: el volumen sigue a la distancia y se apaga pasado el círculo exterior. Pulsa Silenciar en el otro jugador."
+  }
+}

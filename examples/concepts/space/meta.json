@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Decorate your own space",
+    "intro": "Each player has a room the hub keeps in a space only its owner can write. Anyone can visit and look; nobody else can move a thing, and two devices of the same player never overwrite each other.",
+    "how": "Pick a piece of furniture and click cells to decorate Ana's room. On Ben, press Visit: he sees it, and it updates as Ana changes it. Press the cheat button while visiting: the hub refuses."
+  },
+  "es": {
+    "title": "Decora tu propio espacio",
+    "intro": "Cada jugador tiene un cuarto que el hub guarda en un espacio que solo su dueño puede escribir. Cualquiera puede visitarlo y mirar; nadie más puede mover nada, y dos dispositivos del mismo jugador nunca se pisan.",
+    "how": "Elige un mueble y pulsa casillas para decorar el cuarto de Ana. En Ben, pulsa Visitar: lo ve, y se actualiza cuando Ana lo cambia. Pulsa el botón de trampa mientras visitas: el hub lo rechaza."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Fair loot nobody can reroll",
+    "intro": "The hub seals one random seed per account and chest, and only rolls a new one when the drop is taken. Opening again, reloading or switching device shows the same drop, and a drop is taken only once.",
+    "how": "Open the chest on the phone, then again: same drop. Open it on the computer: the same drop too. Take it on the phone, then try to take it on the computer: refused. Open again: a new drop on both."
+  },
+  "es": {
+    "title": "Botín justo que nadie puede repetir",
+    "intro": "El hub sella una semilla aleatoria por cuenta y cofre, y solo tira una nueva cuando se recoge el botín. Abrir otra vez, recargar o cambiar de dispositivo muestra el mismo botín, y un botín se recoge una sola vez.",
+    "how": "Abre el cofre en el móvil, y otra vez: el mismo botín. Ábrelo en el ordenador: también el mismo. Recógelo en el móvil e intenta recogerlo en el ordenador: rechazado. Abre otra vez: un botín nuevo en los dos."
+  }
+}

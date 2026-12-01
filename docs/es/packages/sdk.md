@@ -11,8 +11,9 @@ npm i @mesh2play/sdk
 | `Mesh2Play.create({ hubUrl?, store?, fetch?, namespace? })` | Restaura sesión, clave del dispositivo y registro offline |
 | `register` / `login` / `loginWithGoogle` / `logout` | Cuentas (la clave del dispositivo se registra sola) |
 | `load()` / `save(version, data)` | Partida en la nube con versiones optimistas |
-| `loot(boxId)` / `claimLoot(boxId)` | `Rng` sellado (hub, igual hasta reclamarlo) o encadenado (offline) |
+| `loot(boxId)` / `claimLoot(boxId)` | `Rng` sellado (hub, igual hasta reclamarlo) o encadenado (offline); `claimLoot` lanza `conflict` si otro dispositivo de la cuenta ya lo recogió |
 | `record(tick, action)` / `sync()` / `attempts()` | Cadena de intentos y detección de repeticiones |
+| `close()` | Suelta el registro offline para que el juego abierto de nuevo pueda registrar al momento (se hace solo al cerrar o recargar la página) |
 | `observe(input, now)` / `mode` | Escalera de modos |
 | `edge(url)` | Cliente para un hub edge regional (ticket que se renueva solo) |
 | `worlds(edgeUrls?)` | Datos del selector de servidor, sumando los conectados de los edges |
