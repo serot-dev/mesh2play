@@ -2,7 +2,7 @@
 
 Three kinds, for three needs:
 
-- **By concept**: one idea each, in under 150 lines, running right here with its code beside it. Read them to understand a part of the library and copy it into your game.
+- **By concept**: one idea each, in a short file, running right here with its code beside it. Read them to understand a part of the library and copy it into your game.
 - **Complete projects** *(in preparation)*: whole small games you can play, download and change: a platformer and a card game by rooms, an isometric online RPG and a simple 3D game.
 - **Technical demos**: the library at full stretch (crowds, tribunals, load), to see what it can do.
 
@@ -16,8 +16,10 @@ Each one shows two players side by side, connected over real WebRTC through a hu
 | [Rollback: online that feels local](/examples/concepts/rollback) | `Netplay`, a deterministic game, prediction and rollback, with a lag slider |
 | [Chat between players](/examples/concepts/chat) | `Chat`: the checks every screen makes, a word filter, mutes |
 | [Save progress in the cloud](/examples/concepts/save) | `load` and `save` with versions, and a conflict between two devices |
+| [Crafting, decided by an authority](/examples/concepts/craft) | `craft` and `craftable`, a host that keeps the bags and checks every intent |
+| [Skills and effects](/examples/concepts/skills) | `SkillBook` and `EffectBook` in a duel: mana, cooldowns, a stun, a passive |
 
-Coming next: rooms and matchmaking, crafting, skills, world events, decorating your own space, fair loot, a Proof-of-Play result, playing offline and voice.
+Coming next: rooms and matchmaking, world events, decorating your own space, fair loot, a Proof-of-Play result, playing offline and voice.
 
 ## Technical demos
 

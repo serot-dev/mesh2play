@@ -4,13 +4,54 @@
 import { Chat } from '@mesh2play/mesh';
 import { playground, type Player } from '../kit';
 
-const BAD = /\b(idiot|tonto)\b/gi; // stand-in for your game's word list
+const BAD = /\b(idiot|tonto)\b/gi; // stand-in for your game's word list (g: replace every one)
+const HAS_BAD = /\b(idiot|tonto)\b/i; // the same, to test (a /g regex remembers where it stopped)
+const STRIKES = 3; // filtered lines before an automatic mute
+const MUTE_S = 60;
+
+// Sent to a player this screen has muted automatically, so they know why nobody answers.
+type MutedNotice = { t: 'chat-muted'; seconds: number };
+const isMutedNotice = (m: unknown): m is MutedNotice =>
+  (m as MutedNotice)?.t === 'chat-muted' &&
+  Number.isInteger((m as MutedNotice).seconds) &&
+  (m as MutedNotice).seconds > 0 &&
+  (m as MutedNotice).seconds <= 3600;
 
 playground(async (p: Player) => {
   const links = await p.join(); // the 3 connection steps of the first example
+  // Automatic moderation, on each screen: every line with a bad word is a strike for its sender;
+  // at three, this screen mutes them for a minute and tells them.
+  const strikes = new Map<string, number>();
   const chat = new Chat({
     links,
-    filter: (text) => text.replace(BAD, (w) => '*'.repeat(w.length)), // return null to drop the line
+    filter: (text, from) => {
+      if (!HAS_BAD.test(text)) return text;
+      const n = (strikes.get(from) ?? 0) + 1;
+      strikes.set(from, n);
+      if (n >= STRIKES) autoMute(from);
+      return text.replace(BAD, (w) => '*'.repeat(w.length)); // or return null to drop the line
+    },
+  });
+  const autoMute = (from: string) => {
+    strikes.delete(from);
+    chat.mute(from);
+    links.send(from, { t: 'chat-muted', seconds: MUTE_S } satisfies MutedNotice);
+    p.log(
+      p.t(
+        `${p.who(from).name} muted for ${MUTE_S} s (offensive language)`,
+        `${p.who(from).name} silenciado ${MUTE_S} s (lenguaje ofensivo)`,
+      ),
+    );
+    setTimeout(() => chat.unmute(from), MUTE_S * 1000);
+  };
+  links.onMessage((from, m) => {
+    if (!isMutedNotice(m)) return;
+    p.log(
+      p.t(
+        `${p.who(from).name} muted you for ${m.seconds} s: they will not see your lines (offensive language)`,
+        `${p.who(from).name} te ha silenciado ${m.seconds} s: no verá tus mensajes (lenguaje ofensivo)`,
+      ),
+    );
   });
 
   p.view.innerHTML = `

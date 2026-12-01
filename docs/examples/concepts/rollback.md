@@ -6,7 +6,7 @@ description: "Rollback netcode with Netplay: instant controls, predicted opponen
 
 For action games the best feeling comes from rollback: your moves apply at once, the other player's are predicted, and when the real ones arrive late the game rewinds and replays the frames that changed.
 
-<Demo src="/demos/concepts/rollback.html" code="examples/concepts/rollback/main.ts" title="Rollback: online that feels local" :height="560" />
+<Demo src="/demos/concepts/rollback.html" code="examples/concepts/rollback/main.ts" title="Rollback: online that feels local" :height="660" />
 
 ## What it shows
 
@@ -14,10 +14,12 @@ For action games the best feeling comes from rollback: your moves apply at once,
 - **`Netplay`** does the netcode: it sends your input, predicts the other's, rolls back on a wrong prediction and pauses if a player stops answering.
 - **Only inputs travel** (`{ dx, dy }`), never positions: there is nothing for a cheater to edit.
 - **`play.stats`**: rollbacks, frames replayed and waits, shown under each panel.
+- **Four ways to show the other player while its input travels**, to compare with the selector. *Guess* (repeat their last input) feels instant but runs past where they stopped by the whole lag, then jumps back. *Guess a little, then assume a stop* (`predict` with `ahead`) keeps that to a few frames. *Assume a stop* never overshoots but starts late. *Only what really happened* draws them from the settled state (`session.settledState`): never wrong, always late by the lag. With 200 ms of lag the other square ran past its stop by 44 px, 12 px, 0 and 0.
+- **Smoothing on screen**: the square glides to its corrected place instead of jumping; only the picture changes, never the game state.
 
 ## The code
 
-`Game` is the whole game. The connection is `p.join()` (the three steps of the [first example](/examples/concepts/move)). Both players start with the same sorted list of players, and every 1/60 s each one calls `play.tick(input)` and draws. The `slow` object only adds the lag of the slider.
+`Game` is the whole game. The connection is `p.join()` (the three steps of the [first example](/examples/concepts/move)). Both players start with the same sorted list of players, and every 1/60 s each one calls `play.tick(input)` and draws. The `slow` object only adds the lag of the slider; `predict` and `settled` are the selector, `draw(…, shown)` the smoothing.
 
 <<< @/../examples/concepts/rollback/main.ts
 

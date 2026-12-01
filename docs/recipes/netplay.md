@@ -54,6 +54,7 @@ Pass `isInput` to check what arrives from other players (`isInput: (v): v is Inp
 | Option | Default | Effect |
 |---|---|---|
 | `inputDelay` | 2 | More delay = fewer rollbacks, a bit more input lag |
+| `predict` | the last input | What to assume while a player's input has not arrived. For movement, `() => emptyInput` ("they stopped") keeps a character from running past where its player let go and jumping back; the last input suits steady actions (racing, a held button); in between, `(_p, last, ahead) => (ahead <= 6 ? last : emptyInput)` guesses for 0.1 s and then assumes a stop (`ahead`: ticks since that player's last real input). To draw the other players only as they really were (never wrong, late by the lag), read `play.session.settledState(play.session.confirmedTick + 1)` |
 | `redundancy` | 4 | Inputs repeated in every fast packet |
 | `match` | `'match'` | Separates several matches over the same links |
 | `dropAfter` | 180 | Frames without news before a player is dropped (0 = never) |

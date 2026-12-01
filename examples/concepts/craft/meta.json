@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Crafting, decided by an authority",
+    "intro": "One player's device is the host: it keeps every bag and checks every craft with the same rules. The other player only asks; what it sees on screen is what the host says.",
+    "how": "Gather 3 iron and 1 wood and craft a sword, then try the fire sword (70%). Press the cheat button, then gather something: the host puts the truth back."
+  },
+  "es": {
+    "title": "Crafteo decidido por una autoridad",
+    "intro": "El dispositivo de un jugador es el host: guarda todas las mochilas y comprueba cada crafteo con las mismas reglas. El otro jugador solo pide; lo que ve en pantalla es lo que dice el host.",
+    "how": "Recoge 3 de hierro y 1 de madera y crea una espada, y después prueba la espada de fuego (70%). Pulsa el botón de trampa y luego recoge algo: el host vuelve a poner la verdad."
+  }
+}

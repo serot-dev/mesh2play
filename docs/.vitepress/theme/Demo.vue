@@ -56,11 +56,13 @@ onBeforeUnmount(() => {
 <template>
   <div ref="box" class="m2p-demo" :class="{ full }">
     <div class="m2p-demo-bar" role="toolbar" :aria-label="title">
-      <span class="m2p-demo-title">{{ title }}</span>
-      <button type="button" @click="run++">↻ {{ t('Restart', 'Reiniciar') }}</button>
-      <a v-if="code" :href="codeUrl" target="_blank" rel="noopener">{{ t('View code', 'Ver código') }} ↗</a>
-      <a :href="url" target="_blank" rel="noopener">{{ t('New tab', 'Pestaña nueva') }} ↗</a>
-      <button type="button" :aria-pressed="full" @click="toggle">{{ full ? t('Exit full screen', 'Salir de pantalla completa') : t('Full screen', 'Pantalla completa') }} ⛶</button>
+      <span class="m2p-demo-title" :title="title">{{ title }}</span>
+      <span class="m2p-demo-actions">
+        <button type="button" :title="t('Restart', 'Reiniciar')" @click="run++">↻<span class="m2p-demo-label"> {{ t('Restart', 'Reiniciar') }}</span></button>
+        <a v-if="code" :href="codeUrl" target="_blank" rel="noopener" :title="t('View code', 'Ver código')">&lt;/&gt;<span class="m2p-demo-label"> {{ t('Code', 'Código') }}</span></a>
+        <a :href="url" target="_blank" rel="noopener" :title="t('Open in a new tab', 'Abrir en pestaña nueva')">↗<span class="m2p-demo-label"> {{ t('New tab', 'Pestaña nueva') }}</span></a>
+        <button type="button" :aria-pressed="full" :title="full ? t('Exit full screen', 'Salir de pantalla completa') : t('Full screen', 'Pantalla completa')" @click="toggle">⛶<span class="m2p-demo-label"> {{ full ? t('Exit', 'Salir') : t('Full screen', 'Pantalla completa') }}</span></button>
+      </span>
     </div>
     <iframe :key="run" :src="url" :title="title" :loading="eager ? 'eager' : 'lazy'" :style="full ? undefined : { height: `${height}px` }" allow="fullscreen; autoplay" />
   </div>
@@ -68,8 +70,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .m2p-demo { margin: 16px 0; border: 1px solid var(--vp-c-divider); border-radius: 12px; overflow: hidden; background: #0a0d14; }
-.m2p-demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; background: #121722; border-bottom: 1px solid #1f2633; }
-.m2p-demo-title { flex: 1 1 auto; min-width: 8em; padding-left: 4px; color: #c9d1dd; font-size: 13px; font-weight: 600; }
+.m2p-demo-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #121722; border-bottom: 1px solid #1f2633; }
+/* A long title is cut with "…" (full text on hover); the buttons always stay together on the right. */
+.m2p-demo-title { flex: 1 1 0; min-width: 0; padding-left: 4px; overflow: hidden; color: #c9d1dd; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.m2p-demo-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+/* Narrow screens: icons only, the label stays as a tooltip. */
+.m2p-demo-label { margin-left: 4px; }
+@media (max-width: 640px) { .m2p-demo-label { display: none; } }
 .m2p-demo-bar button, .m2p-demo-bar a { padding: 3px 10px; border: 1px solid #2c3a52; border-radius: 6px; background: #1a2130; color: #dfe6f0; font-size: 13px; line-height: 1.6; text-decoration: none; white-space: nowrap; }
 .m2p-demo-bar button:hover, .m2p-demo-bar a:hover { border-color: #5ed6f0; color: #fff; }
 iframe { display: block; width: 100%; border: 0; background: #0a0d14; }

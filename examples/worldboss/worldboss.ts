@@ -1045,7 +1045,9 @@ function renderFrame(
       else if (e.k === 'boss') s += bossDraw(e.hp as number, e.r as number);
       else if (e.k === 'hero' && (e.hp as number) > 0) s += `<circle cx="${tx(e.x as number)}" cy="${ty(e.y as number)}" r="${dot}" fill="${color(id)}"/>`;
     }
-    if (me) s += `<circle cx="${tx(me.x as number)}" cy="${ty(me.y as number)}" r="7" fill="none" stroke="#fff" stroke-width="2"/>`;
+    // This player's area of interest: it only receives what is inside the square, so a hero at the
+    // edge of one player's square shows on that screen and not on the others.
+    if (me) s += `<circle cx="${tx(me.x as number)}" cy="${ty(me.y as number)}" r="7" fill="none" stroke="#fff" stroke-width="2"/><rect x="${tx((me.x as number) - AOI)}" y="${ty((me.y as number) - AOI)}" width="${2 * AOI * S}" height="${2 * AOI * S}" fill="none" stroke="#ffffff55" stroke-dasharray="4 4"/>`;
     for (const o of watch) {
       const e = o.n !== w.n ? w.view.get(HERO0 + o.n) : undefined;
       if (e) s += `<circle cx="${tx(e.x as number)}" cy="${ty(e.y as number)}" r="7" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 3"/>`;

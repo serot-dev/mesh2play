@@ -25,8 +25,12 @@ export interface RollbackOptions<I> {
   inputDelay?: number;
   /** How far the prediction may run ahead of confirmed inputs before stalling. Default 12. */
   maxPrediction?: number;
-  /** Predicts a remote input from its last known one. Default: repeat it. */
-  predict?: (player: PlayerId, last: I) => I;
+  /**
+   * Predicts a remote input from its last known one. Default: repeat it. `ahead` is how many ticks
+   * after that last real input this one is (1 = the next tick): repeat it for a few ticks and then
+   * assume the player stopped, so a wrong guess is never more than a few ticks of movement.
+   */
+  predict?: (player: PlayerId, last: I, ahead: number) => I;
   /** Equality for inputs (default: JSON comparison). */
   equals?: (a: I, b: I) => boolean;
   /** Ticks of inputs kept behind the confirmed tick (default `4 × maxPrediction`); {@link RollbackSession.resync} can go back this far. */
@@ -238,14 +242,16 @@ export class RollbackSession<S, I> {
       }
       // Predict from the most recent real input before t.
       let last: I = this.o.emptyInput;
+      let ahead = t + 1; // no real input kept: as far back as the match
       for (let k = t - 1; k >= Math.max(0, t - this.o.maxPrediction * 4); k--) {
         const g = this.frames.get(k);
         if (g && g.inputs[p] !== undefined && !g.predicted.has(p)) {
           last = g.inputs[p]!;
+          ahead = t - k;
           break;
         }
       }
-      f.inputs[p] = this.o.predict(p, last);
+      f.inputs[p] = this.o.predict(p, last, ahead);
       f.predicted.add(p);
     }
     return { ...f.inputs };

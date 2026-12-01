@@ -40,20 +40,30 @@ playground(async (p: Player) => {
   const target = { ...me };
   const others = new Map<string, Pos & { drawX: number; drawY: number }>();
 
-  // Input: click/tap to walk there; arrow keys move the target.
-  canvas.addEventListener('pointerdown', (e) => {
+  // Input: click or tap to walk there (hold and drag to steer), or hold the arrow keys (two at
+  // once go diagonally). Keys are tracked while held, so movement does not wait for key repeat.
+  const held = new Set<string>();
+  canvas.addEventListener('keydown', (e) => {
+    if (!e.key.startsWith('Arrow')) return;
+    held.add(e.key);
+    e.preventDefault();
+  });
+  canvas.addEventListener('keyup', (e) => held.delete(e.key));
+  canvas.addEventListener('blur', () => held.clear()); // a key released elsewhere must not stick
+  let dragging = false;
+  const aim = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
     target.x = ((e.clientX - r.left) / r.width) * W;
     target.y = ((e.clientY - r.top) / r.height) * H;
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
     canvas.focus();
+    dragging = true;
+    aim(e);
   });
-  canvas.addEventListener('keydown', (e) => {
-    const d = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] }[e.key];
-    if (!d) return;
-    target.x = Math.min(W, Math.max(0, me.x + d[0]!));
-    target.y = Math.min(H, Math.max(0, me.y + d[1]!));
-    e.preventDefault();
-  });
+  canvas.addEventListener('pointermove', (e) => dragging && aim(e));
+  canvas.addEventListener('pointerup', () => (dragging = false));
 
   // Receive: keep the latest position of each player.
   links.onMessage((from, msg) => {
@@ -83,8 +93,18 @@ playground(async (p: Player) => {
   // Draw 60 times a second; others glide towards their last known position (smooth, not jumpy).
   const ctx = canvas.getContext('2d')!;
   const draw = () => {
-    me.x += Math.sign(target.x - me.x) * Math.min(3, Math.abs(target.x - me.x));
-    me.y += Math.sign(target.y - me.y) * Math.min(3, Math.abs(target.y - me.y));
+    const kx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
+    const ky = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
+    if (kx || ky) {
+      // Keys win over a click target: move, and make the target follow so it does not pull back.
+      me.x = Math.min(W - 10, Math.max(10, me.x + kx * 3));
+      me.y = Math.min(H - 10, Math.max(10, me.y + ky * 3));
+      target.x = me.x;
+      target.y = me.y;
+    } else {
+      me.x += Math.sign(target.x - me.x) * Math.min(3, Math.abs(target.x - me.x));
+      me.y += Math.sign(target.y - me.y) * Math.min(3, Math.abs(target.y - me.y));
+    }
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, W, H);
     for (const o of others.values()) {

@@ -139,6 +139,8 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Rollback', 'Rollback'), link: `${p}/examples/concepts/rollback` },
         { text: t('Chat', 'Chat'), link: `${p}/examples/concepts/chat` },
         { text: t('Cloud saves', 'Partidas en la nube'), link: `${p}/examples/concepts/save` },
+        { text: t('Crafting', 'Crafteo'), link: `${p}/examples/concepts/craft` },
+        { text: t('Skills and effects', 'Habilidades y efectos'), link: `${p}/examples/concepts/skills` },
       ],
     },
     {

@@ -14,6 +14,7 @@ El hola mundo de un juego online: cada jugador mueve su personaje y ve moverse a
 - **Enviar** tu posición a todos 15 veces por segundo con `reliable: false`: como UDP, un paquete perdido no se reenvía, lo sustituye el siguiente.
 - **Comprobar** lo que llega (`isPos`) antes de usarlo: otro jugador puede enviar cualquier cosa.
 - **Suavizar**: los demás jugadores se deslizan hacia su última posición conocida en vez de saltar.
+- **Controles como en un juego**: las teclas cuentan mientras están pulsadas (sin esperar a la repetición del teclado), dos a la vez van en diagonal; haz clic, o mantén y arrastra, para caminar hacia un sitio.
 
 ## El código
 

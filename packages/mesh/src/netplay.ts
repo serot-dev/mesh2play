@@ -28,6 +28,16 @@ export interface NetplayOptions<I> {
   isInput?: (v: unknown) => v is I;
   /** Ticks of input delay (default 2: fewer rollbacks, ~33 ms at 60 Hz). */
   inputDelay?: number;
+  /**
+   * What to assume for a player whose input has not arrived yet (default: the same as their last
+   * one). For movement, `() => emptyInput` ("they stopped") avoids a character running past the
+   * point where its player let go and jumping back when the real input arrives; holding the last
+   * input is better for steady actions (racing, a held button), and in between, repeat it for a few
+   * ticks and then assume a stop: `(_p, last, ahead) => (ahead <= 6 ? last : emptyInput)`. `ahead`
+   * is how many ticks after the player's last real input this one is. Only what is drawn while
+   * waiting changes: a wrong guess is corrected when the real input arrives, so screens still end equal.
+   */
+  predict?: (player: string, last: I, ahead: number) => I;
   /** How many recent inputs ride in every fast packet, to survive packet loss (default 4). */
   redundancy?: number;
   /** Match id, so two matches over the same links never mix (default 'match'). */
@@ -120,6 +130,7 @@ export class Netplay<I> {
       local: o.me,
       emptyInput: o.emptyInput,
       inputDelay: o.inputDelay ?? 2,
+      ...(o.predict ? { predict: o.predict } : {}),
       // Inputs are kept long enough to roll forward from a resync (a few desync checks back).
       history: Math.max(48, 4 * (o.checkEvery ?? 60)),
     });

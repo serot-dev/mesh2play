@@ -6,7 +6,7 @@ description: "Netcode con rollback usando Netplay: controles instantáneos, riva
 
 En los juegos de acción la mejor sensación la da el rollback: tus movimientos se aplican al instante, los del otro se predicen y, cuando los reales llegan tarde, el juego retrocede y rehace los fotogramas que cambiaron.
 
-<Demo src="/demos/concepts/rollback.html" code="examples/concepts/rollback/main.ts" title="Rollback: online que se siente local" :height="560" />
+<Demo src="/demos/concepts/rollback.html" code="examples/concepts/rollback/main.ts" title="Rollback: online que se siente local" :height="660" />
 
 ## Qué enseña
 
@@ -14,10 +14,12 @@ En los juegos de acción la mejor sensación la da el rollback: tus movimientos 
 - **`Netplay`** hace el netcode: envía tu entrada, predice la del otro, retrocede si la predicción falló y se pausa si un jugador deja de responder.
 - **Solo viajan las entradas** (`{ dx, dy }`), nunca las posiciones: no hay nada que un tramposo pueda editar.
 - **`play.stats`**: rollbacks, fotogramas rehechos y esperas, debajo de cada panel.
+- **Cuatro formas de mostrar al otro jugador mientras su entrada viaja**, para comparar con el selector. *Inventar* (repetir su última entrada) se siente instantáneo pero corre más allá de donde se paró toda la latencia, y luego vuelve de golpe. *Inventar un poco y después suponer que se para* (`predict` con `ahead`) lo deja en unos pocos fotogramas. *Suponer que se para* nunca se pasa pero arranca tarde. *Solo lo que pasó de verdad* lo dibuja desde el estado asentado (`session.settledState`): nunca se equivoca, siempre llega tarde lo que dure la latencia. Con 200 ms de latencia, el otro cuadrado se pasó de su parada 44 px, 12 px, 0 y 0.
+- **Suavizado en pantalla**: el cuadrado se desliza a su sitio corregido en vez de saltar; solo cambia el dibujo, nunca el estado del juego.
 
 ## El código
 
-`Game` es el juego entero. La conexión es `p.join()` (los tres pasos del [primer ejemplo](/es/examples/concepts/move)). Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control.
+`Game` es el juego entero. La conexión es `p.join()` (los tres pasos del [primer ejemplo](/es/examples/concepts/move)). Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control; `predict` y `settled` son el selector, `draw(…, shown)` el suavizado.
 
 <<< @/../examples/concepts/rollback/main.ts
 

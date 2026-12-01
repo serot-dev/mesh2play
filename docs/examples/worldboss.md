@@ -26,6 +26,8 @@ Press **Run it**: 60 players, the same code as `examples/worldboss`, bundled for
 
 <Demo src="/demos/worldboss.html" code="examples/worldboss/worldboss.ts" title="World boss over elastic sectors" :height="760" />
 
+**Why does a hero show on one player's screen and not on another's?** Each player only receives what is inside its **area of interest**: the dashed square around it in its own panel (in the truth panel, one square per watched player). A hero near the edge of one player's square is sent to that player and not to the others, whose squares do not reach it. That is what keeps the traffic small with thousands of players, and in a game each screen only draws a view smaller than the square, so the edge is never seen. The sectors decide which device simulates each hero; the area of interest decides who receives it.
+
 ## Run it yourself
 
 With Node 20 or newer, in a copy of the repository:

@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Skills and effects, checked by an authority",
+    "intro": "A small duel: fireball, stun, heal and a passive that adds health. Mana, cooldowns and the stun are checked by the host on every cast, so the buttons are only a hint.",
+    "how": "Cast from both panels. Stun the other player and watch their buttons stop working. Press the cheat button: four of the five fireballs are refused (cooldown)."
+  },
+  "es": {
+    "title": "Habilidades y efectos, comprobados por una autoridad",
+    "intro": "Un duelo pequeño: bola de fuego, aturdir, curar y una pasiva que añade vida. El maná, los tiempos de recarga y el aturdimiento los comprueba el host en cada lanzamiento, así que los botones solo son una ayuda.",
+    "how": "Lanza habilidades desde los dos paneles. Aturde al otro jugador y mira cómo dejan de funcionar sus botones. Pulsa el botón de trampa: cuatro de las cinco bolas de fuego se rechazan (cooldown)."
+  }
+}

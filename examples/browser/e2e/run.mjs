@@ -70,13 +70,16 @@ if (mode === 'outage' && sa?.open === 1) {
   outage = { packetsDuringOutage: during, stillOpen: (await state(a)).open, hubBack: back, newcomerLinks: joined };
   again.close();
 }
-console.log(JSON.stringify({ ana: sa, ben: sb, outage, errors }));
+// The timelines are printed only when the test fails (see page.ts).
+const brief = (x) => x && { ...x, trace: undefined };
+console.log(JSON.stringify({ ana: brief(sa), ben: brief(sb), outage, errors }));
 // While the hub is down its polls are refused, and the one in flight when it stopped is reset.
 if (mode === 'outage') errors.splice(0, errors.length, ...errors.filter((e) => !/ERR_CONNECTION_(REFUSED|RESET)/.test(e)));
 const ok = !errors.length && (mode === 'outage' ? outage?.packetsDuringOutage > 20 && outage.stillOpen >= 1 && outage.hubBack && outage.newcomerLinks === 2 : mode === 'voice'
   ? sa?.heard?.length >= 1 && sb?.heard?.length >= 1
   : sa?.open === 1 && sb?.open === 1 && sa.got.some((m) => m.hello === 'ben') && sb.got.some((m) => m.hello === 'ana')
     && (!process.env.TURN || (sa.via === 'relay' && sb.via === 'relay'))); // through TURN when asked
+if (!ok) console.log(`ana timeline: ${JSON.stringify(sa?.trace)}\nben timeline: ${JSON.stringify(sb?.trace)}`);
 console.log(ok ? (mode === 'outage' ? 'browser e2e: the game went on player to player while the hub was down, and the hub came back' : mode === 'voice' ? 'browser e2e: two Chrome pages hear each other (VoiceChat over WebRTC)' : 'browser e2e: two Chrome pages logged in, met through the hub and talked over WebRTC') : 'browser e2e FAILED');
 await browser.close(); page.close(); if (mode !== 'outage') hubSrv.close();
 process.exit(ok ? 0 : 1);

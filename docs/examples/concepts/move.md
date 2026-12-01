@@ -14,6 +14,7 @@ The hello world of an online game: each player moves its own character and sees 
 - **Sending** your position to everyone 15 times a second with `reliable: false`: like UDP, a lost packet is not resent, the next one replaces it.
 - **Checking** what arrives (`isPos`) before using it: another player can send anything.
 - **Smoothing**: other players glide towards their last known position instead of jumping.
+- **Input like a game**: keys are tracked while held (no waiting for key repeat), two at once go diagonally; click, or hold and drag, to walk somewhere.
 
 ## The code
 

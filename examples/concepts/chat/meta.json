@@ -2,11 +2,11 @@
   "en": {
     "title": "Chat between players",
     "intro": "Lines go straight from player to player. Each screen checks what it receives: the real sender, length, flood and hidden characters, plus your own word filter.",
-    "how": "Write in one panel and press Enter. Try a bad word (idiot), send many lines fast, or mute the other player."
+    "how": "Write in one panel and press Enter. A bad word (idiot) is hidden; the third one mutes you for a minute on the other screen, and you are told. You can also mute the other player yourself."
   },
   "es": {
     "title": "Chat entre jugadores",
     "intro": "Los mensajes van directamente de jugador a jugador. Cada pantalla comprueba lo que recibe: el remitente real, la longitud, el spam y los caracteres ocultos, además de tu propio filtro de palabras.",
-    "how": "Escribe en un panel y pulsa Intro. Prueba una palabrota (tonto), envía muchos mensajes seguidos o silencia al otro jugador."
+    "how": "Escribe en un panel y pulsa Intro. Una palabrota (tonto) se tapa; a la tercera, la otra pantalla te silencia un minuto y te lo dice. También puedes silenciar tú al otro jugador."
   }
 }

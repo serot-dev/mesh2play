@@ -5,14 +5,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ## [Unreleased]
 
 ### Added
-- **Concept examples** (`examples/concepts/`): one idea each, running in the docs with its code beside it, two players side by side over real WebRTC through a hub inside the page (or one player per device with `?hub=`): moving and seeing each other, rollback with a lag slider, chat, cloud saves with a conflict between two devices. Played in Chrome by `npm run e2e:browser`.
+- `@mesh2play/mesh`: `Netplay` takes **`predict`**, what to assume while a player's input has not arrived, and `@mesh2play/sync`'s `predict` gets **`ahead`** (ticks since that player's last real input): guess for a few ticks and then assume a stop, so a character runs past where its player let go by those ticks at most instead of by the whole lag (44 px → 12 px at 200 ms in the rollback example). The default still repeats the last input.
+- **Concept examples** (`examples/concepts/`): one idea each, running in the docs with its code beside it, two players side by side over real WebRTC through a hub inside the page (or one player per device with `?hub=`): moving and seeing each other, rollback with a lag slider, chat, cloud saves with a conflict between two devices, crafting and skills decided by a host. Played in Chrome by `npm run e2e:browser`.
 
 ### Changed
+- Concept examples, after testing them by hand: moving with held keys (two at once diagonally) and by dragging; rollback with "assume the other stopped" and on-screen smoothing of corrections, each with a box to compare; chat mutes a player automatically after three offensive lines and tells them.
+- World boss frames draw each watched player's area of interest in its own panel, and the page explains why a hero shows on one screen and not on another.
+- The browser test prints a timeline of each link when it fails (a greeting was once lost on CI and could not be reproduced).
 - Docs: every screenshot has a visible explanation under it (what you see, a legend, what to notice) and opens full size on click; five world-boss pictures had a transparent background that hid their titles in the light theme.
 - Docs: the live demos have a toolbar: full screen and back, open in a new tab, view the code on GitHub, restart.
 - Docs: new page **Where each piece runs** (the hub on PHP hosting, a Node server, Cloudflare Workers or none; the game in browsers, apps and engines, and what Unity, Godot and Unreal can use today), and the menu grouped by purpose.
 
 ### Fixed
+- Docs: with a long title, the demo buttons wrapped under it; now the title is cut with "…" and the buttons stay on the right.
 - Docs: the world-boss example said the dashed squares were sector borders; they are each watched player's area of interest.
 
 ## [0.3.0] - 2026-11-25

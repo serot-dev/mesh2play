@@ -15,8 +15,19 @@ const out = (k: string, v: unknown) => ((window as unknown as Record<string, unk
   const turn = q.get('relay');
   const links = new PeerLinks({ signaler, me, ...(turn ? { rtc: { privacy: 'relay' as const, iceServers: [{ urls: turn, username: 'm2p', credential: 'secret' }] } } : {}) });
   const got: unknown[] = [];
-  links.onMessage((_from, msg) => got.push(msg));
-  links.onStatus((p, s) => s === 'open' && links.send(p, { hello: q.get('me'), reliable: true }));
+  // A timeline for when this test fails: when each link changed, whether the hello went out, and
+  // when the first messages came in. Without it a lost hello cannot be told from one never sent.
+  const t0 = performance.now();
+  const trace: [number, string][] = [];
+  const at = (what: string) => trace.length < 40 && trace.push([Math.round(performance.now() - t0), what]);
+  links.onMessage((_from, msg) => {
+    if (got.length < 3 || (msg as { hello?: string }).hello) at(`recv ${JSON.stringify(msg).slice(0, 40)}`);
+    got.push(msg);
+  });
+  links.onStatus((p, s) => {
+    at(`status ${p.slice(0, 6)} ${s}`);
+    if (s === 'open') at(`hello sent: ${links.send(p, { hello: q.get('me'), reliable: true })}`);
+  });
   let n = 0;
   setInterval(() => links.broadcast({ n: n++ }), 200); // game traffic: player to player, never through the hub
   const connect = async () => links.connectAll(await signaler.start().catch(() => [] as string[]));
@@ -31,6 +42,6 @@ const out = (k: string, v: unknown) => ((window as unknown as Record<string, unk
       if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') via = (stats.get(r.localCandidateId) as { candidateType?: string })?.candidateType ?? via;
     });
   }, 300);
-  out('state', () => ({ open: links.open.length, got: got.filter((m) => (m as { hello?: string }).hello), ticks: got.length, via }));
+  out('state', () => ({ open: links.open.length, got: got.filter((m) => (m as { hello?: string }).hello), ticks: got.length, via, trace }));
   out('stop', () => { clearInterval(t); links.close(); signaler.stop(); });
 })().catch((e) => out('error', String(e)));

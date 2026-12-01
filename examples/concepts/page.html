@@ -82,6 +82,39 @@
       .view canvas:focus {
         box-shadow: 0 0 0 2px #5ed6f0;
       }
+      button {
+        padding: 4px 10px;
+        border: 1px solid #2c3a52;
+        border-radius: 6px;
+        background: #1a2130;
+        color: #dfe6f0;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: #5ed6f0;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      input,
+      select {
+        padding: 4px 8px;
+        border: 1px solid #2c3a52;
+        border-radius: 6px;
+        background: #0b0e14;
+        color: #dfe6f0;
+        font: inherit;
+      }
+      input[type='range'] {
+        padding: 0;
+        border: 0;
+      }
+      button[data-n]::after {
+        content: ' ' attr(data-n);
+        opacity: 0.7;
+      }
       .info {
         padding: 4px 10px;
         color: #c9d1dd;

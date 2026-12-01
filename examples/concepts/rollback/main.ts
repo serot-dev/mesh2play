@@ -57,9 +57,25 @@ playground(async (p: Player) => {
   const links = await p.join(); // the 3 connection steps of the first example
   p.view.innerHTML = `<canvas width="${W}" height="${H}" tabindex="0"></canvas>
     <label style="display:block;margin-top:6px">${p.t('Simulated lag', 'Latencia simulada')}: <b>0</b> ms
-      <input type="range" min="0" max="250" step="10" value="0" style="width:100%"></label>`;
+      <input type="range" min="0" max="250" step="10" value="0" style="width:100%"></label>
+    <label style="display:block">${p.t("While the other player's input is on its way", 'Mientras la entrada del otro jugador viene de camino')}:
+      <select class="mode" style="width:100%">
+        <option value="repeat">${p.t('guess: keep doing the same (overshoots by the whole lag)', 'inventar: sigue haciendo lo mismo (se pasa toda la latencia)')}</option>
+        <option value="bit" selected>${p.t('guess a little (0.1 s), then assume a stop', 'inventar un poco (0,1 s) y después suponer que se para')}</option>
+        <option value="stop">${p.t('assume a stop (never overshoots, starts late)', 'suponer que se para (nunca se pasa, arranca tarde)')}</option>
+        <option value="real">${p.t('show only what really happened (arrives late)', 'mostrar solo lo que pasó de verdad (llega con retraso)')}</option>
+      </select></label>
+    <label style="display:block"><input type="checkbox" class="smooth" checked> ${p.t('Smooth corrections on screen', 'Suavizar las correcciones en pantalla')}</label>`;
   const canvas = p.view.querySelector('canvas')!;
   const lag = { ms: 0 };
+  // How to show the other player while their input travels, and on-screen smoothing: change them to
+  // compare (see the page for what each does).
+  type Mode = 'repeat' | 'bit' | 'stop' | 'real';
+  const opt = { mode: 'bit' as Mode, smooth: true };
+  p.view.querySelector<HTMLSelectElement>('.mode')!.onchange = (e) =>
+    (opt.mode = (e.target as HTMLSelectElement).value as Mode);
+  p.view.querySelector<HTMLInputElement>('.smooth')!.onchange = (e) =>
+    (opt.smooth = (e.target as HTMLInputElement).checked);
   p.view.querySelector('input')!.addEventListener('input', (e) => {
     lag.ms = Number((e.target as HTMLInputElement).value);
     p.view.querySelector('label b')!.textContent = String(lag.ms);
@@ -103,10 +119,14 @@ playground(async (p: Player) => {
     sim,
     emptyInput: { dx: 0, dy: 0 },
     isInput,
+    // Input not here yet. `ahead` = ticks since that player's last real input (6 ticks = 0.1 s).
+    predict: (_player, last, ahead) =>
+      opt.mode === 'stop' || (opt.mode === 'bit' && ahead > 6) ? { dx: 0, dy: 0 } : last,
   });
   p.log(p.t('match started', 'partida empezada'));
 
   const ctx = canvas.getContext('2d')!;
+  const shown = new Map<string, { x: number; y: number }>(); // where each square is drawn
   setInterval(() => {
     const mine = sim.s.players[p.me]!;
     const sign = (v: number) => (Math.abs(v) < 4 ? 0 : (Math.sign(v) as -1 | 1));
@@ -117,7 +137,7 @@ playground(async (p: Player) => {
           dy: held.has('ArrowUp') ? -1 : held.has('ArrowDown') ? 1 : 0,
         };
     play.tick(input); // send my input, predict the other's, roll back if a prediction was wrong
-    draw(ctx, sim, p);
+    draw(ctx, sim, p, opt.smooth ? shown : null, opt.mode === 'real' ? settled(play) : null);
     const st = play.stats;
     p.info(
       `tick ${sim.s.tick} · ${p.t('rollbacks', 'rollbacks')} ${st.rollbacks} · ${p.t('frames replayed', 'fotogramas rehechos')} ${st.resimulatedTicks} · ${p.t('waits', 'esperas')} ${st.stalls}`,
@@ -125,10 +145,41 @@ playground(async (p: Player) => {
   }, 1000 / 60);
 });
 
-function draw(ctx: CanvasRenderingContext2D, sim: Game, p: Player) {
+/**
+ * The state built only from inputs that really arrived (every screen agrees on it). It runs behind
+ * the present by the lag: drawing the other player from it never guesses, but shows them late.
+ */
+function settled(play: Netplay<Input>): Game['s'] | null {
+  const s = play.session;
+  if (s.confirmedTick + 1 >= s.tick) return null; // nothing is guessed right now: the present is real
+  return (s.settledState(s.confirmedTick + 1) as Game['s'] | undefined) ?? null;
+}
+
+/**
+ * Draws the game. With `past`, the other player is drawn from the settled state. With `shown`, its square glides to where the simulation says it
+ * is instead of jumping there when a rollback corrects it (your own square is always exact).
+ * Only the picture is smoothed: the game state itself is never changed.
+ */
+function draw(
+  ctx: CanvasRenderingContext2D,
+  sim: Game,
+  p: Player,
+  shown: Map<string, { x: number; y: number }> | null,
+  past: Game['s'] | null,
+) {
   ctx.fillStyle = '#0b0e14';
   ctx.fillRect(0, 0, W, H);
-  for (const [id, pos] of Object.entries(sim.s.players)) {
+  for (const [id, now] of Object.entries(sim.s.players)) {
+    const real = id !== p.me && past ? past.players[id]! : now; // with `past`, the other as it really was
+    let pos = real;
+    if (shown && id !== p.me) {
+      const s = shown.get(id) ?? { ...real };
+      const far = Math.abs(real.x - s.x) + Math.abs(real.y - s.y) > 80; // a big jump: just go there
+      s.x = far ? real.x : s.x + (real.x - s.x) * 0.3;
+      s.y = far ? real.y : s.y + (real.y - s.y) * 0.3;
+      shown.set(id, s);
+      pos = s;
+    }
     const look = id === p.me ? { color: p.color } : p.who(id);
     ctx.fillStyle = look.color;
     ctx.fillRect(pos.x - R, pos.y - R, R * 2, R * 2);

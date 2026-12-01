@@ -13,12 +13,13 @@ Chat de texto entre los jugadores con los que estás conectado, sin servidor de 
 - **`Chat`** sobre las mismas conexiones que el juego: `say` a todos en un canal, `whisper` a un solo jugador.
 - **Comprobaciones en la pantalla que recibe**: el remitente lo pone la conexión (no se puede falsificar), de 1 a 280 caracteres, límites de spam y caracteres de control y de dirección eliminados.
 - **Tu filtro**: aquí una lista de palabras mínima; devuelve `null` en `filter` para descartar el mensaje.
-- **Silenciar**: dejar de ver a alguien, solo en tu pantalla.
+- **Moderación automática**: cada mensaje con una palabrota es un aviso para quien lo envía; al tercero, la pantalla lo silencia un minuto y le manda una notificación (`chat-muted`), para que sepa por qué nadie le responde.
+- **Silenciar a mano**: dejar de ver a alguien, solo en tu pantalla. Es silencioso a propósito, como en la mayoría de juegos: avisar a alguien de que le has silenciado le invita a acosarte desde otra cuenta.
 - **Mostrar el texto de forma segura**: los mensajes se añaden como texto, nunca como HTML.
 
 ## El código
 
-`p.join()` conecta (mira el [primer ejemplo](/es/examples/concepts/move)); `new Chat({ links, filter })` hace el resto. `chat.onLine` entrega los mensajes que han pasado todas las comprobaciones; `chat.say` devuelve `false` cuando un mensaje no se envía (muy largo, muy rápido o nadie conectado).
+`p.join()` conecta (mira el [primer ejemplo](/es/examples/concepts/move)); `new Chat({ links, filter })` hace el resto. `filter` también cuenta los avisos y llama a `autoMute`. `chat.onLine` entrega los mensajes que han pasado todas las comprobaciones; `chat.say` devuelve `false` cuando un mensaje no se envía (muy largo, muy rápido o nadie conectado).
 
 <<< @/../examples/concepts/chat/main.ts
 

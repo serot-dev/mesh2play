@@ -45,7 +45,7 @@ El inglés es la fuente; el español vive en `docs/es/`. Actualiza ambos cuando 
 
 Un ejemplo por concepto enseña una idea en una página, con su código al lado. Cada uno es una carpeta en `examples/concepts/`:
 
-1. `main.ts`: el ejemplo, en menos de 150 líneas, sobre `playground` de `kit.ts` (dos jugadores lado a lado, cada uno un cliente completo, a través de un hub dentro de la página). Comprueba todo lo que llega de otro jugador; nada de comas encadenadas ni trucos en una línea: quien lo lee copia este código.
+1. `main.ts`: el ejemplo, en un solo archivo corto (menos de 200 líneas), sobre `playground` de `kit.ts` (dos jugadores lado a lado, cada uno un cliente completo, a través de un hub dentro de la página). Comprueba todo lo que llega de otro jugador; nada de comas encadenadas ni trucos en una línea: quien lo lee copia este código.
 2. `meta.json`: título, introducción de una línea y «cómo probarlo», en inglés y en español.
 3. Una comprobación en `examples/concepts/test.mjs` de lo que el ejemplo promete enseñar, jugada en Chrome. El CI falla si un ejemplo no tiene comprobación.
 4. Una página en `docs/examples/concepts/` y `docs/es/examples/concepts/` (qué enseña, el código con `<<<`, cosas para probar, cómo usarlo en tu juego), más su línea en el índice de ejemplos y en el menú.

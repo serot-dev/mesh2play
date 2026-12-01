@@ -54,6 +54,7 @@ Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v
 | Opción | Por defecto | Efecto |
 |---|---|---|
 | `inputDelay` | 2 | Más retardo = menos rebobinados, algo más de retardo en los controles |
+| `predict` | la última entrada | Qué suponer mientras no llega la entrada de un jugador. Para movimiento, `() => emptyInput` («se ha parado») evita que un personaje corra más allá de donde su jugador soltó y vuelva de golpe; la última entrada va mejor para acciones sostenidas (carreras, un botón mantenido); entre medias, `(_p, last, ahead) => (ahead <= 6 ? last : emptyInput)` inventa 0,1 s y después supone que se para (`ahead`: ticks desde la última entrada real de ese jugador). Para dibujar a los demás solo como fueron de verdad (nunca se equivoca, llega tarde lo que dure la latencia), lee `play.session.settledState(play.session.confirmedTick + 1)` |
 | `redundancy` | 4 | Entradas repetidas en cada paquete rápido |
 | `match` | `'match'` | Separa varias partidas sobre los mismos enlaces |
 | `dropAfter` | 180 | Fotogramas sin noticias antes de expulsar a un jugador (0 = nunca) |

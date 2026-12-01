@@ -42,21 +42,42 @@ const checks = {
       ))
     )
       return 'the players never connected';
+    // Where Ana's colour is on Ben's canvas (the centre of her dot), or null.
+    const anaOnBen = () =>
+      page.evaluate(() => {
+        const c = document.querySelectorAll('canvas')[1];
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let sx = 0,
+          sy = 0,
+          n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i] !== 0x5e || d[i + 1] !== 0xd6 || d[i + 2] !== 0xf0) continue;
+          sx += (i / 4) % c.width;
+          sy += Math.floor(i / 4 / c.width);
+          n++;
+        }
+        return n ? { x: sx / n, y: sy / n } : null;
+      });
     const [a] = await page.$$('canvas');
     const box = await a.boundingBox();
     await page.mouse.click(box.x + box.width * 0.9, box.y + box.height * 0.9); // Ana walks to the bottom right
     await sleep(2500);
-    // Ben's canvas, bottom-right corner: Ana's colour must be there.
-    const seen = await page.evaluate(() => {
-      const c = document.querySelectorAll('canvas')[1];
-      const d = c
-        .getContext('2d')
-        .getImageData(c.width * 0.8, c.height * 0.8, c.width * 0.2, c.height * 0.2).data;
-      for (let i = 0; i < d.length; i += 4)
-        if (d[i] === 0x5e && d[i + 1] === 0xd6 && d[i + 2] === 0xf0) return true;
-      return false;
-    });
-    return seen || "Ben's screen did not show Ana where she walked";
+    const walked = await anaOnBen();
+    if (!walked || walked.x < 250 || walked.y < 160)
+      return `Ben's screen did not show Ana where she walked: ${JSON.stringify(walked)}`;
+    // Held arrows move all the time they are held, two at once diagonally (no stop-and-go).
+    await page.keyboard.down('ArrowLeft');
+    await page.keyboard.down('ArrowUp');
+    await sleep(1000);
+    await page.keyboard.up('ArrowLeft');
+    await page.keyboard.up('ArrowUp');
+    await sleep(800);
+    const after = await anaOnBen();
+    const ok = after && walked.x - after.x > 100 && walked.y - after.y > 100; // ~3 px a frame for a second
+    return (
+      ok ||
+      `holding two arrows did not move Ana diagonally on Ben's screen: ${JSON.stringify({ walked, after })}`
+    );
   },
   async chat(page) {
     if (
@@ -76,7 +97,24 @@ const checks = {
       () => document.querySelectorAll('.lines')[1].textContent.includes('Ana: hello *****'),
       5000,
     );
-    return ok || `Ben did not get the filtered line: ${JSON.stringify(await texts(page, '.lines'))}`;
+    if (!ok) return `Ben did not get the filtered line: ${JSON.stringify(await texts(page, '.lines'))}`;
+    // Two more strikes: Ben's screen mutes Ana for a minute and tells her.
+    for (const line of ['idiot again', 'and idiot']) {
+      await a.type(line);
+      await a.press('Enter');
+      await sleep(300);
+    }
+    const told = await until(
+      page,
+      () => document.querySelectorAll('.log')[0].textContent.includes('muted you for 60 s'),
+      5000,
+    );
+    if (!told) return `Ana was not told she was muted: ${JSON.stringify(await texts(page, '.log'))}`;
+    await a.type('can you read me?');
+    await a.press('Enter');
+    await sleep(800);
+    const hidden = !(await texts(page, '.lines'))[1].includes('can you read me');
+    return hidden || 'Ben still sees the lines of a player he muted';
   },
   async rollback(page) {
     if (
@@ -128,6 +166,58 @@ const checks = {
       8000,
     );
     return ok || `the conflict was not resolved: ${JSON.stringify(await texts(page, '.view'))}`;
+  },
+  async craft(page) {
+    const ready = () => {
+      const bags = [...document.querySelectorAll('.bag')];
+      return bags.length === 2 && bags.every((b) => b.textContent.includes('🔨')); // [].every() is true: count first
+    };
+    if (!(await until(page, ready))) return 'the host never sent the bags';
+    const click = (i, c) =>
+      page.evaluate((i, c) => document.querySelectorAll('.player')[i].querySelector(c).click(), i, c);
+    for (const i of [0, 1]) {
+      for (let k = 0; k < 3; k++) await click(i, '[data-g=iron]');
+      await click(i, '[data-g=wood]');
+    }
+    await sleep(500);
+    for (const i of [0, 1]) await click(i, '[data-c=iron_sword]');
+    if (
+      !(await until(
+        page,
+        () => [...document.querySelectorAll('.bag')].every((b) => b.textContent.includes('🗡️')),
+        5000,
+      ))
+    )
+      return `no sword was made: ${JSON.stringify(await texts(page, '.bag'))}`;
+    await click(1, '.cheat'); // 99 fire swords on this screen only…
+    await click(1, '[data-g=wood]'); // …until the host answers
+    const truth = await until(
+      page,
+      () => !document.querySelectorAll('.bag')[1].textContent.includes('×99'),
+      5000,
+    );
+    return truth || 'the cheat stayed on screen after the host answered';
+  },
+  async skills(page) {
+    const both = () =>
+      document.querySelectorAll('.bars')[0]?.textContent &&
+      document.querySelectorAll('.bars')[1]?.textContent;
+    if (!(await until(page, both))) return 'the fight never started';
+    const click = (i, c) =>
+      page.evaluate((i, c) => document.querySelectorAll('.player')[i].querySelector(c).click(), i, c);
+    await click(1, '.spam'); // 5 fireballs at once: the cooldown lets one through
+    await sleep(1500);
+    const log = (await texts(page, '.log'))[1];
+    const refused = (log.match(/refused, still recharging/g) ?? []).length;
+    if (refused !== 4) return `expected 4 fireballs refused by the cooldown, got ${refused}: ${log}`;
+    await click(0, '[data-s=stun]');
+    const stunned = await until(
+      page,
+      () =>
+        [...document.querySelectorAll('.player')[1].querySelectorAll('[data-s]')].every((b) => b.disabled),
+      3000,
+    );
+    return stunned || 'the stun did not stop the other player';
   },
 };
 

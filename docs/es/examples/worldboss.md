@@ -26,6 +26,8 @@ Pulsa **Ejecutar**: 60 jugadores, el mismo código que `examples/worldboss`, emp
 
 <Demo src="/demos/worldboss.html" code="examples/worldboss/worldboss.ts" title="Jefe de mundo con sectores elásticos" :height="760" />
 
+**¿Por qué un héroe sale en la pantalla de un jugador y no en la de otro?** Cada jugador solo recibe lo que está dentro de su **área de interés**: el cuadrado discontinuo a su alrededor en su propio panel (en el panel de la verdad, un cuadrado por cada jugador observado). Un héroe cerca del borde del cuadrado de un jugador se le envía a ese jugador y no a los demás, cuyos cuadrados no llegan hasta él. Es lo que mantiene el tráfico pequeño con miles de jugadores, y en un juego cada pantalla solo dibuja una vista más pequeña que el cuadrado, así que el borde nunca se ve. Los sectores deciden qué dispositivo simula cada héroe; el área de interés decide quién lo recibe.
+
 ## Ejecútalo en tu ordenador
 
 Con Node 20 o posterior, en una copia del repositorio:
