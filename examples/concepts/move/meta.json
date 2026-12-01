@@ -2,11 +2,11 @@
   "en": {
     "title": "Move a player and see it on another screen",
     "intro": "Each player sends its position straight to the others, peer to peer; the hub only introduces them.",
-    "how": "Click or tap inside a panel to walk there (hold and drag to steer), or click it and hold the arrow keys; two at once go diagonally. Watch the other panel."
+    "how": "Click or tap inside a panel to walk there (hold and drag to steer), or click it and hold the arrow keys; two at once go diagonally. Raise the packet loss and watch the other panel: the player still moves smoothly."
   },
   "es": {
     "title": "Mover un jugador y verlo en otra pantalla",
     "intro": "Cada jugador envía su posición directamente a los demás, de igual a igual; el hub solo los presenta.",
-    "how": "Haz clic o toca dentro de un panel para caminar hasta ahí (mantén y arrastra para dirigir), o haz clic en él y mantén las flechas; dos a la vez van en diagonal. Mira el otro panel."
+    "how": "Haz clic o toca dentro de un panel para caminar hasta ahí (mantén y arrastra para dirigir), o haz clic en él y mantén las flechas; dos a la vez van en diagonal. Sube la pérdida de paquetes y mira el otro panel: el jugador se sigue moviendo con fluidez."
   }
 }

@@ -43,6 +43,21 @@ describe('InterpolationBuffer', () => {
     expect(b.sample(50).x).toBe(0);
   });
 
+  it('a late packet: freezes by default, keeps moving for a bounded time with extrapolateMs', () => {
+    const still = new InterpolationBuffer(100);
+    const going = new InterpolationBuffer(100, { extrapolateMs: 150 });
+    for (const b of [still, going]) {
+      b.push(0, 0, 0);
+      b.push(100, 10, 0); // 0.1 units per ms; the next sample never comes
+    }
+    expect(still.sample(250).x).toBe(10); // frozen at the last sample
+    expect(going.sample(250).x).toBeCloseTo(15); // 50 ms past the last sample: still moving
+    expect(going.sample(1000).x).toBeCloseTo(25); // but no more than 150 ms of guessing
+    going.push(300, 12, 0); // the real one arrives: back to interpolating, no jump forward
+    expect(going.sample(400).x).toBeCloseTo(12);
+    expect(new InterpolationBuffer(100, 5).delayMs).toBe(100); // the old (delay, maxSamples) form still works
+  });
+
   it('interpolates height in 3D, and turns by the short way', async () => {
     const { lerpAngle } = await import('../src');
     const b = new InterpolationBuffer(100);

@@ -122,6 +122,14 @@ export class Negotiator {
 }
 
 /**
+ * Sent once on the reliable channel when it opens: "my side is open and listening". Not JSON (and
+ * not a message of any codec), so a peer of an older version drops it as unreadable.
+ */
+const READY = '\u0000m2p.ready';
+/** A peer that never says it is ready (an older version) is taken as open after this long. */
+const READY_FALLBACK_MS = 1500;
+
+/**
  * Direct peer-to-peer channel over WebRTC (UDP). Two data channels:
  * `reliable` (ordered) and `fast` (unordered, no retransmits, UDP-like).
  * This is how Mesh mode nodes and players talk directly.
@@ -132,6 +140,10 @@ export class Negotiator {
  * peer.onStatus((s) => s === 'open' && peer.send({ t: 'hello' }));
  * peer.send({ t: 'pos', x, y }, { reliable: false });
  * ```
+ *
+ * The status turns `open` only when both sides are: each one says so on its reliable channel as
+ * soon as it opens, and waits to hear the other. A message sent the moment `open` fires is then
+ * never lost because the other side was still opening (which happened, rarely, in Chrome).
  */
 export class RtcPeer implements ClientChannel {
   readonly kind: TransportKind = 'webrtc';
@@ -143,6 +155,9 @@ export class RtcPeer implements ClientChannel {
   private codec: Codec;
   private msgs = new Listeners<[unknown]>();
   private statuses = new Listeners<[ClientStatus, string | undefined]>();
+  /** The other side said its channel is open (see READY). */
+  private peerReady = false;
+  private readyTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(o: RtcPeerOptions) {
     this.codec = o.codec ?? jsonCodec;
@@ -161,7 +176,8 @@ export class RtcPeer implements ClientChannel {
   }
 
   private setStatus(s: ClientStatus, reason?: string) {
-    if (this.status === s) return;
+    if (this.status === s || this.status === 'closed') return; // closed is final
+    clearTimeout(this.readyTimer);
     this.status = s;
     this.statuses.emit(s, reason);
   }
@@ -171,12 +187,20 @@ export class RtcPeer implements ClientChannel {
     if (ch.label === 'fast') this.fastCh = ch;
     else this.reliableCh = ch;
     ch.onopen = () => {
-      if (this.reliableCh?.readyState === 'open') this.setStatus('open');
+      if (ch !== this.reliableCh || ch.readyState !== 'open') return;
+      ch.send(READY); // "my side is open and listening"
+      if (this.peerReady) this.setStatus('open');
+      else this.readyTimer ??= setTimeout(() => this.setStatus('open'), READY_FALLBACK_MS); // an older peer
     };
     ch.onclose = () => {
       if (ch === this.reliableCh) this.setStatus('closed', 'channel_closed');
     };
     ch.onmessage = (e) => {
+      if (e.data === READY) {
+        this.peerReady = true;
+        if (this.reliableCh?.readyState === 'open') this.setStatus('open');
+        return;
+      }
       try {
         const data = typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer);
         this.msgs.emit(this.codec.decode(data));

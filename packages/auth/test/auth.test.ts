@@ -88,7 +88,13 @@ describe('sessions and cookies', () => {
     const s = new SessionTokens({ secret: SECRET });
     const t = await s.issue('acc1', 2);
     expect(await s.verify(t)).toMatchObject({ accountId: 'acc1', version: 2 });
-    expect(await s.verify(t.slice(0, -2) + 'aa')).toBeNull();
+    // Change a real character of each part. (Not the last one: in base64 its low bits are padding,
+    // so replacing it can leave the bytes unchanged — that made this test fail 1 time in 256.)
+    const flip = (part: string) => (part[0] === 'A' ? 'B' : 'A') + part.slice(1);
+    const [h, p, sig] = t.split('.') as [string, string, string];
+    for (const bad of [`${flip(h)}.${p}.${sig}`, `${h}.${flip(p)}.${sig}`, `${h}.${p}.${flip(sig)}`]) {
+      expect(await s.verify(bad)).toBeNull();
+    }
     expect(await new SessionTokens({ secret: 'y'.repeat(40) }).verify(t)).toBeNull();
     expect(() => new SessionTokens({ secret: 'short' })).toThrow();
   });

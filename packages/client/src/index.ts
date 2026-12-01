@@ -6,6 +6,6 @@
  */
 export { IsoProjection } from './iso';
 export { vectorToDir, screenDirToIsoDir, keysToDir } from './directions';
-export { InterpolationBuffer, lerpAngle } from './interpolation';
+export { InterpolationBuffer, lerpAngle, type InterpolationOptions } from './interpolation';
 export { VirtualJoystick, KeyboardDirection, type DirectionState, type JoystickOptions } from './input';
 export { createI18n, setLanguage, detectLanguage, translateDom, type I18nOptions } from './i18n';

@@ -34,11 +34,13 @@ keys.onChange(enviar);
 ## Interpolación
 
 ```ts
-const buf = new InterpolationBuffer(100);     // dibuja 100 ms en el pasado
+const buf = new InterpolationBuffer(100, { extrapolateMs: 150 }); // dibuja 100 ms en el pasado
 buf.push(performance.now(), e.x, e.y);        // al recibir datos
 const p = buf.sample(performance.now());      // en cada frame
 buf.reset(t, x, y);                           // teletransporte
 ```
+
+`extrapolateMs`: si la siguiente posición llega tarde o se pierde, sigue moviéndolo a su última velocidad hasta ese tiempo en vez de congelarlo (por defecto 0). Que sea corto (100–250 ms). Mira [Ocultar la latencia](/es/guide/latency#interpolacion-de-entidades-mostrar-a-los-demas-jugadores).
 
 ## Idiomas
 

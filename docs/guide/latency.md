@@ -1,12 +1,25 @@
 # Hiding latency
 
-Light needs time to travel; servers and players are far apart. Mesh2Play gives you three complementary techniques in `@mesh2play/sync`. Pick per game, or combine.
+Light needs time to travel; servers and players are far apart. Mesh2Play gives you five complementary techniques (in `@mesh2play/sync` and `@mesh2play/client`). Pick per game, or combine.
 
 | Technique | Model | Best for | Feel |
 |---|---|---|---|
 | **Predict / rollback** | everyone simulates from inputs | duels, arenas, small fast matches, co-op dungeons | your actions are instant; remote mistakes are fixed silently |
 | **Reconciliation** | server sends state; client predicts itself | MMOs, large worlds | your own character is instant; others are interpolated |
 | **Delta replication** | server sends only changes, by priority | any server-authoritative game | saves bandwidth; combine with interpolation |
+| **Entity interpolation** | others drawn a little in the past, between two real positions | showing every other player, in any model | smooth, never wrong; others are ~100 ms behind |
+| **Lag compensation** | the host checks a shot against the world the shooter saw | shooters with a host | a hit on screen is a hit |
+
+### What the best games do, and the piece for each
+
+| Kind of game | Your own character | The other players | Pieces |
+|---|---|---|---|
+| Fighting, platformer, small arena (up to ~8) | instant (prediction) | predicted, corrected by rollback; guess a little then assume a stop | `Netplay` with `predict` (`ahead`) |
+| Shooter with a host | instant (prediction), corrected by the host | interpolated ~100 ms behind, short extrapolation on a lost packet | `Reconciler`, `InterpolationBuffer` with `extrapolateMs`, `History` |
+| MMO / big world | instant, corrected by the sector host | interpolated, only those in your area of interest | `Reconciler`, `Replicator`, `InterpolationBuffer` |
+| Racing | instant | predicted (keep doing the same: nobody brakes at once) | `Netplay` with the default `predict` |
+
+The rule behind all of them: **your own input never waits** (you see it at once and the authority corrects it if needed), and **the others are shown from real data**: interpolated between positions that really happened, or predicted only for as long as a guess is likely to be right.
 
 ## Predict / rollback (GGPO / Photon Quantum style)
 
@@ -58,6 +71,20 @@ if (packet) conn.send({ t: 'delta', ...packet });
 - New entities are sent in full, known ones only with **changed fields**, vanished ones as ids.
 - With a budget, close entities and those waiting longest go first; the rest catch up next tick.
 - On the client, `ReplicaStore` rebuilds the state; `InterpolationBuffer` smooths movement.
+
+## Entity interpolation (showing the other players)
+
+Draw every other player a little in the past, between two positions that really arrived: it never jumps and never guesses. Set the delay to about two of their updates (at 15 a second, ~130 ms). When an update is late or lost, `extrapolateMs` keeps them moving at their last speed for a short while instead of freezing:
+
+```ts
+import { InterpolationBuffer } from '@mesh2play/client';
+
+const path = new InterpolationBuffer(130, { extrapolateMs: 150 });
+path.push(performance.now(), 10, 20); // when a position arrives
+const at = path.sample(performance.now()); // every frame: where to draw them
+```
+
+In the [first concept example](/examples/concepts/move), with 60% of the packets lost, the other player froze for up to 7 frames in a row without `extrapolateMs` and never with it.
 
 ## Lag compensation (shooters)
 

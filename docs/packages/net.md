@@ -56,6 +56,8 @@ const peer = new RtcPeer({ signaler, remote: 'node-7', initiator, iceServers });
 
 Two data channels: `reliable` (ordered) and `fast` (unordered, no retransmits). The relay stamps the real sender, so peers cannot spoof each other.
 
+The status turns `open` only when **both** sides are: each says so on its reliable channel as soon as it opens and waits to hear the other, so a message sent the moment `open` fires is never lost because the other side was still opening. A peer of 0.3.0, which does not say so, is taken as open after 1.5 s.
+
 ## connectBest
 
 ```ts

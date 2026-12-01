@@ -283,6 +283,57 @@ describe.skipIf(!rtcImpl)('WebRTC (P2P over UDP)', () => {
     b.close();
   }, 20_000);
 
+  it('a message sent the moment a side turns open reaches the other side (both directions)', async () => {
+    const server = new MemoryTransport<{ peer: string }>();
+    const hub = new SignalingRelay();
+    server.onConnection((c) => {
+      hub.register(c.meta.peer, c as Connection<unknown>);
+      c.onMessage((m) => hub.relay(c.meta.peer, m as RtcSignal));
+    });
+    const signaler = (peer: string) => {
+      const c = server.connect({ peer });
+      return { send: (m: RtcSignal) => c.send(m), onMessage: (fn: (m: unknown) => void) => (c.onMessage(fn), () => {}) };
+    };
+    for (let round = 0; round < 3; round++) {
+      const a = new RtcPeer({ signaler: signaler(`a${round}`), remote: `b${round}`, initiator: true, RTCPeerConnectionImpl: rtcImpl! });
+      const b = new RtcPeer({ signaler: signaler(`b${round}`), remote: `a${round}`, initiator: false, RTCPeerConnectionImpl: rtcImpl! });
+      const atA: unknown[] = [], atB: unknown[] = [];
+      a.onMessage((m) => atA.push(m));
+      b.onMessage((m) => atB.push(m));
+      a.onStatus((st) => st === 'open' && a.send({ hello: 'from a' })); // at once, nothing awaited
+      b.onStatus((st) => st === 'open' && b.send({ hello: 'from b' }));
+      await until(() => atA.length >= 1 && atB.length >= 1, 10_000);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(atA).toEqual([{ hello: 'from b' }]); // and the internal "ready" never reaches the game
+      expect(atB).toEqual([{ hello: 'from a' }]);
+      a.close();
+      b.close();
+    }
+  }, 40_000);
+
+  it('a peer of an older version, which never says it is ready, still opens (after a short wait)', async () => {
+    const sa = new ManualSignaler('new'), sb = new ManualSignaler('old');
+    const a = new RtcPeer({ signaler: sa, remote: 'old', initiator: true, RTCPeerConnectionImpl: rtcImpl! });
+    const b = new RtcPeer({ signaler: sb, remote: 'new', initiator: false, RTCPeerConnectionImpl: rtcImpl! });
+    // Make b behave like 0.3.0: its channel never sends the "ready" line.
+    b.pc.addEventListener('datachannel', (e) => {
+      const ch = e.channel, send = ch.send.bind(ch);
+      ch.send = ((d: string) => (d === '\u0000m2p.ready' ? undefined : send(d))) as typeof ch.send;
+    });
+    await sa.settled();
+    sb.import(sa.export());
+    await sb.settled();
+    sa.import(sb.export());
+    await until(() => a.status === 'open' && b.status === 'open', 10_000);
+    const got: unknown[] = [];
+    b.onMessage((m) => got.push(m));
+    a.send({ still: 'talks' });
+    await until(() => got.length === 1, 5000);
+    expect(got[0]).toEqual({ still: 'talks' });
+    a.close();
+    b.close();
+  }, 30_000);
+
   it('connects with copy/paste codes and no server (ManualSignaler)', async () => {
     const sa = new ManualSignaler('host'), sb = new ManualSignaler('guest');
     const a = new RtcPeer({ signaler: sa, remote: 'guest', initiator: true, RTCPeerConnectionImpl: rtcImpl! });

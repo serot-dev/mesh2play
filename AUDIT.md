@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Review passes | 262 |
-| Findings recorded | **369** |
-| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **366** |
+| Review passes | 263 |
+| Findings recorded | **376** |
+| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **373** |
 | Reviewed with nothing to fix (no defect: angles checked and kept as tests) | 3 (#238, #240, #243) |
 | Open | 0 known |
 | Tests at the end | 404 TypeScript tests (also on Node 20 and 24), the Node hub under Bun, Deno and workerd, two real Chrome pages over WebRTC (data, voice, a TURN relay, a hub outage), 200 players with real WebRTC on the PHP hub with MariaDB and with PostgreSQL, the PHP hub under Apache with MariaDB, behind nginx + PHP-FPM and on PHP 8.4 and 8.5, the packed npm packages in an empty project, the conformance suite on Node and on PHP with SQLite, MariaDB and PostgreSQL (every gated check included), 82 PHP suite tests per database, the four fuzzers, 11 Rust tests, the C ABI and C# binding run against the native library, 430 checked doc snippets; since publication, the CI on GitHub: Node 20, 22 and 24, and PHP 8.3, 8.4 and 8.5 each with SQLite, MariaDB 11 and PostgreSQL 16 (`en_US.UTF-8`) |
@@ -871,3 +871,18 @@ The repository went public and its CI ran on GitHub's machines for the first tim
 | 369 | CI | The documentation coverage check ran before the build it reads; one failing combination cancelled the others and hid their results; setup-php enabled Xdebug, whose startup warning failed the log check; actions still on Node 20 | Build first, `fail-fast: false`, `coverage: none`, actions on Node 24 |
 
 Caught by the CI before any release: a helper added for #368 left a doc comment without its function (`check-doc-comments`), fixed the same night. Not possible here, as before: Firefox, Safari, phones and real hosting with real players.
+
+## Testing the examples by hand
+
+The concept examples were played by hand on a desktop browser, and what felt wrong was traced to the example or to the library. The CI found two more.
+
+| # | Part | Found | Fix |
+|---|---|---|---|
+| 370 | sync, mesh · rollback | **With lag, the other player ran past the point where it stopped by the whole lag, then jumped back.** Rollback predicts a missing input by repeating the last one, and `Netplay` could not change that | `Netplay` takes `predict`, and `predict` gets `ahead` (ticks since that player's last real input): guess for a few ticks, then assume a stop. Measured at 200 ms in Chrome: 44 px past the stop with the default, 12 px guessing for 0.1 s, 0 assuming a stop or drawing from the settled state; tests for each |
+| 371 | client · `InterpolationBuffer` | When the next position was late or lost, the entity froze until another arrived: a visible stutter on a bad network | `extrapolateMs`: keep moving at the last speed for a bounded time (default 0, so nothing changes unless asked). With 60% packet loss in Chrome: up to 7 frozen frames in a row without it, none with it |
+| 372 | examples · host replies | A reply sent as a link opened was lost when the other side was not listening yet: one player's bag stayed empty, 2 runs in 3 | The screen that needs the state asks for it, and again every second until it comes; the pattern is explained on the example's page |
+| 373 | examples · input and chat | Arrow keys moved one step per press and paused for key repeat; two keys did not combine. A player muted by others was not told | Keys tracked while held, diagonals; three filtered lines mute the sender for a minute on that screen and tell them (manual mutes stay silent) |
+| 374 | docs | With a long title the demo buttons wrapped under it; the world boss page called the dashed squares sector borders (they are areas of interest) and did not explain why a hero shows on one screen only | Title cut with "…", buttons kept right; text corrected, each panel draws its own area of interest |
+| 375 | auth · test | "Rejects tampered tokens" failed 1 run in 256: it changed the last base64 character, whose low bits are padding, so sometimes the bytes did not change | The test changes a real character of each part of the token |
+
+| 376 | net · WebRTC | **A message sent the moment a link turned open could be lost** (seen on CI, then 2 runs in ~45 locally): the timeline the browser test now prints showed both sides opening within milliseconds, and the first messages of the side that opened first never reaching the other | Both sides must be open: each announces it on its reliable channel and waits to hear the other before `open`; a peer of 0.3.0, which never announces, is taken as open after 1.5 s. Tests: sending at the instant of `open` in both directions, and an older peer; the browser test passed 30 runs in a row after it |

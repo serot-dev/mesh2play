@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Pasadas de revisión | 262 |
-| Hallazgos registrados | **369** |
-| Arreglados en el código (la mayoría con un test automático, el resto comprobado a mano; la mayoría en los dos hubs) | **366** |
+| Pasadas de revisión | 263 |
+| Hallazgos registrados | **376** |
+| Arreglados en el código (la mayoría con un test automático, el resto comprobado a mano; la mayoría en los dos hubs) | **373** |
 | Revisados sin nada que arreglar (no eran fallos: ángulos comprobados que se quedan como tests) | 3 (#238, #240, #243) |
 | Abiertos | 0 conocidos |
 | Tests al final | 404 tests de TypeScript (también en Node 20 y 24), el hub de Node bajo Bun, Deno y workerd, dos páginas reales de Chrome por WebRTC (datos, voz, un relé TURN, una caída del hub), 200 jugadores con WebRTC real en el hub PHP con MariaDB y con PostgreSQL, el hub PHP bajo Apache con MariaDB, detrás de nginx + PHP-FPM y en PHP 8.4 y 8.5, los paquetes npm empaquetados en un proyecto vacío, la suite de conformidad en Node y en PHP con SQLite, MariaDB y PostgreSQL (incluidas todas las pruebas opcionales), 82 tests de la suite PHP por base de datos, los cuatro fuzzers, 11 tests de Rust, la API C y el binding de C# ejecutados contra la biblioteca nativa, 430 fragmentos de documentación comprobados; desde la publicación, el CI de GitHub: Node 20, 22 y 24, y PHP 8.3, 8.4 y 8.5, cada uno con SQLite, MariaDB 11 y PostgreSQL 16 (`en_US.UTF-8`) |
@@ -871,3 +871,18 @@ El repositorio se hizo público y su CI se ejecutó por primera vez en las máqu
 | 369 | CI | La comprobación de cobertura de la documentación se ejecutaba antes de la compilación que lee; una combinación que fallaba cancelaba las demás y ocultaba su resultado; setup-php activaba Xdebug, cuyo aviso al arrancar hacía fallar la revisión del registro; acciones aún en Node 20 | Compilar primero, `fail-fast: false`, `coverage: none`, acciones en Node 24 |
 
 Detectado por el CI antes de cualquier versión: una función auxiliar añadida para el #368 dejó una descripción sin su función (`check-doc-comments`), arreglado esa misma noche. Fuera de alcance aquí, como antes: Firefox, Safari, móviles y un hosting real con jugadores reales.
+
+## Probando los ejemplos a mano
+
+Los ejemplos por concepto se jugaron a mano en un navegador de escritorio, y cada cosa que no se sentía bien se rastreó hasta el ejemplo o la librería. El CI encontró dos más.
+
+| # | Parte | Hallazgo | Arreglo |
+|---|---|---|---|
+| 370 | sync, mesh · rollback | **Con latencia, el otro jugador corría más allá de donde se paró toda la latencia, y después volvía de golpe.** El rollback predice una entrada que falta repitiendo la última, y `Netplay` no permitía cambiarlo | `Netplay` acepta `predict`, y `predict` recibe `ahead` (ticks desde la última entrada real de ese jugador): inventar unos pocos ticks y después suponer que se para. Medido a 200 ms en Chrome: 44 px de más con lo de siempre, 12 px inventando 0,1 s, 0 suponiendo que se para o dibujando desde el estado asentado; tests para cada uno |
+| 371 | client · `InterpolationBuffer` | Si la siguiente posición llegaba tarde o se perdía, la entidad se congelaba hasta que llegara otra: tirones visibles en una red mala | `extrapolateMs`: seguir moviéndola a su última velocidad un tiempo acotado (por defecto 0, así que nada cambia si no se pide). Con un 60% de paquetes perdidos en Chrome: hasta 7 fotogramas congelados seguidos sin él, ninguno con él |
+| 372 | ejemplos · respuestas del host | Una respuesta enviada al abrirse una conexión se perdía si el otro lado aún no escuchaba: la mochila de un jugador se quedaba vacía, 2 de cada 3 veces | La pantalla que necesita el estado lo pide, y vuelve a pedirlo cada segundo hasta que llega; el patrón se explica en la página del ejemplo |
+| 373 | ejemplos · controles y chat | Las flechas movían un paso por pulsación y se paraban por la repetición del teclado; dos teclas no se combinaban. Un jugador silenciado por otros no se enteraba | Teclas mientras se mantienen, diagonales; tres mensajes filtrados silencian al remitente un minuto en esa pantalla y se lo dicen (silenciar a mano sigue siendo silencioso) |
+| 374 | docs | Con un título largo, los botones de la demo bajaban debajo de él; la página del jefe de mundo llamaba bordes de sector a los cuadrados discontinuos (son áreas de interés) y no explicaba por qué un héroe sale en una sola pantalla | Título cortado con «…», botones a la derecha; texto corregido, cada panel dibuja su propia área de interés |
+| 375 | auth · test | «Rechaza tokens manipulados» fallaba 1 de cada 256 veces: cambiaba el último carácter base64, cuyos bits bajos son relleno, así que a veces los bytes no cambiaban | El test cambia un carácter real de cada parte del token |
+
+| 376 | net · WebRTC | **Un mensaje enviado justo cuando una conexión pasaba a `open` podía perderse** (visto en el CI, y después 2 veces en unas 45 en local): la cronología que ahora imprime la prueba en navegador mostró los dos lados abriéndose con milisegundos de diferencia, y los primeros mensajes del que abrió antes sin llegar nunca al otro | Los dos lados tienen que estar abiertos: cada uno lo anuncia por su canal fiable y espera a oír al otro antes de `open`; un par de la 0.3.0, que nunca lo anuncia, se da por abierto a los 1,5 s. Tests: enviar en el instante de `open` en los dos sentidos, y un par antiguo; la prueba en navegador pasó 30 veces seguidas después |

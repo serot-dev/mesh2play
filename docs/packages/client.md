@@ -34,11 +34,13 @@ keys.onChange(send);
 ## Interpolation
 
 ```ts
-const buf = new InterpolationBuffer(100);     // draw 100 ms in the past
+const buf = new InterpolationBuffer(100, { extrapolateMs: 150 }); // draw 100 ms in the past
 buf.push(performance.now(), e.x, e.y);        // on network data
 const p = buf.sample(performance.now());      // every frame
 buf.reset(t, x, y);                           // teleport
 ```
+
+`extrapolateMs`: if the next position is late or lost, keep moving at the last speed for up to that long instead of freezing (default 0). Keep it short (100–250 ms). See [Hiding latency](/guide/latency#entity-interpolation-showing-the-other-players).
 
 ## Languages
 

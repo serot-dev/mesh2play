@@ -2,6 +2,7 @@
 // Move a player and see it on another screen: the "hello world" of online games.
 // Each player sends its own position straight to the others (peer to peer); the hub only
 // introduces them. Click or tap inside a panel to walk there, or use the arrow keys.
+import { InterpolationBuffer } from '@mesh2play/client';
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 import { playground, type Player } from '../kit';
 
@@ -36,9 +37,22 @@ playground(async (p: Player) => {
     H = 220;
   const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H, tabIndex: 0 });
   p.view.appendChild(canvas);
+  p.view.insertAdjacentHTML(
+    'beforeend',
+    `<label style="display:block;margin-top:6px">${p.t('Simulated packet loss', 'Pérdida de paquetes simulada')}: <b>0</b>%
+      <input type="range" min="0" max="60" step="5" value="0" style="width:100%"></label>`,
+  );
+  let loss = 0; // only for the demo: drop this share of what arrives, as a bad network would
+  p.view.querySelector('input')!.addEventListener('input', (e) => {
+    loss = Number((e.target as HTMLInputElement).value);
+    p.view.querySelector('label b')!.textContent = String(loss);
+  });
   const me = { x: 60 + Math.random() * 200, y: 60 + Math.random() * 100 };
   const target = { ...me };
-  const others = new Map<string, Pos & { drawX: number; drawY: number }>();
+  // Each other player is drawn the way shooters and MMOs do it: 130 ms in the past (two of its
+  // updates), between two real positions, so it never jumps; if an update is late or lost it keeps
+  // moving for up to 150 ms instead of freezing (`extrapolateMs`).
+  const others = new Map<string, { look: Pos; path: InterpolationBuffer }>();
 
   // Input: click or tap to walk there (hold and drag to steer), or hold the arrow keys (two at
   // once go diagonally). Keys are tracked while held, so movement does not wait for key repeat.
@@ -68,8 +82,11 @@ playground(async (p: Player) => {
   // Receive: keep the latest position of each player.
   links.onMessage((from, msg) => {
     if (!isPos(msg)) return;
-    const o = others.get(from);
-    others.set(from, { ...msg, drawX: o?.drawX ?? msg.x, drawY: o?.drawY ?? msg.y });
+    if (Math.random() * 100 < loss) return; // the demo's bad network
+    let o = others.get(from);
+    if (!o) others.set(from, (o = { look: msg, path: new InterpolationBuffer(130, { extrapolateMs: 150 }) }));
+    o.look = msg;
+    o.path.push(performance.now(), msg.x, msg.y);
   });
   links.onStatus((peer, status) => {
     if (status === 'open') p.log(p.t('connected to a player', 'conectado con un jugador'));
@@ -90,7 +107,7 @@ playground(async (p: Player) => {
     1000 / 15,
   );
 
-  // Draw 60 times a second; others glide towards their last known position (smooth, not jumpy).
+  // Draw 60 times a second: me where I am, the others where their buffer says.
   const ctx = canvas.getContext('2d')!;
   const draw = () => {
     const kx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
@@ -107,10 +124,10 @@ playground(async (p: Player) => {
     }
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, W, H);
+    const now = performance.now();
     for (const o of others.values()) {
-      o.drawX += (o.x - o.drawX) * 0.25;
-      o.drawY += (o.y - o.drawY) * 0.25;
-      dot(ctx, o.drawX, o.drawY, o.color, o.name, false);
+      const at = o.path.sample(now);
+      dot(ctx, at.x, at.y, o.look.color, o.look.name, false);
     }
     dot(ctx, me.x, me.y, p.color, p.name, true);
     requestAnimationFrame(draw);
