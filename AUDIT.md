@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | Review passes | 263 |
-| Findings recorded | **377** |
-| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **374** |
+| Findings recorded | **378** |
+| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **375** |
 | Reviewed with nothing to fix (no defect: angles checked and kept as tests) | 3 (#238, #240, #243) |
 | Open | 0 known |
 | Tests at the end | 404 TypeScript tests (also on Node 20 and 24), the Node hub under Bun, Deno and workerd, two real Chrome pages over WebRTC (data, voice, a TURN relay, a hub outage), 200 players with real WebRTC on the PHP hub with MariaDB and with PostgreSQL, the PHP hub under Apache with MariaDB, behind nginx + PHP-FPM and on PHP 8.4 and 8.5, the packed npm packages in an empty project, the conformance suite on Node and on PHP with SQLite, MariaDB and PostgreSQL (every gated check included), 82 PHP suite tests per database, the four fuzzers, 11 Rust tests, the C ABI and C# binding run against the native library, 430 checked doc snippets; since publication, the CI on GitHub: Node 20, 22 and 24, and PHP 8.3, 8.4 and 8.5 each with SQLite, MariaDB 11 and PostgreSQL 16 (`en_US.UTF-8`) |
@@ -887,3 +887,4 @@ The concept examples were played by hand on a desktop browser, and what felt wro
 
 | 376 | net · WebRTC | **A message sent the moment a link turned open could be lost** (seen on CI, then 2 runs in ~45 locally): the timeline the browser test now prints showed both sides opening within milliseconds, and the first messages of the side that opened first never reaching the other | Both sides must be open: each announces it on its reliable channel and waits to hear the other before `open`; a peer of 0.3.0, which never announces, is taken as open after 1.5 s. Tests: sending at the instant of `open` in both directions, and an older peer; the browser test passed 30 runs in a row after it |
 | 377 | examples · rollback duel | Found testing by hand: the duel did not feel smooth next to the other demos. It drew the 20 Hz rules as they were (a visible step every 50 ms), each frame replayed the whole match to show the confirmed state (slower every minute), corrections jumped, and it opened at 200 ms one-way, a bad intercontinental link | Drawn between the last two ticks at the screen's rate, corrections glide, the reference advances only by new ticks; the slider is 0–300 ms, starts at 40 ms and names each range (same country, continent, another continent); Spanish on the Spanish pages. Checked in Chrome: the fighter moves on every frame |
+| 378 | tests · browser outage | The outage test failed once on CI (Node 20) with every check passing: the poll in flight when the hub stopped ended as `ERR_EMPTY_RESPONSE`, which was not on the list of expected errors (only refused and reset were) | Closed connection and empty response are expected too while the hub is down; any other error still fails the test |

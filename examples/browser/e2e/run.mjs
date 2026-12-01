@@ -73,8 +73,12 @@ if (mode === 'outage' && sa?.open === 1) {
 // The timelines are printed only when the test fails (see page.ts).
 const brief = (x) => x && { ...x, trace: undefined };
 console.log(JSON.stringify({ ana: brief(sa), ben: brief(sb), outage, errors }));
-// While the hub is down its polls are refused, and the one in flight when it stopped is reset.
-if (mode === 'outage') errors.splice(0, errors.length, ...errors.filter((e) => !/ERR_CONNECTION_(REFUSED|RESET)/.test(e)));
+// While the hub is down its polls are refused, and the one in flight when it stopped is cut: Chrome
+// reports that as a reset, a closed connection or an empty response, depending on the exact moment.
+if (mode === 'outage') {
+  const expected = /ERR_(CONNECTION_(REFUSED|RESET|CLOSED)|EMPTY_RESPONSE)/;
+  errors.splice(0, errors.length, ...errors.filter((e) => !expected.test(e)));
+}
 const ok = !errors.length && (mode === 'outage' ? outage?.packetsDuringOutage > 20 && outage.stillOpen >= 1 && outage.hubBack && outage.newcomerLinks === 2 : mode === 'voice'
   ? sa?.heard?.length >= 1 && sb?.heard?.length >= 1
   : sa?.open === 1 && sb?.open === 1 && sa.got.some((m) => m.hello === 'ben') && sb.got.some((m) => m.hello === 'ana')
