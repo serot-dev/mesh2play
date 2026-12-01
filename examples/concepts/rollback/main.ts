@@ -5,7 +5,7 @@
 // Math.random) and only inputs travel.
 import { Netplay, type NetplayLinks } from '@mesh2play/mesh';
 import { playground, type Player } from '../kit';
-import { PointerTarget, eightWay } from '../../shared/pointer';
+import { PointerTarget, StepPlanner } from '../../shared/pointer';
 
 type Input = { dx: -1 | 0 | 1; dy: -1 | 0 | 1 };
 const isInput = (v: unknown): v is Input =>
@@ -98,6 +98,8 @@ playground(async (p: Player) => {
   canvas.addEventListener('keyup', (e) => held.delete(e.key));
   canvas.addEventListener('blur', () => held.clear()); // a key released elsewhere must not stick
   const pointer = new PointerTarget(canvas, W, H);
+  // Steps of 4 px inside the walls, as in Game.step; it plans ahead of the input delay.
+  const planner = new StepPlanner(4, { x: R, y: R }, { x: W - R, y: H - R });
 
   // Wait for the other player, then both start the same match with the same, sorted player list.
   p.log(p.t('waiting for the other player…', 'esperando al otro jugador…'));
@@ -129,9 +131,10 @@ playground(async (p: Player) => {
     if (keys.dx || keys.dy) pointer.clear();
     let input = keys;
     if (pointer.target) {
-      input = eightWay(sim.s.players[p.me]!, pointer.target, 4); // 4 = one tick's step
-      if (!input.dx && !input.dy) pointer.clear();
-    }
+      const { dx, dy, arrived } = planner.next(pointer.target, sim.s.players[p.me]!);
+      input = { dx, dy };
+      if (arrived) pointer.clear();
+    } else planner.next(null, sim.s.players[p.me]!);
     play.tick(input); // send my input, predict the other's, roll back if a prediction was wrong
     draw(ctx, sim, p, opt.smooth ? shown : null, opt.mode === 'real' ? settled(play) : null);
     const st = play.stats;

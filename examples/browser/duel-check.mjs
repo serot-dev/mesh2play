@@ -55,16 +55,18 @@ const findOnce = (page, rgb) =>
   page.evaluate((rgb) => {
     const c = document.getElementById('screenA');
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    // x: the average column. y: the bottom of the circle minus its radius, because the health bar
+    // above it has the same colour and would pull an average up.
     let sx = 0,
-      sy = 0,
+      bottom = 0,
       n = 0;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i] !== rgb[0] || d[i + 1] !== rgb[1] || d[i + 2] !== rgb[2]) continue;
       sx += (i / 4) % c.width;
-      sy += Math.floor(i / 4 / c.width);
+      bottom = Math.max(bottom, Math.floor(i / 4 / c.width));
       n++;
     }
-    return n > 500 ? { x: sx / n, y: sy / n } : null;
+    return n > 500 ? { x: sx / n, y: bottom - 14.5 } : null;
   }, rgb);
 const BLUE = [0x4d, 0xa3, 0xff],
   RED = [0xff, 0x5a, 0x5a];
@@ -95,7 +97,7 @@ const BLUE = [0x4d, 0xa3, 0xff],
   await sleep(4000);
   const end = await find(page, BLUE);
   const want = { x: 520 * 0.1, y: 312 * 0.15 };
-  if (!start || !end || Math.hypot(end.x - want.x, end.y - want.y) > 12)
+  if (!start || !end || Math.hypot(end.x - want.x, end.y - want.y) > 4)
     failures.push(
       `a click did not walk blue there: from ${JSON.stringify(start)} to ${JSON.stringify(end)}, wanted ${JSON.stringify(want)}`,
     );

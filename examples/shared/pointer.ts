@@ -79,3 +79,50 @@ export function eightWay(from: Point, to: Point, arrived: number): { dx: -1 | 0 
   // Close on one axis: stop moving on it, or the last step would overshoot and come back.
   return { dx: Math.abs(x) <= arrived ? 0 : dx, dy: Math.abs(y) <= arrived ? 0 : dy };
 }
+
+/**
+ * Turns a click target into one direction per tick, for games whose input is a direction and that
+ * apply it a few ticks late (rollback's input delay). Steering from where the character is drawn
+ * would ignore the directions already sent and not yet applied: it overshoots, turns back and
+ * trembles around the point. This steers from where those directions will put it, so it stops on
+ * the point (within half a step) and never comes back.
+ */
+export class StepPlanner {
+  private at: Point | null = null;
+
+  /**
+   * @param step how far one tick of input moves the character.
+   * @param min smallest x and y the game lets it reach (its edges), as in the game's own rules.
+   * @param max largest x and y.
+   */
+  constructor(
+    private readonly step: number,
+    private readonly min: Point,
+    private readonly max: Point,
+  ) {}
+
+  /**
+   * The direction for this tick. `current` is the character's position now; it is only used when a
+   * walk starts. Returns `{ dx: 0, dy: 0 }` with no target and once the target is reached
+   * (`arrived` then turns true for that call).
+   */
+  next(target: Point | null, current: Point): { dx: -1 | 0 | 1; dy: -1 | 0 | 1; arrived: boolean } {
+    if (!target) {
+      this.at = null;
+      return { dx: 0, dy: 0, arrived: false };
+    }
+    const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+    const goal = { x: clamp(target.x, this.min.x, this.max.x), y: clamp(target.y, this.min.y, this.max.y) };
+    const from = this.at ?? current;
+    const { dx, dy } = eightWay(from, goal, this.step / 2);
+    if (!dx && !dy) {
+      this.at = null;
+      return { dx, dy, arrived: true };
+    }
+    this.at = {
+      x: clamp(from.x + dx * this.step, this.min.x, this.max.x),
+      y: clamp(from.y + dy * this.step, this.min.y, this.max.y),
+    };
+    return { dx, dy, arrived: false };
+  }
+}

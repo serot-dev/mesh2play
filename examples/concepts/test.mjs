@@ -141,7 +141,8 @@ const checks = {
     await sleep(1500);
     const info = await texts(page, '.info');
     if (!/rollbacks [1-9]/.test(info.join(' '))) return `no rollback under 150 ms of lag: ${JSON.stringify(info)}`;
-    // A single click (no holding) walks Ana all the way to the point, and she stops there.
+    // A single click (no holding) walks Ana to the point, centred on it (within a few px, not
+    // overshooting and turning back because of the input delay), and she stays still there.
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.75);
     await sleep(3500);
     const ana = await page.evaluate(() => {
@@ -156,9 +157,22 @@ const checks = {
       }
       return n ? { x: sx / n / c.width, y: sy / n / c.height } : null;
     });
+    await sleep(500);
+    const still = await page.evaluate(() => {
+      const c = document.querySelectorAll('canvas')[0];
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let sx = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i] === 0x5e && d[i + 1] === 0xd6 && d[i + 2] === 0xf0) {
+          sx += (i / 4) % c.width;
+          n++;
+        }
+      return n ? sx / n / c.width : null;
+    });
+    // 0.015 of the width is under 5 px of the game's 320.
     return (
-      (ana && Math.abs(ana.x - 0.2) < 0.06 && Math.abs(ana.y - 0.75) < 0.08) ||
-      `a click did not walk Ana to it: ${JSON.stringify(ana)}`
+      (ana && Math.abs(ana.x - 0.2) < 0.015 && Math.abs(ana.y - 0.75) < 0.025 && Math.abs(still - ana.x) < 0.005) ||
+      `a click did not walk Ana onto it and stop: ${JSON.stringify({ ana, still })}`
     );
   },
   async save(page) {

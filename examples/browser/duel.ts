@@ -7,7 +7,7 @@ import { hashState } from '@mesh2play/core';
 import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/sync';
 import { KeyboardDirection, VirtualJoystick, type DirectionState } from '@mesh2play/client';
 import { ARENA_H, ARENA_W, ATTACK, DOWN, DuelSim, LEFT, RIGHT, UP, botInput, type DuelState } from '../duel/game';
-import { PointerTarget, eightWay } from '../shared/pointer';
+import { PointerTarget, StepPlanner } from '../shared/pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HZ = 60; // the game rules run at 60 ticks per second, like a fighting game
@@ -26,15 +26,20 @@ const DIR_BITS = [UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, 
 let moveBits = 0, attackHeld = false;
 // Click or tap on your screen to walk there (hold and drag to steer).
 const pointer = new PointerTarget($('screenA'), ARENA_W, ARENA_H);
+// Blue's step is 5 a tick (25% faster than 4) inside the arena, as in DuelSim; it plans ahead of the input delay.
+const planner = new StepPlanner(5, { x: 0, y: 0 }, { x: ARENA_W, y: ARENA_H });
 const onDir = (s: DirectionState) => {
   moveBits = s.dir < 0 ? 0 : DIR_BITS[s.dir]!;
   if (moveBits) pointer.clear(); // keys and the stick win over a click
 };
 /** Blue's direction this tick: the keys or stick, else towards the point clicked until reached. */
 function blueBits(s: DuelState): number {
-  if (moveBits || !pointer.target) return moveBits;
-  const { dx, dy } = eightWay(s.fighters.a!, pointer.target, 5); // 5 = one tick's step for blue
-  if (!dx && !dy) pointer.clear();
+  if (moveBits || !pointer.target) {
+    planner.next(null, s.fighters.a!);
+    return moveBits;
+  }
+  const { dx, dy, arrived } = planner.next(pointer.target, s.fighters.a!);
+  if (arrived) pointer.clear();
   return (dx > 0 ? RIGHT : dx < 0 ? LEFT : 0) | (dy > 0 ? DOWN : dy < 0 ? UP : 0);
 }
 new KeyboardDirection().onChange(onDir);
@@ -95,6 +100,8 @@ function newMatch() {
   relay.join('a');
   relay.join('b');
   now = 0;
+  pointer.clear(); // a new match: the fighters are back at the start
+  planner.next(null, { x: 0, y: 0 });
   startedAt = performance.now();
   reference = new DuelSim(HZ, FAST);
   confirmed = [];
