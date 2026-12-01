@@ -8,15 +8,17 @@ Por defecto el rojo se dibuja **solo como estaba de verdad**: con las entradas q
 
 Empieza con 40 ms de ida, lo normal dentro del mismo continente; la etiqueta dice qué significa cada valor (otro continente son unos 80–150 ms). Las reglas van a 60 ticks por segundo, como un juego de lucha, y cada luchador se dibuja entre sus dos últimas posiciones; cuando un rollback corrige al rival, su círculo se desliza hasta su sitio en vez de saltar.
 
-Tres tipos de netcode para comparar con la misma latencia (la etiqueta dice cuánto espera tu propia tecla):
+Tres tipos de netcode para comparar con la misma latencia (la etiqueta dice cuánto espera tu propia tecla), y cuándo conviene cada uno:
 
-| Netcode | Tu tecla espera | Qué ves |
-|---|---|---|
-| Rollback | nada | Te mueves al instante; al rival se le adivina hasta que llega su tecla, y se corrige si se falló. |
-| **Rollback + retardo pequeño** (por defecto) | más o menos la latencia de ida, como mucho 50 ms (3 ticks) | Lo que hacen los juegos de lucha (GGPO, Street Fighter 6): un retardo tan corto que no se nota quita la mayoría de las adivinanzas, y el rollback tapa el resto. Se ajusta a la latencia. |
-| Solo retardo | un viaje de ida y vuelta | No se adivina nada, así que nada se corrige, pero a 300 ms tu propio personaje responde con más de medio segundo de retraso. |
+| Netcode | Tu tecla espera | Qué ves | Cuándo conviene |
+|---|---|---|---|
+| **Solo retardo** (por defecto) | un viaje de ida y vuelta | No se adivina nada, así que nada se corrige: las dos pantallas muestran lo mismo, y un golpe siempre cuadra con lo que viste. | Jugadores de la misma región (hasta unos 60 ms de ida, donde la espera queda por debajo de unos 120 ms), y juegos donde un poco de retraso en el control no importa: estrategia, turnos, cartas, cooperativos. El clásico *lockstep* (StarCraft, Age of Empires). |
+| Rollback + retardo pequeño | más o menos la latencia de ida, como mucho 50 ms (3 ticks) | Apenas notas la espera; al rival se le adivina menos tiempo, y el rollback tapa el resto. Se ajusta a la latencia. | Juegos rápidos entre jugadores lejanos: lucha, deportes, acción. Lo que hacen los juegos de lucha actuales (GGPO, Street Fighter 6). |
+| Rollback | nada | Te mueves al instante; al rival se le adivina hasta que llega su tecla, y se corrige si se falló. | Cuando cada fotograma de tu propio control cuenta y los jugadores están cerca; es el que más corrige. |
 
-**Prueba esto:** con 40 ms los tres se parecen, y "solo retardo" ya se nota algo pesado. Pon 300 ms: con rollback el azul sigue respondiendo al instante en tu pantalla; con "solo retardo" notas la espera.
+**Ver al rival solo como estaba de verdad** (activado por defecto) dibuja al rival con las entradas que ya han llegado, sin adivinar. Con *solo retardo* no cambia nada, porque no se adivina nada. Con los dos modos de rollback quita las correcciones, pero el rival se dibuja un poco tarde mientras tu luchador está en el presente: un golpe puede venir de un rival que aún parecía lejos. Déjalo activado en juegos donde importa más una imagen fluida que el contacto exacto (movimiento, fantasmas en carreras, cooperativos); desactívalo en juegos de lucha, donde el presente adivinado se acerca más a la verdad.
+
+**Prueba esto:** con 40 ms "solo retardo" se ve lo más limpio y la espera casi no se nota. Pon 120 ms y luego 300 ms: con "solo retardo" tus propios movimientos se vuelven pesados, mientras que con los modos de rollback el azul sigue respondiendo al instante. Ahí es donde el rollback compensa.
 
 El rojo es un bot que cambia mucho de dirección, el caso más difícil de adivinar. En el [ejemplo de rollback por conceptos](/es/examples/concepts/rollback) juegan dos personas directamente, de jugador a jugador, y una persona real cambia menos de dirección. Aquí cada tecla pasa por un relay (ida y vuelta), así que las adivinanzas duran un viaje completo.
 

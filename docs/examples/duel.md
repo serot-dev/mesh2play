@@ -8,15 +8,17 @@ By default red is drawn **only as it really was**: from the inputs that have arr
 
 It starts at 40 ms one way, a typical link within the same continent; the label says what each value means (another continent is about 80–150 ms). The rules run at 60 ticks per second, like a fighting game, and each fighter is drawn between its last two positions; when a rollback corrects the opponent, its circle glides to the right place instead of jumping.
 
-Three netcodes to compare at the same latency (the label says how long your own input waits):
+Three netcodes to compare at the same latency (the label says how long your own input waits), and when each one suits:
 
-| Netcode | Your input waits | What you see |
-|---|---|---|
-| Rollback | nothing | You move at once; the opponent is guessed until its input arrives, and corrected when the guess was wrong. |
-| **Rollback + small delay** (default) | about the one-way latency, at most 50 ms (3 ticks) | What fighting games do (GGPO, Street Fighter 6): a delay too short to feel removes most guesses, and rollback hides the rest. It adapts to the latency. |
-| Delay only | a full round trip | Nothing is guessed, so nothing is corrected, but at 300 ms your own character answers more than half a second late. |
+| Netcode | Your input waits | What you see | When it suits |
+|---|---|---|---|
+| **Delay only** (default) | a full round trip | Nothing is guessed, so nothing is corrected: both screens show the same thing, and a hit always matches what you saw. | Players in the same region (up to about 60 ms one way, where the wait stays under about 120 ms), and games where a little input lag does not matter: strategy, turns, cards, cooperative games. Classic lockstep (StarCraft, Age of Empires). |
+| Rollback + small delay | about the one-way latency, at most 50 ms (3 ticks) | You barely feel the wait; the opponent is guessed for less time, and rollback hides the rest. It adapts to the latency. | Fast games between distant players: fighting, sports, action. What modern fighting games do (GGPO, Street Fighter 6). |
+| Rollback | nothing | You move at once; the opponent is guessed until its input arrives, and corrected when the guess was wrong. | When every frame of your own control counts and players are close; it corrects the most. |
 
-**Try this:** at 40 ms the three look alike, and "delay only" already feels slightly heavy. Set 300 ms: with rollback blue still reacts at once on your screen; with "delay only" you feel the wait.
+**Show the opponent only as it really was** (on by default) draws the opponent from the inputs that have arrived, never guessed. With *delay only* it changes nothing, because nothing is guessed. With the two rollback modes it removes the corrections, but the opponent is drawn a little late while your fighter is in the present: a hit can come from an opponent that still looked out of range. Leave it on for games where a smooth picture matters more than exact contact (movement, racing ghosts, co-op); untick it for fighting games, where the guessed present is closer to the truth.
+
+**Try this:** at 40 ms "delay only" looks the cleanest and the wait is hard to feel. Set 120 ms and then 300 ms: with "delay only" your own moves get heavy, while with the rollback modes blue still reacts at once. That is the point where rollback pays off.
 
 Red is a bot that changes direction often, the hardest case to guess. In the [rollback concept example](/examples/concepts/rollback) two people play directly, player to player, and a real person changes direction less. Here every input goes through a relay (to it and back), so the guesses last a full round trip.
 

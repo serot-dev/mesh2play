@@ -14,9 +14,21 @@ For action games the best feeling comes from rollback: your moves apply at once,
 - **`Netplay`** does the netcode: it sends your input, predicts the other's, rolls back on a wrong prediction and pauses if a player stops answering.
 - **Only inputs travel** (`{ dx, dy }`), never positions: there is nothing for a cheater to edit.
 - **`play.stats`**: rollbacks, frames replayed and waits, shown under each panel.
-- **Four ways to show the other player while its input travels**, to compare with the selector. *Guess* (repeat their last input) feels instant but runs past where they stopped by the whole lag, then jumps back. *Guess a little, then assume a stop* (`predict` with `ahead`) keeps that to a few frames. *Assume a stop* never overshoots but starts late. *Only what really happened* (the default) draws them from the settled state (`session.settledState`): never wrong, so nothing is ever corrected, always late by the lag. Your own square stays in the present. It is also what shooters and MMOs do with the other players (see [entity interpolation](/guide/latency)); at a normal latency the delay goes unnoticed. With 200 ms of lag the other square ran past its stop by 44 px, 12 px, 0 and 0.
+- **Four ways to show the other player while its input travels**, to compare with the selector (below, when each suits). Your own square is always in the present.
 - **Click or tap to walk there** (hold and drag to steer), or hold the arrow keys. The game's input is a direction, so a click becomes the closest of 8 directions until the square arrives, with no zigzag. Your input counts 2 ticks late (the input delay), so the walk is planned from where the inputs already sent will put the square, not from where it is drawn: otherwise it runs past the point, turns back and trembles there. It stops on the point, within 2 px.
-- **Smoothing on screen**: the square glides to its corrected place instead of jumping; only the picture changes, never the game state.
+
+## Which mode, when
+
+How the other square moves while its input is still on the way. Measured with 200 ms of lag: how far it ran past the point where the other player stopped.
+
+| Mode | What you see | Ran past a stop | When it suits |
+|---|---|---|---|
+| **Show only what really happened** (default) | The other player from the settled state (`session.settledState`), built only from inputs that arrived: never wrong, so never corrected; late by the lag. | 0 | Most games: movement, co-op, racing, anything where a smooth picture matters more than exact contact. What shooters and MMOs do with the other players ([entity interpolation](/guide/latency)). At a normal latency the delay goes unnoticed. |
+| Guess a little, then assume a stop | `predict` keeps the last input for a few ticks (`ahead`), then assumes the player stopped. | 12 px | Fighting and action games, where you need the opponent near the present to time your moves, and players do not hold a direction for long. |
+| Assume a stop | `predict` always returns "no input". | 0 | Games where players mostly stand still and move in short taps (tactics, platform puzzles); starting late looks better than running past. |
+| Guess: keep doing the same | The default of `Netplay` with no `predict`. | 44 px | Games where players hold a direction for long (racing, flying): the guess is usually right. Wrong guesses run past by the whole lag. |
+
+**Smoothing on screen** (the tick box) makes a corrected square glide to its place instead of jumping; only the picture changes, never the game state. Keep it on with the three guessing modes; with *only what really happened* there is nothing to correct.
 
 ## The code
 

@@ -75,7 +75,7 @@ type Mode = 'rollback' | 'mixed' | 'delay';
 const FAST = ['a'];
 /** Draw the opponent only as it really was (from confirmed inputs), not as it is guessed to be now. */
 let showReal = true;
-let peers: Peer[] = [], relay: InputRelay<number>, now = 0, latency = 1, mode: Mode = 'mixed';
+let peers: Peer[] = [], relay: InputRelay<number>, now = 0, latency = 1, mode: Mode = 'delay';
 let startedAt = performance.now();
 // The confirmed state both screens must agree on, built step by step as ticks are confirmed.
 let reference = new DuelSim(), confirmed: ConfirmedFrame<number>[] = [];

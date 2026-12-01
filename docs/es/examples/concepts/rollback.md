@@ -14,9 +14,21 @@ En los juegos de acción la mejor sensación la da el rollback: tus movimientos 
 - **`Netplay`** hace el netcode: envía tu entrada, predice la del otro, retrocede si la predicción falló y se pausa si un jugador deja de responder.
 - **Solo viajan las entradas** (`{ dx, dy }`), nunca las posiciones: no hay nada que un tramposo pueda editar.
 - **`play.stats`**: rollbacks, fotogramas rehechos y esperas, debajo de cada panel.
-- **Cuatro formas de mostrar al otro jugador mientras su entrada viaja**, para comparar con el selector. *Inventar* (repetir su última entrada) se siente instantáneo pero corre más allá de donde se paró toda la latencia, y luego vuelve de golpe. *Inventar un poco y después suponer que se para* (`predict` con `ahead`) lo deja en unos pocos fotogramas. *Suponer que se para* nunca se pasa pero arranca tarde. *Solo lo que pasó de verdad* (por defecto) lo dibuja desde el estado asentado (`session.settledState`): nunca se equivoca, así que nunca hay que corregir nada, y siempre llega tarde lo que dure la latencia. Tu propio cuadrado sigue en el presente. Es también lo que hacen los shooters y los MMO con los demás jugadores (consulta la [interpolación de entidades](/es/guide/latency)); con una latencia normal el retraso no se nota. Con 200 ms de latencia, el otro cuadrado se pasó de su parada 44 px, 12 px, 0 y 0.
+- **Cuatro formas de mostrar al otro jugador mientras su entrada viaja**, para comparar con el selector (abajo, cuándo conviene cada una). Tu propio cuadrado siempre está en el presente.
 - **Haz clic o toca para ir allí** (mantén y arrastra para dirigirlo), o mantén las flechas. La entrada del juego es una dirección, así que un clic se convierte en la más cercana de 8 direcciones hasta que el cuadrado llega, sin zigzag. Tu entrada cuenta 2 ticks tarde (el retardo de entrada), así que el camino se planea desde donde lo dejarán las entradas ya enviadas, no desde donde se dibuja: si no, se pasa del punto, vuelve y tiembla allí. Se para sobre el punto, a menos de 2 px.
-- **Suavizado en pantalla**: el cuadrado se desliza a su sitio corregido en vez de saltar; solo cambia el dibujo, nunca el estado del juego.
+
+## Qué modo, cuándo
+
+Cómo se mueve el otro cuadrado mientras su entrada aún está en camino. Medido con 200 ms de latencia: cuánto se pasó del punto donde el otro jugador se paró.
+
+| Modo | Qué ves | Se pasó de la parada | Cuándo conviene |
+|---|---|---|---|
+| **Mostrar solo lo que pasó de verdad** (por defecto) | Al otro jugador desde el estado asentado (`session.settledState`), hecho solo con entradas que llegaron: nunca se equivoca, así que nunca se corrige; va tarde lo que dure la latencia. | 0 | La mayoría de juegos: movimiento, cooperativos, carreras, cualquiera donde importa más una imagen fluida que el contacto exacto. Lo que hacen los shooters y los MMO con los demás jugadores ([interpolación de entidades](/es/guide/latency)). Con una latencia normal el retraso no se nota. |
+| Inventar un poco y después suponer que se para | `predict` mantiene la última entrada unos pocos ticks (`ahead`) y luego supone que el jugador se paró. | 12 px | Juegos de lucha y acción, donde necesitas al rival cerca del presente para medir tus movimientos, y los jugadores no mantienen una dirección mucho tiempo. |
+| Suponer que se para | `predict` siempre devuelve "sin entrada". | 0 | Juegos donde los jugadores casi siempre están quietos y se mueven a toques (tácticos, puzles de plataformas); arrancar tarde queda mejor que pasarse. |
+| Inventar: sigue haciendo lo mismo | Lo que hace `Netplay` si no le das `predict`. | 44 px | Juegos donde los jugadores mantienen una dirección mucho tiempo (carreras, vuelo): la suposición suele acertar. Si falla, se pasa toda la latencia. |
+
+**Suavizado en pantalla** (la casilla) hace que un cuadrado corregido se deslice a su sitio en vez de saltar; solo cambia el dibujo, nunca el estado del juego. Déjalo activado con los tres modos que inventan; con *solo lo que pasó de verdad* no hay nada que corregir.
 
 ## El código
 
