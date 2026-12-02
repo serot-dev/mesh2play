@@ -23,7 +23,14 @@ const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).defa
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
   // Sound starts without a click here (a real player clicks Start voice), and no microphone is needed.
-  args: ['--no-sandbox', '--headless=new', '--autoplay-policy=no-user-gesture-required'],
+  // A fake microphone (a beep) that needs no permission prompt, for the voice example's microphone option.
+  args: [
+    '--no-sandbox',
+    '--headless=new',
+    '--autoplay-policy=no-user-gesture-required',
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+  ],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (page, fn, ms = 15000, ...args) => {
@@ -456,7 +463,23 @@ const checks = {
     await click(ben, 0.52, 0.5);
     if (!(await hears('db > -30 && t.includes("left")', 10000))) return `close by, Ana should hear Ben from the left: ${JSON.stringify(await meter())}`;
     await (await ben.$('.mute')).click();
-    return (await hears('db === -Infinity', 8000)) || `Ben is muted but Ana still hears him: ${JSON.stringify(await meter())}`;
+    if (!(await hears('db === -Infinity', 8000))) return `Ben is muted but Ana still hears him: ${JSON.stringify(await meter())}`;
+    // Stop, switch to the microphone with the noise suppression off, start again: the call comes back.
+    for (const panel of [ana, ben]) await (await panel.$('.start')).click(); // stop
+    await page.evaluate(() => {
+      for (const sel of document.querySelectorAll('.source')) {
+        sel.value = 'mic';
+        sel.dispatchEvent(new Event('change'));
+      }
+      for (const ns of document.querySelectorAll('.ns')) ns.checked = false;
+    });
+    if (!(await page.evaluate(() => document.querySelector('.mic').style.display !== 'none')))
+      return 'the microphone notice and filters did not appear';
+    for (const panel of [ana, ben]) await (await panel.$('.start')).click(); // start with the microphone
+    return (
+      (await until(page, () => (document.querySelectorAll('.log')[0].textContent.match(/hearing Ben/g) ?? []).length >= 2, 20000)) ||
+      'with the microphone, the call did not come back after Stop and Start'
+    );
   },
 
 };

@@ -2,9 +2,10 @@
 // Voice that fades with distance. The audio goes straight from one player to the other (WebRTC),
 // using the same signaling as the game, so there is no voice server to pay for. Each screen sets
 // how loud the other player sounds from how far apart they are (`proximityVolume`, which fades as
-// sound does: quickly near, slowly far) and from which side (left or right speaker), and
-// push-to-talk is `voice.mute`. So that the demo works without a microphone, each player's
-// "voice" is a tone made in the page; the microphone is one option away.
+// sound does: quickly near, slowly far) and from where (the browser's 3D audio, HRTF: left, right,
+// in front, behind; best with headphones), and push-to-talk is `voice.mute`. So that the demo works
+// without a microphone, each player's "voice" is a tone made in the page; the microphone is one
+// option away, with the browser's three voice filters to switch on and off.
 import { VoiceChat, proximityVolume } from '@mesh2play/net';
 import { PointerTarget } from '../../shared/pointer';
 import { playground, type Player } from '../kit';
@@ -23,6 +24,16 @@ playground(async (p: Player) => {
       <button class="start">🎙️ ${p.t('Start voice', 'Activar voz')}</button>
       <button class="mute" disabled>🔇 ${p.t('Mute', 'Silenciar')}</button>
       <label><input class="hear" type="checkbox" /> 🔈 ${p.t('Play what I hear', 'Reproducir lo que oigo')}</label>
+    </div>
+    <div class="mic" style="display:none;margin-top:8px;padding:8px;background:#0b0e14;border-radius:6px;line-height:1.6">
+      ⚠ ${p.t(
+        'On one computer both players use the same microphone and speakers: wear headphones. With two devices it is the real test.',
+        'En un mismo ordenador los dos jugadores usan el mismo micrófono y altavoces: usa auriculares. Con dos dispositivos es la prueba real.',
+      )}<br>
+      ${p.t('Browser voice filters (applied when voice starts):', 'Filtros de voz del navegador (se aplican al activar la voz):')}
+      <label><input class="ec" type="checkbox" checked /> ${p.t('echo cancellation', 'cancelación de eco')}</label>
+      <label><input class="ns" type="checkbox" checked /> ${p.t('noise suppression', 'supresión de ruido')}</label>
+      <label><input class="agc" type="checkbox" checked /> ${p.t('automatic gain', 'ganancia automática')}</label>
     </div>
     <div class="meter" style="margin-top:8px;font-family:monospace"></div>`;
   const $ = <T extends HTMLElement>(c: string) => p.view.querySelector(`.${c}`) as T;
@@ -43,7 +54,11 @@ playground(async (p: Player) => {
   // ---- Voice ----
   let voice: VoiceChat | null = null;
   let audio: AudioContext | null = null;
-  const heard = new Map<string, { gain: GainNode; pan: StereoPannerNode; meter: AnalyserNode }>();
+  // Per voice heard: the muted element Chrome needs (kept, or it could be collected), and the chain.
+  const heard = new Map<string, { el: HTMLAudioElement; gain: GainNode; place: PannerNode; meter: AnalyserNode }>();
+  const checked = (c: string) => $<HTMLInputElement>(c).checked;
+  $<HTMLSelectElement>('source').onchange = (e) =>
+    ($('mic').style.display = (e.target as HTMLSelectElement).value === 'mic' ? '' : 'none');
   const distance = () => (other ? Math.hypot(other.x - me.x, other.y - me.y) : Infinity);
 
   /** The demo's "voice": a tone that pulses, different for each player. */
@@ -64,13 +79,32 @@ playground(async (p: Player) => {
     return out.stream;
   };
 
+  let stream: MediaStream | null = null;
+  let rejoin: ReturnType<typeof setInterval> | undefined;
+  /** Stops voice: closes the calls, the microphone and the audio (Start again to try other filters). */
+  const stop = () => {
+    clearInterval(rejoin);
+    voice?.close();
+    for (const t of stream?.getTracks() ?? []) t.stop();
+    for (const h of heard.values()) h.el.srcObject = null;
+    heard.clear();
+    void audio?.close();
+    [voice, stream, audio] = [null, null, null];
+    $('start').textContent = `🎙️ ${p.t('Start voice', 'Activar voz')}`;
+    $<HTMLButtonElement>('mute').disabled = true;
+  };
   $('start').onclick = async () => {
-    $<HTMLButtonElement>('start').disabled = true;
+    if (voice) return stop();
     audio = new AudioContext(); // after a click: browsers only play sound once the player has interacted
-    const stream =
+    stream =
       $<HTMLSelectElement>('source').value === 'mic'
-        ? await navigator.mediaDevices.getUserMedia({ audio: true }) // needs HTTPS and the player's permission
+        ? // Needs HTTPS and the player's permission. The three filters are on by default in browsers;
+          // they help with speakers and noisy rooms, and can clip a voice (switch them off to compare).
+          await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: checked('ec'), noiseSuppression: checked('ns'), autoGainControl: checked('agc') },
+          })
         : tone(audio);
+    $('start').textContent = `⏹ ${p.t('Stop voice', 'Parar voz')}`;
     voice = new VoiceChat({
       signaler: p.signaler()!, // the game's signaling: voice signals are kept apart
       me: p.me,
@@ -81,20 +115,23 @@ playground(async (p: Player) => {
         el.muted = true;
         el.srcObject = s;
         void el.play().catch(() => {});
-        // voice → volume (distance) → left/right (direction) → meter → speakers (if ticked)
+        // voice → volume (distance) → 3D place (direction) → meter → speakers (if ticked)
         const gain = audio!.createGain();
         gain.gain.value = 0;
-        const pan = audio!.createStereoPanner();
+        // HRTF: the browser's 3D audio, as heard by a head (left, right, in front, behind). Its own
+        // fading is off (rolloffFactor 0): the volume is proximityVolume's, set on `gain`.
+        const place = new PannerNode(audio!, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 });
         const meter = audio!.createAnalyser();
-        audio!.createMediaStreamSource(s).connect(gain).connect(pan).connect(meter);
-        if ($<HTMLInputElement>('hear').checked) meter.connect(audio!.destination);
-        heard.set(peer, { gain, pan, meter });
+        audio!.createMediaStreamSource(s).connect(gain).connect(place).connect(meter);
+        if (checked('hear')) meter.connect(audio!.destination);
+        heard.get(peer)?.el.pause();
+        heard.set(peer, { el, gain, place, meter });
         p.log(`🎧 ${p.t('hearing', 'oigo a')} ${p.who(peer).name}`);
       },
       onLeave: (peer) => heard.delete(peer),
     });
     voice.join(links.open); // only players you join can talk to you
-    setInterval(() => voice!.join(links.open), 2000); // and whoever arrives later
+    rejoin = setInterval(() => voice?.join(links.open), 2000); // and whoever arrives later (already joined: nothing happens)
     $<HTMLButtonElement>('mute').disabled = false;
   };
   $('mute').onclick = () => {
@@ -133,21 +170,24 @@ playground(async (p: Player) => {
     }
     const d = distance();
     const volume = proximityVolume(d, NEAR, FAR); // the closer, the louder (as sound fades in the real world)
-    // From which side: fully left or right only when the other is straight to that side; never
-    // all in one ear (0.8), as a real voice also reaches the other ear.
-    const side = other && d > 0 ? Math.max(-1, Math.min(1, (other.x - me.x) / Math.max(d, NEAR))) * 0.8 : 0;
+    // Where the other player is, seen from me: right is +x, and up the screen is in front of me
+    // (the listener faces -z). The scale does not matter for the direction.
+    const rel = other ? { x: (other.x - me.x) / NEAR, z: (other.y - me.y) / NEAR } : { x: 0, z: -1 };
+    const side = d > 0 && other ? (other.x - me.x) / Math.max(d, NEAR) : 0;
     let level = 0;
-    for (const { gain, pan, meter } of heard.values()) {
+    for (const { gain, place, meter } of heard.values()) {
       // Glide to the new values (about 50 ms) instead of jumping every frame, which clicks.
-      gain.gain.setTargetAtTime(volume, audio!.currentTime, 0.05);
-      pan.pan.setTargetAtTime(side, audio!.currentTime, 0.05);
+      const at = audio!.currentTime;
+      gain.gain.setTargetAtTime(volume, at, 0.05);
+      place.positionX.setTargetAtTime(rel.x, at, 0.05);
+      place.positionZ.setTargetAtTime(rel.z, at, 0.05);
       meter.getFloatTimeDomainData(data);
       level = Math.max(level, Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length));
     }
     // Decibels, as the ear hears loudness: every -6 dB sounds about half as loud.
     const db = level > 0 ? Math.round(20 * Math.log10(level)) : -Infinity;
     const bars = Math.max(0, Math.min(10, Math.round((db + 60) / 6))); // -60 dB … 0 dB
-    const where = Math.abs(side) < 0.15 ? p.t('centre', 'centro') : side < 0 ? p.t('left', 'izquierda') : p.t('right', 'derecha');
+    const where = Math.abs(side) < 0.2 ? p.t('centre', 'centro') : side < 0 ? p.t('left', 'izquierda') : p.t('right', 'derecha');
     $('meter').textContent = voice
       ? `${p.t('volume', 'volumen')} ${Math.round(volume * 100)}% · ${where} · ${p.t('hearing', 'oigo')} ${'█'.repeat(bars).padEnd(10, '·')} ` +
         (db < -60 ? p.t('silence', 'silencio') : `${db} dB`)

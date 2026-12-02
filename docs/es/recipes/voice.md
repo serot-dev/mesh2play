@@ -25,3 +25,19 @@ ganancia(peer).setTargetAtTime(proximityVolume(distanciaA(peer), 5, 30), audio.c
 - **Sin llamadas cruzadas.** Llama el jugador con el id más bajo; el otro avisa de que está listo cuando se une, así que da igual quién se una primero.
 - **Privacidad de la IP:** `privacy: 'relay'` envía la voz solo por un relé TURN, como los datos (mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste)).
 - **El límite es la subida.** Cada voz que envías es un flujo que subes (unos 30–50 kbit/s con Opus): únete a los pocos jugadores más cercanos, no a toda una multitud. Para una banda de 40, da el canal de voz a los líderes, o usa un servicio de voz.
+
+## Sonido en 3D
+
+Mesh2Play lleva la voz y da el volumen para una distancia (`proximityVolume`). Desde dónde suena la voz es trabajo de tu motor, como cualquier otro sonido del juego: en Unity un `AudioSource` con mezcla espacial, en Godot un `AudioStreamPlayer3D`, en el navegador un `PannerNode` de Web Audio con `panningModel: 'HRTF'` (izquierda, derecha, delante, detrás, mejor con auriculares). Desactiva su propia atenuación (`rolloffFactor: 0`) cuando el volumen sale de `proximityVolume`. El [ejemplo de voz](/es/examples/concepts/voice) hace justo esto.
+
+## Si la voz se corta
+
+1. **Mide primero.** Abre `chrome://webrtc-internals` durante una llamada y mira el audio que llega: `packetsLost` y `concealedSamples` (trozos que el navegador tuvo que rellenar). Si están cerca de cero, la red va bien y los cortes vienen del procesado del micrófono.
+2. **Los filtros del micrófono.** Los navegadores activan por defecto la cancelación de eco, la supresión de ruido y la ganancia automática. Ayudan con altavoces y en sitios ruidosos, pero la supresión de ruido puede cortar sílabas suaves y el principio de las palabras, y la ganancia automática puede subir y bajar el volumen a golpes. Deja que el jugador los quite en tus ajustes:
+   ```ts
+   const mic = await navigator.mediaDevices.getUserMedia({
+     audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+   });
+   ```
+   Mantén la cancelación de eco salvo que el jugador use auriculares: sin ella, un jugador con altavoces devuelve a todos sus propias voces.
+3. **Probar en un solo ordenador.** Dos jugadores en la misma máquina comparten micrófono y altavoces: usa auriculares o, mejor, prueba con dos dispositivos.
