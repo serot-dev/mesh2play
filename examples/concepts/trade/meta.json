@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Trading between players",
+    "intro": "A direct trade with escrow, a fixed-price market and a short auction, all kept by the hub. Each player's starting purse is a receipt the other two judge and sign, as all gold and items are.",
+    "how": "Offer Ana's sword to Ben for 30 gold and accept it on Ben. List Ben's ring and press Buy on Ana and Cai at once: one gets it. Start an auction and bid from two players. Then try the cheats: the hub refuses each one."
+  },
+  "es": {
+    "title": "Comercio entre jugadores",
+    "intro": "Un intercambio directo con garantía, un mercado de precio fijo y una subasta corta, todo guardado por el hub. La bolsa inicial de cada jugador es un recibo que los otros dos juzgan y firman, como todo el oro y los objetos.",
+    "how": "Ofrece la espada de Ana a Ben por 30 de oro y acéptalo en Ben. Pon a la venta el anillo de Ben y pulsa Comprar en Ana y en Cai a la vez: solo uno se lo lleva. Empieza una subasta y puja desde dos jugadores. Después prueba las trampas: el hub rechaza cada una."
+  }
+}

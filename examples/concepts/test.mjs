@@ -482,6 +482,141 @@ const checks = {
     );
   },
 
+  async trade(page) {
+    // Every purse recorded (the panel's status line can be overwritten by the connection status).
+    const ready = () =>
+      document.querySelectorAll('.wallet').length === 3 &&
+      [...document.querySelectorAll('.wallet')].every((w) => /🪙\s*100\b/.test(w.textContent));
+    if (!(await until(page, ready, 30000))) return `the starting purses were not recorded: ${JSON.stringify(await texts(page, '.log'))}`;
+    const wallet = (i) => page.evaluate((i) => document.querySelectorAll('.wallet')[i].textContent, i);
+    const gold = async (i) => Number(((await wallet(i)).match(/🪙\s*(\d+)/) ?? [])[1]);
+    if ((await gold(0)) !== 100 || !(await wallet(0)).includes('⚔️')) return `Ana's purse is wrong: ${await wallet(0)}`;
+    const [ana, ben, cai] = await page.$$('section.player');
+    const logOf = (i) => page.evaluate((i) => document.querySelectorAll('.log')[i].textContent, i);
+    const logHas = (i, text, ms = 8000) => until(page, (i, text) => document.querySelectorAll('.log')[i].textContent.includes(text), ms, i, text);
+    const choose = (i, cls, text) =>
+      page.evaluate((i, cls, text) => {
+        const sel = document.querySelectorAll('section.player')[i].querySelector(`.${cls}`);
+        const opt = [...sel.options].find((o) => o.textContent.includes(text));
+        if (opt) sel.value = opt.value;
+        return !!opt;
+      }, i, cls, text);
+    // 1. A direct trade: Ana's sword for 30 of Ben's gold.
+    await choose(0, 'give', '⚔️');
+    await choose(0, 'to', 'Ben');
+    await (await ana.$('.offer')).click();
+    if (!(await until(page, () => document.querySelectorAll('.wallet')[0].textContent.includes('⚔️🔒')))) return 'the offered sword was not held';
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[1].querySelector('[data-accept]')))) return 'Ben never saw the offer';
+    await (await ben.$('[data-accept]')).click();
+    if (!(await until(page, () => document.querySelectorAll('.wallet')[1].textContent.includes('⚔️')))) return 'Ben did not get the sword';
+    const moved = () => /🪙\s*130\b/.test(document.querySelectorAll('.wallet')[0].textContent) && /🪙\s*70\b/.test(document.querySelectorAll('.wallet')[1].textContent);
+    if (!(await until(page, moved, 5000))) return `the gold did not move: Ana ${await gold(0)}, Ben ${await gold(1)}`;
+    // Cheat: sell an item held in a trade (Ana offers her shield to Cai, then tries to sell it).
+    await choose(0, 'give', '🛡️');
+    await choose(0, 'to', 'Cai');
+    await (await ana.$('.offer')).click();
+    await until(page, () => document.querySelectorAll('.wallet')[0].textContent.includes('🛡️🔒'));
+    await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
+    await (await ana.$('.c-locked')).click();
+    if (!(await logHas(0, 'held in an open trade'))) return `selling a held item was not refused: ${await logOf(0)}`;
+    // 2. The market: Ben lists his ring; Ana and Cai buy at the same moment, one gets it.
+    await choose(1, 'sellItem', '💍');
+    await (await ben.$('.sell')).click();
+    if (!(await until(page, () => [0, 2].every((i) => !!document.querySelectorAll('section.player')[i].querySelector('[data-buy]')), 8000))) return 'the listing did not show';
+    await page.evaluate(() => [0, 2].forEach((i) => document.querySelectorAll('section.player')[i].querySelector('[data-buy]').click()));
+    await until(page, () => [0, 2].every((i) => /Bought\.|Already sold/.test(document.querySelectorAll('.log')[i].textContent)), 8000);
+    const outcomes = [await logOf(0), await logOf(2)].map((l) => (l.includes('Bought.') ? 'bought' : l.includes('Already sold') ? 'sold_out' : '?'));
+    if (outcomes.sort().join() !== 'bought,sold_out') return `two buyers at once should be one bought, one sold out: ${outcomes}`;
+    // Cheat: buy your own listing (Cai lists his bow, then buys it).
+    await choose(2, 'sellItem', '🏹');
+    await (await cai.$('.sell')).click();
+    await sleep(600);
+    await (await cai.$('.c-own')).click();
+    if (!(await logHas(2, 'your own sale'))) return `buying your own listing was not refused: ${await logOf(2)}`;
+    // 3. An auction: Ben auctions the sword; Ana bids, Cai outbids; Ana's 9,999 bid is refused; Cai wins.
+    await choose(1, 'sellItem', '⚔️');
+    await page.evaluate(() => {
+      const panel = document.querySelectorAll('section.player')[1];
+      panel.querySelector('.auction').checked = true;
+      panel.querySelector('.price').value = '10';
+    });
+    await (await ben.$('.sell')).click();
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[0].querySelector('[data-bid]'), 8000))) return 'the auction did not show';
+    await (await ana.$('[data-bid]')).click();
+    await logHas(0, 'Bid placed');
+    await sleep(1200);
+    await (await cai.$('[data-bid]')).click();
+    if (!(await logHas(2, 'Bid placed'))) return `Cai could not outbid: ${await logOf(2)}`;
+    await (await ana.$('.c-rich')).click();
+    if (!(await logHas(0, 'Not enough gold'))) return `a bid beyond Ana's gold was not refused: ${await logOf(0)}`;
+    if (!(await until(page, () => document.querySelectorAll('.wallet')[2].textContent.includes('⚔️'), 30000))) return 'the auction did not end with Cai winning the sword';
+    // Cheat: a second starting purse: the judges refuse it and the hub rejects it.
+    await (await ana.$('.c-purse')).click();
+    return (await logHas(0, 'purse rejected (0/2', 8000)) || `a second purse was not rejected: ${await logOf(0)}`;
+  },
+  async social(page) {
+    const ready = () =>
+      document.querySelectorAll('.nearby').length === 3 &&
+      [...document.querySelectorAll('.nearby')].every((n) => n.querySelectorAll('[data-block]').length === 2);
+    if (!(await until(page, ready, 25000))) return 'the players did not meet';
+    const click = (i, sel) => page.evaluate((i, sel) => document.querySelectorAll('section.player')[i].querySelector(sel)?.click(), i, sel);
+    const text = (i, cls) => page.evaluate((i, cls) => document.querySelectorAll('section.player')[i].querySelector(`.${cls}`).textContent, i, cls);
+    const has = (i, cls, t, ms = 8000) => until(page, (i, cls, t) => document.querySelectorAll('section.player')[i].querySelector(`.${cls}`).textContent.includes(t), ms, i, cls, t);
+    // Ana adds Ben (the first "Add friend" next to "Ben"); Ben accepts.
+    const addByName = (i, name, action) =>
+      page.evaluate((i, name, action) => {
+        const html = document.querySelectorAll('section.player')[i].querySelector('.nearby').innerHTML.split('<br>');
+        const line = html.find((l) => l.startsWith(name));
+        const id = line && new RegExp(`data-${action}="([^"]+)"`).exec(line)?.[1];
+        if (id) document.querySelectorAll('section.player')[i].querySelector(`[data-${action}="${id}"]`).click();
+        return !!id;
+      }, i, name, action);
+    if (!(await addByName(0, 'Ben', 'add'))) return 'no Add friend for Ben';
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[1].querySelector('[data-accept]'), 8000))) return 'Ben never got the request';
+    await click(1, '[data-accept]');
+    if (!(await has(0, 'friends', '👥 Ben'))) return `Ana and Ben are not friends: ${await text(0, 'friends')}`;
+    // A private message.
+    await page.evaluate(() => {
+      const a = document.querySelectorAll('section.player')[0];
+      a.querySelector('.text').value = 'hello Ben';
+      a.querySelector('.send').click();
+    });
+    if (!(await has(1, 'mail', 'Ana: hello Ben'))) return `Ben did not get the message: ${await text(1, 'mail')}`;
+    // A party: Ana creates it and invites Ben; Ben joins; party chat.
+    await click(0, '[data-pcreate]');
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[0].querySelector('[data-pinvite]'), 8000))) return 'no party invite button';
+    await click(0, '[data-pinvite]');
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[1].querySelector('[data-pjoin]'), 8000))) return 'Ben never got the party invitation';
+    await click(1, '[data-pjoin]');
+    if (!(await has(0, 'party', 'Ben'))) return `Ben is not in Ana's party: ${await text(0, 'party')}`;
+    await page.evaluate(() => {
+      const b = document.querySelectorAll('section.player')[1];
+      const ch = b.querySelector('.channel');
+      ch.value = 'party';
+      b.querySelector('.text').value = 'ready?';
+      b.querySelector('.send').click();
+    });
+    if (!(await has(0, 'mail', 'Ben: ready?'))) return `Ana did not get the party message: ${await text(0, 'mail')}`;
+    // A guild: Ana founds it and invites her friends; Ben joins from the message; guild chat.
+    await click(0, '[data-gcreate]');
+    if (!(await has(0, 'guild', 'Ana Clan'))) return `the guild was not founded: ${await text(0, 'guild')}`;
+    await click(0, '[data-ginvite]');
+    if (!(await until(page, () => !!document.querySelectorAll('section.player')[1].querySelector('[data-gjoin]'), 8000))) return 'Ben never got the guild invitation';
+    await click(1, '[data-gjoin]');
+    if (!(await has(0, 'guild', 'Ben'))) return `Ben is not in the guild: ${await text(0, 'guild')}`;
+    await page.evaluate(() => {
+      const b = document.querySelectorAll('section.player')[1];
+      b.querySelector('.channel').value = 'guild';
+      b.querySelector('.text').value = 'for the guild';
+      b.querySelector('.send').click();
+    });
+    if (!(await has(0, 'mail', 'Ben: for the guild'))) return `Ana did not get the guild message: ${await text(0, 'mail')}`;
+    // Cai blocks Ana: Ana's request to Cai looks like an unknown account.
+    if (!(await addByName(2, 'Ana', 'block'))) return 'no Block for Ana on Cai';
+    await sleep(1200);
+    await addByName(0, 'Cai', 'add');
+    return (await has(0, 'log', 'No player with that code')) || `the blocked request was not refused as unknown: ${await text(0, 'log')}`;
+  },
 };
 
 const names = fs

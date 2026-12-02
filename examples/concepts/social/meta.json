@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Friends, parties and guilds",
+    "intro": "Friend requests, blocking, a party with its own chat and room, and a guild with its own chat. The hub keeps them, so they are on every device and wait for a friend who is offline.",
+    "how": "Add Ben as a friend on Ana and accept on Ben, then send him a message. Create a party on Ana and invite Ben; found a guild and invite your friends. On Cai, block Ana: her request to Cai now looks like an unknown player."
+  },
+  "es": {
+    "title": "Amigos, grupos y gremios",
+    "intro": "Solicitudes de amistad, bloqueos, un grupo con su chat y su sala, y un gremio con su chat. Los guarda el hub, así que están en todos los dispositivos y esperan a un amigo que no está conectado.",
+    "how": "Añade a Ben como amigo en Ana y acéptalo en Ben, y mándale un mensaje. Crea un grupo en Ana e invita a Ben; funda un gremio e invita a tus amigos. En Cai, bloquea a Ana: su solicitud a Cai parece ahora la de un jugador desconocido."
+  }
+}

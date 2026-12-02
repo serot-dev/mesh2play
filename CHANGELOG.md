@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+### Added
+- Two concept examples, with pages in English and Spanish and checks in Chrome: **trading between players** (a starting purse judged by the other players, a direct trade with escrow, a market where two buyers at once get one sale, an auction, and the cheats the hub refuses) and **friends, parties and guilds** (requests, blocking, a party with its own room and chat, a guild, messages kept for offline friends).
+
 ### Changed
 - npm keywords: `webrtc`, `webtransport`, `voice-chat`, `netcode`, `rollback`, `matchmaking`, `interpolation`, `lag-compensation` and others where each package does that, so they show up in npm searches.
 
