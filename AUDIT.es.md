@@ -1,5 +1,7 @@
 # Auditoría de Mesh2Play — del 25-11 al 2-12-2026
 
+Auditoría realizada por **Serot.Dev**.
+
 ## En cifras
 
 | | |
@@ -9,7 +11,7 @@
 | Arreglados en el código (la mayoría con un test automático, el resto comprobado a mano; la mayoría en los dos hubs) | **388** |
 | Revisados sin nada que arreglar (no eran fallos: ángulos comprobados que se quedan como tests) | 3 (#238, #240, #243) |
 | Abiertos | 0 conocidos |
-| Tests al final | 419 tests de TypeScript (también en Node 20 y 24), los 13 ejemplos por conceptos y el duelo con rollback jugados en Chrome real, el hub de Node bajo Bun, Deno y workerd, dos páginas reales de Chrome por WebRTC (datos, voz, un relé TURN, una caída del hub), 200 jugadores con WebRTC real en el hub PHP con MariaDB y con PostgreSQL, el hub PHP bajo Apache con MariaDB, detrás de nginx + PHP-FPM y en PHP 8.4 y 8.5, los paquetes npm empaquetados en un proyecto vacío, la suite de conformidad en Node y en PHP con SQLite, MariaDB y PostgreSQL (incluidas todas las pruebas opcionales), 82 tests de la suite PHP por base de datos, los cuatro fuzzers, 11 tests de Rust, la API C y el binding de C# ejecutados contra la biblioteca nativa, 430 fragmentos de documentación comprobados; desde la publicación, el CI de GitHub: Node 20, 22 y 24, y PHP 8.3, 8.4 y 8.5, cada uno con SQLite, MariaDB 11 y PostgreSQL 16 (`en_US.UTF-8`) |
+| Tests al final | 419 tests de TypeScript (también en Node 20 y 24), los 15 ejemplos por conceptos y el duelo con rollback jugados en Chrome real, el hub de Node bajo Bun, Deno y workerd, dos páginas reales de Chrome por WebRTC (datos, voz, un relé TURN, una caída del hub), 200 jugadores con WebRTC real en el hub PHP con MariaDB y con PostgreSQL, el hub PHP bajo Apache con MariaDB, detrás de nginx + PHP-FPM y en PHP 8.4 y 8.5, los paquetes npm empaquetados en un proyecto vacío, la suite de conformidad en Node y en PHP con SQLite, MariaDB y PostgreSQL (incluidas todas las pruebas opcionales), 82 tests de la suite PHP por base de datos, los cuatro fuzzers, 11 tests de Rust, la API C y el binding de C# ejecutados contra la biblioteca nativa, 430 fragmentos de documentación comprobados; desde la publicación, el CI de GitHub: Node 20, 22 y 24, y PHP 8.3, 8.4 y 8.5, cada uno con SQLite, MariaDB 11 y PostgreSQL 16 (`en_US.UTF-8`) |
 
 
 Revisión interna de la versión 0.3.0. **No** sustituye a una auditoría de seguridad independiente, que sigue siendo recomendable antes de que haya dinero real en juego.

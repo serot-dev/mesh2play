@@ -5,9 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ## [Unreleased]
 
 ### Added
+- `@mesh2play/client`: **`ActionInput`**, game controls by action instead of by key. Keyboard, gamepad (the browser's Gamepad API, standard layout, sticks with a dead zone, one pad per player if wanted) and on-screen touch buttons feed the same named actions, read as one bitmask per tick for `Netplay`. The player can rebind keys and pad controls (`capture` waits for the next one), the choice is saved, a key moved to one action leaves the others, nothing stays held when the window loses focus, and each finger on a touch button is tracked on its own.
+- **Platform Race** (`projects/platformer/`), the first complete project, in progress (phase 1 of 6): a platform racing game for 1 to 8 players per room. A deterministic race at 60 ticks a second over `Netplay` with rollback (the input delay picked by the host from the measured round trip, at most 50 ms), three bodies with balanced stats (short, tall, heavy: each with its own way through every stretch, less than half a second apart over the 30 s athletics track), pushes by weight, crates only the heavy runner breaks, sand, water, checkpoints in order and a finish with tie-breaks. Keyboard, gamepad and on-screen buttons with `ActionInput`, a controls screen, a page with up to 8 players side by side through a hub in the page (or one per device with `?hub=`), and an automatic runner. Tested for determinism, physics, balance, 8 players over 200 ms with jitter and loss, a player who drops out, and in real Chrome (`npm run e2e:browser`).
 - Two concept examples, with pages in English and Spanish and checks in Chrome: **trading between players** (a starting purse judged by the other players, a direct trade with escrow, a market where two buyers at once get one sale, an auction, and the cheats the hub refuses) and **friends, parties and guilds** (requests, blocking, a party with its own room and chat, a guild, messages kept for offline friends).
 
 ### Changed
+- `scripts/check-version.mjs` also checks the complete projects (`projects/<name>/package.json`): their version and the `@mesh2play/*` versions they use when downloaded.
 - npm keywords: `webrtc`, `webtransport`, `voice-chat`, `netcode`, `rollback`, `matchmaking`, `interpolation`, `lag-compensation` and others where each package does that, so they show up in npm searches.
 
 ## [0.4.0] - 2026-12-02

@@ -1,5 +1,5 @@
 // One release number everywhere: the root package.json, every package and its @mesh2play
-// dependencies, VERSION in @mesh2play/core, App::VERSION in the PHP hub, the Rust crate, the C#
+// dependencies, the complete projects and the packages they use, VERSION in @mesh2play/core, App::VERSION in the PHP hub, the Rust crate, the C#
 // bindings, the READMEs and the newest CHANGELOG entry. Run by `npm run docs:check`.
 import { readFileSync, readdirSync } from 'node:fs';
 import { URL } from 'node:url';
@@ -19,6 +19,14 @@ for (const dir of readdirSync(new URL('packages/', root))) {
     if (name.startsWith('@mesh2play/')) expect(`packages/${dir} → ${name}`, range);
   }
 }
+// The complete projects (projects/<name>): their version, and the npm packages they use when downloaded.
+for (const dir of readdirSync(new URL('projects/', root))) {
+  const p = JSON.parse(read(`projects/${dir}/package.json`));
+  expect(`projects/${dir}/package.json`, p.version);
+  for (const [name, range] of Object.entries(p.dependencies ?? {})) {
+    if (name.startsWith('@mesh2play/')) expect(`projects/${dir} → ${name}`, range.replace(/^\^/, ''));
+  }
+}
 expect('packages/core/src/version.ts', /VERSION = '([^']+)'/.exec(read('packages/core/src/version.ts'))?.[1]);
 expect('hub-php/src/App.php', /const VERSION = '([^']+)'/.exec(read('hub-php/src/App.php'))?.[1]);
 expect('native/core/Cargo.toml', /^version = "([^"]+)"/m.exec(read('native/core/Cargo.toml'))?.[1]);
@@ -35,4 +43,4 @@ if (found.length) {
   for (const f of found) console.error(`✖ ${f}`);
   process.exit(1);
 }
-console.log(`version ${want} everywhere (12 packages, core, PHP hub, Rust, C#, READMEs, CHANGELOG)`);
+console.log(`version ${want} everywhere (12 packages, projects, core, PHP hub, Rust, C#, READMEs, CHANGELOG)`);

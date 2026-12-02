@@ -76,3 +76,21 @@ for (const name of fs.readdirSync(conceptsDir).filter((d) => fs.existsSync(path.
   fs.writeFileSync(path.join(root, `docs/public/demos/concepts/${name}.html`), page);
   console.log(`docs/public/demos/concepts/${name}.html (${(page.length / 1024).toFixed(0)} KiB)`);
 }
+
+// Complete projects (projects/<name>): the game as one page, several players side by side through a
+// hub in the page (or one player on a real hub with ?hub=). Platform Race: docs/public/demos/platformer.html.
+const race = await build({
+  entryPoints: [path.join(root, 'projects/platformer/src/main.ts')],
+  bundle: true,
+  format: 'esm',
+  minify: true,
+  write: false,
+  target: 'es2022',
+  platform: 'browser',
+  alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+});
+const racePage = fs
+  .readFileSync(path.join(root, 'projects/platformer/page.html'), 'utf8')
+  .replace('/*BUNDLE*/', () => race.outputFiles[0].text.replace(/<\/script/g, '<\\/script'));
+fs.writeFileSync(path.join(root, 'docs/public/demos/platformer.html'), racePage);
+console.log(`docs/public/demos/platformer.html (${(racePage.length / 1024).toFixed(0)} KiB)`);

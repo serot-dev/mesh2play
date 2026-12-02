@@ -13,7 +13,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['packages/*/test/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'projects/*/test/**/*.test.ts'],
     coverage: { include: ['packages/*/src/**'], reporter: ['text', 'html'] },
   },
 });

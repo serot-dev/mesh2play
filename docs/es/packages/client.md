@@ -31,6 +31,27 @@ keys.onChange(enviar);
 - El teclado se ignora mientras se escribe en el chat.
 - El joystick usa *pointer events* (dedo y ratón por igual). Personalízalo con la clase CSS `m2p-joystick`.
 
+## Acciones: teclado, mando y táctil
+
+En un juego que se envía como entradas (rollback, `Netplay`), nombra las acciones una vez y léelas como una máscara de bits por tick, use el jugador lo que use:
+
+```ts
+const input = new ActionInput(['left', 'right', 'jump', 'item'] as const, {
+  bindings: {
+    keys: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'ArrowUp'], item: ['KeyE'] },
+    pad: { left: ['a0-', 'b14'], right: ['a0+', 'b15'], jump: ['b0'], item: ['b2'] },
+  },
+  storageKey: 'mi-juego.controles',
+});
+input.touch(document.getElementById('boton-saltar')!, 'jump'); // botones en pantalla para móviles
+play.tick(input.read());                                        // bit 0 = left, bit 1 = right, bit 2 = jump…
+```
+
+- Las **teclas** son `KeyboardEvent.code` (la misma tecla física en cualquier distribución). Los controles del **mando** usan la disposición estándar del navegador: `'b0'` es el botón 0 y `'a0-'` / `'a0+'` el stick izquierdo a la izquierda / a la derecha. No hace falta ninguna librería: el navegador encuentra los mandos emparejados por Bluetooth o conectados por USB, pero solo los muestra a la página después de pulsar un botón en uno (una norma de privacidad), así que pide al jugador que pulse un botón. `padConnected` dice cuándo hay uno; `pad: 1` lee solo el segundo mando (dos jugadores en una pantalla).
+- **Cambiar los controles:** `capture('keys' | 'pad')` espera la siguiente tecla o control del mando (Escape cancela) y `bind(action, device, codes)` la guarda; una tecla que pasa a una acción deja las demás. `bindings` y `label(code)` sirven para una pantalla de controles; `reset()` vuelve a los de por defecto.
+- El teclado se ignora mientras se escribe en un campo de texto, una tecla asignada no desplaza la página y todo lo pulsado se suelta cuando la ventana pierde el foco. Cada dedo en pantalla se sigue por separado, así que levantar uno nunca suelta otro.
+- `press(action, source)` / `release(action, source)` mantienen una acción desde tu propio código.
+
 ## Interpolación
 
 ```ts
