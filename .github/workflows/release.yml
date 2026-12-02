@@ -1,14 +1,17 @@
-# Publishes a version when a GitHub release is published (tag `v<version>`, e.g. `v0.3.1`):
+# Publishes a version when its tag is pushed (`v<version>`, e.g. `v0.4.0`):
+#   git tag v0.4.0
+#   git push origin v0.4.0
 #  1. checks that the tag matches the version in package.json and runs the checks,
 #  2. publishes the 12 @mesh2play/* packages on npm with provenance, without any stored token
 #     (npm trusted publishing: each package trusts this repository and this file, release.yml),
-#  3. attaches the PHP hub, ready to upload to any web hosting, to the release.
+#  3. creates the GitHub release (its notes from CHANGELOG.md) with the PHP hub attached, ready to
+#     upload to any web hosting.
 # How to release: CONTRIBUTING.md → "Releasing a version".
 name: release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -38,7 +41,9 @@ jobs:
             echo "::error::The release tag is ${GITHUB_REF_NAME} but package.json says ${version}: tag it v${version}."
             exit 1
           fi
-      - run: npm install -g npm@latest # trusted publishing needs npm 11.5.1 or later
+      # Trusted publishing needs npm 11.5.1 or later. Kept on 11, as the checks on every push: a newer
+      # major can change how dependencies install (the run for v0.4.0 got npm 12, without a native add-on).
+      - run: npm install -g npm@11
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -50,11 +55,11 @@ jobs:
         run: npm publish --workspaces --access public --provenance
 
   php-hub:
-    name: Attach the PHP hub
+    name: Create the release with the PHP hub
     runs-on: ubuntu-latest
     needs: npm
     permissions:
-      contents: write # upload the zip to the release
+      contents: write # create the release and upload the zip
     steps:
       - uses: actions/checkout@v5
       - name: Build mesh2play-hub-php-<version>.zip
@@ -66,7 +71,21 @@ jobs:
           cp LICENSE "dist/$name/"
           (cd dist && zip -qr "$name.zip" "$name")
           echo "ZIP=dist/$name.zip" >> "$GITHUB_ENV"
-      - name: Upload it to the release
-        run: gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+      - name: The release notes, from CHANGELOG.md
+        run: |
+          # The section of this version: from its heading to the next one.
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > dist/notes.md
+          test -s dist/notes.md || echo "See CHANGELOG.md." > dist/notes.md
+      - name: Create the release (or update it, if it exists) with the zip
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

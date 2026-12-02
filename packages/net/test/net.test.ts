@@ -5,6 +5,7 @@ import http from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 /** Node 22 has a global WebSocket; Node 20 needs the one from `ws` (both are tested in CI). */
@@ -173,6 +174,11 @@ let wt: WtModule | null = null;
 try {
   wt = (await import('@fails-components/webtransport' as string)) as WtModule;
   execSync('openssl version', { stdio: 'ignore' });
+  // The HTTP/3 server is a native add-on that its install script downloads or builds. When that
+  // did not happen (no install scripts, no prebuilt for this platform) the import above still
+  // works, but the server never starts and the test would hang until it times out: skip instead.
+  const entry = createRequire(import.meta.url).resolve('@fails-components/webtransport-transport-http3-quiche'); // lib/index.js
+  if (!fs.existsSync(path.join(path.dirname(entry), '..', 'build', 'Release', 'webtransport.node'))) wt = null;
 } catch {
   wt = null;
 }
