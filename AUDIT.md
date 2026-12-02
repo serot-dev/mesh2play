@@ -1,4 +1,4 @@
-# Mesh2Play audit — 2026-11-25 to 2026-11-30
+# Mesh2Play audit — 2026-11-25 to 2026-12-02
 
 ## In numbers
 
@@ -9,7 +9,7 @@
 | Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **387** |
 | Reviewed with nothing to fix (no defect: angles checked and kept as tests) | 3 (#238, #240, #243) |
 | Open | 0 known |
-| Tests at the end | 404 TypeScript tests (also on Node 20 and 24), the Node hub under Bun, Deno and workerd, two real Chrome pages over WebRTC (data, voice, a TURN relay, a hub outage), 200 players with real WebRTC on the PHP hub with MariaDB and with PostgreSQL, the PHP hub under Apache with MariaDB, behind nginx + PHP-FPM and on PHP 8.4 and 8.5, the packed npm packages in an empty project, the conformance suite on Node and on PHP with SQLite, MariaDB and PostgreSQL (every gated check included), 82 PHP suite tests per database, the four fuzzers, 11 Rust tests, the C ABI and C# binding run against the native library, 430 checked doc snippets; since publication, the CI on GitHub: Node 20, 22 and 24, and PHP 8.3, 8.4 and 8.5 each with SQLite, MariaDB 11 and PostgreSQL 16 (`en_US.UTF-8`) |
+| Tests at the end | 419 TypeScript tests (also on Node 20 and 24), the 13 concept examples and the rollback duel played in real Chrome, the Node hub under Bun, Deno and workerd, two real Chrome pages over WebRTC (data, voice, a TURN relay, a hub outage), 200 players with real WebRTC on the PHP hub with MariaDB and with PostgreSQL, the PHP hub under Apache with MariaDB, behind nginx + PHP-FPM and on PHP 8.4 and 8.5, the packed npm packages in an empty project, the conformance suite on Node and on PHP with SQLite, MariaDB and PostgreSQL (every gated check included), 82 PHP suite tests per database, the four fuzzers, 11 Rust tests, the C ABI and C# binding run against the native library, 430 checked doc snippets; since publication, the CI on GitHub: Node 20, 22 and 24, and PHP 8.3, 8.4 and 8.5 each with SQLite, MariaDB 11 and PostgreSQL 16 (`en_US.UTF-8`) |
 
 
 Internal review of version 0.3.0. It is **not** a substitute for an independent security audit, which is still recommended before real money is involved.
