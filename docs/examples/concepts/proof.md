@@ -11,7 +11,7 @@ Every tap is signed with its player's key and sent to everyone. At the end each 
 ## What it shows
 
 - **Signed actions** (`signInput`, `verifyInput`): each tap carries the player, a sequence number and the tick, signed with the device key. Nobody can tap in another player's name (the cheat is ignored) or replay an old tap.
-- **The rules are a function** (`score`): only taps inside the race count, and at most one every 3 ticks, so the autoclicker's 20 taps in one tick count as one. Every judge runs exactly this.
+- **The rules are a function** (`score`): only taps inside the 10-second race count, and at most one every 3 ticks, so the autoclicker's 20 taps in one tick count as one. Every judge runs exactly this.
 - **Judges sign only the truth** (`signReceipt`): a player sends its claim as a receipt; the others replay its taps and sign only if the score matches. *Claim 99* gets no signatures.
 - **The hub needs the signatures** (`submitReceipts`): a receipt without a quorum of judges is `rejected`, and a player can never judge itself. A `score` receipt that is accepted goes on the leaderboard (`leaderboard`).
 - **`HubClock`** gives every screen the same race time, so the ticks in the signed taps mean the same everywhere.

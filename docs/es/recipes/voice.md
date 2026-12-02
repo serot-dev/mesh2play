@@ -17,7 +17,8 @@ voice.join(party.members);           // el grupo, la sala o los jugadores de alr
 voice.mute(true);                    // pulsar para hablar: mute(false) mientras la tecla está pulsada
 voice.leave(jugadorQueSeAleja);
 
-ganancia(peer).value = proximityVolume(distanciaA(peer), 5, 30); // a tope hasta 5, en silencio desde 30
+// A tope hasta 5, en silencio desde 30, bajando entre medias como el sonido real. Deslizar, no saltar (chasquidos).
+ganancia(peer).setTargetAtTime(proximityVolume(distanciaA(peer), 5, 30), audio.currentTime, 0.05);
 ```
 
 - **Solo hablan los jugadores que se han unido entre sí.** Una llamada de alguien a quien no hiciste `join` se ignora, así que nadie puede imponerte su voz.

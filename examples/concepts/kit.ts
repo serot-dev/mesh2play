@@ -49,6 +49,8 @@ export interface Player {
   hubAccess: { url: string; fetch: typeof fetch | undefined };
   /** Shows a status line under this player's panel (counters, state…). */
   info: (text: string) => void;
+  /** Replaces the short status at the top right of the panel ("in the hub", "connected to 1"…). */
+  status: (text: string) => void;
   /** Name and colour of another player in the room (known once `join` has connected to it). */
   who: (id: string) => { name: string; color: string };
 }
@@ -89,6 +91,25 @@ export function playground(
   const count = remote ? 1 : (o.players ?? 2);
   const grid = document.getElementById('players')!;
   grid.style.setProperty('--n', String(Math.min(count, 2))); // two columns at most: 4 players are 2 rows
+  // The note under the panels says what they are: one player, two devices of one player, or N players.
+  const note = document.getElementById('note');
+  if (note && !remote) {
+    note.textContent =
+      count === 1
+        ? t(
+            'This player is a complete client, with its own account and keys, talking to a hub that runs inside the page itself.',
+            'Este jugador es un cliente completo, con su cuenta y sus claves, que habla con un hub que funciona dentro de la propia página.',
+          )
+        : o.sameAccount
+          ? t(
+              'The two panels are two devices of the same player (one account, two device keys), connected over real WebRTC through a hub that runs inside the page itself.',
+              'Los dos paneles son dos dispositivos del mismo jugador (una cuenta, dos claves de dispositivo), conectados por WebRTC real a través de un hub que funciona dentro de la propia página.',
+            )
+          : t(
+              `The ${count} players are on this page: each one is a complete client, with its own account and keys, and they connect over real WebRTC through a hub that runs inside the page itself.`,
+              `Los ${count} jugadores están en esta página: cada uno es un cliente completo, con su cuenta y sus claves, y se conectan por WebRTC real a través de un hub que funciona dentro de la propia página.`,
+            );
+  }
   if (remote) showInvite(room);
   // With sameAccount the first panel creates the account and the others log in to it.
   const shared = { email: `ana-${crypto.randomUUID()}@demo.mesh2play.dev`, password: crypto.randomUUID() };
@@ -192,6 +213,7 @@ export function playground(
         view: panel.querySelector('.view') as HTMLElement,
         log,
         info: (text) => (infoEl.textContent = text),
+        status: (text) => (stateEl.textContent = text),
         t,
         join,
         leave,

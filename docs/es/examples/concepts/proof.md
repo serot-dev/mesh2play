@@ -11,7 +11,7 @@ Cada toque se firma con la clave de su jugador y se envía a todos. Al final cad
 ## Qué enseña
 
 - **Acciones firmadas** (`signInput`, `verifyInput`): cada toque lleva el jugador, un número de secuencia y el tick, firmados con la clave del dispositivo. Nadie puede pulsar en nombre de otro jugador (la trampa se ignora) ni repetir un toque antiguo.
-- **Las reglas son una función** (`score`): solo cuentan los toques dentro de la carrera, y como mucho uno cada 3 ticks, así que los 20 toques del autoclic en un tick cuentan como uno. Todos los jueces ejecutan exactamente esto.
+- **Las reglas son una función** (`score`): solo cuentan los toques dentro de los 10 segundos de carrera, y como mucho uno cada 3 ticks, así que los 20 toques del autoclic en un tick cuentan como uno. Todos los jueces ejecutan exactamente esto.
 - **Los jueces solo firman la verdad** (`signReceipt`): un jugador envía lo que dice como un recibo; los demás repiten sus toques y solo firman si la puntuación coincide. *Decir que hice 99* no consigue firmas.
 - **El hub necesita las firmas** (`submitReceipts`): un recibo sin quórum de jueces se rechaza (`rejected`), y un jugador nunca puede juzgarse a sí mismo. Un recibo `score` aceptado va a la clasificación (`leaderboard`).
 - **`HubClock`** da a todas las pantallas la misma hora de carrera, así que los ticks de los toques firmados significan lo mismo en todas.

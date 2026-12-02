@@ -109,10 +109,26 @@ export class VoiceChat {
 
 /**
  * Volume for a voice at `distance` (any unit): full up to `near`, silent from `far`, fading
- * in between. Use it as the gain of that player's audio, every frame or so.
+ * in between. Use it as the gain of that player's audio, every frame or so (smoothly, e.g. with
+ * `gain.setTargetAtTime`, so it does not click).
+ *
+ * `curve` is how it fades:
+ * - `'inverse'` (default): as sound does in the real world and in game engines, about 6 dB quieter
+ *   each time the distance doubles, then down to silence at `far`. It drops quickly near you and
+ *   slowly far away, which is what the ear expects.
+ * - `'linear'`: a straight line from 1 to 0. Halfway it is still at 0.5, which the ear hears as
+ *   only a little quieter, so most of the way sounds loud and the end drops suddenly.
  */
-export function proximityVolume(distance: number, near = 5, far = 30): number {
+export function proximityVolume(
+  distance: number,
+  near = 5,
+  far = 30,
+  curve: 'inverse' | 'linear' = 'inverse',
+): number {
   if (!(distance > near)) return 1;
   if (distance >= far) return 0;
-  return 1 - (distance - near) / (far - near);
+  if (curve === 'linear') return 1 - (distance - near) / (far - near);
+  // near/distance is the real-world fall-off (1 at `near`); shifted and scaled so it reaches 0 at `far`.
+  const atFar = near / far;
+  return (near / distance - atFar) / (1 - atFar);
 }

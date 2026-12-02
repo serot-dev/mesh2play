@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Voice that fades with distance. The audio goes straight from one player to the other (WebRTC),
 // using the same signaling as the game, so there is no voice server to pay for. Each screen sets
-// how loud the other player sounds from how far apart they are (`proximityVolume`), and
+// how loud the other player sounds from how far apart they are (`proximityVolume`, which fades as
+// sound does: quickly near, slowly far) and from which side (left or right speaker), and
 // push-to-talk is `voice.mute`. So that the demo works without a microphone, each player's
 // "voice" is a tone made in the page; the microphone is one option away.
 import { VoiceChat, proximityVolume } from '@mesh2play/net';
@@ -9,7 +10,7 @@ import { PointerTarget } from '../../shared/pointer';
 import { playground, type Player } from '../kit';
 
 const W = 320, H = 200;
-const NEAR = 60, FAR = 300; // full volume up to 60 px, silent from 300 px
+const NEAR = 30, FAR = 180; // full volume up to 30 px, silent from 180 px (the map is 320 × 200)
 
 playground(async (p: Player) => {
   p.view.innerHTML = `
@@ -29,7 +30,7 @@ playground(async (p: Player) => {
   const ctx = canvas.getContext('2d')!;
 
   // Positions: click to walk there; each screen sends its own and draws the other's.
-  const me = { x: p.name === 'Ana' ? 80 : 240, y: 100 };
+  const me = { x: p.name === 'Ana' ? 120 : 200, y: 100 }; // close enough to hear each other at first
   let other: { x: number; y: number } | null = null;
   const pointer = new PointerTarget(canvas, W, H);
   const links = await p.join(); // the 3 connection steps of the first example
@@ -42,7 +43,7 @@ playground(async (p: Player) => {
   // ---- Voice ----
   let voice: VoiceChat | null = null;
   let audio: AudioContext | null = null;
-  const heard = new Map<string, { gain: GainNode; meter: AnalyserNode }>();
+  const heard = new Map<string, { gain: GainNode; pan: StereoPannerNode; meter: AnalyserNode }>();
   const distance = () => (other ? Math.hypot(other.x - me.x, other.y - me.y) : Infinity);
 
   /** The demo's "voice": a tone that pulses, different for each player. */
@@ -80,11 +81,14 @@ playground(async (p: Player) => {
         el.muted = true;
         el.srcObject = s;
         void el.play().catch(() => {});
+        // voice → volume (distance) → left/right (direction) → meter → speakers (if ticked)
         const gain = audio!.createGain();
+        gain.gain.value = 0;
+        const pan = audio!.createStereoPanner();
         const meter = audio!.createAnalyser();
-        audio!.createMediaStreamSource(s).connect(gain).connect(meter);
+        audio!.createMediaStreamSource(s).connect(gain).connect(pan).connect(meter);
         if ($<HTMLInputElement>('hear').checked) meter.connect(audio!.destination);
-        heard.set(peer, { gain, meter });
+        heard.set(peer, { gain, pan, meter });
         p.log(`🎧 ${p.t('hearing', 'oigo a')} ${p.who(peer).name}`);
       },
       onLeave: (peer) => heard.delete(peer),
@@ -127,16 +131,26 @@ playground(async (p: Player) => {
       if (now - sentAt > 500) sentAt = now;
       sent = pos;
     }
-    const volume = proximityVolume(distance(), NEAR, FAR);
+    const d = distance();
+    const volume = proximityVolume(d, NEAR, FAR); // the closer, the louder (as sound fades in the real world)
+    // From which side: fully left or right only when the other is straight to that side; never
+    // all in one ear (0.8), as a real voice also reaches the other ear.
+    const side = other && d > 0 ? Math.max(-1, Math.min(1, (other.x - me.x) / Math.max(d, NEAR))) * 0.8 : 0;
     let level = 0;
-    for (const { gain, meter } of heard.values()) {
-      gain.gain.value = volume; // the closer, the louder
+    for (const { gain, pan, meter } of heard.values()) {
+      // Glide to the new values (about 50 ms) instead of jumping every frame, which clicks.
+      gain.gain.setTargetAtTime(volume, audio!.currentTime, 0.05);
+      pan.pan.setTargetAtTime(side, audio!.currentTime, 0.05);
       meter.getFloatTimeDomainData(data);
       level = Math.max(level, Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length));
     }
-    const pct = Math.min(100, Math.round(level * 250));
+    // Decibels, as the ear hears loudness: every -6 dB sounds about half as loud.
+    const db = level > 0 ? Math.round(20 * Math.log10(level)) : -Infinity;
+    const bars = Math.max(0, Math.min(10, Math.round((db + 60) / 6))); // -60 dB … 0 dB
+    const where = Math.abs(side) < 0.15 ? p.t('centre', 'centro') : side < 0 ? p.t('left', 'izquierda') : p.t('right', 'derecha');
     $('meter').textContent = voice
-      ? `${p.t('volume', 'volumen')} ${Math.round(volume * 100)}% · ${p.t('hearing', 'oigo')} ${'█'.repeat(Math.round(pct / 10)).padEnd(10, '·')} ${pct}%`
+      ? `${p.t('volume', 'volumen')} ${Math.round(volume * 100)}% · ${where} · ${p.t('hearing', 'oigo')} ${'█'.repeat(bars).padEnd(10, '·')} ` +
+        (db < -60 ? p.t('silence', 'silencio') : `${db} dB`)
       : p.t('Press Start voice on both players', 'Pulsa Activar voz en los dos jugadores');
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, W, H);

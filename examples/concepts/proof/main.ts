@@ -9,7 +9,7 @@ import { signInput, signReceipt, verifyInput, type Receipt, type ReceiptSignatur
 import { playground, type Player } from '../kit';
 
 const TICK = 50; // ms: the race's time is counted in ticks of the hub's clock
-const RACE = 100; // ticks: 5 seconds
+const RACE = 200; // ticks: 10 seconds
 const GAP = 3; // the rules: a tap counts only 3 ticks (150 ms) after the last one that counted
 const BOARD = 'tap-race';
 
@@ -78,7 +78,7 @@ playground(
       sigs = [];
       myReceipt = null;
       $('taps').textContent = '0';
-      p.log(p.t('a race starts', 'empieza una carrera'));
+      p.log(`🏁 ${p.t('Race starting. Taps are signed and sent to every player.', 'Empieza la carrera. Los toques se firman y se envían a todos los jugadores.')}`);
     };
     $('start').onclick = () => {
       const m = `race:${crypto.randomUUID().slice(0, 8)}`, startAt = clock.now() + 1500;
@@ -107,7 +107,7 @@ playground(
       // A tap that claims to be the other player's, signed with MY key: the signature gives it away.
       const fake = signInput(key.secretKey, other, 1_000 + seq++, tickNow(), 'tap');
       links.broadcast({ t: 'tap', match, tap: fake });
-      p.log(p.t('sent a tap in the other player’s name', 'he enviado un toque en nombre del otro jugador'));
+      p.log(`⚠ ${p.t('Cheat sent: a tap in another player’s name, signed with this device’s key.', 'Trampa enviada: un toque en nombre de otro jugador, firmado con la clave de este dispositivo.')}`);
     };
 
     /** After the race: ask the others to judge my score, then send it to the hub with their signatures. */
@@ -116,14 +116,21 @@ playground(
       sigs = [];
       judges = links.open.filter((id) => accountOf.has(id));
       for (const j of judges) links.send(j, { t: 'judge', match, receipt: myReceipt });
-      p.log(`${p.t('I claim', 'digo que he hecho')} ${value}`);
+      p.log(`📤 ${p.t('Score', 'Puntuación')} ${value} ${p.t('sent for verification to', 'enviada para verificar a')} ${judges.length} ${p.t('judges.', 'jueces.')}`);
       setTimeout(() => void submit(), 1500); // the judges that answered by then
     };
     const submit = async () => {
       if (!myReceipt) return;
       const sub: ReceiptSubmission = { receipt: myReceipt, signatures: sigs, members: judges };
       const [r] = (await p.game.hub!.submitReceipts([sub])).results;
-      p.log(`${p.t('hub', 'hub')}: ${r!.status} (${sigs.length}/${judges.length} ${p.t('judges signed', 'jueces firmaron')})`);
+      const confirmed = `${sigs.length}/${judges.length} ${p.t('judges confirmed it', 'jueces la confirmaron')}`;
+      const outcome: Record<string, string> = {
+        final: `✅ ${p.t('Hub: score recorded', 'Hub: puntuación registrada')} (${confirmed}).`,
+        rejected: `❌ ${p.t('Hub: score rejected', 'Hub: puntuación rechazada')} (${confirmed}).`,
+        pending_audit: `⏳ ${p.t('Hub: score held for review', 'Hub: puntuación en revisión')} (${confirmed}).`,
+        duplicate: `ℹ ${p.t('Hub: this score was already recorded.', 'Hub: esta puntuación ya estaba registrada.')}`,
+      };
+      p.log(outcome[r!.status] ?? `${p.t('Hub', 'Hub')}: ${r!.status}`);
       await showBoard();
     };
     const showBoard = async () => {
@@ -139,7 +146,7 @@ playground(
       if (m?.t === 'who' && typeof m.account === 'string') accountOf.set(from, m.account);
       if (m?.t === 'go' && typeof m.match === 'string' && Number.isFinite(m.at)) begin(m.match, m.at);
       if (m?.t === 'tap' && m.match === match && m.tap && typeof m.tap.player === 'string') {
-        if (m.tap.player !== from) p.log(`${p.t('ignored a tap sent by', 'ignorado un toque enviado por')} ${p.who(from).name} ${p.t('in another player’s name', 'en nombre de otro jugador')}`);
+        if (m.tap.player !== from) p.log(`🛡 ${p.t('Discarded a tap from', 'Descartado un toque de')} ${p.who(from).name} ${p.t('in another player’s name: the signature does not match.', 'en nombre de otro jugador: la firma no coincide.')}`);
         else taps.set(from, [...(taps.get(from) ?? []), m.tap]);
       }
       if (m?.t === 'judge' && m.match === match && m.receipt) {
@@ -148,7 +155,11 @@ playground(
         const truth = score(from, taps.get(from) ?? []);
         const fair = r.player === accountOf.get(from) && r.kind === 'score' && r.data.board === BOARD && r.data.score === truth && r.checkpoint === match;
         links.send(from, { t: 'signed', match, sig: fair ? signReceipt(key.secretKey, p.me, r) : null });
-        if (!fair) p.log(`${p.t('refused to sign', 'me niego a firmar')}: ${p.who(from).name} ${p.t('says', 'dice')} ${String(r.data.score)}, ${p.t('the taps add up to', 'los toques suman')} ${truth}`);
+        p.log(
+          fair
+            ? `✔ ${p.t('Verified', 'Verificada')} ${p.who(from).name}: ${truth} (${p.t('signed', 'firmada')}).`
+            : `✖ ${p.t('Not verified', 'No verificada')} ${p.who(from).name}: ${p.t('claims', 'dice')} ${String(r.data.score)}, ${p.t('the signed taps add up to', 'los toques firmados suman')} ${truth}.`,
+        );
       }
       if (m?.t === 'signed' && m.match === match && m.sig && judges.includes(from) && m.sig.node === from) sigs.push(m.sig);
     });

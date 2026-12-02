@@ -6,7 +6,7 @@ description: "Jugar sin conexión con Mesh2Play: las acciones van a una cadena d
 
 Sin conexión el juego sigue: cada acción que importa va a una cadena de intentos guardada en el dispositivo, y los cofres tiran de ella. Al volver la conexión el hub comprueba la cadena; restaurar una copia para jugar otra vez un tramo se detecta.
 
-<Demo src="/demos/concepts/offline.html" code="examples/concepts/offline/main.ts" title="Jugar sin conexión, y repeticiones detectadas" :height="540" />
+<Demo src="/demos/concepts/offline.html" code="examples/concepts/offline/main.ts" title="Jugar sin conexión, y repeticiones detectadas" :height="840" />
 
 ## Qué enseña
 

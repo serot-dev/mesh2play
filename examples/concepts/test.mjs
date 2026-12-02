@@ -380,14 +380,17 @@ const checks = {
     await click('chest');
     if (!(await logHas('🧰'))) return 'no chest offline';
     await click('sync');
-    if (!(await logHas('no connection'))) return 'a sync with no connection should say so';
+    if (!(await logHas('No connection'))) return 'a sync with no connection should say so';
     await click('wifi'); // connection back
     await click('sync');
-    if (!(await logHas('✅ accepted'))) return `the honest offline session was not accepted: ${(await texts(page, '.log'))[0]}`;
+    if (!(await logHas('Sync accepted'))) return `the honest offline session was not accepted: ${(await texts(page, '.log'))[0]}`;
     await click('restore');
     await click('fight');
     await click('sync');
-    return (await logHas('🚩 flagged')) || `the replay from a backup was not flagged: ${(await texts(page, '.log'))[0]}`;
+    if (!(await logHas('Sync flagged'))) return `the replay from a copy was not flagged: ${(await texts(page, '.log'))[0]}`;
+    // The guide ticked all seven steps.
+    const ticked = await page.evaluate(() => [...document.querySelectorAll('.guide li')].filter((li) => li.style.listStyleType.includes('✓')).length);
+    return ticked === 7 || `the guide ticked ${ticked} of 7 steps`;
   },
   async proof(page) {
     // Wait until every player knows the others' accounts (they say so when a link opens).
@@ -406,10 +409,10 @@ const checks = {
     await (await ana.$('.forge')).click(); // a tap in another player's name: ignored
     // The race ends, each player claims its own score, the judges sign, the hub records it.
     const board = () => page.evaluate(() => document.querySelectorAll('.board')[0].textContent);
-    if (!(await until(page, () => /Ana: 8/.test(document.querySelectorAll('.board')[0].textContent) && /Ben: 5/.test(document.querySelectorAll('.board')[0].textContent), 15000)))
+    if (!(await until(page, () => /Ana: 8/.test(document.querySelectorAll('.board')[0].textContent) && /Ben: 5/.test(document.querySelectorAll('.board')[0].textContent), 25000))) // a 10 s race, then the judges
       return `the leaderboard does not show the true scores (Ana 8, Ben 4 + 1 from the autoclicker): ${await board()}`;
     await (await ana.$('.claim99')).click();
-    if (!(await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('hub: rejected (0/2'), 8000)))
+    if (!(await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('Hub: score rejected (0/2'), 8000)))
       return `the fake claim was not rejected: ${(await texts(page, '.log'))[0]}`;
     return /Ana: 8/.test(await board()) || `the fake claim changed the board: ${await board()}`;
   },
@@ -419,33 +422,43 @@ const checks = {
     const [ana, ben] = await page.$$('section.player');
     await (await ana.$('.start')).click();
     await (await ben.$('.start')).click();
-    const level = (i) => page.evaluate((i) => Number((document.querySelectorAll('.meter')[i].textContent.match(/(\d+)%$/) ?? [])[1] ?? -1), i);
+    // What Ana's meter says: the level in dB (-Infinity for silence) and the side.
+    const meter = () =>
+      page.evaluate(() => {
+        const t = document.querySelectorAll('.meter')[0].textContent;
+        const db = t.includes('silence') ? -Infinity : Number((t.match(/(-?\d+) dB$/) ?? [])[1] ?? NaN);
+        return { t, db, side: (t.match(/· (left|right|centre) ·/) ?? [])[1] };
+      });
+    const hears = (fn, ms) =>
+      until(
+        page,
+        (src) => {
+          const t = document.querySelectorAll('.meter')[0].textContent;
+          const db = t.includes('silence') ? -Infinity : Number((t.match(/(-?\d+) dB$/) ?? [])[1] ?? NaN);
+          return new Function('db', 't', `return ${src}`)(db, t);
+        },
+        ms,
+        fn,
+      );
     if (!(await until(page, () => document.querySelectorAll('.log')[0].textContent.includes('hearing Ben'), 20000)))
-      return 'Ana never received Ben\'s voice';
-    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) > 5, 10000)))
-      return `Ana does not hear Ben close by: ${await level(0)}%`;
-    // Walk apart, past the outer circle: silent.
+      return "Ana never received Ben's voice";
+    if (!(await hears('db > -40 && t.includes("right")', 10000))) return `Ana does not hear Ben, to her right: ${JSON.stringify(await meter())}`;
     const click = async (panel, fx, fy) => {
       const box = await (await panel.$('canvas')).boundingBox();
       await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
     };
+    // Far apart, past the outer circle: silence.
     await click(ana, 0.02, 0.03);
     await click(ben, 0.98, 0.97);
-    if (!(await until(page, () => document.querySelectorAll('.meter')[0].textContent.includes('volume 0%'), 10000)))
-      return `far apart the volume should be 0: ${(await texts(page, '.meter'))[0]}`;
-    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) <= 1, 5000)))
-      return `far apart Ana still hears Ben: ${await level(0)}%`;
-    // Close again, then Ben mutes.
-    await click(ana, 0.5, 0.5);
-    await click(ben, 0.55, 0.5);
-    if (!(await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) > 5, 10000)))
-      return 'close again, Ana does not hear Ben';
+    if (!(await hears('t.includes("volume 0%") && db === -Infinity', 10000))) return `far apart Ana still hears Ben: ${JSON.stringify(await meter())}`;
+    // Close again, Ben now to Ana's left: loud, from the left. Then Ben mutes: silence.
+    await click(ana, 0.6, 0.5);
+    await click(ben, 0.52, 0.5);
+    if (!(await hears('db > -30 && t.includes("left")', 10000))) return `close by, Ana should hear Ben from the left: ${JSON.stringify(await meter())}`;
     await (await ben.$('.mute')).click();
-    return (
-      (await until(page, () => Number((document.querySelectorAll('.meter')[0].textContent.match(/(\d+)%$/) ?? [])[1]) <= 1, 8000)) ||
-      `Ben is muted but Ana still hears him: ${await level(0)}%`
-    );
+    return (await hears('db === -Infinity', 8000)) || `Ben is muted but Ana still hears him: ${JSON.stringify(await meter())}`;
   },
+
 };
 
 const names = fs

@@ -552,7 +552,19 @@ describe('VoiceChat', () => {
     expect(ana.isMuted).toBe(true);
     ana.leave('ben');
     expect(ana.connected).toEqual([]);
-    expect([proximityVolume(2), proximityVolume(17.5), proximityVolume(40)]).toEqual([1, 0.5, 0]);
+    expect([proximityVolume(2, 5, 30, 'linear'), proximityVolume(17.5, 5, 30, 'linear'), proximityVolume(40, 5, 30, 'linear')]).toEqual([1, 0.5, 0]);
+    // The default fades as sound does: quickly near, slowly far, silent from `far`.
+    expect(proximityVolume(5)).toBe(1);
+    expect(proximityVolume(30)).toBe(0);
+    expect(proximityVolume(10)).toBeCloseTo(0.4, 5); // twice as far as `near`: far below half already
+    expect(proximityVolume(10)).toBeLessThan(proximityVolume(10, 5, 30, 'linear'));
+    let last = 1;
+    for (let d = 5; d <= 30; d += 0.5) {
+      const v = proximityVolume(d);
+      expect(v).toBeLessThanOrEqual(last); // never louder further away
+      expect(v).toBeGreaterThanOrEqual(0);
+      last = v;
+    }
   });
 });
 

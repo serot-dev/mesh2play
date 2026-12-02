@@ -2,11 +2,11 @@
   "en": {
     "title": "Proof-of-Play: a result nobody can fake",
     "intro": "Every tap is signed with its player's key and sent to everyone. At the end each player asks the others to judge its score: they replay the signed taps with the same rules and sign only the true result. The hub records a score only with those signatures.",
-    "how": "Press Start a race and tap on Ana and Ben for 5 seconds. Try the autoclicker and tapping as another player: neither counts. After the race the leaderboard shows the true scores; then press Claim 99 on Ana: the judges refuse and the hub rejects it."
+    "how": "Press Start a race and tap on Ana and Ben for 10 seconds. Try the autoclicker and tapping as another player: neither counts. After the race the leaderboard shows the true scores; then press Cheat: claim 99 on Ana: the judges refuse and the hub rejects it."
   },
   "es": {
     "title": "Proof-of-Play: un resultado que nadie puede falsificar",
     "intro": "Cada toque se firma con la clave de su jugador y se envía a todos. Al final cada jugador pide a los demás que juzguen su puntuación: repiten los toques firmados con las mismas reglas y solo firman el resultado verdadero. El hub solo apunta una puntuación con esas firmas.",
-    "how": "Pulsa Empezar carrera y pulsa en Ana y en Ben durante 5 segundos. Prueba el autoclic y pulsar como otro jugador: no cuentan. Al terminar la clasificación muestra las puntuaciones reales; después pulsa Decir que hice 99 en Ana: los jueces se niegan y el hub lo rechaza."
+    "how": "Pulsa Empezar carrera y pulsa en Ana y en Ben durante 10 segundos. Prueba el autoclic y pulsar como otro jugador: no cuentan. Al terminar la clasificación muestra las puntuaciones reales; después pulsa Trampa: decir que hice 99 en Ana: los jueces se niegan y el hub lo rechaza."
   }
 }

@@ -6,7 +6,7 @@ description: "Offline play with Mesh2Play: actions go into an attempt chain on t
 
 With no connection the game goes on: each action that matters goes into an attempt chain kept on the device, and chests roll from it. Back online the hub checks the chain; restoring a backup to play a stretch again is caught.
 
-<Demo src="/demos/concepts/offline.html" code="examples/concepts/offline/main.ts" title="Playing offline, and replays caught" :height="540" />
+<Demo src="/demos/concepts/offline.html" code="examples/concepts/offline/main.ts" title="Playing offline, and replays caught" :height="840" />
 
 ## What it shows
 

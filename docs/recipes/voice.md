@@ -17,7 +17,8 @@ voice.join(party.members);           // the party, the room, or the players arou
 voice.mute(true);                    // push-to-talk: mute(false) while the key is down
 voice.leave(playerWhoWalkedAway);
 
-gainOf(peer).value = proximityVolume(distanceTo(peer), 5, 30); // full up to 5, silent from 30
+// Full up to 5, silent from 30, fading as real sound does in between. Glide, do not jump (clicks).
+gainOf(peer).setTargetAtTime(proximityVolume(distanceTo(peer), 5, 30), audio.currentTime, 0.05);
 ```
 
 - **Only players who joined each other talk.** A call from someone you did not `join` is ignored, so nobody can force their voice on you.

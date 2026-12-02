@@ -2,7 +2,9 @@
 <!--
   A live demo in the page, with a toolbar: full screen (and back), open in a new tab, view the
   code on GitHub, restart. Usage: <Demo src="/demos/mesh.html" code="examples/mesh/run.ts" title="Mesh mode" />
-  On the Spanish pages the demo opens in Spanish (?lang=es) unless `src` already chooses.
+  The demo opens in the page's language (?lang=en or ?lang=es) unless `src` already chooses: without
+  it a demo would follow the browser's language, and a Spanish browser would see the English pages'
+  demos in Spanish.
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -15,7 +17,7 @@ const t = (en: string, of: string) => (es.value ? of : en);
 
 const url = computed(() => {
   const base = withBase(props.src);
-  return es.value && !/[?&]lang=/.test(base) ? `${base}${base.includes('?') ? '&' : '?'}lang=es` : base;
+  return /[?&]lang=/.test(base) ? base : `${base}${base.includes('?') ? '&' : '?'}lang=${es.value ? 'es' : 'en'}`;
 });
 const codeUrl = computed(() => (props.code ? `https://github.com/serot-dev/mesh2play/blob/main/${props.code}` : ''));
 
