@@ -42,6 +42,10 @@
     "mesh2play",
     "anchored-mesh",
     "verified-p2p",
+    "matchmaking",
+    "leaderboard",
+    "marketplace",
+    "php",
     "proof-of-play",
     "multiplayer",
     "game"

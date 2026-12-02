@@ -38,6 +38,10 @@
     "mesh2play",
     "anchored-mesh",
     "verified-p2p",
+    "webrtc",
+    "netcode",
+    "rollback",
+    "matchmaking",
     "proof-of-play",
     "multiplayer",
     "game"

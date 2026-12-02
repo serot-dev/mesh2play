@@ -40,6 +40,8 @@
     "anchored-mesh",
     "verified-p2p",
     "proof-of-play",
+    "lag-compensation",
+    "ggpo",
     "p2p",
     "multiplayer",
     "game"

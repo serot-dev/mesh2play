@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+### Changed
+- npm keywords: `webrtc`, `webtransport`, `voice-chat`, `netcode`, `rollback`, `matchmaking`, `interpolation`, `lag-compensation` and others where each package does that, so they show up in npm searches.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

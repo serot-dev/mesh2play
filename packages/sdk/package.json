@@ -37,6 +37,11 @@
     "p2p",
     "mesh2play",
     "anchored-mesh",
+    "webrtc",
+    "netcode",
+    "rollback",
+    "offline",
+    "loot",
     "verified-p2p",
     "proof-of-play",
     "game"

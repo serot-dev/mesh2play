@@ -38,6 +38,8 @@
     "mesh2play",
     "anchored-mesh",
     "verified-p2p",
+    "cheat-detection",
+    "signatures",
     "proof-of-play",
     "multiplayer",
     "game"

@@ -39,6 +39,9 @@
     "anchored-mesh",
     "verified-p2p",
     "proof-of-play",
+    "interpolation",
+    "client-prediction",
+    "reconciliation",
     "p2p",
     "multiplayer",
     "game"

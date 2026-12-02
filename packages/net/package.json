@@ -39,6 +39,10 @@
     "anchored-mesh",
     "verified-p2p",
     "proof-of-play",
+    "webrtc",
+    "webtransport",
+    "voice-chat",
+    "udp",
     "p2p",
     "multiplayer",
     "game"
