@@ -94,6 +94,7 @@ jobs:
           php hub-php/tests/test-extras.php /tmp/hub/config.php   # currencies, markets, policy, staff roles, lap boards, guild cap
           php hub-php/tests/migrate.php /tmp/hub/config.php   # upgrading an older install re-creates what is missing
           php -d error_reporting=-1 hub-php/tests/archive.php /tmp/hub/config.php   # bin/archive.php: rows out, ids kept, file owner-only, Merkle root
+          php -d error_reporting=-1 hub-php/tests/purge.php /tmp/hub/config.php   # the clean-up keeps recent closed listings (SQLite once dropped them all)
           PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/hub/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8787 hub-php/public/index.php > /tmp/hub/server.log 2>&1 &
           sleep 1
       - run: npx vitest run packages/hub/test/php.test.ts

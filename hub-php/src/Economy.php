@@ -224,9 +224,7 @@ final class Economy
     {
         // Closed trades and listings are kept 30 days, then dropped (as in the Node hub).
         if (random_int(0, 199) === 0) {
-            $old = $this->now() - 30 * 86400000;
-            $this->db->run("DELETE FROM m2p_trades WHERE status <> 'open' AND expires < ?", [$old]);
-            $this->db->run("DELETE FROM m2p_listings WHERE status <> 'open' AND (CASE WHEN ends > 0 THEN ends ELSE created END) < ?", [$old]);
+            $this->purgeClosed();
         }
         // In batches, so a large backlog is cleared without one huge query (openTrade also checks).
         for ($batch = 0; $batch < 20; $batch++) {
@@ -256,6 +254,27 @@ final class Economy
                 break;
             }
         }
+    }
+
+    /**
+     * Drops trades and listings closed more than 30 days ago (an auction counts from its end, a
+     * fixed-price listing from when it was listed), as the Node hub does. `sweep()` calls it now and
+     * then.
+     *
+     * Each time is compared with a column, never with an expression: PDO sends the cutoff as text,
+     * and SQLite only turns text into a number when it is compared with a column. Compared with
+     * `CASE … END` it stayed text, which SQLite sorts after every number, so every closed listing
+     * looked old and was dropped at once, even one sold a second before (a second buyer then got
+     * `not_found` instead of `sold_out`).
+     */
+    public function purgeClosed(): void
+    {
+        $old = $this->now() - 30 * 86400000;
+        $this->db->run("DELETE FROM m2p_trades WHERE status <> 'open' AND expires < ?", [$old]);
+        $this->db->run(
+            "DELETE FROM m2p_listings WHERE status <> 'open' AND ((ends > 0 AND ends < ?) OR (ends = 0 AND created < ?))",
+            [$old, $old],
+        );
     }
 
     /** Ends an auction: the highest bid wins (its money was held since the bid); no bids → the item goes back. */
