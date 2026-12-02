@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/hub",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Mesh2Play anchor hub: the minimal, optional server of Anchored Mesh that keeps accounts, progress, the economy and the anti-cheat verdict. HTTP contract, typed client, reference implementation (Node, Bun, Deno, Workers) and a conformance suite that any hub (including the PHP one) must pass.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/hub",
@@ -52,9 +52,9 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.3.0",
-    "@mesh2play/trust": "0.3.0",
-    "@mesh2play/auth": "0.3.0",
+    "@mesh2play/core": "0.4.0",
+    "@mesh2play/trust": "0.4.0",
+    "@mesh2play/auth": "0.4.0",
     "zod": "^4.6.0"
   }
 }

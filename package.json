@@ -1,6 +1,6 @@
 {
   "name": "mesh2play-monorepo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Mesh2Play: modular TypeScript library for developing online games and experiences, built on Anchored Mesh (Verified P2P, Proof-of-Play and a minimal anchor hub).",

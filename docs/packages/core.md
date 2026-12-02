@@ -6,7 +6,7 @@ Deterministic building blocks used by every other package. No dependencies.
 npm i @mesh2play/core
 ```
 
-`VERSION` is the release these packages belong to (`'0.3.0'`); the SDK exports it too, and the PHP hub has it as `App::VERSION`. Show it in a settings screen or send it with a bug report.
+`VERSION` is the release these packages belong to (`'0.4.0'`); the SDK exports it too, and the PHP hub has it as `App::VERSION`. Show it in a settings screen or send it with a bug report.
 
 ```ts
 import { VERSION } from '@mesh2play/core';

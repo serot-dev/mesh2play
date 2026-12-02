@@ -20,7 +20,7 @@ final class Fail extends \Exception
 final class App
 {
     /** The Mesh2Play release this hub belongs to (the same as the npm packages). */
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.4.0';
     private const HEX64 = '/^[0-9a-f]{64}$/D';
     /** Flags kept for the admin (newest); same number as the Node hub. */
     private const MAX_FLAGS = 10000;

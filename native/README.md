@@ -60,4 +60,4 @@ A Rust **hub** is not planned: the PHP hub runs on any shared hosting and the Ty
 
 ---
 
-Mesh2Play 0.3.0 · developed by Serot.Dev · MIT License
+Mesh2Play 0.4.0 · developed by Serot.Dev · MIT License

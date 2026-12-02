@@ -89,4 +89,4 @@ Documentation: see the "The hub (PHP / cPanel)" guide in the Mesh2Play docs. Lic
 
 ---
 
-Mesh2Play 0.3.0 · developed by Serot.Dev · MIT License
+Mesh2Play 0.4.0 · developed by Serot.Dev · MIT License

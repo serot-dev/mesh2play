@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/rules",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "RPG rules for Mesh2Play: stats, validated content, all-or-nothing inventory, equipment, combat, loot, skills, effects and progression.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/rules",
@@ -49,7 +49,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.3.0",
+    "@mesh2play/core": "0.4.0",
     "zod": "^4.6.0"
   }
 }

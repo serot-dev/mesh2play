@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Deterministic core of Mesh2Play: seeded RNG, integer math, fixed-step loop, typed events and state hashing.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/core",

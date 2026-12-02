@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/net",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Networking for Mesh2Play: WebSocket, WebTransport (HTTP/3, UDP) and WebRTC transports with reliable and unreliable lanes, validated routing, rate limits and tickets.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/net",

@@ -6,7 +6,7 @@ Piezas deterministas que usan todos los demás paquetes. Sin dependencias.
 npm i @mesh2play/core
 ```
 
-`VERSION` es la versión a la que pertenecen estos paquetes (`'0.3.0'`); el SDK también la exporta, y el hub PHP la tiene como `App::VERSION`. Muéstrala en una pantalla de ajustes o envíala con un informe de error.
+`VERSION` es la versión a la que pertenecen estos paquetes (`'0.4.0'`); el SDK también la exporta, y el hub PHP la tiene como `App::VERSION`. Muéstrala en una pantalla de ajustes o envíala con un informe de error.
 
 ```ts
 import { VERSION } from '@mesh2play/core';

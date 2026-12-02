@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/client",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Client utilities for Mesh2Play: isometric projection, touch joystick, keyboard, interpolation and i18n. Engine-agnostic.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/client",

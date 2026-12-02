@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/world",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Tile maps, terrain generation, sectors, area of interest and A* pathfinding for Mesh2Play.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/world",
@@ -49,6 +49,6 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.3.0"
+    "@mesh2play/core": "0.4.0"
   }
 }

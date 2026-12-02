@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/trust",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Proof-of-Play for Mesh2Play, what makes cheating pointless in Anchored Mesh: signatures, VRF sortition, sealed randomness, checkpoints, Merkle proofs, tribunals, receipts, audits, bisection disputes and bonds.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/trust",
@@ -48,7 +48,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.3.0",
+    "@mesh2play/core": "0.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0"
   }

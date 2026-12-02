@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/sync",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Latency hiding for Mesh2Play: predict/rollback sessions, input relay, client reconciliation and delta replication.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/sync",

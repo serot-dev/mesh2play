@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 - `@mesh2play/hub`: `HubClock`, the hub's time on every device (measured with `/health`, then moved by the monotonic clock), for world events, daily resets and countdowns that must agree whatever each device's clock says.
 - `@mesh2play/sdk`: `game.close()` lets go of the offline log (see Fixed).

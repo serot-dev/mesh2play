@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/auth",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Authentication for Mesh2Play: email/password and Google sign-in, revocable sessions, login throttling, cookie and CSRF helpers. Framework-agnostic.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/auth",

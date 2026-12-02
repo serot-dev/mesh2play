@@ -72,7 +72,7 @@ pub unsafe extern "C" fn m2p_string_free(s: *mut c_char) {
     }
 }
 
-/// Library version, e.g. "0.3.0" (static; do not free).
+/// Library version, e.g. "0.4.0" (static; do not free).
 #[no_mangle]
 pub extern "C" fn m2p_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char

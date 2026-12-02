@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/ecs",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Deterministic, serializable entity-component-system for Mesh2Play.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/ecs",
@@ -48,6 +48,6 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.3.0"
+    "@mesh2play/core": "0.4.0"
   }
 }

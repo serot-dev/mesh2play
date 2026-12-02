@@ -2,7 +2,7 @@
 
 # Mesh2Play
 
-**Versión 0.3.0** · desarrollada por **Serot.Dev** · licencia MIT
+**Versión 0.4.0** · desarrollada por **Serot.Dev** · licencia MIT
 
 Librería modular en TypeScript para **desarrollar juegos multijugador y experiencias online en tiempo real**: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas. Construida sobre **[Anchored Mesh](docs/es/guide/anchored-mesh.md)**: los jugadores juegan juntos mediante **P2P verificado**, **Proof-of-Play** hace inútil hacer trampas y un **hub ancla** mínimo guarda lo que debe perdurar (cuentas, progreso, economía y el veredicto anti-trampas). El bajo coste y la velocidad del P2P, sin sus problemas clásicos. Determinista, segura por diseño, sin lag perceptible y funciona en cualquier hosting web de bajo coste.
 

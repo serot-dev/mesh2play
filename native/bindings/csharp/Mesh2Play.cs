@@ -17,7 +17,7 @@ namespace Mesh2Play
     /// <summary>The Mesh2Play release these bindings belong to. Developed by Serot.Dev.</summary>
     public static class Mesh2PlayInfo
     {
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
     }
 
     /// <summary>Raw P/Invoke declarations. Prefer the wrappers below.</summary>
