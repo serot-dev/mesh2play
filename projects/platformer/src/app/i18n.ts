@@ -1,11 +1,32 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // English and Spanish. The page language comes from `?lang=en|es` (the docs always pass it), else
-// from the browser.
+// from the player's choice on the settings screen, else from the browser.
 const q = new URLSearchParams(location.search);
+const KEY = 'm2p.platformer.lang';
+const saved = (() => {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+})();
+const wanted = q.get('lang') ?? saved;
 
 /** The language of every text on the page. */
 export const lang: 'en' | 'es' =
-  q.get('lang') === 'es' || (!q.has('lang') && navigator.language.startsWith('es')) ? 'es' : 'en';
+  wanted === 'es' || (wanted !== 'en' && navigator.language.startsWith('es')) ? 'es' : 'en';
+
+/** Changes the language for good (saved on this device) and reloads the page in it. */
+export function setLanguage(to: 'en' | 'es'): void {
+  try {
+    localStorage.setItem(KEY, to);
+  } catch {
+    // Storage blocked: the language still changes for this visit through the address.
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('lang', to);
+  location.replace(url);
+}
 
 /** Picks the English or the Spanish text. */
 export const t = (en: string, es: string): string => (lang === 'es' ? es : en);

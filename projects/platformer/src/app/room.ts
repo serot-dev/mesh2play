@@ -1,0 +1,726 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+// A room, as the player goes through it: choose a runner, the waiting room (who is in, who is
+// ready, the code to invite), the vote for the circuit, the race (with a pause menu), the results,
+// and the next vote. Each race is independent: a new random starting grid, coins for the places.
+import { Netplay } from '@mesh2play/mesh';
+import type { HubClock } from '@mesh2play/hub';
+import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
+import { HZ, RaceSim, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
+import {
+  MAX_PLAYERS,
+  NAME_MAX,
+  VOTE_MS,
+  checkLoadout,
+  drawTrack,
+  isTrackId,
+  type Loadout,
+} from '../rules/room';
+import { autopilot } from '../rules/autopilot';
+import { TRACKS, trackById } from '../tracks';
+import { SPRINT } from '../tracks/sprint';
+import type { TrackData } from '../rules/track';
+import { inviteLink, roomCode, withLag, type Connection } from './net';
+import { FIGURE, drawFigure, paletteColor, type Look } from './render';
+import { drawMinimap } from './minimap';
+import { bodyName, selectScreen } from './select';
+import { Stage, TICK_MS } from './stage';
+import { escape, navigable } from './ui';
+import type { RaceOutcome } from './profile';
+import { lang, ordinal, seconds, t } from './i18n';
+
+/** Input delay never goes above 3 ticks (50 ms): beyond that the game feels slow; rollback covers the rest. */
+const MAX_DELAY = 3;
+/** How long the results stay before the host opens the next vote. */
+const RESULTS_MS = 6000;
+
+/** A circuit's name in the page language. */
+const trackName = (id: string): string =>
+  (trackById(id) ?? (id === SPRINT.id ? SPRINT : TRACKS[0]!)).name[lang];
+
+/** Messages between players around the races (the race itself is Netplay's). */
+type Msg =
+  | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean }
+  | { t: 'pf.ping'; n: number }
+  | { t: 'pf.pong'; n: number }
+  | { t: 'pf.vote'; round: string; ends: number }
+  | { t: 'pf.pick'; round: string; track: string }
+  | { t: 'pf.start'; match: string; track: string; players: { id: string; body: BodyId }[]; delay: number };
+
+const isId = (v: unknown, max = 128): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/** Checks a message from another player before using it: anything else is ignored. */
+function parse(m: unknown): Msg | null {
+  const v = m as Record<string, unknown>;
+  if (!v || typeof v !== 'object') return null;
+  switch (v.t) {
+    case 'pf.hi': {
+      const look = checkLoadout(v.look);
+      return isId(v.name, 96) && look
+        ? {
+            t: 'pf.hi',
+            name: v.name.slice(0, NAME_MAX),
+            look,
+            racing: v.racing === true,
+            ready: v.ready === true,
+          }
+        : null;
+    }
+    case 'pf.ping':
+    case 'pf.pong':
+      return Number.isFinite(v.n) ? { t: v.t, n: v.n as number } : null;
+    case 'pf.vote':
+      return isId(v.round, 64) && Number.isSafeInteger(v.ends)
+        ? { t: 'pf.vote', round: v.round, ends: v.ends as number }
+        : null;
+    case 'pf.pick':
+      return isId(v.round, 64) && isTrackId(v.track)
+        ? { t: 'pf.pick', round: v.round, track: v.track }
+        : null;
+    case 'pf.start': {
+      if (!isId(v.match, 64) || !(isTrackId(v.track) || v.track === SPRINT.id) || !Array.isArray(v.players))
+        return null;
+      if (v.players.length < 1 || v.players.length > MAX_PLAYERS) return null;
+      if (!Number.isInteger(v.delay) || (v.delay as number) < 0 || (v.delay as number) > MAX_DELAY)
+        return null;
+      const players = (v.players as { id?: unknown; body?: unknown }[]).filter(
+        (p) => isId(p?.id) && BODY_IDS.includes(p.body as BodyId),
+      ) as { id: string; body: BodyId }[];
+      if (players.length !== v.players.length || new Set(players.map((p) => p.id)).size !== players.length)
+        return null;
+      return { t: 'pf.start', match: v.match, track: v.track as string, players, delay: v.delay as number };
+    }
+  }
+  return null;
+}
+
+/** Hidden options of the test page (several players side by side, for the browser check). */
+export interface TestOptions {
+  /** Race on this circuit at once, with no vote. */
+  track?: string;
+}
+
+export interface RoomOptions {
+  conn: Connection;
+  clock: HubClock;
+  name: string;
+  look: Loadout;
+  /** Which gamepad is this player's, or 'any'. */
+  pad: number | 'any';
+  touch: boolean;
+  /** The runner or its colour was changed: keep it in the profile. */
+  onLook: (look: Loadout) => void;
+  /** A race this player took part in has ended. */
+  onRace: (r: RaceOutcome) => void;
+  /** The player left the room. */
+  onLeave: () => void;
+  /** The runner is already chosen (a quick match, the test page): straight to the waiting room, ready. */
+  chosen?: boolean;
+  /** The test page: test options under the screen. */
+  test?: TestOptions;
+}
+
+interface Race {
+  sim: RaceSim;
+  play: Netplay<number>;
+  track: string;
+  startedAt: number;
+  ticks: number;
+  prev: Map<string, { x: number; y: number }>;
+  recorded: boolean;
+}
+
+/** Another player as this screen knows it. */
+interface Peer {
+  look: Loadout;
+  racing: boolean;
+  ready: boolean;
+}
+
+/** One player in a room: its screen and everything behind it. */
+export class RoomView {
+  readonly el: HTMLElement;
+  private readonly stage: Stage;
+  /** Names and colours of everyone met in the room (kept after they leave: a race may still name them). */
+  private readonly looks = new Map<string, Look>();
+  private readonly peers = new Map<string, Peer>();
+  private look: Loadout;
+  /** Ready: has chosen a runner and is waiting in the room. */
+  private ready = false;
+  private race: Race | null = null;
+  private vote: { round: string; ends: number; picks: Map<string, string> } | null = null;
+  private starting = false;
+  private gone = false;
+  private preview: { key: string; sim: RaceSim } | null = null;
+  private pings = new Map<string, number[]>();
+  /** Test page only: run automatically, add lag, draw the others as they really were. */
+  private readonly lab = { auto: false, real: false, lag: { ms: 0 } };
+  private readonly info: HTMLElement | null = null;
+
+  constructor(private readonly o: RoomOptions) {
+    this.look = o.look;
+    this.stage = new Stage(o.pad, o.touch);
+    this.el = document.createElement('section');
+    this.el.className = 'player';
+    this.el.dataset.invite = inviteLink(o.conn.room);
+    this.el.appendChild(this.stage.el);
+    if (o.test) {
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.innerHTML = `<b>${escape(o.name)}</b>
+        <label><input type="checkbox" class="auto"> ${t('Automatic runner', 'Corredor automático')}</label>
+        <label><input type="checkbox" class="real"> ${t('Others as they really were', 'Los demás como estaban de verdad')}</label>
+        <label>${t('Lag', 'Latencia')} <b class="lagv">0</b> ms <input type="range" class="lag" min="0" max="250" step="10" value="0"></label>
+        <span class="info"></span>`;
+      this.el.appendChild(bar);
+      this.info = bar.querySelector('.info');
+      bar.querySelector<HTMLInputElement>('.auto')!.onchange = (e) =>
+        (this.lab.auto = (e.target as HTMLInputElement).checked);
+      bar.querySelector<HTMLInputElement>('.real')!.onchange = (e) =>
+        (this.lab.real = (e.target as HTMLInputElement).checked);
+      bar.querySelector<HTMLInputElement>('.lag')!.oninput = (e) => {
+        this.lab.lag.ms = Number((e.target as HTMLInputElement).value);
+        bar.querySelector('.lagv')!.textContent = String(this.lab.lag.ms);
+      };
+    }
+    this.looks.set(o.conn.me, { name: o.name, color: paletteColor(this.look.body, this.look.palette) });
+    this.stage.onPause(
+      () => this.racingNow && !this.stage.layer.childElementCount,
+      () => this.stage.pause({ label: t('Leave the race', 'Abandonar carrera'), run: () => this.quitRace() }),
+    );
+    this.listen();
+    if (o.chosen) {
+      this.ready = true;
+      this.hello();
+      this.lobby();
+    } else this.choose();
+  }
+
+  // ---- The players in the room
+
+  private listen(): void {
+    const { links } = this.o.conn;
+    links.onStatus((peer, status) => {
+      if (status === 'open') {
+        this.hello(peer);
+        // Someone arriving during the vote gets to vote too.
+        if (this.vote && this.isHost(this.o.conn.me))
+          links.send(peer, { t: 'pf.vote', round: this.vote.round, ends: this.vote.ends } satisfies Msg);
+      }
+      if (status === 'closed') this.peers.delete(peer);
+      this.refresh();
+    });
+    // The simulated lag (a test option) applies to these messages too, so the host measures it.
+    links.onMessage((from, raw) =>
+      this.lab.lag.ms > 0
+        ? setTimeout(() => this.receive(from, raw), this.lab.lag.ms)
+        : this.receive(from, raw),
+    );
+  }
+
+  /** A message from another player in the room. */
+  private receive(from: string, raw: unknown): void {
+    const m = parse(raw);
+    if (!m || this.gone) return;
+    const { links } = this.o.conn;
+    switch (m.t) {
+      case 'pf.hi':
+        this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
+        this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready });
+        this.refresh();
+        break;
+      case 'pf.ping':
+        links.send(from, { t: 'pf.pong', n: m.n });
+        break;
+      case 'pf.pong':
+        this.pings.get(from)?.push(performance.now() - m.n);
+        break;
+      case 'pf.vote':
+        // Only the host opens votes; a vote too far in the future is not believed.
+        if (this.isHost(from) && m.ends < this.o.clock.now() + VOTE_MS * 2 && this.vote?.round !== m.round) {
+          this.vote = { round: m.round, ends: m.ends, picks: new Map() };
+          this.showVote();
+        }
+        break;
+      case 'pf.pick':
+        if (this.vote?.round === m.round && this.o.clock.now() < this.vote.ends) {
+          this.vote.picks.set(from, m.track);
+          this.updateVote();
+        }
+        break;
+      case 'pf.start':
+        // The short test circuit is only raced on the test page.
+        if (this.isHost(from) && (m.track !== SPRINT.id || this.o.test)) this.begin(m);
+        break;
+    }
+  }
+
+  /** Tells the others (or one of them) who this player is, what it races with, whether it is ready or racing. */
+  private hello(to?: string): void {
+    const msg: Msg = {
+      t: 'pf.hi',
+      name: this.o.name,
+      look: this.look,
+      racing: this.racingNow,
+      ready: this.ready,
+    };
+    if (to) this.o.conn.links.send(to, msg);
+    else this.o.conn.links.broadcast(msg);
+  }
+
+  /** Everyone in the room this screen knows (this player included), sorted. */
+  private roster(): string[] {
+    const { me, links } = this.o.conn;
+    return [me, ...links.open.filter((p) => this.peers.has(p))].sort();
+  }
+
+  /** Whether `id` is ready for the next race. */
+  private isReady(id: string): boolean {
+    return id === this.o.conn.me ? this.ready : !!this.peers.get(id)?.ready;
+  }
+
+  private loadoutOf(id: string): Loadout {
+    return id === this.o.conn.me ? this.look : (this.peers.get(id)?.look ?? this.look);
+  }
+
+  /** The room's host opens the votes and starts the races: the player with the lowest id, the same answer on every screen. */
+  private isHost(id: string): boolean {
+    return this.roster()[0] === id;
+  }
+
+  private get racingNow(): boolean {
+    return !!this.race && this.race.sim.state.phase !== 'done';
+  }
+
+  /** Whether someone in the room is in a race this player is not in (it arrived late). */
+  private get busy(): boolean {
+    return !this.racingNow && [...this.peers.values()].some((p) => p.racing);
+  }
+
+  /** Something about the room changed: update what is on screen. */
+  private refresh(): void {
+    this.el.dataset.players = String(this.roster().length);
+    if (this.stage.layer.querySelector('.lobby')) this.updateLobby();
+  }
+
+  // ---- Choosing a runner and the waiting room
+
+  /** The "choose your runner" screen; confirming it makes this player ready. */
+  private choose(): void {
+    this.ready = false;
+    this.hello();
+    this.stage.sheet('');
+    selectScreen(this.stage.layer, {
+      look: this.look,
+      confirm: t('Ready', 'Listo'),
+      back: () => (this.race ? this.lobby() : this.leave()),
+      done: (look) => {
+        this.look = look;
+        this.looks.set(this.o.conn.me, { name: this.o.name, color: paletteColor(look.body, look.palette) });
+        this.o.onLook(look);
+        this.ready = true;
+        this.hello();
+        this.lobby();
+      },
+    });
+  }
+
+  /** The waiting room: eight places, who is ready, the code and the invite link, and (host) Start. */
+  private lobby(): void {
+    if (this.gone) return;
+    this.stage.sheet('');
+    const code = roomCode(this.o.conn.room);
+    this.stage.layer.innerHTML = `<div class="screen lobby">
+      <header class="top">
+        <h2>${t('Room', 'Sala')}${code ? ` <span class="code">${code}</span>` : ''}</h2>
+        <button data-invite>${t('Copy invite link', 'Copiar enlace')}</button>
+      </header>
+      <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small></div>').join('')}</div>
+      <p class="hint" data-hint></p>
+      <div class="row bottom">
+        <button data-leave>${t('Leave the room', 'Salir de la sala')}</button>
+        <button data-change>${t('Change runner', 'Cambiar corredor')}</button>
+        <button data-start class="main start" autofocus>${t('Start', 'Empezar')}</button>
+      </div>
+    </div>`;
+    const el = this.stage.layer.firstElementChild as HTMLElement;
+    const invite = el.querySelector<HTMLButtonElement>('[data-invite]')!;
+    invite.onclick = () =>
+      void navigator.clipboard?.writeText(inviteLink(this.o.conn.room)).then(
+        () => (invite.textContent = t('Link copied', 'Enlace copiado')),
+        () => prompt(t('Invite link', 'Enlace de invitación'), inviteLink(this.o.conn.room)),
+      );
+    el.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
+    el.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
+    el.querySelector<HTMLButtonElement>('[data-start]')!.onclick = () => {
+      if (this.o.test?.track) void this.start(this.o.test.track);
+      else this.openVote();
+    };
+    navigable(el, { back: () => this.leave() });
+    this.updateLobby();
+  }
+
+  /** Fills the waiting room's places and buttons from what is known now. */
+  private updateLobby(): void {
+    const el = this.stage.layer.querySelector<HTMLElement>('.lobby');
+    if (!el) return;
+    const ids = this.roster();
+    const me = this.o.conn.me;
+    const host = this.isHost(me);
+    el.querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
+      const id = ids[i];
+      const canvas = slot.querySelector('canvas')!;
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      slot.classList.toggle('empty', !id);
+      slot.classList.toggle('me', id === me);
+      if (!id) {
+        slot.querySelector('b')!.textContent = t('Free', 'Libre');
+        slot.querySelector('small')!.textContent = '';
+        return;
+      }
+      const look = this.loadoutOf(id);
+      const scale = Math.min(1.3, (canvas.height - 8) / (BODIES[look.body].h * FIGURE));
+      const w = BODIES[look.body].w * FIGURE * scale;
+      const h = BODIES[look.body].h * FIGURE * scale;
+      drawFigure(
+        ctx,
+        look.body,
+        paletteColor(look.body, look.palette),
+        canvas.width / 2 - w / 2,
+        canvas.height - 4 - h,
+        scale,
+        1,
+        null,
+        id === me,
+      );
+      slot.querySelector('b')!.textContent =
+        `${this.isHost(id) ? '♛ ' : ''}${this.looks.get(id)?.name ?? '?'}`;
+      const racing = id !== me && this.peers.get(id)?.racing;
+      slot.querySelector('small')!.textContent = racing
+        ? t('Racing', 'Corriendo')
+        : this.isReady(id)
+          ? `✓ ${t('Ready', 'Listo')}`
+          : t('Choosing…', 'Eligiendo…');
+    });
+    const everyone = ids.every((id) => this.isReady(id));
+    const start = el.querySelector<HTMLButtonElement>('[data-start]')!;
+    start.hidden = !host;
+    start.disabled = !everyone || this.busy || !!this.vote;
+    const hint = el.querySelector<HTMLElement>('[data-hint]')!;
+    hint.textContent = this.busy
+      ? t(
+          'A race is on. You will run in the next one.',
+          'Hay una carrera en marcha. Correrás en la siguiente.',
+        )
+      : host
+        ? everyone
+          ? t(
+              'Everyone is ready. Press Start when you want; friends can still join with the code.',
+              'Todos están listos. Pulsa Empezar cuando quieras; tus amigos aún pueden entrar con el código.',
+            )
+          : t('Waiting for everyone to choose a runner.', 'Esperando a que todos elijan corredor.')
+        : t(
+            `${this.looks.get(ids[0]!)?.name ?? '?'} starts the race.`,
+            `${this.looks.get(ids[0]!)?.name ?? '?'} empieza la carrera.`,
+          );
+  }
+
+  // ---- The vote
+
+  /** The host opens the vote for the next circuit; it closes at the same hub time on every screen. */
+  private openVote(): void {
+    if (this.gone || !this.isHost(this.o.conn.me) || this.vote || this.racingNow) return;
+    const msg: Msg = {
+      t: 'pf.vote',
+      round: crypto.randomUUID(),
+      ends: Math.round(this.o.clock.now() + VOTE_MS),
+    };
+    this.vote = { round: msg.round, ends: msg.ends, picks: new Map() };
+    this.o.conn.links.broadcast(msg);
+    this.showVote();
+  }
+
+  /** The vote sheet: a card per circuit, with its miniature and its votes so far, and the time left. */
+  private showVote(): void {
+    if (!this.ready) return; // still choosing a runner: this race goes on without us
+    this.stage.layer.innerHTML = '';
+    const box = this.stage.sheet(
+      `<h3>${t('Vote for the circuit', 'Vota el circuito')} <small class="hint" data-left></small></h3>
+       <div class="vote">${TRACKS.map(
+         (tr) =>
+           `<button data-track="${tr.id}"><canvas width="220" height="70"></canvas><b>${escape(tr.name[lang])}</b><small data-votes></small></button>`,
+       ).join('')}</div>
+       <p class="hint">${t('The more votes a circuit has, the more likely it is.', 'Cuantos más votos tenga un circuito, más probable es.')}</p>`,
+      {},
+    );
+    for (const b of box.querySelectorAll<HTMLButtonElement>('button[data-track]')) {
+      drawMinimap(b.querySelector('canvas')!, trackById(b.dataset.track!)!);
+      b.onclick = () => this.pick(b.dataset.track!);
+    }
+    this.updateVote();
+  }
+
+  private updateVote(): void {
+    const v = this.vote;
+    if (!v) return;
+    const box = this.stage.el.querySelector('.overlay .sheet')!;
+    const mine = v.picks.get(this.o.conn.me);
+    for (const b of box.querySelectorAll<HTMLButtonElement>('button[data-track]')) {
+      const n = [...v.picks.values()].filter((p) => p === b.dataset.track).length;
+      b.classList.toggle('on', mine === b.dataset.track);
+      b.querySelector('[data-votes]')!.textContent = n ? '●'.repeat(n) : t('no votes', 'sin votos');
+    }
+    this.tickClock();
+  }
+
+  /** This player votes for a circuit (it can change its mind until the vote closes). */
+  private pick(track: string): void {
+    if (!this.vote || this.o.clock.now() >= this.vote.ends) return;
+    this.vote.picks.set(this.o.conn.me, track);
+    this.o.conn.links.broadcast({ t: 'pf.pick', round: this.vote.round, track } satisfies Msg);
+    this.updateVote();
+  }
+
+  // ---- The race
+
+  /**
+   * The host measures the round trip to each player and picks the input delay from the slowest one:
+   * about the one-way time, at most 3 ticks (50 ms). Rollback hides the rest. The starting grid is
+   * drawn from the match id, so it is random and the same on every screen. Only players who are
+   * ready run.
+   */
+  private async start(track: string): Promise<void> {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      const { me, links } = this.o.conn;
+      const players = this.roster()
+        .filter((id) => this.isReady(id) && !(id !== me && this.peers.get(id)?.racing))
+        .slice(0, MAX_PLAYERS);
+      const others = players.filter((p) => p !== me);
+      this.pings = new Map(others.map((p) => [p, []]));
+      for (let i = 0; i < 3 && others.length; i++) {
+        for (const p of others) links.send(p, { t: 'pf.ping', n: performance.now() } satisfies Msg);
+        await new Promise((r) => setTimeout(r, 120 + this.lab.lag.ms * 2));
+      }
+      const rtt = Math.max(
+        0,
+        ...[...this.pings.values()].map((v) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1]! : 0)),
+      );
+      const msg: Msg = {
+        t: 'pf.start',
+        match: crypto.randomUUID(),
+        track,
+        players: players.map((id) => ({ id, body: this.loadoutOf(id).body })),
+        delay: Math.max(1, Math.min(MAX_DELAY, Math.ceil(rtt / 2 / TICK_MS))),
+      };
+      links.broadcast(msg);
+      this.begin(msg);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** Starts a race on this screen, the same setup as on every other screen. */
+  private begin(m: Extract<Msg, { t: 'pf.start' }>): void {
+    const { me } = this.o.conn;
+    this.vote = null;
+    if (!m.players.some((p) => p.id === me)) {
+      // Not in this one (still choosing, or arrived as the vote closed): wait in the room.
+      for (const p of m.players) {
+        const peer = this.peers.get(p.id);
+        if (peer) peer.racing = true;
+      }
+      if (this.ready) this.lobby();
+      return;
+    }
+    this.race?.play.dispose();
+    this.stage.painter.reset();
+    this.stage.layer.innerHTML = '';
+    const track: TrackData = trackById(m.track) ?? SPRINT;
+    const sim = new RaceSim({ track, players: m.players, seed: seedOf(m.match) });
+    const play = new Netplay<number>({
+      links: withLag(this.o.conn.links, this.lab.lag),
+      me,
+      players: m.players.map((p) => p.id),
+      sim,
+      emptyInput: 0,
+      isInput,
+      inputDelay: m.delay,
+      match: m.match,
+      // While another runner's input is on its way: keep pressing what it pressed for a few ticks
+      // (0.13 s), then assume it let go. A runner never runs on for the whole lag.
+      predict: (_p, last, ahead) => (ahead <= 8 ? last : 0),
+      onDrop: (p) =>
+        this.note(`${this.looks.get(p)?.name ?? '?'} ${t('left the race.', 'ha salido de la carrera.')}`),
+      onLeftBehind: () => {
+        this.race = null;
+        this.lobby();
+        this.stage.message(
+          t(
+            'Your connection was lost and the race went on without you. You will run in the next one.',
+            'Se perdió tu conexión y la carrera siguió sin ti. Correrás en la siguiente.',
+          ),
+        );
+      },
+    });
+    this.race = {
+      sim,
+      play,
+      track: m.track,
+      startedAt: performance.now(),
+      ticks: 0,
+      prev: new Map(),
+      recorded: false,
+    };
+    this.stage.sheet('');
+    this.hello();
+    this.stage.el.focus();
+  }
+
+  /** Leaves the race in the middle (the pause menu): the others go on; this player waits for the next one. */
+  private quitRace(): void {
+    this.race?.play.dispose();
+    this.race = null;
+    this.stage.sheet('');
+    this.hello();
+    this.lobby();
+  }
+
+  /** Called every animation frame: runs the ticks that are due by the clock, then draws. */
+  frame(now: number): void {
+    if (this.gone) return;
+    // The vote has closed: the host (whoever it is by then) draws the circuit and starts.
+    if (this.vote && this.o.clock.now() >= this.vote.ends) {
+      if (this.isHost(this.o.conn.me)) {
+        if (!this.starting) void this.start(drawTrack(Object.fromEntries(this.vote.picks), this.vote.round));
+      } else if (this.o.clock.now() > this.vote.ends + 10_000) {
+        this.vote = null; // no race came: the host left; the next host opens a new vote
+        this.lobby();
+      }
+    }
+    const race = this.race;
+    if (!race) return this.idle();
+    const { sim, play } = race;
+    const due = Math.floor((now - race.startedAt) / TICK_MS);
+    if (due - race.ticks > 10) race.startedAt = now - race.ticks * TICK_MS; // the tab slept: do not rush to catch up
+    let steps = 0;
+    while (race.ticks < due && steps++ < 4) {
+      race.prev = new Map(
+        sim.state.order.map((id) => [id, { x: sim.state.runners[id]!.x, y: sim.state.runners[id]!.y }]),
+      );
+      const input = this.lab.auto ? autopilot(sim, this.o.conn.me) : this.stage.read();
+      play.tick(sim.state.phase === 'done' ? 0 : input);
+      race.ticks++;
+    }
+    const alpha = Math.min(1, (now - race.startedAt) / TICK_MS - race.ticks + 1);
+    const session = play.session;
+    const settled =
+      this.lab.real && session.confirmedTick + 1 < session.tick
+        ? (session.settledState(session.confirmedTick + 1) ?? null)
+        : null;
+    this.stage.painter.draw({
+      sim,
+      me: this.o.conn.me,
+      looks: this.looks,
+      prev: race.prev,
+      alpha,
+      settled: settled as typeof sim.state | null,
+      actionKey: this.stage.actionKey,
+    });
+    // What the browser check reads: this runner's position and the race phase.
+    const mine = sim.state.runners[this.o.conn.me];
+    if (mine) Object.assign(this.el.dataset, { x: String(mine.x), phase: sim.state.phase });
+    if (this.info) {
+      const st = play.stats;
+      this.info.textContent = `tick ${sim.state.tick} · rollbacks ${st.rollbacks} · ${t('replayed', 'rehechos')} ${st.resimulatedTicks} · ${t('waits', 'esperas')} ${st.stalls}`;
+    }
+    if (sim.state.phase === 'done' && !race.recorded) this.finished(race);
+  }
+
+  /** The race is over on this screen: the results, the record, and (host) the vote for the next one. */
+  private finished(race: Race): void {
+    race.recorded = true;
+    const s = race.sim.state;
+    const me = this.o.conn.me;
+    this.o.onRace({
+      track: race.track,
+      place: standings(s).indexOf(me) + 1,
+      players: s.order.length,
+      time: raceTime(s, me),
+      coins: coinsWon(s, me),
+    });
+    this.hello();
+    const box = this.stage.sheet(
+      `${this.results(race)}
+       <div class="row"><button data-leave>${t('Leave the room', 'Salir de la sala')}</button><button data-change>${t('Change runner', 'Cambiar corredor')}</button></div>
+       <p class="hint">${t('The vote for the next circuit opens in a moment.', 'En un momento se abre la votación del siguiente circuito.')}</p>`,
+      {}, // no "back" here: Escape must not take anyone out of the room by accident
+    );
+    box.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
+    box.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
+    if (!this.o.test?.track) setTimeout(() => this.openVote(), RESULTS_MS);
+  }
+
+  /** The results table of the last race. */
+  private results(race: Race): string {
+    const s = race.sim.state;
+    const rows = standings(s)
+      .map((id, i) => {
+        const look = this.looks.get(id) ?? { name: '?', color: '#aaa' };
+        const time = raceTime(s, id);
+        return `<tr${id === this.o.conn.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins">+${coinsWon(s, id)}</td></tr>`;
+      })
+      .join('');
+    return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table><tbody>${rows}</tbody></table>`;
+  }
+
+  /** No race on this screen: the runners in the room on the starting grid, behind the screens. */
+  private idle(): void {
+    const ids = this.roster();
+    const key = ids.map((id) => `${id}:${this.loadoutOf(id).body}`).join();
+    if (this.preview?.key !== key)
+      this.preview = {
+        key,
+        sim: new RaceSim({
+          track: TRACKS[0]!,
+          players: ids.map((id) => ({ id, body: this.loadoutOf(id).body })),
+          seed: 0,
+        }),
+      };
+    this.stage.painter.draw({
+      sim: this.preview.sim,
+      me: this.o.conn.me,
+      looks: this.looks,
+      prev: new Map(),
+      alpha: 1,
+      settled: null,
+      preview: true,
+    });
+  }
+
+  /** A short note over the race for a few seconds (and under the screen on the test page). */
+  private note(text: string): void {
+    this.stage.toast(text);
+    if (this.info) this.info.textContent = text;
+  }
+
+  /** Called once a second: the vote's countdown. */
+  tickClock(): void {
+    const el = this.stage.el.querySelector('[data-left]');
+    if (el && this.vote)
+      el.textContent = `${Math.max(0, Math.ceil((this.vote.ends - this.o.clock.now()) / 1000))} s`;
+  }
+
+  /** Leaves the room (the race goes on without this player on the other screens). */
+  leave(): void {
+    if (this.gone) return;
+    this.gone = true;
+    this.race?.play.dispose();
+    this.race = null;
+    this.o.conn.close();
+    this.stage.destroy();
+    this.el.remove();
+    this.o.onLeave();
+  }
+}

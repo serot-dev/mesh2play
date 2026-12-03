@@ -49,7 +49,7 @@ play.tick(input.read());                                        // bit 0 = left,
 
 - Las **teclas** son `KeyboardEvent.code` (la misma tecla física en cualquier distribución). Los controles del **mando** usan la disposición estándar del navegador: `'b0'` es el botón 0 y `'a0-'` / `'a0+'` el stick izquierdo a la izquierda / a la derecha. No hace falta ninguna librería: el navegador encuentra los mandos emparejados por Bluetooth o conectados por USB, pero solo los muestra a la página después de pulsar un botón en uno (una norma de privacidad), así que pide al jugador que pulse un botón. `padConnected` dice cuándo hay uno; `pad: 1` lee solo el segundo mando (dos jugadores en una pantalla).
 - **Cambiar los controles:** `capture('keys' | 'pad')` espera la siguiente tecla o control del mando (Escape cancela) y `bind(action, device, codes)` la guarda; una tecla que pasa a una acción deja las demás. `bindings` y `label(code)` sirven para una pantalla de controles; `reset()` vuelve a los de por defecto.
-- El teclado se ignora mientras se escribe en un campo de texto, una tecla asignada no desplaza la página y todo lo pulsado se suelta cuando la ventana pierde el foco. Cada dedo en pantalla se sigue por separado, así que levantar uno nunca suelta otro.
+- El teclado se ignora mientras se escribe en un campo de texto, Intro y Espacio sobre un botón con el foco pulsan ese botón (un menú sobre el juego), una tecla asignada no desplaza la página y todo lo pulsado se suelta cuando la ventana pierde el foco. Cada dedo en pantalla se sigue por separado, así que levantar uno nunca suelta otro.
 - `press(action, source)` / `release(action, source)` mantienen una acción desde tu propio código.
 
 ## Interpolación

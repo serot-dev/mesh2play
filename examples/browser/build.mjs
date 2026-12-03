@@ -77,8 +77,8 @@ for (const name of fs.readdirSync(conceptsDir).filter((d) => fs.existsSync(path.
   console.log(`docs/public/demos/concepts/${name}.html (${(page.length / 1024).toFixed(0)} KiB)`);
 }
 
-// Complete projects (projects/<name>): the game as one page, several players side by side through a
-// hub in the page (or one player on a real hub with ?hub=). Platform Race: docs/public/demos/platformer.html.
+// Complete projects (projects/<name>): the game as one page. Platform Race: docs/public/demos/platformer.html
+// (one player per screen on the hub of its address or of ?hub=; the time trial without a hub).
 const race = await build({
   entryPoints: [path.join(root, 'projects/platformer/src/main.ts')],
   bundle: true,

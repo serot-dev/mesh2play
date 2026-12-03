@@ -49,7 +49,7 @@ play.tick(input.read());                                       // bit 0 = left, 
 
 - **Keys** are `KeyboardEvent.code` (the same physical key on every layout). **Pad** controls use the browser's standard layout: `'b0'` is button 0, `'a0-'` / `'a0+'` the left stick pushed left / right. No library is needed: the browser finds pads paired over Bluetooth or plugged in by USB, but shows them to the page only after a button is pressed on one (a privacy rule), so ask the player to press a button. `padConnected` tells you when one is there; `pad: 1` reads only the second pad (two players on one screen).
 - **Rebinding:** `capture('keys' | 'pad')` waits for the next key or pad control (Escape cancels) and `bind(action, device, codes)` saves it; a key moved to one action leaves the others. `bindings` and `label(code)` fill a controls screen; `reset()` goes back to the defaults.
-- Keys are ignored while typing in a text field, a bound key does not scroll the page, and everything held is let go when the window loses focus. Each touch finger is tracked on its own, so lifting one never frees another.
+- Keys are ignored while typing in a text field, Enter and Space on a focused button press that button (a menu over the game), a bound key does not scroll the page, and everything held is let go when the window loses focus. Each touch finger is tracked on its own, so lifting one never frees another.
 - `press(action, source)` / `release(action, source)` hold an action from your own code.
 
 ## Interpolation

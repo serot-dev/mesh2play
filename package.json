@@ -1,0 +1,90 @@
+{
+  "name": "mesh2play-monorepo",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Mesh2Play: modular TypeScript library for developing online games and experiences, built on Anchored Mesh (Verified P2P, Proof-of-Play and a minimal anchor hub).",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "workspaces": [
+    "packages/core",
+    "packages/ecs",
+    "packages/world",
+    "packages/rules",
+    "packages/sync",
+    "packages/net",
+    "packages/trust",
+    "packages/auth",
+    "packages/hub",
+    "packages/mesh",
+    "packages/client",
+    "packages/sdk"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "docs:api": "typedoc",
+    "docs:dev": "npm run docs:api && node examples/browser/build.mjs && vitepress dev docs",
+    "docs:build": "npm run docs:api && node examples/browser/build.mjs && vitepress build docs",
+    "check": "npm run typecheck && npm run lint && npm run docs:check && npm test && npm run build && npm run examples",
+    "examples": "tsx examples/duel/run.ts && tsx examples/dungeon/run.ts && tsx examples/whiteboard/run.ts && tsx examples/mesh/run.ts && tsx examples/recipes/run.ts && tsx examples/quick-start/run.ts && tsx examples/raid/run.ts && tsx examples/worldboss/run.ts 150",
+    "bench": "tsx examples/bench/load.ts 250 1000 2000",
+    "demo:build": "node examples/browser/build.mjs",
+    "native:test": "bash native/test.sh",
+    "hub:dev": "tsx examples/server/dev-hub.ts",
+    "bench:sectors": "tsx examples/bench/stress-sectors.ts",
+    "docs:check": "node scripts/check-doc-snippets.mjs && node scripts/check-doc-comments.mjs && node scripts/check-error-codes.mjs && node scripts/check-overrides.mjs && node scripts/check-version.mjs && node scripts/check-doc-coverage.mjs",
+    "load": "tsx examples/load/run.ts",
+    "check:packages": "node scripts/check-packages.mjs",
+    "e2e:browser": "node examples/browser/build.mjs && node examples/concepts/test.mjs && node examples/browser/duel-check.mjs && node projects/platformer/test/browser-check.mjs && node examples/browser/e2e/run.mjs && node examples/browser/e2e/run.mjs voice && node examples/browser/e2e/run.mjs outage"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@fails-components/webtransport": "^1.6.12",
+    "@fails-components/webtransport-transport-http3-quiche": "^1.6.12",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^26.6.7",
+    "@types/ws": "^8.18.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.15.0",
+    "minimatch": "^11.0.9",
+    "node-datachannel": "^0.33.6",
+    "prettier": "^3.10.1",
+    "puppeteer-core": "^25.19.0",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typedoc-vitepress-theme": "^1.1.4",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitepress": "^1.6.4",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.0"
+  },
+  "//": "overrides are temporary: each one says why and when it can go in scripts/check-overrides.mjs (run by npm run docs:check); the typedoc one is explained in scripts/minimatch-for-typedoc/README.md",
+  "overrides": {
+    "vitepress": {
+      "vite": "^6.4.4"
+    },
+    "typedoc": {
+      "minimatch": "file:../../scripts/minimatch-for-typedoc"
+    }
+  }
+}

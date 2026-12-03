@@ -1,17 +1,23 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// A simple driver that runs the circuit on its own: right, and a jump at hurdles, pits and the
-// platforms its body needs. The tests use it to time each body on the same circuit (balance) and to
-// fill a race with moving runners; the demo uses it for the "automatic runner" option. It reads
-// the state only, so it is deterministic like the race.
+// A simple driver that runs a circuit on its own: right, a jump at hurdles, pits, hazards and
+// enemies, and onto the platforms its body needs. The tests use it to time each body on the same
+// circuit (balance) and to fill a race with moving runners; the game uses it for the "automatic
+// runner" test option. It reads the state only, so it is deterministic like the race.
 import { BODIES } from './bodies';
-import { JUMP, RIGHT, type RaceSim } from './race';
-import { TILE } from './track';
+import { ACTION, JUMP, RIGHT, type RaceSim } from './race';
+import { ENEMY_W, TILE } from './track';
+
+/** Options for the autopilot. */
+export interface AutopilotOptions {
+  /** Use items as soon as it has them (default true). Off for timing bodies without luck in the way. */
+  items?: boolean;
+}
 
 /** The input this runner's autopilot presses on this tick. */
-export function autopilot(sim: RaceSim, id: string): number {
+export function autopilot(sim: RaceSim, id: string, o: AutopilotOptions = {}): number {
   const s = sim.state;
   const r = s.runners[id];
-  if (!r || s.phase !== 'race' || r.finish >= 0 || r.respawn > 0) return 0;
+  if (!r || s.phase !== 'race' || r.finish >= 0 || r.respawn > 0 || r.pipe > 0) return 0;
   const t = sim.track;
   const body = BODIES[r.body];
   const reach = (body.jumpSpeed * body.jumpSpeed) / 4; // how high this body jumps, in units
@@ -21,22 +27,40 @@ export function autopilot(sim: RaceSim, id: string): number {
   const col = (px: number) => Math.floor(px / TILE);
   const look = Math.max(80, r.vx * 12);
 
-  // Something in the way at the height of this body.
+  // Something in the way at the height of this body (a wall, a hurdle, spikes). Crates are no
+  // obstacle for the heavy runner: it runs through them.
   const blockedWithin = (dist: number) => {
     for (let tx = col(front); tx <= col(front + dist); tx++)
-      // Crates are no obstacle for the heavy runner: it runs through them.
-      for (let ty = topRow; ty < feetRow; ty++)
+      for (let ty = topRow; ty < feetRow; ty++) {
+        if (t.hazard(tx, ty)) return true;
         if (sim.solidAt(tx, ty) && !(r.body === 'heavy' && t.breakable(tx, ty))) return true;
+      }
     return false;
   };
-  // No floor just ahead (a pit, water, the edge of a platform).
-  const floorAt = (px: number) => sim.solidAt(col(px), feetRow) || t.oneWay(col(px), feetRow);
+  // No safe floor just ahead (a pit, water, lava, the edge of a platform). A slope going down, or
+  // the flat ground at its foot, is floor too.
+  const ground = (tx: number, ty: number) => sim.solidAt(tx, ty) || t.oneWay(tx, ty) || t.slope(tx, ty);
+  const floorAt = (px: number) =>
+    (ground(col(px), feetRow) ||
+      t.slope(col(px), feetRow - 1) ||
+      (t.slope(col(r.x + body.w / 2), feetRow) && ground(col(px), feetRow + 1))) &&
+    !t.hazard(col(px), feetRow - 1);
   const gap = r.ground && !floorAt(front + r.vx * 2) && !floorAt(front + r.vx * 2 + TILE);
   // Sand ahead on the floor (half speed): worth going over it if there is a way up.
   const sandWithin = (dist: number) => {
     for (let tx = col(front); tx <= col(front + dist); tx++) if (t.slow(tx, feetRow)) return true;
     return false;
   };
+  // An enemy walking towards us at our height.
+  const enemy = t.enemies.some((_, i) => {
+    const e = sim.enemyNow(i);
+    return (
+      !!e &&
+      e.x + ENEMY_W > r.x &&
+      e.x - front < Math.max(160, r.vx * 14) &&
+      Math.abs(e.y - (r.y + body.h - 64)) < 120
+    );
+  });
   // A platform ahead this body can reach, when the way at its height is blocked or slow further on.
   let platform = false;
   if (r.ground && !t.slow(col(r.x), feetRow) && (blockedWithin(10 * TILE) || sandWithin(4 * TILE))) {
@@ -51,11 +75,12 @@ export function autopilot(sim: RaceSim, id: string): number {
       }
     }
   }
-  const want = blockedWithin(look) || gap || platform;
+  const want = blockedWithin(look) || gap || platform || enemy;
   let input = RIGHT;
   if (r.ground) {
     // A jump is a new press: let go for one tick after landing, then press.
     if (want && !r.jumpHeld) input |= JUMP;
   } else if (r.vy < 0) input |= JUMP; // keep holding for a full jump
+  if ((o.items ?? true) && r.items.length > 0 && !r.actionHeld) input |= ACTION;
   return input;
 }

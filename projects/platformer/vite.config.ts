@@ -32,6 +32,7 @@ export default defineConfig({
       : [],
   },
   // `host`: reachable from phones and other computers on your network. `/v1` goes to the hub of
-  // `npm run hub`, so the page and the hub share one address.
-  server: { port: 5173, host: true, proxy: { '/v1': 'http://localhost:8080' } },
+  // `npm run hub`, so the page and the hub share one address; `xfwd` passes on each player's address
+  // so the hub limits every player on its own, not everyone together as the proxy.
+  server: { port: 5173, host: true, proxy: { '/v1': { target: 'http://127.0.0.1:8080', xfwd: true } } },
 });

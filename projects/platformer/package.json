@@ -17,6 +17,7 @@
     "@mesh2play/core": "^0.4.0",
     "@mesh2play/hub": "^0.4.0",
     "@mesh2play/mesh": "^0.4.0",
+    "@mesh2play/rules": "^0.4.0",
     "@mesh2play/sdk": "^0.4.0",
     "@mesh2play/sync": "^0.4.0",
     "@mesh2play/world": "^0.4.0"

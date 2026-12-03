@@ -14,10 +14,16 @@ const key = (type: 'keydown' | 'keyup', code: string, target?: object) => {
   if (target) Object.defineProperty(e, 'target', { value: target });
   return e;
 };
-const pointer = (type: string, pointerId: number) => Object.assign(new Event(type, { cancelable: true }), { pointerId });
+const pointer = (type: string, pointerId: number) =>
+  Object.assign(new Event(type, { cancelable: true }), { pointerId });
 const memory = (): BindingStore & { data: Map<string, string> } => {
   const data = new Map<string, string>();
-  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
+  return {
+    data,
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => void data.set(k, v),
+    removeItem: (k) => void data.delete(k),
+  };
 };
 const pad = (o: { buttons?: number[]; axes?: number[]; index?: number } = {}): GamepadLike => ({
   index: o.index ?? 0,
@@ -51,6 +57,23 @@ describe('ActionInput', () => {
     expect(input.read()).toBe(0);
   });
 
+  it('Enter and Space on a focused button (a menu over the game) press the button, not an action', () => {
+    const target = new EventTarget();
+    const input = new ActionInput(ACTIONS, {
+      bindings: { ...DEFAULTS, keys: { ...DEFAULTS.keys, jump: ['Space'], left: ['Enter'] } },
+      target,
+      storage: null,
+    });
+    for (const code of ['Enter', 'Space']) {
+      const e = key('keydown', code, { tagName: 'BUTTON' });
+      target.dispatchEvent(e);
+      expect(e.defaultPrevented, code).toBe(false);
+    }
+    expect(input.read()).toBe(0);
+    target.dispatchEvent(key('keydown', 'ArrowRight', { tagName: 'BUTTON' })); // other keys still play
+    expect(input.isDown('right')).toBe(true);
+  });
+
   it('losing focus lets go of everything (no key stays stuck down)', () => {
     const target = new EventTarget();
     const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: null });
@@ -62,12 +85,23 @@ describe('ActionInput', () => {
 
   it('gamepad buttons and sticks, past the dead zone, on the chosen pad only', () => {
     let pads: GamepadLike[] = [pad({ axes: [-0.3, 0] })];
-    const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget(), storage: null, gamepads: () => pads });
+    const input = new ActionInput(ACTIONS, {
+      bindings: DEFAULTS,
+      target: new EventTarget(),
+      storage: null,
+      gamepads: () => pads,
+    });
     expect(input.read()).toBe(0); // a stick resting slightly off centre is not a press
     pads = [pad({ axes: [-0.9, 0], buttons: [0] })];
     expect(input.read()).toBe(input.bit('left') | input.bit('jump'));
     expect(input.padConnected).toBe(true);
-    const second = new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget(), storage: null, pad: 1, gamepads: () => pads });
+    const second = new ActionInput(ACTIONS, {
+      bindings: DEFAULTS,
+      target: new EventTarget(),
+      storage: null,
+      pad: 1,
+      gamepads: () => pads,
+    });
     expect(second.read()).toBe(0); // player 2 on pad 1 is not moved by pad 0
     pads = [pad({ axes: [-0.9, 0] }), pad({ index: 1, buttons: [15] })];
     expect(second.read()).toBe(second.bit('right'));
@@ -76,8 +110,12 @@ describe('ActionInput', () => {
   it('on-screen buttons: several fingers at once, and one finger lifting never frees another', () => {
     const target = new EventTarget();
     const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: null });
-    const jump = Object.assign(new EventTarget(), { style: {} as CSSStyleDeclaration }) as unknown as HTMLElement;
-    const right = Object.assign(new EventTarget(), { style: {} as CSSStyleDeclaration }) as unknown as HTMLElement;
+    const jump = Object.assign(new EventTarget(), {
+      style: {} as CSSStyleDeclaration,
+    }) as unknown as HTMLElement;
+    const right = Object.assign(new EventTarget(), {
+      style: {} as CSSStyleDeclaration,
+    }) as unknown as HTMLElement;
     input.touch(jump, 'jump');
     const unbind = input.touch(right, 'right');
     right.dispatchEvent(pointer('pointerdown', 1));
@@ -99,14 +137,24 @@ describe('ActionInput', () => {
   it('rebinding is saved, one key does one action, and reset goes back to the defaults', () => {
     const store = memory();
     const target = new EventTarget();
-    const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: store, storageKey: 'race' });
+    const input = new ActionInput(ACTIONS, {
+      bindings: DEFAULTS,
+      target,
+      storage: store,
+      storageKey: 'race',
+    });
     input.bind('jump', 'keys', ['KeyA']); // KeyA was "left": it moves to "jump"
     expect(input.bindings.keys.left).toEqual(['ArrowLeft']);
     expect(input.bindings.keys.jump).toEqual(['KeyA']);
     input.bind('jump', 'pad', ['b1', 'nonsense']);
     expect(input.bindings.pad.jump).toEqual(['b1']);
     // Next visit: the player's choice is back.
-    const again = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: store, storageKey: 'race' });
+    const again = new ActionInput(ACTIONS, {
+      bindings: DEFAULTS,
+      target,
+      storage: store,
+      storageKey: 'race',
+    });
     target.dispatchEvent(key('keydown', 'KeyA'));
     expect(again.read()).toBe(again.bit('jump'));
     again.reset();
@@ -116,18 +164,28 @@ describe('ActionInput', () => {
 
   it('a damaged saved file is ignored, not trusted', () => {
     const store = memory();
-    store.setItem('m2p.controls', JSON.stringify({ keys: { jump: 'Space', left: [1, 2] }, pad: { jump: ['b0', 'x9'] } }));
+    store.setItem(
+      'm2p.controls',
+      JSON.stringify({ keys: { jump: 'Space', left: [1, 2] }, pad: { jump: ['b0', 'x9'] } }),
+    );
     const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget(), storage: store });
     expect(input.bindings.keys).toEqual(DEFAULTS.keys);
     expect(input.bindings.pad.jump).toEqual(['b0']);
     store.setItem('m2p.controls', '{not json');
-    expect(new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget(), storage: store }).bindings).toEqual(DEFAULTS);
+    expect(
+      new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget(), storage: store }).bindings,
+    ).toEqual(DEFAULTS);
   });
 
   it('capture waits for the next key or a pad control that was not already down', async () => {
     const target = new EventTarget();
     let pads = [pad({ buttons: [0] })]; // button 0 held when the screen opens
-    const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: null, gamepads: () => pads });
+    const input = new ActionInput(ACTIONS, {
+      bindings: DEFAULTS,
+      target,
+      storage: null,
+      gamepads: () => pads,
+    });
     const k = input.capture('keys');
     target.dispatchEvent(key('keydown', 'KeyJ'));
     expect(await k).toBe('KeyJ');
@@ -143,7 +201,13 @@ describe('ActionInput', () => {
 
   it('labels for a controls screen; bad setups fail at once', () => {
     const input = new ActionInput(ACTIONS, { target: new EventTarget(), storage: null });
-    expect(['KeyA', 'ArrowLeft', 'Digit1', 'b0', 'a1-'].map((c) => input.label(c))).toEqual(['A', '←', '1', 'B0', 'Stick 1 −']);
+    expect(['KeyA', 'ArrowLeft', 'Digit1', 'b0', 'a1-'].map((c) => input.label(c))).toEqual([
+      'A',
+      '←',
+      '1',
+      'B0',
+      'Stick 1 −',
+    ]);
     expect(() => new ActionInput(['a', 'a'], { storage: null })).toThrow();
     expect(() => input.bit('fly' as 'jump')).toThrow();
   });

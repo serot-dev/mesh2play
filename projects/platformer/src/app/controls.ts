@@ -3,6 +3,7 @@
 // to change them.
 import { ActionInput } from '@mesh2play/client';
 import { ACTIONS } from '../rules/race';
+import { navigable } from './ui';
 import { t } from './i18n';
 
 export type Action = (typeof ACTIONS)[number];
@@ -35,6 +36,51 @@ const NAMES: Record<Action, () => string> = {
   action: () => t('Action (use item)', 'Acción (usar objeto)'),
 };
 
+/** Readable names of keys and of the standard gamepad's controls, in the page language. */
+export function keyName(input: ActionInput<Action>, code: string): string {
+  const keys: Record<string, () => string> = {
+    Space: () => t('Space', 'Espacio'),
+    Enter: () => t('Enter', 'Intro'),
+    ShiftLeft: () => t('Left Shift', 'Mayús izq.'),
+    ShiftRight: () => t('Right Shift', 'Mayús der.'),
+    ControlLeft: () => t('Left Ctrl', 'Ctrl izq.'),
+    ControlRight: () => t('Right Ctrl', 'Ctrl der.'),
+    AltLeft: () => 'Alt',
+    AltRight: () => 'Alt Gr',
+    Escape: () => 'Esc',
+    Tab: () => t('Tab', 'Tab'),
+    Backspace: () => t('Backspace', 'Retroceso'),
+  };
+  const pad: Record<string, () => string> = {
+    b0: () => 'A / ✕',
+    b1: () => 'B / ○',
+    b2: () => 'X / □',
+    b3: () => 'Y / △',
+    b4: () => 'LB / L1',
+    b5: () => 'RB / R1',
+    b6: () => 'LT / L2',
+    b7: () => 'RT / R2',
+    b8: () => 'Select',
+    b9: () => 'Start',
+    b12: () => t('D-pad ↑', 'Cruceta ↑'),
+    b13: () => t('D-pad ↓', 'Cruceta ↓'),
+    b14: () => t('D-pad ←', 'Cruceta ←'),
+    b15: () => t('D-pad →', 'Cruceta →'),
+    'a0-': () => t('Left stick ←', 'Stick izq. ←'),
+    'a0+': () => t('Left stick →', 'Stick izq. →'),
+    'a1-': () => t('Left stick ↑', 'Stick izq. ↑'),
+    'a1+': () => t('Left stick ↓', 'Stick izq. ↓'),
+  };
+  return (keys[code] ?? pad[code])?.() ?? input.label(code);
+}
+
+/** The control that uses an item, as shown on the item slots: the gamepad's if one is in use, else the first key. */
+export function actionKey(input: ActionInput<Action>): string {
+  const b = input.bindings;
+  const code = input.padConnected ? b.pad.action[0] : b.keys.action[0];
+  return code ? keyName(input, code).split(' / ')[0]! : '';
+}
+
 /**
  * Controls for one player. `target` is where its keys are read (its own canvas when several players
  * share the page), `pad` which gamepad is its own.
@@ -58,17 +104,23 @@ export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, on
   const box = document.createElement('div');
   box.className = 'sheet';
   const shown: Action[] = ['left', 'right', 'jump', 'action'];
+  let capturing = false;
+  const close = () => {
+    if (capturing) return; // Escape while waiting for a key cancels the wait, not the screen
+    box.remove();
+    onClose();
+  };
   const render = () => {
     const b = input.bindings;
     const list = (codes: string[]) =>
-      codes.length ? codes.map((c) => `<kbd>${input.label(c)}</kbd>`).join(' ') : '—';
+      codes.length ? codes.map((c) => `<kbd>${keyName(input, c)}</kbd>`).join(' ') : '—';
     box.innerHTML = `<h3>${t('Controls', 'Controles')}</h3>
       <p class="hint">${input.padConnected ? t('Gamepad connected.', 'Mando conectado.') : t('To use a gamepad, connect it and press any of its buttons.', 'Para usar un mando, conéctalo y pulsa cualquiera de sus botones.')}</p>
       <table><thead><tr><th></th><th>${t('Keyboard', 'Teclado')}</th><th>${t('Gamepad', 'Mando')}</th></tr></thead><tbody>
       ${shown.map((a) => `<tr><th>${NAMES[a]()}</th><td>${list(b.keys[a])} <button data-a="${a}" data-d="keys">${t('Change', 'Cambiar')}</button></td><td>${list(b.pad[a])} <button data-a="${a}" data-d="pad">${t('Change', 'Cambiar')}</button></td></tr>`).join('')}
       </tbody></table>
       <p class="hint" data-wait hidden></p>
-      <div class="row"><button data-reset>${t('Default controls', 'Controles por defecto')}</button><button data-close class="main">${t('Done', 'Listo')}</button></div>`;
+      <div class="row"><button data-reset>${t('Default controls', 'Controles por defecto')}</button><button data-close class="main" autofocus>${t('Done', 'Listo')}</button></div>`;
     for (const btn of box.querySelectorAll<HTMLButtonElement>('button[data-a]')) {
       btn.onclick = async () => {
         const device = btn.dataset.d as 'keys' | 'pad';
@@ -78,20 +130,23 @@ export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, on
           device === 'keys'
             ? t('Press the new key (Escape cancels)…', 'Pulsa la tecla nueva (Escape cancela)…')
             : t('Press the new button on the gamepad…', 'Pulsa el botón nuevo en el mando…');
+        capturing = true;
         const code = await input.capture(device);
+        setTimeout(() => (capturing = false));
         if (code) input.bind(btn.dataset.a as Action, device, [code]);
         render();
+        box
+          .querySelector<HTMLButtonElement>(`button[data-a="${btn.dataset.a}"][data-d="${device}"]`)
+          ?.focus();
       };
     }
     box.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => {
       input.reset();
       render();
     };
-    box.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => {
-      box.remove();
-      onClose();
-    };
+    box.querySelector<HTMLButtonElement>('[data-close]')!.onclick = close;
   };
   render();
   host.appendChild(box);
+  navigable(box, { back: close });
 }

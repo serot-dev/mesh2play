@@ -54,7 +54,8 @@ const PAD = /^(?:b(\d{1,2})|a(\d)([+-]))$/;
  *
  * Gamepads need no library: the browser finds pads paired over Bluetooth or plugged in by USB, but
  * only shows them to the page after a button is pressed on one (a privacy rule), so ask the player
- * to press a button. Keys are ignored while typing in a text field, and everything held is released
+ * to press a button. Keys go to the page's own controls first: typing in a text field, or Enter and
+ * Space on a focused button (a menu over the game), are left to them. Everything held is released
  * when the window loses focus, so no key stays stuck down.
  *
  * @example
@@ -94,7 +95,10 @@ export class ActionInput<A extends string> {
       this.defaults.pad[a] = (o.bindings?.pad?.[a] ?? []).filter((c) => PAD.test(c));
     }
     this.current = structuredClone(this.defaults);
-    this.store = o.storage !== undefined ? o.storage : ((globalThis as { localStorage?: BindingStore }).localStorage ?? null);
+    this.store =
+      o.storage !== undefined
+        ? o.storage
+        : ((globalThis as { localStorage?: BindingStore }).localStorage ?? null);
     this.key = o.storageKey ?? 'm2p.controls';
     this.load();
     this.target = o.target ?? (globalThis as { window?: EventTarget }).window;
@@ -172,9 +176,16 @@ export class ActionInput<A extends string> {
   /** Replaces what triggers an action on one device, and saves it. A key moved here leaves any other action. */
   bind(action: A, device: 'keys' | 'pad', codes: string[]): void {
     this.bit(action);
-    const clean = [...new Set(device === 'pad' ? codes.filter((c) => PAD.test(c)) : codes.filter((c) => typeof c === 'string' && c.length > 0 && c.length <= 32))];
+    const clean = [
+      ...new Set(
+        device === 'pad'
+          ? codes.filter((c) => PAD.test(c))
+          : codes.filter((c) => typeof c === 'string' && c.length > 0 && c.length <= 32),
+      ),
+    ];
     // One key, one action: pressing Space must not both jump and use an item because of a rebind.
-    for (const a of this.actions) if (a !== action) this.current[device][a] = this.current[device][a].filter((c) => !clean.includes(c));
+    for (const a of this.actions)
+      if (a !== action) this.current[device][a] = this.current[device][a].filter((c) => !clean.includes(c));
     this.current[device][action] = clean;
     this.save();
   }
@@ -232,7 +243,10 @@ export class ActionInput<A extends string> {
     if (pad) return pad[1] !== undefined ? `B${pad[1]}` : `Stick ${pad[2]} ${pad[3] === '-' ? '−' : '+'}`;
     const arrows: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
     if (arrows[code]) return arrows[code];
-    return code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+    return code
+      .replace(/^Key/, '')
+      .replace(/^Digit/, '')
+      .replace(/^Numpad/, 'Num ');
   }
 
   /** Lets go of everything and removes every listener (keys, touch buttons). */
@@ -251,7 +265,19 @@ export class ActionInput<A extends string> {
   private onKey = (e: Event) => {
     const k = e as KeyboardEvent;
     const el = k.target as Partial<HTMLElement> | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+    // The page's own controls keep their keys: a text field all of them, a button or a link the
+    // ones that press it (taking those would also cancel the press, as a bound key is not passed on).
+    if (
+      el &&
+      (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+    )
+      return;
+    if (
+      el &&
+      (el.tagName === 'BUTTON' || el.tagName === 'A') &&
+      (k.code === 'Enter' || k.code === 'NumpadEnter' || k.code === 'Space')
+    )
+      return;
     if (!k.code) return;
     if (k.type === 'keydown') {
       this.keysDown.add(k.code);
@@ -266,7 +292,12 @@ export class ActionInput<A extends string> {
   };
 
   private pads(): GamepadLike[] {
-    const read = this.o.gamepads ?? (() => (globalThis as { navigator?: { getGamepads?: () => (GamepadLike | null)[] } }).navigator?.getGamepads?.() ?? []);
+    const read =
+      this.o.gamepads ??
+      (() =>
+        (
+          globalThis as { navigator?: { getGamepads?: () => (GamepadLike | null)[] } }
+        ).navigator?.getGamepads?.() ?? []);
     const list = [...read()].filter((p): p is GamepadLike => !!p && p.connected);
     const which = this.o.pad ?? 'any';
     return which === 'any' ? list : list.filter((p) => p.index === which);

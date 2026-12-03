@@ -1,21 +1,31 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Getting a player into a room: an account on the hub, a device key, and direct WebRTC links to
-// everyone else in the room. The hub only introduces the players; the race itself goes player to
-// player.
-import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
+// Finding the hub and getting into a room: direct WebRTC links to everyone else in it. The hub only
+// introduces the players; the race itself goes player to player.
+import type { Mesh2Play } from '@mesh2play/sdk';
 import { createHub } from '@mesh2play/hub';
 import { HubSignaler, PeerLinks, type NetplayLinks } from '@mesh2play/mesh';
+import type { HubAccess } from './account';
 
-/** How the page reaches a hub: its URL, and a `fetch` when the hub runs inside the page. */
-export interface HubAccess {
-  url: string;
-  fetch?: typeof fetch;
+/**
+ * Which hub the game uses: `?hub=<url>` if the link names one, else the hub on this same address
+ * (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the game still offers
+ * the time trial, which needs no hub.
+ */
+export async function findHub(): Promise<HubAccess | null> {
+  const named = new URLSearchParams(location.search).get('hub');
+  if (named) return { url: named };
+  try {
+    const r = await fetch('/v1/health', { signal: AbortSignal.timeout(3000) });
+    const body = r.ok ? ((await r.json()) as { ok?: boolean }) : null;
+    return body?.ok ? { url: location.origin } : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * A hub that runs inside this page (the same code and API as a real one), so the demo needs nothing
- * installed or online. Every player of the page talks to it; they still connect to each other over
- * real WebRTC.
+ * A hub that runs inside this page (the same code and API as a real one). Only for the test page,
+ * where several players share one page: each is still a complete client on real WebRTC.
  */
 export function pageHub(): HubAccess {
   const hub = createHub({
@@ -31,7 +41,8 @@ export function pageHub(): HubAccess {
 
 /** A player in a room, connected. */
 export interface Connection {
-  game: Mesh2Play;
+  /** The room's name: the invite link carries it. */
+  room: string;
   /** This player's id in the room: its device public key. */
   me: string;
   links: PeerLinks;
@@ -40,25 +51,11 @@ export interface Connection {
 }
 
 /**
- * Creates an account (a new one per visit for now; signing in comes in a later phase), joins the room
- * and connects to everyone in it, and keeps looking for players who arrive later.
+ * Joins a room with a signed-in account and connects to everyone in it. Players who arrive later
+ * connect to us themselves (their signals reach us through the signaler's polling); asking the hub
+ * for the room's players again every 15 s only repairs a link that failed on both sides.
  */
-export async function connect(
-  hub: HubAccess,
-  room: string,
-  name: string,
-  keep: boolean,
-): Promise<Connection> {
-  const game = await Mesh2Play.create({
-    hubUrl: hub.url,
-    ...(hub.fetch ? { fetch: hub.fetch } : {}),
-    store: keep ? localStorage : new MemoryStore(),
-  });
-  if (!game.account)
-    await game.register(
-      `${name.toLowerCase()}-${crypto.randomUUID()}@demo.mesh2play.dev`,
-      crypto.randomUUID(),
-    );
+export async function joinRoom(game: Mesh2Play, room: string): Promise<Connection> {
   const me = (await game.deviceKey()).publicKey;
   const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300 });
   const links = new PeerLinks({ signaler, me });
@@ -69,10 +66,10 @@ export async function connect(
         (peers) => links.connectAll(peers),
         () => {},
       ),
-    2000,
+    15_000,
   );
   return {
-    game,
+    room,
     me,
     links,
     close: () => {
@@ -83,9 +80,40 @@ export async function connect(
   };
 }
 
+/** Room codes: six letters and digits that cannot be mistaken for each other (no 0/O, 1/I). */
+export const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const isCode = (s: string): boolean => new RegExp(`^[${CODE_CHARS}]{6}$`).test(s);
+
+/**
+ * A new private room. Its code (six characters, a billion possibilities) is what friends type or
+ * what the invite link carries; the hub limits how fast anyone can try codes.
+ */
+export function newRoom(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return roomOf([...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join(''));
+}
+/** The room of a code. */
+export const roomOf = (code: string): string => `race-${code}`;
+/** The code of a private room, or '' (a quick match has none). */
+export const roomCode = (room: string): string => /^race-([A-Z0-9]{6})$/.exec(room)?.[1] ?? '';
+/** Room names as the hub accepts them (letters, digits, `_ . : -`, up to 64). */
+export const isRoom = (s: string | null): s is string => !!s && /^[\w.:-]{1,64}$/.test(s);
+
+/** The link that brings a friend into the room. */
+export function inviteLink(room: string): string {
+  const url = new URL(location.href);
+  url.search = '';
+  for (const k of ['hub', 'lang']) {
+    const v = new URLSearchParams(location.search).get(k);
+    if (v) url.searchParams.set(k, v);
+  }
+  url.searchParams.set('room', room);
+  return url.href;
+}
+
 /**
  * The links with an extra delay on everything that arrives, like a slow connection. Only for trying
- * rollback in the demo: a real game uses the links as they are.
+ * rollback on the test page: a real game uses the links as they are.
  */
 export function withLag(links: NetplayLinks, lag: { ms: number }): NetplayLinks {
   return {

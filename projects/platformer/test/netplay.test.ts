@@ -4,7 +4,7 @@ import { Netplay } from '@mesh2play/mesh';
 import { BODY_IDS, type BodyId } from '../src/rules/bodies';
 import { HZ, RIGHT, RaceSim, isInput } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
-import { ATHLETICS } from '../src/tracks/athletics';
+import { SPRINT } from '../src/tracks/sprint';
 
 /**
  * N screens of one race over a simulated network: each frame every screen sends its input to the
@@ -30,7 +30,11 @@ function match(o: {
   const gone = new Set<string>();
   let desyncs = 0;
   const screens = ids.map((me) => {
-    const sim = new RaceSim({ track: ATHLETICS, players: ids.map((id) => ({ id, body: bodies[id]! })) });
+    const sim = new RaceSim({
+      track: SPRINT,
+      players: ids.map((id) => ({ id, body: bodies[id]! })),
+      seed: 5,
+    });
     const links = {
       broadcast: (msg: unknown, opts?: { reliable?: boolean }) => {
         if (gone.has(me)) return 0;
