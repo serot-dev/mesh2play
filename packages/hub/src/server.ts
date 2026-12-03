@@ -52,6 +52,18 @@ export interface HubOptions {
   chatLimits?: { maxLength?: number; perMinute?: number; keep?: number; keepDays?: number };
   /** Your own rule for shop purchases, listings, bids, trades and exchanges; see `EconomyOptions.policy`. */
   economyPolicy?: EconomyOptions['policy'];
+  /**
+   * Guest accounts (off without this option). A guest starts at once, with no email or password
+   * (`POST /v1/auth/guest`), and plays online like anyone: characters, rooms, matchmaking,
+   * friends, parties, messages. Nothing a guest earns is kept by the hub until it adds an email and
+   * a password (`POST /v1/auth/upgrade`): cloud saves, the economy (shop, trades, market, exchange,
+   * store, loot), shared spaces and founding a guild answer 403 `guest`, receipts for a guest are
+   * rejected (so guests never reach the leaderboards), and guests cannot audit. A guest unused for
+   * `ttlDays` (default 7) is deleted with everything it had, and its character names are freed.
+   * `perIpPerHour` (default 5) and `max` (default 100,000 guests at once) keep anyone from making
+   * them by the thousand. Both hubs.
+   */
+  guests?: { ttlDays?: number; perIpPerHour?: number; max?: number };
   /** Google sign-in: your OAuth client id (`POST /v1/auth/google` is off without it). */
   googleClientId?: string;
   /**
@@ -270,6 +282,10 @@ interface Account {
   bannedUntil?: number;
   /** Cannot send messages until this time (ms). */
   mutedUntil?: number;
+  /** A guest account (no email or password yet): see `HubOptions.guests`. */
+  guest?: boolean;
+  /** A guest's last request (ms): unused for `guests.ttlDays`, it is deleted. */
+  seen?: number;
 }
 
 /** What players see of the server: maintenance, a notice, the newest client version. Both hubs. */
@@ -521,7 +537,7 @@ export function createHub(o: HubOptions) {
     accountExists: (id) => accounts.has(id),
   });
 
-  const view = (a: Account): AccountView => ({ id: a.id, email: a.email, keys: [...a.keys], banned: isBanned(a), roles: [...(a.roles ?? [])].sort() });
+  const view = (a: Account): AccountView => ({ id: a.id, email: a.email, keys: [...a.keys], banned: isBanned(a), roles: [...(a.roles ?? [])].sort(), guest: a.guest === true });
   /** Banned now? A temporary ban that ran out is lifted here. */
   function isBanned(a: Account): boolean {
     if (a.banned && a.bannedUntil && a.bannedUntil <= now()) {
@@ -565,9 +581,24 @@ export function createHub(o: HubOptions) {
     }
     const a = accounts.get(claims.sub);
     if (!a || a.sv !== claims.v || claims.exp * 1000 < now()) fail(401, 'unauthorized');
+    if (a!.guest) {
+      // A guest unused for too long is gone, whatever its token says.
+      if ((a!.seen ?? 0) + guestTtl < now()) {
+        dropGuest(a!);
+        fail(401, 'unauthorized');
+      }
+      a!.seen = now();
+    }
     if (isBanned(a!)) fail(403, 'banned');
     gate(a!);
     return a!;
+  }
+
+  /** Signed in with a full account: what keeps progress on the hub is not for guests (403 `guest`). */
+  async function member(req: Request): Promise<Account> {
+    const a = await authed(req);
+    if (a.guest) fail(403, 'guest');
+    return a;
   }
 
   const ownsKey = (a: { keys: string[] }, k: unknown): string => {
@@ -783,6 +814,8 @@ export function createHub(o: HubOptions) {
   /** Final status of one receipt given the quorum result. */
   function decide(r: Receipt, quorumOk: boolean, members: string[]): ReceiptStatus {
     if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : null)) return 'rejected';
+    // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
+    if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return 'rejected';
     // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint).
     if (members.filter(eligibleKey).length < Math.floor(members.length / 2) + 1) return 'rejected';
     return worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final';
@@ -967,6 +1000,50 @@ export function createHub(o: HubOptions) {
   });
 
   /**
+   * A guest account: no email or password, nothing kept on the hub until it upgrades (see
+   * `HubOptions.guests`). At most `perIpPerHour` from one address, and `max` at once.
+   */
+  route('POST', '/auth/guest', async (req) => {
+    if (!o.guests) fail(400, 'guests_disabled');
+    if (status.maintenance) fail(503, 'maintenance');
+    const ip = reqIp.get(req) ?? '';
+    const recent = (guestsMadeBy.get(ip) ?? []).filter((at) => at > now() - 3_600_000);
+    if (recent.length >= Math.max(1, o.guests!.perIpPerHour ?? 5)) fail(429, 'rate_limited');
+    sweepGuests(true);
+    let count = 0;
+    for (const a of accounts.values()) if (a.guest) count++;
+    if (count >= Math.max(1, o.guests!.max ?? 100_000)) fail(503, 'guests_full');
+    guestsMadeBy.set(ip, [...recent, now()]);
+    if (guestsMadeBy.size > 100_000) for (const [k, v] of guestsMadeBy) if (!v.some((at) => at > now() - 3_600_000)) guestsMadeBy.delete(k);
+    const a: Account = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [], banned: false, sv: 0, guest: true, seen: now() };
+    accounts.set(a.id, a);
+    return { token: await issue(a), account: view(a) };
+  });
+
+  /**
+   * A guest becomes a full account with an email and a password: the same account, characters and
+   * friends. From then on what it earns is kept. Other accounts: 409 `not_guest`.
+   */
+  route('POST', '/auth/upgrade', async (req) => {
+    const a = await authed(req);
+    if (!a.guest) fail(409, 'not_guest');
+    const { email: raw, password } = await body(req, Creds);
+    const email = emailKey(raw);
+    if (!validEmail(email)) fail(400, 'invalid_email');
+    newPasswordOk(password);
+    const taken = () => [...accounts.values()].some((x) => x.email === email);
+    if (taken()) fail(409, 'email_taken');
+    const hash = await hashPassword(password, o.bcryptCost ?? 12);
+    // Checked again after the (slow) hash, as on sign-up; and the guest may have expired meanwhile.
+    if (taken()) fail(409, 'email_taken');
+    if (!accounts.has(a.id) || !a.guest) fail(409, 'not_guest');
+    Object.assign(a, { email, hash });
+    delete a.guest;
+    delete a.seen;
+    return { token: await issue(a), account: view(a) };
+  });
+
+  /**
    * A fresh token for a session that is still valid: a game calls it now and then (the SDK does
    * when half the session has gone by), so a player who plays every week is never logged out,
    * while a session unused for `sessionTtl` still expires. `logout-all` and a password change
@@ -1020,19 +1097,11 @@ export function createHub(o: HubOptions) {
     };
   });
 
-  route('DELETE', '/me', async (req) => {
-    const a = await authed(req);
-    const b = await body(req, z.object({ confirm: z.literal('DELETE'), password: Password.optional() }));
-    if (a.hash) {
-      // Re-authenticate, under the same brake as a password change: a stolen session must not be
-      // able to guess the password here without limit.
-      const lockKey = `password:${a.id}`;
-      if (throttle.lockedFor(lockKey)) fail(429, 'locked');
-      if (!(await verifyPassword(b.password ?? '', a.hash))) {
-        throttle.fail(lockKey);
-        fail(401, 'invalid_credentials');
-      }
-    }
+  /**
+   * Erases an account's personal data and everything it holds (GDPR art. 17); the pseudonymous id
+   * stays only in receipts and orders (fraud and accounting records). `DELETE /me` and expired guests.
+   */
+  function erase(a: Account): void {
     economy.sweep();
     economy.eraseAccount(a.id);
     // Leaderboards are public: scores under the account id or one of its keys go with it.
@@ -1070,6 +1139,41 @@ export function createHub(o: HubOptions) {
     delete a.bannedUntil;
     delete a.roles;
     revoke(a.id);
+  }
+
+  // ----- guests -----
+  /** The client address of each request being handled (for limits a route keeps itself). */
+  const reqIp = new WeakMap<Request, string>();
+  const guestTtl = Math.max(1, o.guests?.ttlDays ?? 7) * 86_400_000;
+  /** Guests made per address in the last hour (times, ms). */
+  const guestsMadeBy = new Map<string, number[]>();
+  /** Deletes a guest for good: its data, its names, its account. */
+  function dropGuest(a: Account): void {
+    erase(a);
+    accounts.delete(a.id);
+  }
+  let guestsSweptAt = 0;
+  /** Deletes the guests unused for `ttlDays` (at most once a minute, unless `force`). */
+  function sweepGuests(force = false): void {
+    if (!o.guests || (!force && now() - guestsSweptAt < 60_000)) return;
+    guestsSweptAt = now();
+    for (const a of [...accounts.values()]) if (a.guest && (a.seen ?? 0) + guestTtl < now()) dropGuest(a);
+  }
+
+  route('DELETE', '/me', async (req) => {
+    const a = await authed(req);
+    const b = await body(req, z.object({ confirm: z.literal('DELETE'), password: Password.optional() }));
+    if (a.hash) {
+      // Re-authenticate, under the same brake as a password change: a stolen session must not be
+      // able to guess the password here without limit.
+      const lockKey = `password:${a.id}`;
+      if (throttle.lockedFor(lockKey)) fail(429, 'locked');
+      if (!(await verifyPassword(b.password ?? '', a.hash))) {
+        throttle.fail(lockKey);
+        fail(401, 'invalid_credentials');
+      }
+    }
+    erase(a);
     return { deleted: true };
   });
 
@@ -1257,7 +1361,7 @@ export function createHub(o: HubOptions) {
   });
 
   route('PUT', '/save', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     return writeSave(req, () => saves.get(a.id) ?? { version: 0, data: null }, (next) => saves.set(a.id, next));
   });
 
@@ -1265,7 +1369,11 @@ export function createHub(o: HubOptions) {
   const maxCharacters = Math.min(100, Math.max(1, o.maxCharacters ?? 3));
   const CharName = DisplayName;
   const charView = (c: Character) => ({ id: c.id, name: c.name, created: c.created });
-  const nameTaken = (name: string) => [...characters.values()].some((list) => list.some((c) => c.name.toLowerCase() === name.toLowerCase()));
+  /** Whether a character already has this name (any case). Expired guests let theirs go first. */
+  const nameTaken = (name: string) => {
+    sweepGuests();
+    return [...characters.values()].some((list) => list.some((c) => c.name.toLowerCase() === name.toLowerCase()));
+  };
   /** Oldest first: the order they were made in. */
   const myCharacters = (account: string) => characters.get(account) ?? [];
   const myCharacter = (account: string, id: string) => characters.get(account)?.find((c) => c.id === id) ?? fail(404, 'not_found');
@@ -1302,7 +1410,7 @@ export function createHub(o: HubOptions) {
   });
   route('GET', '/characters/:id/save', async (req, _u, [id]) => myCharacter((await authed(req)).id, id!).save);
   route('PUT', '/characters/:id/save', async (req, _u, [id]) => {
-    const a = await authed(req);
+    const a = await member(req);
     const c = myCharacter(a.id, id!);
     return writeSave(req, () => c.save, (next) => (c.save = next));
   });
@@ -1388,6 +1496,12 @@ export function createHub(o: HubOptions) {
     economy.sweep();
     return a;
   };
+  /** The economy's writes: not for guests (what they would earn is not kept). */
+  const econWrite = async (req: Request) => {
+    const a = await member(req);
+    economy.sweep();
+    return a;
+  };
 
   route('GET', '/assets', async (req, url) => {
     const a = await econ(req);
@@ -1403,17 +1517,17 @@ export function createHub(o: HubOptions) {
     return { entries: economy.shop({ category: qStr(url, 'category', 64), currency: qStr(url, 'currency', 32) }) };
   });
   route('POST', '/shop/buy', async (req) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const { sku } = await body(req, z.object({ sku: z.string().min(1).max(128) }));
     return economy.buy(a.id, sku);
   });
   route('GET', '/trades', async (req) => ({ trades: economy.myTrades((await econ(req)).id) }));
   route('POST', '/trades', async (req) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const t = await body(req, z.object({ to: z.string().max(36), give: BundleSchema, get: BundleSchema, ttlMs: z.number().int().positive().optional() }));
     return economy.offer(a.id, t.to, t.give, t.get, t.ttlMs, blocked); // nobody you blocked, or who blocked you, sends you offers
   });
-  route('POST', '/trades/:id/accept', async (req, _u, [id]) => economy.accept((await econ(req)).id, id!));
+  route('POST', '/trades/:id/accept', async (req, _u, [id]) => economy.accept((await econWrite(req)).id, id!));
   route('POST', '/trades/:id/cancel', async (req, _u, [id]) => economy.cancelTrade((await econ(req)).id, id!));
   route('GET', '/market', async (req, url) => {
     const a = await econ(req);
@@ -1428,7 +1542,7 @@ export function createHub(o: HubOptions) {
     });
   });
   route('POST', '/market', async (req) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const b = await body(req, z.object({
       uid: Uid, price: PriceSchema, market: z.string().max(32).optional(), note: z.string().max(8000).optional(),
       auction: z.object({ ms: z.number(), buyout: z.number().optional() }).optional(),
@@ -1441,25 +1555,25 @@ export function createHub(o: HubOptions) {
     return economy.listing(id!, a.id);
   });
   route('POST', '/market/:id/bid', async (req, _u, [id]) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const { amount } = await body(req, z.object({ amount: z.number() }));
     return economy.bid(a.id, id!, amount);
   });
   /** Public: currency rules, exchanges and markets, for the game to show money and markets. */
   route('GET', '/economy', async () => economy.config());
   route('POST', '/exchange', async (req) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const b = await body(req, z.object({ from: z.string().max(32), to: z.string().max(32), amount: z.number() }));
     return { balances: economy.exchange(a.id, b.from, b.to, b.amount) };
   });
-  route('POST', '/market/:id/buy', async (req, _u, [id]) => economy.buyListing((await econ(req)).id, id!));
+  route('POST', '/market/:id/buy', async (req, _u, [id]) => economy.buyListing((await econWrite(req)).id, id!));
   route('POST', '/market/:id/cancel', async (req, _u, [id]) => economy.cancelListing((await econ(req)).id, id!));
   route('GET', '/assets/:uid/contents', async (req, _u, [uid]) => {
     await econ(req);
     return economy.contents(uid!);
   });
   route('PUT', '/assets/:uid/contents', async (req, _u, [uid]) => {
-    const a = await econ(req);
+    const a = await econWrite(req);
     const coord = z.number().int().optional();
     const b = await body(req, z.object({
       version: z.number().int().min(0),
@@ -1473,7 +1587,7 @@ export function createHub(o: HubOptions) {
   route('GET', '/store', async () => ({ products: [...products.values()], providers: [...(o.store?.stripe ? ['stripe'] : []), ...(o.store?.webhookSecret ? ['custom'] : []), ...(o.store?.iap?.apple ? ['apple'] : []), ...(o.store?.iap?.google ? ['google'] : [])] }));
   route('GET', '/store/orders', async (req) => ({ orders: economy.myOrders((await authed(req)).id) }));
   route('POST', '/store/checkout', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const { product: pid, provider } = await body(req, z.object({ product: z.string().max(64), provider: z.enum(['stripe', 'custom']) }));
     const product = products.get(pid) ?? fail(404, 'not_found');
     if ((provider === 'stripe' && !o.store?.stripe) || (provider === 'custom' && !o.store?.webhookSecret)) fail(400, 'provider_unavailable');
@@ -1540,7 +1654,7 @@ export function createHub(o: HubOptions) {
     return economy.order(id)!;
   }
   route('POST', '/store/iap', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const b = await body(req, z.discriminatedUnion('provider', [
       z.object({ provider: z.literal('apple'), transaction: z.string().max(64_000) }),
       z.object({ provider: z.literal('google'), product: z.string().max(150), token: z.string().max(2048) }),
@@ -1621,7 +1735,7 @@ export function createHub(o: HubOptions) {
   });
 
   route('POST', '/audits', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const { receiptId: id, computed } = await body(req, z.object({ receiptId: z.string().max(128), computed: z.string().max(128) }));
     const e = receipts.get(id) ?? fail(404, 'not_found');
     if (e!.members.some((m) => keyOwner.get(m) === a.id) || e!.r.player === a.id) fail(403, 'forbidden'); // no self-auditing
@@ -1683,7 +1797,7 @@ export function createHub(o: HubOptions) {
   });
 
   route('POST', '/loot/claim', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const { boxId, n } = await body(req, z.object({ boxId: z.string().min(1).max(128), n: z.number().int().min(0) }));
     const k = `${a.id}|${boxId}`;
     if ((loot.get(k) ?? 0) !== n) fail(409, 'conflict');
@@ -1708,7 +1822,7 @@ export function createHub(o: HubOptions) {
   };
 
   route('POST', '/offline/sync', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const s = await body(req, z.object({
       checkpoint: z.string().max(128), head: z.string().max(128), length: z.number().int().min(0).max(1e9),
       // An extension of a session already sent: its head then and the entries since, so the hub
@@ -1925,7 +2039,7 @@ export function createHub(o: HubOptions) {
   });
   /** Writes a value if `version` is the current one (0 for a new key): two writers can never overwrite each other. */
   route('PUT', '/shared/:space/:key', async (req, _u, [space, key]) => {
-    const a = await authed(req);
+    const a = await member(req);
     const { version, data } = await body(req, z.object({ version: z.number().int().min(0), data: z.unknown() }), 80 * 1024);
     if (!canWrite(a, space!)) fail(403, 'forbidden');
     const size = utf8.encode(canonicalJson(data ?? null)).length;
@@ -2121,7 +2235,7 @@ export function createHub(o: HubOptions) {
   });
 
   route('POST', '/guilds', async (req) => {
-    const a = await authed(req);
+    const a = await member(req);
     const { name } = await body(req, z.object({ name: DisplayName }));
     if (guildOf.has(a.id)) fail(409, 'conflict');
     if ([...guilds.values()].some((g) => g.name.toLowerCase() === name.toLowerCase())) fail(409, 'conflict');
@@ -2324,6 +2438,7 @@ export function createHub(o: HubOptions) {
         ?? (o.trustProxyHeaders ? req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined)
         ?? clientIps.get(req) ?? noClientIp();
       await rateLimitFor(req, ip);
+      reqIp.set(req, ip);
       sweep();
       // Bodies over 512 KiB are refused before anything else, as in the PHP hub.
       let r = req;
@@ -2351,6 +2466,7 @@ export function createHub(o: HubOptions) {
           at += p.length;
         }
         r = new Request(req.url, { method: req.method, headers: req.headers, body: buf });
+        reqIp.set(r, ip);
       }
       for (const [method, re, h] of routes) {
         // Edge hubs also answer /status (they follow the home hub's), or players connected only to

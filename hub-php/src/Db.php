@@ -344,6 +344,9 @@ final class Db
             ['m2p_accounts', 'roles', "VARCHAR(255) NOT NULL DEFAULT ''"],
             ['m2p_accounts', 'banned_until', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_accounts', 'muted_until', 'BIGINT NOT NULL DEFAULT 0'],
+            // Guest accounts (HubOptions.guests) and a guest's last request (ms), to delete unused ones.
+            ['m2p_accounts', 'guest', 'INT NOT NULL DEFAULT 0'],
+            ['m2p_accounts', 'seen', 'BIGINT NOT NULL DEFAULT 0'],
             // Markets, seller notes and auctions (ends = 0: a fixed price).
             ['m2p_listings', 'market', "VARCHAR(32) NOT NULL DEFAULT 'global'"],
             ['m2p_listings', 'note', "VARCHAR(800) NOT NULL DEFAULT ''"],

@@ -1,82 +1,307 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Platform Race. By default the page holds several players side by side (2, or `?players=1…8`),
-// each a complete client with its own account and links, talking over real WebRTC through a hub
-// that runs inside the page. With `?hub=https://your-hub` the page is ONE player on that hub: open
-// the same link (it carries `&room=`) on other devices to race between them.
+// Platform Race. One player per screen, like any online game, following the screen map: the title,
+// signing up or in (remembered), the main menu, then a quick match, a private room (with a code and
+// an invite link) or the time trial; the profile and settings. The hub is the one on this same
+// address (`npm run hub` behind `npm run dev`) or the one named with `?hub=`. Without a hub the time
+// trial still works.
+//
+// `?test=N` is a hidden page for the tests: N players side by side, each a complete client with its
+// own account, talking over real WebRTC through a hub that runs inside the page.
+import { HubClock } from '@mesh2play/hub';
 import { BODY_IDS } from './rules/bodies';
-import { RacePanel } from './app/panel';
-import { pageHub } from './app/net';
+import type { Loadout } from './rules/room';
+import { Account, type HubAccess } from './app/account';
+import { Backdrop } from './app/backdrop';
+import {
+  accountScreen,
+  guestScreen,
+  loginScreen,
+  matchScreen,
+  menuScreen,
+  nameScreen,
+  privateScreen,
+  profileScreen,
+  registerScreen,
+  titleScreen,
+  upgradeScreen,
+} from './app/screens';
+import { toast } from './app/ui';
+import { selectScreen } from './app/select';
+import { findHub, isRoom, joinRoom, newRoom, pageHub, roomOf } from './app/net';
+import { RoomView } from './app/room';
+import { TrialView } from './app/trial';
 import { addStyles } from './app/style';
 import { t } from './app/i18n';
-import { VERSION } from '@mesh2play/core';
 
-const NAMES = ['Ana', 'Ben', 'Cai', 'Dan', 'Eva', 'Fer', 'Gal', 'Hugo'];
-const COLORS = ['#5ed6f0', '#f0a35e', '#9be07a', '#d98cf0', '#f06a7a', '#f0e05e', '#7a8cf0', '#5ef0b4'];
-
-addStyles();
-const q = new URLSearchParams(location.search);
-const remote = q.get('hub');
-const room = q.get('room') ?? `race-${crypto.randomUUID().slice(0, 8)}`;
-const count = remote ? 1 : Math.max(1, Math.min(8, Number(q.get('players') ?? 2) || 2));
-const touch = q.get('touch') === '1' || matchMedia('(pointer: coarse)').matches;
-
-document.documentElement.lang = t('en', 'es');
-document.title = t('Platform Race · Mesh2Play', 'Carrera de plataformas · Mesh2Play');
-document.body.innerHTML = `
-  <div id="turn">${t('Turn your phone sideways to race.', 'Gira el móvil para correr.')}</div>
-  <h1>${t('Platform Race', 'Carrera de plataformas')} <small class="hint">Mesh2Play ${VERSION}</small></h1>
-  <p class="intro">${
-    remote
-      ? t(
-          'You are one player on the hub. Share the link below to race with other devices.',
-          'Eres un jugador en el hub. Comparte el enlace de abajo para correr con otros dispositivos.',
-        )
-      : count === 1
-        ? t(
-            'This player is a complete client, with its own account and keys, talking to a hub that runs inside the page. Arrows or A/D to run, Space to jump, or a gamepad. Add players with ?players=2…8.',
-            'Este jugador es un cliente completo, con su cuenta y sus claves, que habla con un hub que funciona dentro de la página. Flechas o A/D para correr, Espacio para saltar, o un mando. Añade jugadores con ?players=2…8.',
-          )
-        : t(
-            `The ${count} players are on this page: each is a complete client, with its own account and keys, connected to the others over real WebRTC through a hub that runs inside the page. Click a player to control it: arrows or A/D to run, Space to jump, or a gamepad.`,
-            `Los ${count} jugadores están en esta página: cada uno es un cliente completo, con su cuenta y sus claves, conectado a los demás por WebRTC real a través de un hub que funciona dentro de la página. Haz clic en un jugador para controlarlo: flechas o A/D para correr, Espacio para saltar, o un mando.`,
-          )
-  }</p>
-  <p id="invite" hidden>${t('Invite link', 'Enlace de invitación')}: <code></code></p>
-  <div id="players"></div>`;
-
-if (remote) {
-  const link = new URL(location.href);
-  link.searchParams.set('room', room);
-  history.replaceState(null, '', link);
-  const invite = document.getElementById('invite')!;
-  invite.hidden = false;
-  invite.querySelector('code')!.textContent = link.href;
+/** Anything drawn every animation frame (a race, a time trial, the backdrop). */
+interface Live {
+  frame(now: number): void;
+  tickClock?(): void;
 }
-
-const grid = document.getElementById('players')!;
-grid.style.setProperty('--n', String(Math.min(count, 2)));
-const hub = remote ? { url: remote } : pageHub();
-const panels: RacePanel[] = [];
-for (let i = 0; i < count; i++) {
-  const n = remote ? crypto.getRandomValues(new Uint32Array(1))[0]! % NAMES.length : i;
-  const panel = new RacePanel({
-    hub,
-    room,
-    name: NAMES[n]!,
-    color: COLORS[n]!,
-    body: BODY_IDS[i % BODY_IDS.length]!,
-    pad: count === 1 ? 'any' : i,
-    keep: !!remote,
-    touch,
-  });
-  grid.appendChild(panel.el);
-  panels.push(panel);
-  void panel.join().catch((e: unknown) => panel.fail(e));
-}
-panels[0]?.el.focus();
-
+const live = new Set<Live>();
 const loop = (now: number) => {
-  for (const p of panels) p.frame(now);
+  for (const v of live) v.frame(now);
   requestAnimationFrame(loop);
 };
+setInterval(() => live.forEach((v) => v.tickClock?.()), 1000);
+
+const q = new URLSearchParams(location.search);
+const touch = q.get('touch') === '1' || matchMedia('(pointer: coarse)').matches;
+
+addStyles();
+document.documentElement.lang = t('en', 'es');
+document.title = t('Platform Race · Mesh2Play', 'Carrera de plataformas · Mesh2Play');
 requestAnimationFrame(loop);
+
+/** Removes the `room` from the address once used, so reloading the page does not join it again. */
+function forgetRoom(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('room');
+  history.replaceState(null, '', url);
+}
+
+/** The normal game: one player on this device. */
+async function play(): Promise<void> {
+  document.body.innerHTML = `<div id="turn">${t('Turn your phone sideways to race.', 'Gira el móvil para correr.')}</div>
+    <main class="game"><canvas class="backdrop" width="800" height="450"></canvas><div id="app"></div></main>`;
+  const game = document.querySelector<HTMLElement>('.game')!;
+  const app = document.getElementById('app')!;
+  live.add(new Backdrop(game.querySelector('canvas')!));
+  const playing = (on: boolean) => game.classList.toggle('playing', on);
+
+  app.innerHTML = `<div class="screen clear"><div class="spinner"></div></div>`;
+  const hub = await findHub();
+  let account: Account | null = null;
+  let clock: HubClock | null = null;
+  if (hub) {
+    try {
+      account = await Account.open(hub, true);
+      clock = new HubClock(account.game.hub!);
+      await clock.sync().catch(() => {});
+    } catch {
+      account = null;
+    }
+  }
+  let invited = isRoom(q.get('room')) ? q.get('room') : null;
+  /** The runner and colour last chosen: the profile's, or this device's when offline. */
+  let look: Loadout = account
+    ? { body: account.profile.body, palette: account.profile.palette }
+    : { body: BODY_IDS[0], palette: 0 };
+  const keepLook = (l: Loadout) => {
+    look = l;
+    if (account?.signedIn) void account.update((p) => ({ ...p, ...l })).catch(() => {});
+  };
+
+  /** Playing without an account on a hub that has no guests: only what needs no hub (the time trial). */
+  let offlineGuest = false;
+
+  const title = () => {
+    playing(false);
+    titleScreen(app, () => (account && !account.signedIn ? choose() : afterSignIn()));
+  };
+
+  /** How to play: sign in, create an account, or play as a guest. */
+  const choose = (): void =>
+    accountScreen(app, {
+      login: () => login(),
+      register: () => register(),
+      guest: () => guestPlay(),
+      back: title,
+    });
+  const guestPlay = (): void =>
+    guestScreen(app, account!, {
+      done: (note) => afterSignIn(note),
+      offline: () => {
+        offlineGuest = true;
+        menu();
+      },
+      register: () => register(),
+      back: choose,
+    });
+  /** A guest adds an email and a password; back to where it came from. */
+  const upgrade = (back: () => void): void =>
+    upgradeScreen(app, account!, {
+      done: () => {
+        menu();
+        toast(
+          app.firstElementChild as HTMLElement,
+          t('Progress saved. Welcome!', 'Progreso guardado. ¡Bienvenido!'),
+        );
+      },
+      back,
+      signOut: () => void account!.logout().then(title),
+    });
+  const login = (): void =>
+    loginScreen(app, account!, { done: () => afterSignIn(), register: () => register(), back: choose });
+  const register = (): void =>
+    registerScreen(app, account!, { done: (note) => afterSignIn(note), login: () => login(), back: choose });
+
+  /** Signed in (or remembered): into the room of the invite link, if there is one, else the menu. */
+  const afterSignIn = (note?: string): void =>
+    invited && account?.signedIn ? afterInvite(note) : menu(note);
+
+  /** The main menu, through the runner name when the account has none yet. */
+  const menu = (note?: string): void => {
+    playing(false);
+    if (account && !account.signedIn && !offlineGuest) return choose();
+    if (account?.signedIn && !account.runnerName) return nameScreen(app, account, () => menu(), note);
+    const online = account?.signedIn ? account : null;
+    if (online) {
+      look = { body: online.profile.body, palette: online.profile.palette };
+      menuScreen(
+        app,
+        { name: online.runnerName!, account: online },
+        {
+          quick: () => quick(),
+          private: () =>
+            privateScreen(app, {
+              create: () => void enter(newRoom()),
+              join: (code) => void enter(roomOf(code)),
+              back: menu,
+            }),
+          trial: () => trial(),
+          profile: () => profileScreen(app, online, menu, () => upgrade(menu)),
+        },
+        online.guest
+          ? { label: t('Save your progress', 'Guardar tu progreso'), run: () => upgrade(menu) }
+          : { label: t('Sign out', 'Salir de la cuenta'), run: () => void online.logout().then(title) },
+      );
+      return;
+    }
+    menuScreen(
+      app,
+      { name: account ? t('Guest', 'Invitado') : t('Offline', 'Sin conexión'), account: null },
+      { trial: () => trial(), profile: () => profileScreen(app, null, menu) },
+      account
+        ? {
+            label: t(
+              'Sign in or create an account to race online',
+              'Inicia sesión o crea una cuenta para correr en línea',
+            ),
+            run: () => {
+              offlineGuest = false;
+              choose();
+            },
+          }
+        : { label: t('Back to the title', 'Volver al título'), run: title },
+    );
+    if (!account) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = t(
+        'No hub found: only the time trial. To race online, start the hub next to the game (npm run hub, then npm run dev) or open the game with ?hub=<address>.',
+        'No hay hub: solo la contrarreloj. Para correr en línea, arranca el hub junto al juego (npm run hub y después npm run dev) o abre el juego con ?hub=<dirección>.',
+      );
+      app.firstElementChild!.appendChild(hint);
+    }
+  };
+
+  /** Signed in with an invite link: straight into that room. */
+  const afterInvite = (note?: string): void => {
+    if (!account?.runnerName) return nameScreen(app, account!, () => afterInvite(), note);
+    if (!invited) return menu();
+    const room = invited;
+    invited = null;
+    forgetRoom();
+    void enter(room);
+  };
+
+  /** Quick match: choose the runner, then look for a rival, then the room. */
+  const quick = (): void =>
+    selectScreen(app, {
+      look,
+      confirm: t('Find a race', 'Buscar carrera'),
+      back: () => menu(),
+      done: (l) => {
+        keepLook(l);
+        void matchScreen(app, account!).then((room) => (room ? enter(room, true) : menu()));
+      },
+    });
+
+  /** Into a room; back to the menu on leaving. `chosen`: the runner is already chosen (quick match). */
+  const enter = async (room: string, chosen = false): Promise<void> => {
+    app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Joining the room…', 'Entrando en la sala…')}</p></div>`;
+    try {
+      const conn = await joinRoom(account!.game, room);
+      const view = new RoomView({
+        conn,
+        clock: clock!,
+        name: account!.runnerName!,
+        look,
+        chosen,
+        pad: 'any',
+        touch,
+        onLook: keepLook,
+        onRace: (r) => void account!.recordRace(r).catch(() => {}),
+        onLeave: () => {
+          live.delete(view);
+          menu();
+        },
+      });
+      playing(true);
+      app.replaceChildren(view.el);
+      live.add(view);
+    } catch {
+      app.innerHTML = `<div class="screen"><p class="error">${t('Could not join the room.', 'No se pudo entrar en la sala.')}</p></div>`;
+      setTimeout(menu, 2500);
+    }
+  };
+
+  const trial = (): void => {
+    const view = new TrialView({
+      name: account?.runnerName ?? t('You', 'Tú'),
+      look,
+      touch,
+      onLook: keepLook,
+      onLeave: () => {
+        live.delete(view);
+        menu();
+      },
+    });
+    playing(true);
+    app.replaceChildren(view.el);
+    live.add(view);
+  };
+
+  title();
+}
+
+/** The hidden test page: N players side by side on a hub inside the page, each with its own account. */
+async function testPage(count: number): Promise<void> {
+  document.body.className = 'tests';
+  document.body.innerHTML = `<main id="players" style="--n:${Math.min(count, 2)}"></main>`;
+  const app = document.getElementById('players')!;
+  const hub: HubAccess = pageHub();
+  const room = newRoom();
+  const names = ['Ana', 'Ben', 'Cai', 'Dan', 'Eva', 'Fer', 'Gal', 'Hugo'];
+  const track = q.get('track') ?? undefined;
+  for (let i = 0; i < count; i++) {
+    const account = await Account.open(hub, false);
+    await account.register(
+      `${names[i]!.toLowerCase()}-${crypto.randomUUID()}@test.invalid`,
+      crypto.randomUUID(),
+      names[i]!,
+    );
+    const clock = new HubClock(account.game.hub!);
+    await clock.sync();
+    const view = new RoomView({
+      conn: await joinRoom(account.game, room),
+      clock,
+      name: names[i]!,
+      look: { body: BODY_IDS[i % BODY_IDS.length]!, palette: Math.floor(i / BODY_IDS.length) % 3 },
+      chosen: true,
+      pad: count === 1 ? 'any' : i,
+      touch,
+      onLook: () => {},
+      onRace: () => {},
+      onLeave: () => live.delete(view),
+      test: { track },
+    });
+    app.appendChild(view.el);
+    live.add(view);
+  }
+}
+
+const tests = Number(q.get('test'));
+if (Number.isInteger(tests) && tests >= 1 && tests <= 8) void testPage(tests);
+else void play();

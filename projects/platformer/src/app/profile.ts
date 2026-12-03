@@ -1,0 +1,88 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+// The player's profile, kept in the hub's cloud save so it follows the account to any device: the
+// body and palette last chosen, and the player's record (races, wins, coins, best time per circuit).
+import { BODY_IDS } from '../rules/bodies';
+import { checkLoadout, isTrackId, type Loadout } from '../rules/room';
+
+export interface Profile extends Loadout {
+  races: number;
+  wins: number;
+  coins: number;
+  /** Best time per circuit, in ticks. */
+  best: Record<string, number>;
+}
+
+/** A new player's profile. */
+export const newProfile = (): Profile => ({
+  body: BODY_IDS[0],
+  palette: 0,
+  races: 0,
+  wins: 0,
+  coins: 0,
+  best: {},
+});
+
+const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+
+/**
+ * Reads a profile from the cloud save. Anything missing or broken (an old version, a hand-edited
+ * save) falls back to the default for that field instead of failing.
+ */
+export function readProfile(data: unknown): Profile {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const p = newProfile();
+  const look = checkLoadout(d);
+  if (look) Object.assign(p, look);
+  p.races = count(d.races);
+  p.wins = count(d.wins);
+  p.coins = count(d.coins);
+  const best = (d.best && typeof d.best === 'object' ? d.best : {}) as Record<string, unknown>;
+  for (const [id, ticks] of Object.entries(best))
+    if (isTrackId(id) && count(ticks) > 0) p.best[id] = ticks as number;
+  return p;
+}
+
+/** How one race went for this player, to add to the profile. */
+export interface RaceOutcome {
+  track: string;
+  /** 1 = first. */
+  place: number;
+  players: number;
+  /** Ticks from the start to the finish line, or -1 if the player did not finish. */
+  time: number;
+  coins: number;
+}
+
+/**
+ * Adds a race to the profile. Wins count only against someone (a race alone is a time trial), and
+ * so does the best time, like the coins.
+ */
+export function addRace(p: Profile, r: RaceOutcome): Profile {
+  const raced = r.players >= 2;
+  const best = { ...p.best };
+  if (raced && r.time > 0 && (!best[r.track] || r.time < best[r.track]!)) best[r.track] = r.time;
+  return {
+    ...p,
+    races: p.races + (raced ? 1 : 0),
+    wins: p.wins + (raced && r.place === 1 ? 1 : 0),
+    coins: p.coins + r.coins,
+    best,
+  };
+}
+
+/**
+ * Adds a guest's profile (kept on its device) to the cloud one, when the guest adds an email: counts
+ * add up, each circuit keeps its best time, and the runner is the guest's last choice.
+ */
+export function merge(cloud: Profile, guest: Profile): Profile {
+  const best = { ...cloud.best };
+  for (const [id, ticks] of Object.entries(guest.best)) if (!best[id] || ticks < best[id]!) best[id] = ticks;
+  return {
+    body: guest.body,
+    palette: guest.palette,
+    races: cloud.races + guest.races,
+    wins: cloud.wins + guest.wins,
+    coins: cloud.coins + guest.coins,
+    best,
+  };
+}

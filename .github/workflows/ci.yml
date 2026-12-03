@@ -91,10 +91,11 @@ jobs:
           node packages/hub/test/stripe-mock.mjs 8799 > /tmp/hub/stripe.log 2>&1 &
           M2P_CONFIG=/tmp/hub/config.php php hub-php/public/install.php --dsn="$DSN" --db-user="$U" --db-pass="$P"
           php -r '$f="/tmp/hub/config.php"; $c=require $f; $c["admin_token"]="admin-token-123"; $c["bcrypt_cost"]=4; $c["rate_per_minute"]=100000; $c["signal_wait_max"]=5; $c["worlds"]=[["id"=>"eu1","name"=>"Europe 1"],["id"=>"global","name"=>"Global"]]; $cat=[["sku"=>"chair","kind"=>"furniture.chair","price"=>["currency"=>"gold","amount"=>50]]]; for($i=1;$i<=50;$i++) $cat[]=["sku"=>"plot-$i","kind"=>"house.plot","price"=>["currency"=>"gold","amount"=>500],"unique"=>true]; $c["catalog"]=$cat; $c["store"]=["products"=>[["id"=>"starter","name"=>"Starter pack","price"=>["amount"=>499,"currency"=>"eur"],"grants"=>["add"=>["gems"=>500],"items"=>[["kind"=>"mount.horse"]],"entitle"=>["vip"=>30]],"limit"=>1]],"webhook_secret"=>"custom-webhook-secret","stripe"=>["secret_key"=>"sk_test_x","webhook_secret"=>"whsec_test","api_base"=>"http://127.0.0.1:8799"]]; $c["store"]["products"][]=["id"=>"gems_iap","name"=>"100 gems","price"=>["amount"=>99,"currency"=>"eur"],"grants"=>["add"=>["gems"=>100]],"apple"=>"com.mesh2play.test.gems","google"=>"gems_test"]; $c["store"]["iap"]=["apple"=>["bundle_id"=>"com.mesh2play.test","environment"=>"Sandbox","root_fingerprints"=>["22CA47ECCBDEDEB1BE5AACCD5FE4F9FB115C2F5D032390CE5899DBB76981B55A"]],"google"=>["package_name"=>"com.mesh2play.test","service_account"=>["client_email"=>"tests@mesh2play.iam","private_key"=>file_get_contents("packages/hub/test/fixtures/google-test-sa.key")],"token_url"=>"http://127.0.0.1:8799/google/token","api_base"=>"http://127.0.0.1:8799/google"]]; file_put_contents($f,"<?php return ".var_export($c,true).";");'
-          php hub-php/tests/test-extras.php /tmp/hub/config.php   # currencies, markets, policy, staff roles, lap boards, guild cap
+          php hub-php/tests/test-extras.php /tmp/hub/config.php   # currencies, markets, policy, staff roles, lap boards, guild cap, guests
           php hub-php/tests/migrate.php /tmp/hub/config.php   # upgrading an older install re-creates what is missing
           php -d error_reporting=-1 hub-php/tests/archive.php /tmp/hub/config.php   # bin/archive.php: rows out, ids kept, file owner-only, Merkle root
           php -d error_reporting=-1 hub-php/tests/purge.php /tmp/hub/config.php   # the clean-up keeps recent closed listings (SQLite once dropped them all)
+          php -d error_reporting=-1 hub-php/tests/guests.php /tmp/hub/config.php   # guests away for ttl_days are deleted and free their names; upgraded ones stay
           PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/hub/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8787 hub-php/public/index.php > /tmp/hub/server.log 2>&1 &
           sleep 1
       - run: npx vitest run packages/hub/test/php.test.ts
@@ -108,6 +109,7 @@ jobs:
           M2P_PHP_STAFF: '1'
           M2P_PHP_LOWER: '1'
           M2P_PHP_GUILD_CAP: '3'
+          M2P_PHP_GUESTS: '4'
       - name: Concurrency storms and economy invariants against the PHP hub
         run: npx vitest run packages/hub/test/concurrency.test.ts packages/hub/test/economy-invariants.test.ts packages/hub/test/edges.test.ts
         env:

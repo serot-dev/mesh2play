@@ -71,12 +71,26 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' if anothe
 
 Or the typed client directly: `new HubClient({ url })` — every endpoint has a method.
 
+### Guests
+
+With `guests` on, a player can press "play as a guest" and go online straight away, with no email: `game.playAsGuest()`. A guest does everything online that an account does — characters with unique names, rooms, matchmaking, friends, parties, messages — but **the hub keeps nothing it earns**: cloud saves, the economy (shop, trades, market, store), shared spaces, founding a guild and audits answer `403 guest`, and receipts naming a guest (by account id or key) are rejected, so a guest never reaches a leaderboard. The game keeps a guest's progress on the device.
+
+```ts
+await game.playAsGuest();                                   // 400 'guests_disabled' when the hub has them off
+// … later, from the profile screen:
+await game.upgrade('ana@mail.com', 'a-good-password');      // same account, same characters
+await game.save(0, localProgress);                          // now the hub keeps it
+```
+
+`upgrade` turns the guest into a full account (`409 not_guest` for an account that already has an email). A guest unused for `ttlDays` (7 by default) is deleted with everything it had, and its character names are free again; one that keeps coming back is never deleted. New guests are limited per address and hour (`perIpPerHour`, 5 by default) and in total (`max`, `503 guests_full`).
+
 ## API v1
 
 | Method & path | Purpose |
 |---|---|
 | `GET /v1/health` | Liveness and version |
 | `POST /v1/auth/register`, `/login`, `/google` | Accounts (bcrypt, login throttling, Google ID tokens) |
+| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | A guest account with no email (when `guests` is on); a guest adds an email and password and becomes a full account |
 | `POST /v1/auth/renew` | A fresh token for a session that is still valid (rolling sessions; the SDK calls it) |
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
 | `GET /v1/me` | Current account |
@@ -175,6 +189,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `lowerIsBetter` (boards where the lowest score wins; names or `prefix*`) | `lower_is_better` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
+| `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
 | `maxItems` (items one account may hold; buying and trading past it fail, earned and paid items never do; `0` = no limit) | `max_items` | `100000` |
@@ -190,6 +205,7 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `bad_request` | 400 | Invalid body or parameters (a query number that is not an integer, a path parameter with invalid percent-encoding or UTF-8) |
 | `unauthorized` | 401 | Missing/invalid/expired token or signature |
 | `forbidden` / `banned` · `muted` | 403 | Not allowed (wrong owner, self-auditing, banned) · muted by a moderator (messages only) |
+| `guest` | 403 | A guest cannot do that (saves, economy, shared spaces, guilds, audits): it must add an email and password first |
 | `not_found` | 404 | Unknown account, item, order… |
 | `conflict` | 409 | Version conflict, already done, duplicate |
 | `insufficient` · `item_locked` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Economy rules (`not_accepted`: that currency cannot be used there; `too_low`: a bid under `minBid`) |
@@ -198,10 +214,12 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Wrong email or password / Google sign-in token not valid |
 | `email_taken` · `name_taken` | 409 | An account already uses that email / a character already has that name |
+| `not_guest` | 409 | Upgrade: the account already has an email (or the guest expired meanwhile) |
 | `device_limit` · `tab_limit` | 409 | The account already plays online on as many devices, or as many tabs of this device, as allowed |
 | `too_large` | 413 | Body over the limit |
 | `locked` · `rate_limited` | 429 | Login lockout / too many requests |
-| `provider_unavailable` · `google_disabled` | 400 | Feature not configured |
+| `provider_unavailable` · `google_disabled` · `guests_disabled` | 400 | Feature not configured |
+| `guests_full` | 503 | The hub already has `max` guests: sign up, or try later |
 | `maintenance` | 503 | The server is in maintenance and this account is not allowed in (read `GET /v1/status` for the message) |
 | `internal` | 500 | Something failed inside the hub: the detail is in the server's log, never in the answer |
 | `not_installed` · `php_8.3_required` · `php_64bit_required` | 503 · 500 · 500 | PHP hub: `install.php` has not been run / the host's PHP is older than 8.3 / the host's PHP is 32-bit (Raspberry Pi OS 32-bit: use the 64-bit one) |

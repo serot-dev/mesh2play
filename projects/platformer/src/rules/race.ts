@@ -2,9 +2,11 @@
 // The race itself: a deterministic step(inputs) that every screen runs with the same inputs and
 // gets the same result. Integers only, players in a fixed order, no clock, no Math.random: that is
 // what lets rollback rewind and replay a few ticks and every screen agree.
+import { Rng, seedFrom } from '@mesh2play/core';
 import type { RollbackSim } from '@mesh2play/sync';
 import { BODIES, type BodyId } from './bodies';
-import { TILE, Track, type TrackData } from './track';
+import { bucketOf, rollItem, type ItemId } from './items';
+import { ENEMY_H, ENEMY_W, TILE, Track, enemyAt, moverAt, type TrackData } from './track';
 
 /** Ticks per second of the rules. */
 export const HZ = 60;
@@ -32,6 +34,8 @@ const MAX_FALL = 36;
 const ACCEL = 1;
 const FRICTION_GROUND = 2;
 const FRICTION_AIR = 1;
+/** On ice, letting go loses one unit of speed every this many ticks (on other ground: two a tick). */
+const ICE_GLIDE = 4;
 /** Releasing jump early caps the rise at this speed: a tap is a hop, holding is a full jump. */
 const JUMP_CUT = -12;
 /** A jump still works this many ticks after running off an edge, and a press this many ticks before landing counts. */
@@ -43,10 +47,41 @@ const RESPAWN = 45;
 export const COUNTDOWN = 3 * HZ;
 /** Once the first runner finishes, the rest have 15 s. */
 export const AFTER_FIRST = 15 * HZ;
-/** Speed the heavy runner needs to break crates. */
-const SMASH_SPEED = 8;
 /** Space between runners on the starting grid. */
 const GRID_GAP = 90;
+/** A runner on the ground steps over this much without jumping: half a tile, where a slope meets flat ground. */
+const STEP = 50;
+/** How far a runner on a slope is pulled onto its surface: enough to follow it running down. */
+const SLOPE_SNAP = 24;
+/** Speed the heavy runner needs to break crates. */
+const SMASH_SPEED = 8;
+/** Springs and cannons. */
+const SPRING_SPEED = 50;
+const CANNON_VX = 30;
+const CANNON_VY = 22;
+const LAUNCH = 40;
+/** Ticks inside a pipe. */
+const PIPE_TIME = 30;
+/** Items: how long each lasts, in ticks, and how hard each hits. */
+const DOUBLE_JUMP_TIME = 10 * HZ;
+const TURBO_TIME = 90;
+const TURBO_SPEED = 6;
+const MINE_ARM = 20;
+const MINE_STUN = 40;
+const FIREBALL_SPEED = 16;
+const FIREBALL_LIFE = 3 * HZ;
+const FIREBALL_STUN = HZ;
+const COMET_DELAY = 2 * HZ;
+const COMET_STUN = 90;
+const COINS_ITEM = 5;
+/** A box comes back this long after someone takes it. */
+const BOX_RESPAWN = 3 * HZ;
+/** An enemy stomped on comes back after 5 s; touching one from the side stuns you, then you are safe for 1 s. */
+const ENEMY_RESPAWN = 5 * HZ;
+const ENEMY_STUN = 45;
+const HURT_SAFE = HZ;
+/** Coins for each place at the finish (1st to 8th), on top of the coins picked up. */
+export const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
 
 /** One runner. Position is the top-left corner of its hitbox, in world units. */
 export interface Runner {
@@ -68,8 +103,53 @@ export interface Runner {
   coyote: number;
   buffer: number;
   jumpHeld: boolean;
+  actionHeld: boolean;
   /** Falls so far, for the results. */
   falls: number;
+  /** Coins picked up, and which ones (each coin once per runner). */
+  coins: number;
+  taken: number[];
+  /** Items carried, first one used next (at most two). */
+  items: ItemId[];
+  /** Ticks left stunned (no control), and safe from being hurt again. */
+  stun: number;
+  safe: number;
+  /** Tick until which the double jump / turbo last, and whether the extra jump was used in this flight. */
+  doubleUntil: number;
+  airJumped: boolean;
+  turboUntil: number;
+  /** Ticks flying from a cannon (its speed is allowed over the top speed, but never increased). */
+  launch: number;
+  /** Thrown up by a spring, a cannon, an enemy or a mine: letting go of jump does not cut this rise. */
+  bounce: boolean;
+  /** Inside a pipe: ticks left, and where it comes out (tile). */
+  pipe: number;
+  pipeTo: [number, number];
+  /** The moving platform it stands on (-1 = none). */
+  on: number;
+}
+
+/** A mine on the ground. */
+export interface Mine {
+  x: number;
+  y: number;
+  owner: string;
+  armed: number;
+}
+/** A fireball bouncing along. */
+export interface Fireball {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  owner: string;
+  life: number;
+}
+/** A comet on its way to the leader. */
+export interface Comet {
+  owner: string;
+  target: string;
+  hit: number;
 }
 
 /** Everything that changes during a race: what rollback saves and restores. */
@@ -84,35 +164,63 @@ export interface RaceState {
   end: number;
   /** Player ids, sorted: the order every screen processes them in. */
   order: string[];
-  /** Crates broken so far, as tile indices (`y × width + x`), in the order they broke. */
-  broken: number[];
   runners: Record<string, Runner>;
+  /** Crates broken so far, as tile indices (`y × width + x`). */
+  broken: number[];
+  /** Tick each box is available again (0 = now). */
+  boxes: number[];
+  /** Tick each enemy is back after being stomped on (0 = walking). */
+  enemies: number[];
+  mines: Mine[];
+  fireballs: Fireball[];
+  comets: Comet[];
 }
 
-/** Who races, with which body. Every screen of a match must get the same setup. */
+/** Who races, with which body, on which circuit, and the race's random seed. Every screen gets the same setup. */
 export interface RaceSetup {
   track: TrackData;
   players: { id: string; body: BodyId }[];
+  /** Decides the starting order and every item roll. */
+  seed: number;
 }
+
+const overlap = (
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+) => ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 
 /** The race as a rollback simulation (`Netplay` drives it). */
 export class RaceSim implements RollbackSim<RaceState, number> {
   readonly track: Track;
+  readonly seed: number;
   state: RaceState;
 
   constructor(setup: RaceSetup) {
     this.track = new Track(setup.track);
+    this.seed = setup.seed;
     const order = setup.players.map((p) => p.id).sort();
     if (order.length === 0 || order.length > 8) throw new RangeError('RaceSim: 1 to 8 players');
     if (new Set(order).size !== order.length) throw new Error('RaceSim: player ids must be unique');
+    // The starting grid is drawn by lot, from the race's seed: random, and the same on every screen.
+    const grid = [...order];
+    const rng = new Rng(seedFrom(setup.seed, 'grid'));
+    for (let i = grid.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      [grid[i], grid[j]] = [grid[j]!, grid[i]!];
+    }
     const start = this.track.gates[0]!;
     const runners: Record<string, Runner> = Object.create(null) as Record<string, Runner>;
-    order.forEach((id, slot) => {
+    for (const id of order) {
       const body = BODIES[setup.players.find((p) => p.id === id)!.body];
       runners[id] = {
         body: body.id,
-        // The grid goes back from the start line; the order is the sorted ids, the same everywhere.
-        x: start.spawnX - body.w / 2 - slot * GRID_GAP,
+        x: start.spawnX - body.w / 2 - grid.indexOf(id) * GRID_GAP,
         y: start.spawnY - body.h,
         vx: 0,
         vy: 0,
@@ -125,9 +233,23 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         coyote: 0,
         buffer: 0,
         jumpHeld: false,
+        actionHeld: false,
         falls: 0,
+        coins: 0,
+        taken: [],
+        items: [],
+        stun: 0,
+        safe: 0,
+        doubleUntil: 0,
+        airJumped: false,
+        turboUntil: 0,
+        launch: 0,
+        bounce: false,
+        pipe: 0,
+        pipeTo: [0, 0],
+        on: -1,
       };
-    });
+    }
     this.state = {
       tick: 0,
       phase: 'countdown',
@@ -137,6 +259,11 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       order,
       runners,
       broken: [],
+      boxes: this.track.boxes.map(() => 0),
+      enemies: this.track.enemies.map(() => 0),
+      mines: [],
+      fireballs: [],
+      comets: [],
     };
   }
 
@@ -153,58 +280,27 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     s.tick++;
     if (s.phase === 'done') return;
     if (s.phase === 'countdown') {
-      // Holding jump through the countdown must not jump at the start: only a new press does.
-      for (const id of s.order) s.runners[id]!.jumpHeld = ((inputs[id] ?? 0) & JUMP) !== 0;
+      // Holding a button through the countdown must not act at the start: only a new press does.
+      for (const id of s.order) {
+        const r = s.runners[id]!;
+        r.jumpHeld = ((inputs[id] ?? 0) & JUMP) !== 0;
+        r.actionHeld = ((inputs[id] ?? 0) & ACTION) !== 0;
+      }
       if (s.tick >= s.start) s.phase = 'race';
       return;
     }
-    for (const id of s.order) this.run(s.runners[id]!, s.runners[id]!.finish >= 0 ? 0 : (inputs[id] ?? 0));
+    for (const id of s.order) {
+      const r = s.runners[id]!;
+      this.run(id, r, r.finish >= 0 ? 0 : (inputs[id] ?? 0));
+    }
     this.pushes();
-    for (const id of s.order) this.gates(s.runners[id]!);
+    for (const id of s.order) this.touch(id, s.runners[id]!);
+    this.projectiles();
     const all = s.order.every((id) => s.runners[id]!.finish >= 0);
     if (all || (s.firstFinish >= 0 && s.tick - s.firstFinish >= AFTER_FIRST)) {
       s.phase = 'done';
       s.end = s.tick;
     }
-  }
-
-  /** One runner's tick: running, jumping, gravity, walls and floors, hazards. */
-  private run(r: Runner, input: number): void {
-    if (r.respawn > 0) {
-      r.respawn--;
-      r.jumpHeld = (input & JUMP) !== 0;
-      return;
-    }
-    const body = BODIES[r.body];
-    const dir = (input & RIGHT ? 1 : 0) - (input & LEFT ? 1 : 0);
-    const friction = r.ground ? FRICTION_GROUND : FRICTION_AIR;
-    if (dir !== 0) {
-      r.face = dir;
-      // Turning around brakes first, then accelerates.
-      r.vx += dir * (Math.sign(r.vx) === -dir ? ACCEL + friction : ACCEL);
-    } else r.vx = r.vx > 0 ? Math.max(0, r.vx - friction) : Math.min(0, r.vx + friction);
-    // Faster than the top speed (a push, sand): slow back down to it, without stopping dead.
-    const top = r.ground && this.onSand(r) ? body.maxSpeed >> 1 : body.maxSpeed;
-    if (r.vx > top) r.vx = Math.max(top, r.vx - friction);
-    if (r.vx < -top) r.vx = Math.min(-top, r.vx + friction);
-
-    const jump = (input & JUMP) !== 0;
-    if (jump && !r.jumpHeld) r.buffer = BUFFER;
-    r.jumpHeld = jump;
-    r.coyote = r.ground ? COYOTE : Math.max(0, r.coyote - 1);
-    if (r.buffer > 0 && r.coyote > 0) {
-      r.vy = -body.jumpSpeed;
-      r.buffer = 0;
-      r.coyote = 0;
-      r.ground = false;
-    }
-    r.buffer = Math.max(0, r.buffer - 1);
-    if (!jump && r.vy < JUMP_CUT) r.vy = JUMP_CUT;
-    r.vy = Math.min(MAX_FALL, r.vy + GRAVITY);
-
-    this.moveX(r, r.vx);
-    this.moveY(r, r.vy);
-    if (this.inWater(r) || r.y > this.track.height + 2 * TILE) this.fall(r);
   }
 
   /** A tile nothing goes through right now: solid in the circuit and not a broken crate. */
@@ -213,12 +309,106 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     return !(this.track.breakable(tx, ty) && this.state.broken.includes(ty * this.track.map.width + tx));
   }
 
-  /** Moves sideways, stopping at walls. Speeds stay under one tile per tick, so nothing passes through one. */
+  /** Where moving platform `i` is now. */
+  moverNow(i: number): { x: number; y: number } {
+    return moverAt(this.track.movers[i]!, this.state.tick);
+  }
+
+  /** Whether enemy `i` is walking (not stomped on), and where. */
+  enemyNow(i: number): { x: number; y: number; face: number } | null {
+    return this.state.enemies[i]! > this.state.tick ? null : enemyAt(this.track.enemies[i]!, this.state.tick);
+  }
+
+  /** One runner's tick: running, jumping, items, gravity, walls and floors. */
+  private run(id: string, r: Runner, input: number): void {
+    const s = this.state;
+    if (r.respawn > 0) {
+      r.respawn--;
+      r.jumpHeld = (input & JUMP) !== 0;
+      r.actionHeld = (input & ACTION) !== 0;
+      return;
+    }
+    if (r.pipe > 0) {
+      if (--r.pipe === 0) this.exitPipe(r);
+      return;
+    }
+    if (r.safe > 0) r.safe--;
+    if (r.stun > 0) {
+      r.stun--;
+      input = 0; // stunned: no control until it wears off
+    }
+    // Standing on a moving platform carries you with it.
+    if (r.on >= 0) {
+      const m = this.track.movers[r.on]!;
+      const now = moverAt(m, s.tick);
+      const before = moverAt(m, s.tick - 1);
+      this.moveX(r, now.x - before.x, true);
+      r.y += now.y - before.y;
+    }
+    const body = BODIES[r.body];
+    const dir = (input & RIGHT ? 1 : 0) - (input & LEFT ? 1 : 0);
+    // On ice the feet barely grip: letting go glides on, and turning round brakes slowly.
+    const ice = r.ground && this.onIce(r);
+    const friction = ice ? (s.tick % ICE_GLIDE === 0 ? 1 : 0) : r.ground ? FRICTION_GROUND : FRICTION_AIR;
+    const turbo = s.tick < r.turboUntil ? TURBO_SPEED : 0;
+    const top =
+      r.launch > 0 ? CANNON_VX : (r.ground && this.onSand(r) ? body.maxSpeed >> 1 : body.maxSpeed) + turbo;
+    if (dir !== 0) {
+      r.face = dir;
+      // Turning around brakes first, then accelerates. On ice, where nothing slows you back down,
+      // running stops adding once at the top speed.
+      if (!(ice && dir * r.vx >= top)) r.vx += dir * (Math.sign(r.vx) === -dir ? ACCEL + friction : ACCEL);
+    } else r.vx = r.vx > 0 ? Math.max(0, r.vx - friction) : Math.min(0, r.vx + friction);
+    // Faster than the top speed (a push, sand, the end of a boost): slow back down to it, without
+    // stopping dead. Flying from a cannon keeps the cannon's speed, but running never adds to it.
+    if (r.launch > 0) r.launch--;
+    if (r.vx > top) r.vx = Math.max(top, r.vx - friction);
+    if (r.vx < -top) r.vx = Math.min(-top, r.vx + friction);
+
+    const jump = (input & JUMP) !== 0;
+    if (jump && !r.jumpHeld) r.buffer = BUFFER;
+    r.jumpHeld = jump;
+    r.coyote = r.ground ? COYOTE : Math.max(0, r.coyote - 1);
+    if (r.ground) r.airJumped = false;
+    if (r.buffer > 0 && r.coyote > 0) {
+      this.leap(r, body.jumpSpeed);
+    } else if (r.buffer > 0 && !r.ground && s.tick < r.doubleUntil && !r.airJumped && r.buffer === BUFFER) {
+      // The double jump: one more jump in the air while it lasts.
+      r.airJumped = true;
+      this.leap(r, body.jumpSpeed - 4);
+    }
+    r.buffer = Math.max(0, r.buffer - 1);
+    if (r.vy >= 0) r.bounce = false;
+    if (!jump && r.vy < JUMP_CUT && !r.bounce) r.vy = JUMP_CUT;
+    r.vy = Math.min(MAX_FALL, r.vy + GRAVITY);
+
+    const action = (input & ACTION) !== 0;
+    if (action && !r.actionHeld && r.items.length > 0 && s.phase === 'race')
+      this.use(id, r, r.items.shift()!);
+    r.actionHeld = action;
+
+    this.moveX(r, r.vx);
+    this.moveY(r, r.vy);
+  }
+
+  private leap(r: Runner, speed: number): void {
+    r.vy = -speed;
+    r.buffer = 0;
+    r.coyote = 0;
+    r.ground = false;
+    r.on = -1;
+  }
+
+  /**
+   * Moves sideways, stopping at walls. Speeds stay under one tile per tick, so nothing passes through
+   * one. A runner on the ground steps over the lowest half tile (the top of a slope meeting flat
+   * ground); a whole tile (a hurdle, a crate, a wall) still stops it.
+   */
   private moveX(r: Runner, dx: number, push = false): void {
     if (dx === 0) return;
     const { w, h } = BODIES[r.body];
     let nx = r.x + dx;
-    const rows = this.rowsOf(r.y, h);
+    const rows = this.rowsOf(r.y, h - (r.ground ? STEP : 0));
     const col = dx > 0 ? Math.floor((nx + w - 1) / TILE) : Math.floor(nx / TILE);
     this.smash(r, col, rows, push);
     if (rows.some((ty) => this.solidAt(col, ty))) {
@@ -229,8 +419,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
   }
 
   /**
-   * The heavy runner breaks the crates it runs into at speed (being pushed into them does not count),
-   * losing a little speed for each column it breaks.
+   * The heavy runner breaks the crates it runs into at speed (being pushed or carried into them does
+   * not count), losing a little speed for each column it breaks.
    */
   private smash(r: Runner, col: number, rows: number[], push: boolean): void {
     if (push || r.body !== 'heavy' || Math.abs(r.vx) < SMASH_SPEED) return;
@@ -244,12 +434,44 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     if (broke) r.vx -= Math.sign(r.vx) * 2;
   }
 
-  /** Moves up or down, landing on floors and platforms and bumping heads on ceilings. */
+  /**
+   * The surface of a slope under the middle of a runner whose feet are at `feet`, or null. It looks at
+   * the tile of the feet and the ones just above and below, so a runner walking onto a slope from
+   * flat ground (either end) finds it.
+   */
+  private slopeUnder(x: number, w: number, feet: number): number | null {
+    const px = x + (w >> 1);
+    const tx = Math.floor(px / TILE);
+    const row = Math.floor((feet - 1) / TILE);
+    for (const ty of [row, row + 1, row - 1]) {
+      const top = this.track.slopeTop(tx, ty, px);
+      if (top !== null) return top;
+    }
+    return null;
+  }
+
+  /**
+   * Moves up or down, landing on floors, slopes, platforms and moving platforms, and bumping heads on
+   * ceilings. On a slope the middle of the runner stands on the surface; running down one keeps the
+   * runner on it instead of hopping off.
+   */
   private moveY(r: Runner, dy: number): void {
     const { w, h } = BODIES[r.body];
     const cols = this.colsOf(r.x, w);
     let ny = r.y + dy;
+    const wasGround = r.ground;
     r.ground = false;
+    r.on = -1;
+    const slope = dy >= 0 ? this.slopeUnder(r.x, w, ny + h) : null;
+    if (slope !== null) {
+      // Over a slope its surface is the floor: land if the feet were above it (or near it, walking).
+      if (ny + h >= slope ? r.y + h <= slope + SLOPE_SNAP : wasGround && slope - (ny + h) <= SLOPE_SNAP) {
+        r.y = slope - h;
+        r.vy = 0;
+        r.ground = true;
+        return;
+      }
+    }
     if (dy > 0) {
       const before = Math.floor((r.y + h - 1) / TILE);
       const row = Math.floor((ny + h - 1) / TILE);
@@ -259,6 +481,23 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         ny = row * TILE - h;
         r.vy = 0;
         r.ground = true;
+        if (cols.some((tx) => this.track.spring(tx, row))) {
+          r.vy = -SPRING_SPEED;
+          r.ground = false;
+          r.bounce = true;
+        }
+      } else {
+        // Moving platforms: feet that were above the top and are now at or below it.
+        this.track.movers.forEach((m, i) => {
+          if (r.ground) return;
+          const now = moverAt(m, this.state.tick);
+          if (r.x < now.x + m.w * TILE && now.x < r.x + w && r.y + h <= now.y && ny + h >= now.y) {
+            ny = now.y - h;
+            r.vy = 0;
+            r.ground = true;
+            r.on = i;
+          }
+        });
       }
     } else if (dy < 0) {
       const row = Math.floor(ny / TILE);
@@ -289,26 +528,204 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     return this.colsOf(r.x, w).some((tx) => this.track.slow(tx, below));
   }
 
-  /** In the water: not standing on anything and with water under the feet (a foot on the bank holds you). */
-  private inWater(r: Runner): boolean {
-    if (r.ground) return false;
+  /** Standing on ice: what is right under the feet. */
+  private onIce(r: Runner): boolean {
     const { w, h } = BODIES[r.body];
-    const feet = Math.floor((r.y + h - 1) / TILE); // the lowest row the body is in
-    return this.colsOf(r.x, w).some((tx) => this.track.water(tx, feet));
+    const below = Math.floor((r.y + h) / TILE);
+    return this.colsOf(r.x, w).some((tx) => this.track.icy(tx, below));
   }
 
   /** Back to the last gate passed, frozen for a moment. */
   private fall(r: Runner): void {
     const { w, h } = BODIES[r.body];
     const g = this.track.gates[r.gate]!;
-    r.x = g.spawnX - w / 2;
-    r.y = g.spawnY - h;
-    r.vx = 0;
-    r.vy = 0;
-    r.ground = true;
-    r.respawn = RESPAWN;
-    r.buffer = 0;
+    Object.assign(r, {
+      x: g.spawnX - w / 2,
+      y: g.spawnY - h,
+      vx: 0,
+      vy: 0,
+      ground: true,
+      respawn: RESPAWN,
+      buffer: 0,
+      stun: 0,
+      launch: 0,
+      bounce: false,
+      on: -1,
+    });
     r.falls++;
+  }
+
+  private exitPipe(r: Runner): void {
+    const { w, h } = BODIES[r.body];
+    r.x = r.pipeTo[0] * TILE + TILE / 2 - w / 2;
+    r.y = (r.pipeTo[1] + 1) * TILE - h;
+    r.vx = r.face * (BODIES[r.body].maxSpeed >> 1);
+    r.vy = 0;
+  }
+
+  /** What a runner touches after moving: hazards, cannons, pipes, coins, boxes, enemies, mines, gates. */
+  private touch(id: string, r: Runner): void {
+    if (r.respawn > 0 || r.pipe > 0) return;
+    const s = this.state;
+    const t = this.track;
+    const { w, h } = BODIES[r.body];
+    const cols = this.colsOf(r.x, w);
+    const rows = this.rowsOf(r.y, h);
+    for (const ty of rows)
+      for (const tx of cols) {
+        if (t.hazard(tx, ty)) return this.fall(r);
+        if (t.cannon(tx, ty) && r.launch === 0) {
+          r.vx = CANNON_VX * (r.face || 1);
+          r.vy = -CANNON_VY;
+          r.launch = LAUNCH;
+          r.bounce = true;
+          r.ground = false;
+        }
+        const to = t.pipe(tx, ty);
+        if (to) {
+          r.pipe = PIPE_TIME;
+          r.pipeTo = to;
+          r.vx = 0;
+          r.vy = 0;
+          return;
+        }
+      }
+    // Fallen into a hole: once the whole runner is below the bottom of the circuit, back to the last gate.
+    if (r.y > t.height) return this.fall(r);
+    // Coins (each one once per runner) and boxes (an item if there is room; the box is back in 3 s).
+    t.coins.forEach((c, i) => {
+      if (!r.taken.includes(i) && overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
+        r.taken.push(i);
+        r.coins++;
+      }
+    });
+    t.boxes.forEach((b, i) => {
+      if (
+        r.items.length < 2 &&
+        s.boxes[i]! <= s.tick &&
+        overlap(r.x, r.y, w, h, b.x - 40, b.y - 40, 80, 80)
+      ) {
+        s.boxes[i] = s.tick + BOX_RESPAWN;
+        const place = standings(s).indexOf(id) + 1;
+        r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length)));
+      }
+    });
+    // Enemies: land on one to knock it out and bounce; touch one from the side and you are stunned.
+    t.enemies.forEach((_, i) => {
+      const e = this.enemyNow(i);
+      if (!e || !overlap(r.x, r.y, w, h, e.x, e.y, ENEMY_W, ENEMY_H)) return;
+      if (r.vy > 0 && r.y + h - e.y < 30) {
+        s.enemies[i] = s.tick + ENEMY_RESPAWN;
+        r.vy = -26;
+        r.bounce = true;
+      } else if (r.safe === 0) this.hurt(r, ENEMY_STUN, r.x + w / 2 < e.x + ENEMY_W / 2 ? -10 : 10);
+    });
+    // Mines: anyone who touches an armed one (its owner too) is thrown up and stunned.
+    s.mines = s.mines.filter((m) => {
+      if (s.tick < m.armed || !overlap(r.x, r.y, w, h, m.x - 30, m.y - 20, 60, 20)) return true;
+      this.hurt(r, MINE_STUN, 0, -26);
+      return false;
+    });
+    this.gates(r);
+  }
+
+  /** Stunned for a while, maybe thrown, then safe from being hurt again for a second. */
+  private hurt(r: Runner, ticks: number, vx = 0, vy = 0): void {
+    if (r.safe > 0 || r.finish >= 0) return;
+    r.stun = ticks;
+    r.safe = ticks + HURT_SAFE;
+    r.vx = vx;
+    if (vy) {
+      r.vy = vy;
+      r.ground = false;
+      r.bounce = true;
+    }
+  }
+
+  /** Uses an item. */
+  private use(id: string, r: Runner, item: ItemId): void {
+    const s = this.state;
+    const { w, h } = BODIES[r.body];
+    switch (item) {
+      case 'coins':
+        r.coins += COINS_ITEM;
+        break;
+      case 'mine':
+        s.mines.push({
+          x: r.x + w / 2 - r.face * (w / 2 + 40),
+          y: r.y + h,
+          owner: id,
+          armed: s.tick + MINE_ARM,
+        });
+        break;
+      case 'double':
+        r.doubleUntil = s.tick + DOUBLE_JUMP_TIME;
+        r.airJumped = false;
+        break;
+      case 'fireball':
+        s.fireballs.push({
+          x: r.x + w / 2 + r.face * (w / 2 + 20),
+          y: r.y + h / 2,
+          vx: r.face * FIREBALL_SPEED,
+          vy: 0,
+          owner: id,
+          life: FIREBALL_LIFE,
+        });
+        break;
+      case 'turbo':
+        r.turboUntil = s.tick + TURBO_TIME;
+        r.vx = r.face * (BODIES[r.body].maxSpeed + TURBO_SPEED);
+        break;
+      case 'comet': {
+        // At whoever leads (if that is you, the next one), unless they already finished.
+        const target = standings(s).find((p) => p !== id && s.runners[p]!.finish < 0);
+        if (target) s.comets.push({ owner: id, target, hit: s.tick + COMET_DELAY });
+        break;
+      }
+    }
+  }
+
+  /** Fireballs bounce along the floor until they hit a wall or a runner; comets land when due. */
+  private projectiles(): void {
+    const s = this.state;
+    s.fireballs = s.fireballs.filter((f) => {
+      if (--f.life <= 0) return false;
+      f.vy = Math.min(MAX_FALL, f.vy + 1);
+      const nx = f.x + f.vx;
+      if (this.solidAt(Math.floor(nx / TILE), Math.floor(f.y / TILE))) return false;
+      f.x = nx;
+      const ny = f.y + f.vy;
+      const slope = f.vy > 0 ? this.slopeUnder(f.x, 0, ny + 15) : null;
+      if (slope !== null && ny + 15 >= slope) {
+        f.y = slope - 15;
+        f.vy = -14;
+      } else if (f.vy > 0 && this.solidAt(Math.floor(f.x / TILE), Math.floor((ny + 15) / TILE))) {
+        f.y = Math.floor((ny + 15) / TILE) * TILE - 15;
+        f.vy = -14;
+      } else f.y = ny;
+      if (f.y > this.track.height) return false;
+      for (const id of s.order) {
+        const r = s.runners[id]!;
+        const b = BODIES[r.body];
+        if (
+          id !== f.owner &&
+          r.respawn === 0 &&
+          r.pipe === 0 &&
+          overlap(r.x, r.y, b.w, b.h, f.x - 15, f.y - 15, 30, 30) &&
+          r.safe === 0
+        ) {
+          this.hurt(r, FIREBALL_STUN, Math.sign(f.vx) * 6);
+          return false;
+        }
+      }
+      return true;
+    });
+    s.comets = s.comets.filter((c) => {
+      if (s.tick < c.hit) return true;
+      const r = s.runners[c.target];
+      if (r && r.finish < 0) this.hurt(r, COMET_STUN, 0, -18);
+      return false;
+    });
   }
 
   /**
@@ -322,7 +739,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       for (let j = i + 1; j < order.length; j++) {
         const a = runners[order[i]!]!;
         const b = runners[order[j]!]!;
-        if (a.respawn > 0 || b.respawn > 0) continue; // a runner coming back after a fall is not solid yet
+        // A runner coming back after a fall or inside a pipe is not solid.
+        if (a.respawn > 0 || b.respawn > 0 || a.pipe > 0 || b.pipe > 0) continue;
         const A = BODIES[a.body];
         const B = BODIES[b.body];
         const ox = Math.min(a.x + A.w, b.x + B.w) - Math.max(a.x, b.x);
@@ -391,3 +809,17 @@ export const raceTime = (state: RaceState, id: string): number => {
   const r = state.runners[id];
   return r && r.finish >= 0 ? r.finish - state.start : -1;
 };
+
+/**
+ * Coins won in a race: the ones picked up, plus a prize for the place among those who finished.
+ * Racing alone wins nothing (nobody to check it against).
+ */
+export function coinsWon(state: RaceState, id: string): number {
+  const r = state.runners[id];
+  if (!r || state.order.length < 2) return 0;
+  const place = standings(state).indexOf(id);
+  return r.coins + (r.finish >= 0 ? (PLACE_COINS[place] ?? 0) : 0);
+}
+
+/** The race's seed from a match id (the host's random id), the same on every screen. */
+export const seedOf = (match: string): number => seedFrom('race', match);

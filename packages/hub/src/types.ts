@@ -28,6 +28,8 @@ export type HubErrorCode =
   | 'not_accepted'
   /** 409: a bid below the auction's `minBid`. */
   | 'too_low'
+  /** Guests (`HubOptions.guests`): 400 not enabled on this hub, 503 the hub has as many as it allows, 403 a guest cannot do this (it keeps nothing until it upgrades), 409 upgrading an account that is not a guest. */
+  | 'guests_disabled' | 'guests_full' | 'guest' | 'not_guest'
   /** Client side (status 0): the hub did not answer within `HubClientOptions.timeoutMs`. */
   | 'timeout'
   /** 503 from the PHP hub when its database is down, or (client side) any 5xx that is not JSON, e.g. a proxy's 502 page: retry later. */
@@ -44,6 +46,11 @@ export interface AccountView {
   banned: boolean;
   /** Staff and other roles ('admin', 'gm', 'moderator', 'tester', 'creator'…), sorted. */
   roles: string[];
+  /**
+   * A guest account (`POST /v1/auth/guest`): plays online, but the hub keeps nothing it earns
+   * until it adds an email and a password (`POST /v1/auth/upgrade`).
+   */
+  guest: boolean;
 }
 
 /** `GET /v1/status`: what every player should see, from either hub. */

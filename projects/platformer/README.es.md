@@ -1,56 +1,98 @@
 # Carrera de plataformas
 
-Un juego de carreras de plataformas para 1 a 8 jugadores por sala, hecho con [Mesh2Play](https://serot-dev.github.io/mesh2play/es/). Desarrollado por Serot.Dev · licencia MIT · [English](README.md)
+Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh2Play](https://serot-dev.github.io/mesh2play/es/). Desarrollado por Serot.Dev · Licencia MIT · [English](README.md)
 
-Todos los jugadores ejecutan la misma carrera determinista (números enteros a 60 ticks por segundo) y solo viajan las entradas, de jugador a jugador por WebRTC, con rollback: tu corredor responde al momento, y los demás se predicen y se corrigen. El hub solo presenta a los jugadores.
+Todos los jugadores corren la misma carrera determinista (enteros a 60 ticks por segundo) y solo viajan las entradas, de jugador a jugador por WebRTC, con rollback: tu corredor responde al instante y los demás se predicen y se corrigen. El hub guarda las cuentas y presenta a los jugadores; nunca ejecuta la carrera.
 
-> **En desarrollo.** Es la fase 1 de 6: el motor, los tres cuerpos, los empujones, los checkpoints, la pista de atletismo, la red y los controles. Después llegan las salas con amigos, las cajas de objetos, más circuitos, las cuentas y el progreso.
+> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, y cinco circuitos completos. Después vienen las clasificaciones, la tienda y un hub alojado.
 
-## Jugar
+## Jugar en tu ordenador
 
-**Dentro del repositorio de Mesh2Play**, compila las demos y abre la página en Chrome:
-
-```powershell
-node examples/browser/build.mjs
-start docs/public/demos/platformer.html
-```
-
-La página tiene dos jugadores lado a lado (`?players=1…8` para más), cada uno un cliente completo con su cuenta y sus claves, conectados por WebRTC real a través de un hub que funciona dentro de la página. Haz clic en un jugador para controlarlo.
-
-**Con Vite** (también es como se ejecutará el proyecto descargado):
+Necesitas [Node.js](https://nodejs.org) 20 o más reciente. En esta carpeta (dentro del repositorio de Mesh2Play, ejecuta `npm.cmd install` una vez en la raíz del repositorio):
 
 ```powershell
-npm.cmd run dev      # el juego en http://localhost:5173
-npm.cmd run hub      # un hub para tu red, por la misma dirección
+npm.cmd install
+npm.cmd run hub      # terminal 1: el hub (cuentas, salas), guardado en .hub/
+npm.cmd run dev      # terminal 2: el juego en http://localhost:5173
 ```
 
-Después abre `http://<tu ordenador>:5173/?hub=http://<tu ordenador>:5173` en cada dispositivo: cada uno es un jugador, y la página muestra el enlace para compartir.
+Abre `http://localhost:5173`, pulsa **Jugar**, crea una cuenta (nombre de corredor, email y contraseña) y juega. Para correr contra ti mismo, abre también una ventana privada y crea allí una segunda cuenta. Otros dispositivos de tu red abren `http://<dirección de tu ordenador>:5173` (Vite la muestra).
+
+Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
+
+- **Partida rápida**: eliges corredor y el hub te empareja con otro jugador que busque carrera.
+- **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**. Eliges corredor y esperas en la **sala de espera**: ocho huecos, quién está listo y el código. Quien llega durante una carrera corre en la siguiente.
+- **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
+- **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
+
+Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para aceptar, Escape para volver) o un mando (A / ✕ para aceptar, B / ○ para volver).
+
+La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
+
+Un **invitado** corre en línea como todos (partida rápida, salas privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
+
+## Cómo es una carrera
+
+1. Cada uno elige **corredor** (un cuerpo) y **color**. Cuando todos están listos, uno de los jugadores, el anfitrión (♛; todas las pantallas coinciden en quién es), pulsa **Empezar**; si se va, otro ocupa su lugar.
+2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
+3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
+4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. La carrera termina 15 segundos después de que llegue el primero.
+5. Resultados y votación del siguiente circuito (o cambiar de corredor, o salir). Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles o abandonar la carrera; los demás siguen corriendo.
 
 ## Controles
 
 | Acción | Teclado | Mando |
 |---|---|---|
 | Correr | ← → o A D | Stick izquierdo o cruceta |
-| Saltar (mantén para más altura) | Espacio, ↑ o W | Botón inferior |
-| Acción: usar tu primer objeto (llevas dos, en cola) | E, Mayús o Intro | Botón izquierdo o derecho |
+| Saltar (mantén para más alto) | Espacio, ↑ o W | Botón inferior |
+| Acción: usar tu primer objeto | E, Mayús o Intro | Botón izquierdo o derecho |
+| Pausa | Escape | Start |
 
-Se pueden cambiar en la pantalla **Controles** y se guardan. En móviles y tabletas aparecen botones en pantalla: una cruceta para moverte a la izquierda, y saltar y acción a la derecha (gira el móvil).
+Se pueden cambiar en la pantalla **Controles** y se guardan. En móviles y tabletas aparecen botones en pantalla: una cruceta a la izquierda para moverte, y saltar y acción a la derecha (pon el móvil en horizontal). En las tuberías se entra corriendo hacia ellas.
+
+## Objetos
+
+Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hueco grande es el que usa el botón de acción (lleva su tecla) y el segundo pasa delante después. Lo que da una caja depende de tu puesto: los últimos reciben los objetos más fuertes.
+
+| Objeto | Qué hace |
+|---|---|
+| Monedas | +5 monedas |
+| Mina | La sueltas detrás; quien la pisa sale despedido y queda aturdido |
+| Doble salto | Un segundo salto en el aire, durante 10 segundos |
+| Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
+| Turbo | Más rápido que tu velocidad máxima durante un momento |
+| Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero |
 
 ## Los cuerpos
 
-| Cuerpo | Velocidad | Salto | Peso | Agilidad | Su camino propio |
+| Cuerpo | Velocidad | Salto | Peso | Agilidad | Su camino |
 |---|---|---|---|---|---|
-| Bajo | 4 | 2 | 2 | 4 | Cabe por los huecos de una casilla |
-| Alto | 3 | 4 | 3 | 2 | Llega a las plataformas a cuatro casillas de altura |
-| Pesado | 3 | 2 | 4 | 3 | Rompe las cajas y empuja a los demás |
+| Bajo | 4 | 2 | 2 | 4 | Cabe por huecos bajos |
+| Alto | 3 | 4 | 3 | 2 | Llega a plataformas altas |
+| Pesado | 3 | 2 | 4 | 3 | Rompe cajas, empuja a los demás |
 
-Todos los cuerpos suman 12. En la pista de atletismo, con el corredor automático, los tres llegan con menos de medio segundo de diferencia en una carrera de 30 segundos.
+Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia.
+
+## Los circuitos
+
+Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos. Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
+
+- **Pista de atletismo**: recta, como una pista de verdad, y llena de obstáculos: vallas, la carrera de obstáculos (una valla con un foso justo detrás), parkour sobre los fosos, camas de pinchos con plataformas por encima, calles de aceleración y colchonetas de salto de altura.
+- **Castillo**: sube a las murallas y baja a las mazmorras, con cuestas, colinas y hondonadas. Almenas que saltar, fosos que se cruzan sobre piedras (con lava muy abajo), almenas rotas entre las que saltar, trampas de pinchos, guardias y elevadores.
+- **Jungla**: colinas, barrancos que se cruzan sobre troncos, ramas entre las que saltar, setas que te lanzan hacia arriba, criaturas, hondonadas con barro y tramos con un camino alto y otro bajo (un puente más rápido o una hondonada con barro que da monedas).
+- **Montaña nevada**: desde el valle hasta la cima y bajada por el otro lado. Hielo, donde sigues deslizándote al soltar o al dar la vuelta; puentes colgantes sobre barrancos a los que les faltan tablas; rocas que saltar, criaturas en la nieve, nieve profunda que frena y bloques de hielo que rompe el corredor pesado.
+- **Cuevas de setas**: un bosque de setas gigantes sobre una colina llena de cuevas. Cada cueva tiene dos pasillos que se cruzan, uno encima del otro: las setas te lanzan al de arriba, que es más rápido, y los agujeros de su suelo te devuelven al de abajo, con barro pero con monedas. Los dos salen al final: no hay callejones sin salida.
+
+Los cinco tienen tuberías, cajas, túneles bajos, pasarelas y un pasadizo secreto, y su propio decorado en tres capas apoyadas en el suelo.
 
 ## Código
 
-| Carpeta | Qué contiene |
+| Carpeta | Qué hay |
 |---|---|
-| `src/rules/` | La carrera: cuerpos, circuitos, el paso determinista y el corredor automático. Sin navegador ni red. |
-| `src/tracks/` | Los circuitos, como datos. |
-| `src/app/` | La página: entrar en una sala, la carrera por la red, el dibujo y los controles. |
-| `test/` | Determinismo, física, equilibrio, 8 jugadores con mala red y una comprobación en Chrome real. |
+| `src/rules/` | La carrera: cuerpos, objetos, circuitos, el paso determinista, las reglas de la sala (equipamiento, la votación), el corredor automático. Sin navegador ni red. |
+| `src/tracks/` | Los circuitos, construidos por tramos (`course.ts`). |
+| `src/app/` | La página: las pantallas (título, cuenta, menú, elegir corredor, sala privada, perfil), la sala y sus carreras por la red, la contrarreloj, el dibujo (circuitos, decorado, miniaturas), los controles y la navegación de menús con teclas o mando. |
+| `scripts/hub.ts` | El hub para tu red, guardado en `.hub/`. |
+| `test/` | Determinismo, física, objetos, elementos de los circuitos, equilibrio, reglas de la sala, 8 jugadores con mala red y una comprobación en Chrome real. |
+
+`?test=N` abre una página oculta con N jugadores lado a lado (cada uno un cliente completo, con un hub dentro de la página): es la que usa la comprobación en el navegador.

@@ -47,6 +47,11 @@ export interface ConformanceOptions {
   lowerBoards?: boolean;
   /** The hub's `guildMaxMembers` when it is small enough to fill in a test (e.g. 3). */
   guildCap?: number;
+  /**
+   * The hub has guests on with this `perIpPerHour` (small, e.g. 4: the checks use them all and
+   * then expect `rate_limited`), and the tests reach it from one address.
+   */
+  guests?: { perIpPerHour: number };
   /** The hub's staff roles are the defaults plus `lead: ['roles', 'mute', 'kick']`. */
   leadRole?: boolean;
   /**
@@ -1372,6 +1377,65 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await post(a.id, 6200); await post(a.id, 5900); await post(a.id, 6100); await post(b.id, 6000);
     const { entries } = await a.c.leaderboard(board);
     assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:5900,b:6000', `best (lowest) time first: ${JSON.stringify(entries)}`);
+  });
+
+  if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {
+    let made = 0;
+    const guest = async () => {
+      const c = o.client();
+      const r = await c.guest();
+      made++;
+      assert(r.account.guest === true && r.account.email === null && r.token, `guest payload ${JSON.stringify(r.account)}`);
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return { c, id: r.account.id, k };
+    };
+    const g = await guest();
+    assert((await g.c.me()).guest === true, 'me says guest');
+    // Online like anyone: a character with a unique name, rooms and signalling, matchmaking.
+    const name = `G${uniq()}`.slice(0, 20);
+    await g.c.createCharacter(name);
+    const room = `room-${uniq()}`;
+    const other = await user();
+    await g.c.announce(room, g.k.publicKey);
+    assert((await other.c.announce(room, other.k.publicKey)).peers.includes(g.k.publicKey), 'others see the guest in a room');
+    await g.c.findMatch(`q-${uniq()}`, 2);
+    await g.c.cancelMatch();
+    // Nothing it earns is kept: saves, the economy, shared spaces, a guild of its own.
+    assert((await g.c.load()).version === 0, 'an empty save to read');
+    await expectError(g.c.save(0, { coins: 10 }), 'guest');
+    await expectError(g.c.call('PUT', `/characters/${(await g.c.characters()).characters[0]!.id}/save`, { version: 0, data: {} }), 'guest');
+    await expectError(g.c.call('POST', '/shop/buy', { sku: 'anything' }), 'guest');
+    await expectError(g.c.call('PUT', `/shared/player:${g.id}/k`, { version: 0, data: 1 }), 'guest');
+    await expectError(g.c.call('POST', '/guilds', { name: `Guild ${uniq()}`.slice(0, 24) }), 'guest');
+    // Its results never count, so it never reaches a leaderboard (by account id or by key).
+    if (o.adminToken) {
+      const members = [await judge(), await judge(), await judge()];
+      const keys = members.map((m) => m.k.publicKey);
+      const board = `guest-${uniq()}`;
+      const batch: Receipt[] = [g.id, g.k.publicKey, other.id].map((player, i) => ({ kind: 'score', player, data: { board, score: 50 - i }, sector: 4, tick: 9 + i, checkpoint: `cp-${board}`, value: 1 }));
+      const r = await members[0]!.c.submitBatch({ receipts: batch, signatures: members.map((m) => signBatch(m.k.secretKey, m.k.publicKey, batch)), members: keys });
+      assert(r.results.map((x) => x.status).join() === 'rejected,rejected,final', `statuses ${r.results.map((x) => x.status)}`);
+      assert(JSON.stringify((await other.c.leaderboard(board)).entries) === JSON.stringify([{ player: other.id, score: 48 }]), 'only the full account on the board');
+    }
+    // Upgrading: only a guest, with a free email and a good password; then the same account keeps what it earns.
+    await expectError(other.c.upgrade(`x${uniq()}@test.dev`, 'a-good-password'), 'not_guest');
+    const taken = `t${uniq()}@test.dev`;
+    await o.client().register(taken, 'a-good-password');
+    await expectError(g.c.upgrade(taken, 'a-good-password'), 'email_taken');
+    await expectError(g.c.upgrade(`s${uniq()}@test.dev`, 'short'), 'too_short');
+    const email = `up${uniq()}@test.dev`;
+    const up = await g.c.upgrade(email, 'a-good-password');
+    assert(up.account.id === g.id && up.account.guest === false && up.account.email === email, `upgraded ${JSON.stringify(up.account)}`);
+    assert((await g.c.characters()).characters[0]!.name === name, 'the same character');
+    assert((await g.c.save(0, { coins: 10 })).version === 1, 'now its save is kept');
+    const again = o.client();
+    await again.login(email, 'a-good-password');
+    assert((await again.me()).id === g.id, 'signs in with the new email and password');
+    await expectError(g.c.upgrade(`z${uniq()}@test.dev`, 'a-good-password'), 'not_guest');
+    // Nobody makes guests by the thousand: `perIpPerHour` from one address.
+    while (made < o.guests!.perIpPerHour) await guest();
+    await expectError(o.client().guest(), 'rate_limited');
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

@@ -33,6 +33,8 @@ final class App
     private array $cfg;
     private ?array $body = null;
     private ?Economy $economy = null;
+    /** The client address of the request being handled. */
+    private string $ip = '';
 
     /** @param array<string, mixed> $cfg see config.example.php */
     public function __construct(private readonly Db $db, array $cfg)
@@ -46,6 +48,8 @@ final class App
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
             'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
+            // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
+            'guests' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags']],
@@ -64,6 +68,7 @@ final class App
     public function handle(string $method, string $uri, array $headers, string $raw, string $ip): array
     {
         $headers = array_change_key_case($headers, CASE_LOWER);
+        $this->ip = $ip;
         $origin = $headers['origin'] ?? '';
         $cors = in_array($origin, (array) $this->cfg['allowed_origins'], true)
             ? ['Access-Control-Allow-Origin' => $origin, 'Access-Control-Allow-Headers' => 'authorization, content-type', 'Access-Control-Allow-Methods' => 'GET, POST, PUT, DELETE', 'Vary' => 'Origin']
@@ -149,6 +154,8 @@ final class App
             ['POST', '/auth/logout-all', fn ($c) => $this->logoutAll($c)],
             ['POST', '/auth/password', fn ($c) => $this->changePassword($c)],
             ['POST', '/auth/google', fn ($c) => $this->google($c)],
+            ['POST', '/auth/guest', fn ($c) => $this->guest($c)],
+            ['POST', '/auth/upgrade', fn ($c) => $this->upgrade($c)],
             ['GET', '/me', fn ($c) => $this->view($this->authed($c))],
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
@@ -167,11 +174,11 @@ final class App
             ['GET', '/worlds', fn () => $this->worlds()],
             ['GET', '/assets', fn ($c) => $this->eco($c, fn ($e, $a) => $this->assetsView($e, $a, $c['query']))],
             ['GET', '/shop', fn ($c) => $this->eco($c, fn ($e) => $e->shop(isset($c['query']['category']) ? self::str($c['query']['category'], 64) : null, isset($c['query']['currency']) ? self::str($c['query']['currency'], 32) : null))],
-            ['POST', '/shop/buy', fn ($c) => $this->eco($c, fn ($e, $a) => $e->buy($a['id'], self::str($this->json($c)->sku ?? null, 128, 1)))],
+            ['POST', '/shop/buy', fn ($c) => $this->ecoWrite($c, fn ($e, $a) => $e->buy($a['id'], self::str($this->json($c)->sku ?? null, 128, 1)))],
             ['GET', '/trades', fn ($c) => $this->eco($c, fn ($e, $a) => $e->myTrades($a['id']))],
             // A player you blocked (or who blocked you) cannot send you offers: it looks like an unknown account.
-            ['POST', '/trades', fn ($c) => $this->eco($c, fn ($e, $a) => $e->offer($a['id'], $this->json($c), fn (string $x, string $y) => $this->anyBlocked([$x], [$y])))],
-            ['POST', '/trades/([\w-]{1,36})/accept', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->accept($a['id'], $id))],
+            ['POST', '/trades', fn ($c) => $this->ecoWrite($c, fn ($e, $a) => $e->offer($a['id'], $this->json($c), fn (string $x, string $y) => $this->anyBlocked([$x], [$y])))],
+            ['POST', '/trades/([\w-]{1,36})/accept', fn ($c, $id) => $this->ecoWrite($c, fn ($e, $a) => $e->accept($a['id'], $id))],
             ['POST', '/trades/([\w-]{1,36})/cancel', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->cancelTrade($a['id'], $id))],
             ['GET', '/market', fn ($c) => $this->eco($c, fn ($e, $a) => $e->market(
                 isset($c['query']['kind']) ? self::str($c['query']['kind'], 64) : null,
@@ -185,7 +192,7 @@ final class App
                 isset($c['query']['type']) ? self::match('/^(fixed|auction)$/D', $c['query']['type']) : null,
                 $a['id'],
             ))],
-            ['POST', '/market', fn ($c) => $this->eco($c, function ($e, $a) use ($c) {
+            ['POST', '/market', fn ($c) => $this->ecoWrite($c, function ($e, $a) use ($c) {
                 $b = $this->json($c);
                 $note = $b->note ?? '';
                 if (!is_string($note)) {
@@ -194,7 +201,7 @@ final class App
                 return $e->list($a['id'], $b, $note === '' ? '' : self::cleanText(self::str($note, 8000), 2000));
             })],
             ['GET', '/market/([\w-]{1,36})', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->listing($id, $a['id']))],
-            ['POST', '/market/([\w-]{1,36})/bid', fn ($c, $id) => $this->eco($c, function ($e, $a) use ($c, $id) {
+            ['POST', '/market/([\w-]{1,36})/bid', fn ($c, $id) => $this->ecoWrite($c, function ($e, $a) use ($c, $id) {
                 $amount = $this->json($c)->amount ?? null;
                 if (!is_int($amount) && !is_float($amount)) {
                     throw new Fail(400, 'bad_request'); // the body first, as in the Node hub
@@ -202,7 +209,7 @@ final class App
                 return $e->bid($a['id'], $id, $amount);
             })],
             ['GET', '/economy', fn () => $this->economy()->config()],
-            ['POST', '/exchange', fn ($c) => $this->eco($c, function ($e, $a) use ($c) {
+            ['POST', '/exchange', fn ($c) => $this->ecoWrite($c, function ($e, $a) use ($c) {
                 $b = $this->json($c);
                 $from = self::str($b->from ?? null, 32);
                 $to = self::str($b->to ?? null, 32);
@@ -211,10 +218,10 @@ final class App
                 }
                 return $e->exchange($a['id'], $from, $to, $b->amount);
             })],
-            ['POST', '/market/([\w-]{1,36})/buy', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->buyListing($a['id'], $id))],
+            ['POST', '/market/([\w-]{1,36})/buy', fn ($c, $id) => $this->ecoWrite($c, fn ($e, $a) => $e->buyListing($a['id'], $id))],
             ['POST', '/market/([\w-]{1,36})/cancel', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->cancelListing($a['id'], $id))],
             ['GET', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->eco($c, fn ($e) => $e->contents($uid))],
-            ['PUT', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->eco($c, fn ($e, $a) => $e->setContents($a['id'], $uid, $this->json($c)))],
+            ['PUT', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->ecoWrite($c, fn ($e, $a) => $e->setContents($a['id'], $uid, $this->json($c)))],
             ['GET', '/store', fn () => $this->storeList()],
             ['GET', '/store/orders', fn ($c) => $this->economy()->myOrders($this->authed($c)['id'])],
             ['POST', '/store/checkout', fn ($c) => $this->checkout($c)],
@@ -548,7 +555,7 @@ final class App
         $keys = array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL ORDER BY pk', [$a['id']]), 'pk');
         $roles = self::rolesOf($a);
         sort($roles, SORT_STRING);
-        return ['id' => $a['id'], 'email' => $a['email'], 'keys' => $keys, 'banned' => $this->isBanned($a), 'roles' => $roles];
+        return ['id' => $a['id'], 'email' => $a['email'], 'keys' => $keys, 'banned' => $this->isBanned($a), 'roles' => $roles, 'guest' => (bool) (int) ($a['guest'] ?? 0)];
     }
 
     /** A board where the lowest score wins (`lower_is_better`, as the Node hub's `lowerIsBetter`). */
@@ -660,11 +667,121 @@ final class App
         if (!$a || (int) $a['sv'] !== (int) ($claims['v'] ?? -1) || (int) ($claims['exp'] ?? 0) * 1000 < $this->now()) {
             throw new Fail(401, 'unauthorized');
         }
+        if ((int) ($a['guest'] ?? 0)) {
+            // A guest unused for too long is gone, whatever its token says.
+            if ((int) $a['seen'] + $this->guestTtl() < $this->now()) {
+                $this->dropGuest($a['id']);
+                throw new Fail(401, 'unauthorized');
+            }
+            if ($this->now() - (int) $a['seen'] > 60000) { // one write a minute at most
+                $this->db->run('UPDATE m2p_accounts SET seen = ? WHERE id = ?', [$this->now(), $a['id']]);
+            }
+        }
         if ($this->isBanned($a)) {
             throw new Fail(403, 'banned');
         }
         $this->gate($a);
         return $a;
+    }
+
+    /** Signed in with a full account: what keeps progress on the hub is not for guests (403 `guest`). */
+    private function member(array $c): array
+    {
+        $a = $this->authed($c);
+        if ((int) ($a['guest'] ?? 0)) {
+            throw new Fail(403, 'guest');
+        }
+        return $a;
+    }
+
+    // ------------------------------------------------------------ guests
+
+    private function guestTtl(): int
+    {
+        return max(1, (int) ($this->cfg['guests']['ttl_days'] ?? 7)) * 86400000;
+    }
+
+    /** Deletes a guest for good: its data, its names, its account. */
+    private function dropGuest(string $id): void
+    {
+        $this->economy()->sweep();
+        $this->db->tx(function () use ($id) {
+            $this->erase($id);
+            $this->db->run('DELETE FROM m2p_accounts WHERE id = ? AND guest = 1', [$id]);
+        });
+    }
+
+    /** Deletes the guests unused for `ttl_days` (at most once a minute, unless `$force`), as the Node hub. */
+    private function sweepGuests(bool $force = false): void
+    {
+        if (!is_array($this->cfg['guests'])) {
+            return;
+        }
+        $at = (int) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'guests_swept'")['v'] ?? 0);
+        if (!$force && $this->now() - $at < 60000) {
+            return;
+        }
+        $this->db->upsert('m2p_kv', ['k' => 'guests_swept', 'v' => (string) $this->now()], ['k']);
+        foreach ($this->db->all('SELECT id FROM m2p_accounts WHERE guest = 1 AND seen < ? LIMIT 1000', [$this->now() - $this->guestTtl()]) as $r) {
+            $this->dropGuest($r['id']);
+        }
+    }
+
+    /** A guest account: no email or password, nothing kept on the hub until it upgrades. */
+    private function guest(array $c): array
+    {
+        $g = $this->cfg['guests'];
+        if (!is_array($g)) {
+            throw new Fail(400, 'guests_disabled');
+        }
+        if ($this->status()['maintenance']) {
+            throw new Fail(503, 'maintenance');
+        }
+        $k = 'guestip:' . self::rateKey($this->ip);
+        $prev = json_decode((string) ($this->db->one('SELECT v FROM m2p_kv WHERE k = ?', [$k])['v'] ?? '[]'), true);
+        $recent = array_values(array_filter(is_array($prev) ? $prev : [], fn ($at) => is_int($at) && $at > $this->now() - 3600000));
+        if (count($recent) >= max(1, (int) ($g['per_ip_per_hour'] ?? 5))) {
+            throw new Fail(429, 'rate_limited');
+        }
+        $this->sweepGuests(true);
+        if ((int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_accounts WHERE guest = 1')['n'] >= max(1, (int) ($g['max'] ?? 100000))) {
+            throw new Fail(503, 'guests_full');
+        }
+        $recent[] = $this->now();
+        $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode($recent)], ['k']);
+        $a = ['id' => $this->uuid(), 'email' => null, 'banned' => 0, 'sv' => 0, 'guest' => 1, 'seen' => $this->now()];
+        $this->db->run('INSERT INTO m2p_accounts (id, email, banned, sv, created, guest, seen) VALUES (?, NULL, 0, 0, ?, 1, ?)', [$a['id'], $this->now(), $this->now()]);
+        return ['token' => $this->issue($a), 'account' => $this->view($a)];
+    }
+
+    /** A guest becomes a full account with an email and a password: the same account, characters and friends. */
+    private function upgrade(array $c): array
+    {
+        $a = $this->authed($c);
+        if (!(int) ($a['guest'] ?? 0)) {
+            throw new Fail(409, 'not_guest');
+        }
+        $b = $this->json($c);
+        $email = strtolower(trim(self::str($b->email ?? null, 254)));
+        $pw = self::str($b->password ?? null, 200);
+        if (!self::validEmail($email)) {
+            throw new Fail(400, 'invalid_email');
+        }
+        self::checkPassword($pw);
+        if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email])) {
+            throw new Fail(409, 'email_taken');
+        }
+        $hash = password_hash($pw, PASSWORD_BCRYPT, ['cost' => (int) $this->cfg['bcrypt_cost']]);
+        try {
+            $n = $this->db->run('UPDATE m2p_accounts SET email = ?, hash = ?, guest = 0, seen = 0 WHERE id = ? AND guest = 1', [$email, $hash, $a['id']])->rowCount();
+        } catch (\PDOException) {
+            throw new Fail(409, 'email_taken'); // race on the unique index
+        }
+        if ($n === 0) {
+            throw new Fail(409, 'not_guest'); // upgraded (or expired) meanwhile
+        }
+        $a = $this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [$a['id']]);
+        return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
 
     private function ownsKey(array $a, mixed $k): string
@@ -1216,7 +1333,7 @@ final class App
 
     private function save(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         [$version, $data, $encoded] = $this->saveBody($c);
         return $this->db->tx(function () use ($a, $version, $data, $encoded) {
             $cur = $this->db->one('SELECT version FROM m2p_saves WHERE account = ?', [$a['id']]);
@@ -1304,6 +1421,7 @@ final class App
     /** Runs a write that sets a character name: a name already used (now, or by a racing request) is `name_taken`. */
     private function insertCharacterName(callable $write, string $name): void
     {
+        $this->sweepGuests(); // expired guests let their names go first
         if ($this->db->one('SELECT 1 FROM m2p_characters WHERE lname = ?', [mb_strtolower($name)])) {
             throw new Fail(409, 'name_taken');
         }
@@ -1343,7 +1461,7 @@ final class App
 
     private function characterSave(array $c, string $id): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $this->myCharacter($a, $id);
         [$version, $data, $encoded] = $this->saveBody($c);
         $n = $this->db->run('UPDATE m2p_characters SET version = ?, data = ? WHERE id = ? AND account = ? AND version = ?', [$version + 1, $encoded, $id, $a['id'], $version])->rowCount();
@@ -1378,7 +1496,7 @@ final class App
 
     private function checkout(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c);
         $pid = self::str($b->product ?? null, 64);
         $provider = $b->provider ?? null;
@@ -1448,7 +1566,7 @@ final class App
     /** Redeems a purchase verified by its store, exactly once, for the account it was made for. */
     private function iap(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c, 81920);
         $iap = (array) ($this->cfg['store']['iap'] ?? []);
         $provider = $b->provider ?? null;
@@ -1607,6 +1725,46 @@ final class App
         ];
     }
 
+    /**
+     * Erases an account's personal data and everything it holds (GDPR art. 17); the pseudonymous id
+     * stays only in receipts and orders. Runs inside a transaction: `DELETE /me` and expired guests.
+     */
+    private function erase(string $id): void
+    {
+        $this->economy()->eraseAccount($id);
+        // Leaderboards are public: scores under the account id or one of its keys go with it.
+        $this->db->run('DELETE FROM m2p_boards WHERE player = ? OR player IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id, $id]);
+        $this->db->run('DELETE FROM m2p_presence WHERE peer IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id]);
+        $this->db->run('DELETE FROM m2p_keys WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_saves WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_characters WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_friends WHERE a = ? OR b = ?', [$id, $id]);
+        $this->db->run('DELETE FROM m2p_invites WHERE to_acc = ? OR from_acc = ?', [$id, $id]);
+        $this->leaveParty($id);
+        $this->unqueue($id);
+        $h = bin2hex('player:' . $id);
+        $this->db->run("DELETE FROM m2p_shared WHERE k LIKE ? OR k LIKE ?", [$h . ':%', $h . '3a%']);
+        $this->db->run('DELETE FROM m2p_party_invites WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_messages WHERE sender = ? OR to_acc = ?', [$id, $id]);
+        $this->db->run('DELETE FROM m2p_seats WHERE account = ?', [$id]);
+        $g = $this->db->one('SELECT guild FROM m2p_guild_members WHERE account = ?', [$id]);
+        if ($g) {
+            $this->db->run('DELETE FROM m2p_guild_members WHERE account = ?', [$id]);
+            $next = $this->db->one('SELECT account FROM m2p_guild_members WHERE guild = ? ORDER BY joined, account LIMIT 1', [$g['guild']]);
+            if (!$next) {
+                $this->db->run('DELETE FROM m2p_guilds WHERE id = ?', [$g['guild']]);
+                $this->db->run('DELETE FROM m2p_messages WHERE guild = ?', [$g['guild']]);
+            } else {
+                $this->db->run('UPDATE m2p_guilds SET owner = ? WHERE id = ? AND owner = ?', [$next['account'], $g['guild'], $id]);
+            }
+        }
+        $this->db->run('DELETE FROM m2p_loot_counts WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
+        // Personal data erased; the pseudonymous id stays only in receipts/orders (fraud and accounting records).
+        $this->db->run('UPDATE m2p_accounts SET email = NULL, hash = NULL, google_sub = NULL, banned = 1, banned_until = 0, roles = \'\', sv = sv + 1 WHERE id = ?', [$id]);
+        $this->revoke($id);
+    }
+
     private function deleteMe(array $c): array
     {
         $a = $this->authed($c);
@@ -1628,41 +1786,7 @@ final class App
             }
         }
         $this->economy()->sweep();
-        $this->db->tx(function () use ($a) {
-            $id = $a['id'];
-            $this->economy()->eraseAccount($id);
-            // Leaderboards are public: scores under the account id or one of its keys go with it.
-            $this->db->run('DELETE FROM m2p_boards WHERE player = ? OR player IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id, $id]);
-            $this->db->run('DELETE FROM m2p_presence WHERE peer IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id]);
-            $this->db->run('DELETE FROM m2p_keys WHERE account = ?', [$id]);
-            $this->db->run('DELETE FROM m2p_saves WHERE account = ?', [$id]);
-            $this->db->run('DELETE FROM m2p_characters WHERE account = ?', [$id]);
-            $this->db->run('DELETE FROM m2p_friends WHERE a = ? OR b = ?', [$id, $id]);
-            $this->db->run('DELETE FROM m2p_invites WHERE to_acc = ? OR from_acc = ?', [$id, $id]);
-            $this->leaveParty($id);
-            $this->unqueue($id);
-            $h = bin2hex('player:' . $id);
-            $this->db->run("DELETE FROM m2p_shared WHERE k LIKE ? OR k LIKE ?", [$h . ':%', $h . '3a%']);
-            $this->db->run('DELETE FROM m2p_party_invites WHERE account = ?', [$id]);
-            $this->db->run('DELETE FROM m2p_messages WHERE sender = ? OR to_acc = ?', [$id, $id]);
-            $this->db->run('DELETE FROM m2p_seats WHERE account = ?', [$id]);
-            $g = $this->db->one('SELECT guild FROM m2p_guild_members WHERE account = ?', [$id]);
-            if ($g) {
-                $this->db->run('DELETE FROM m2p_guild_members WHERE account = ?', [$id]);
-                $next = $this->db->one('SELECT account FROM m2p_guild_members WHERE guild = ? ORDER BY joined, account LIMIT 1', [$g['guild']]);
-                if (!$next) {
-                    $this->db->run('DELETE FROM m2p_guilds WHERE id = ?', [$g['guild']]);
-                    $this->db->run('DELETE FROM m2p_messages WHERE guild = ?', [$g['guild']]);
-                } else {
-                    $this->db->run('UPDATE m2p_guilds SET owner = ? WHERE id = ? AND owner = ?', [$next['account'], $g['guild'], $id]);
-                }
-            }
-            $this->db->run('DELETE FROM m2p_loot_counts WHERE account = ?', [$id]);
-            $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
-            // Personal data erased; the pseudonymous id stays only in receipts/orders (fraud and accounting records).
-            $this->db->run('UPDATE m2p_accounts SET email = NULL, hash = NULL, google_sub = NULL, banned = 1, banned_until = 0, roles = \'\', sv = sv + 1 WHERE id = ?', [$id]);
-            $this->revoke($id);
-        });
+        $this->db->tx(fn () => $this->erase($a['id']));
         return ['deleted' => true];
     }
 
@@ -1708,6 +1832,14 @@ final class App
     private function eco(array $c, callable $fn): array
     {
         $a = $this->authed($c);
+        $this->economy()->sweep();
+        return $fn($this->economy(), $a);
+    }
+
+    /** The economy's writes: not for guests (what they would earn is not kept). */
+    private function ecoWrite(array $c, callable $fn): array
+    {
+        $a = $this->member($c);
         $this->economy()->sweep();
         return $fn($this->economy(), $a);
     }
@@ -1893,6 +2025,10 @@ final class App
         if (!$quorumOk) {
             return 'rejected';
         }
+        // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
+        if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE guest = 1 AND (id = ? OR id IN (SELECT account FROM m2p_keys WHERE pk = ?))', [$r->player, $r->player])) {
+            return 'rejected';
+        }
         $owners = [];
         $eligible = 0;
         foreach ($members as $m) {
@@ -2047,7 +2183,7 @@ final class App
 
     private function audit(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c);
         $id = self::str($b->receiptId ?? null, 128);
         $computed = self::str($b->computed ?? null, 128);
@@ -2179,7 +2315,7 @@ final class App
 
     private function lootClaim(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c);
         $box = self::str($b->boxId ?? null, 128, 1);
         $n = self::int($b->n ?? null);
@@ -2194,7 +2330,7 @@ final class App
 
     private function offline(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c, 512 * 1024);
         $cp = self::str($b->checkpoint ?? null, 128);
         $head = self::str($b->head ?? null, 128);
@@ -2418,7 +2554,7 @@ final class App
 
     private function sharedPut(array $c, string $space, string $key): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $b = $this->json($c, 81920);
         $version = self::int($b->version ?? null);
         if ($version < 0) {
@@ -2965,7 +3101,7 @@ final class App
 
     private function guildCreate(array $c): array
     {
-        $a = $this->authed($c);
+        $a = $this->member($c);
         $name = $this->displayName($c); // "  a" used to pass here (3 bytes before trimming)
         if ($this->db->one('SELECT 1 FROM m2p_guild_members WHERE account = ?', [$a['id']])
             || $this->db->one('SELECT 1 FROM m2p_guilds WHERE lname = ?', [mb_strtolower($name)])) {

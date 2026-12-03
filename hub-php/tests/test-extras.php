@@ -3,7 +3,7 @@
 
 /**
  * Adds to a test hub's config.php what the gated conformance checks need (M2P_PHP_MONEY,
- * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3): the same options as the Node test hub.
+ * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3, M2P_PHP_GUESTS=4): the same options as the Node test hub.
  * Usage: php hub-php/tests/test-extras.php /path/to/config.php
  */
 
@@ -27,6 +27,7 @@ $c['economy_policy'] = static fn (array $e) => (str_starts_with((string) ($e['ki
 $c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags'], 'lead' => ['roles', 'mute', 'kick']];
 $c['lower_is_better'] = ['laps.*'];
 $c['guild_max_members'] = 3;
+$c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];
 return $c;
 PHP;
 $src = preg_replace('/\breturn\s+(?=array\s*\(|\[)/', '$c = ', $src, 1, $n);

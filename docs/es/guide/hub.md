@@ -71,12 +71,26 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' si otro d
 
 O el cliente tipado directamente: `new HubClient({ url })`; cada endpoint tiene su método.
 
+### Invitados
+
+Con `guests` activado, un jugador puede pulsar «jugar como invitado» y entrar en línea al momento, sin correo: `game.playAsGuest()`. Un invitado hace en línea todo lo que hace una cuenta (personajes con nombre único, salas, emparejamiento, amigos, grupos, mensajes), pero **el hub no guarda nada de lo que consigue**: el guardado en la nube, la economía (tienda, intercambios, mercado, compras), los espacios compartidos, fundar un gremio y las auditorías responden `403 guest`, y los recibos que nombran a un invitado (por id de cuenta o por clave) se rechazan, así que un invitado nunca entra en una clasificación. El juego guarda el progreso del invitado en el dispositivo.
+
+```ts
+await game.playAsGuest();                                   // 400 'guests_disabled' si el hub no los admite
+// … más tarde, desde la pantalla de perfil:
+await game.upgrade('ana@mail.com', 'a-good-password');      // la misma cuenta y los mismos personajes
+await game.save(0, progresoLocal);                          // ahora el hub lo guarda
+```
+
+`upgrade` convierte al invitado en una cuenta completa (`409 not_guest` si la cuenta ya tiene correo). Un invitado que no se usa en `ttlDays` días (7 por defecto) se borra con todo lo que tenía y sus nombres de personaje quedan libres; uno que sigue volviendo nunca se borra. Los invitados nuevos tienen un límite por dirección y hora (`perIpPerHour`, 5 por defecto) y un total (`max`, `503 guests_full`).
+
 ## API v1
 
 | Método y ruta | Para qué |
 |---|---|
 | `GET /v1/health` | Estado y versión |
 | `POST /v1/auth/register`, `/login`, `/google` | Cuentas (bcrypt, freno de intentos, tokens de Google) |
+| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | Una cuenta de invitado sin correo (si `guests` está activado); un invitado añade correo y contraseña y pasa a ser una cuenta completa |
 | `POST /v1/auth/renew` | Un token nuevo para una sesión aún válida (sesiones que se renuevan; el SDK lo llama) |
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | Cerrar todas las sesiones de la cuenta; cambiar la contraseña (las demás sesiones se cierran) |
 | `GET /v1/me` | Cuenta actual |
@@ -175,6 +189,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `lowerIsBetter` (tableros donde gana la puntuación más baja; nombres o `prefijo*`) | `lower_is_better` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
+| `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 caracteres · 30 por minuto · 200 guardados · 30 días |
 | `maxItems` (objetos que puede tener una cuenta; comprar e intercambiar por encima falla, lo ganado y lo pagado nunca; `0` = sin límite) | `max_items` | `100000` |
@@ -190,6 +205,7 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `bad_request` | 400 | Cuerpo o parámetros no válidos (un número en la consulta que no es entero, un parámetro de ruta con codificación porcentual o UTF-8 no válidos) |
 | `unauthorized` | 401 | Token o firma ausente, inválido o caducado |
 | `forbidden` / `banned` · `muted` | 403 | No permitido (no eres el dueño, autoauditoría, baneado) · silenciado por un moderador (solo mensajes) |
+| `guest` | 403 | Un invitado no puede hacer eso (guardado, economía, espacios compartidos, gremios, auditorías): antes debe añadir correo y contraseña |
 | `not_found` | 404 | Cuenta, objeto, pedido… desconocido |
 | `conflict` | 409 | Conflicto de versión, ya hecho, duplicado |
 | `insufficient` · `item_locked` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Reglas de economía (`not_accepted`: esa moneda no se puede usar ahí; `too_low`: una puja por debajo de `minBid`) |
@@ -198,10 +214,12 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `invalid_purchase` | 400 · 409 | Compra integrada: la tienda no la confirma (400), o se reembolsó o revocó (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Correo o contraseña incorrectos / token de Google no válido |
 | `email_taken` · `name_taken` | 409 | Ya hay una cuenta con ese correo / un personaje con ese nombre |
+| `not_guest` | 409 | Conversión: la cuenta ya tiene correo (o el invitado caducó mientras tanto) |
 | `device_limit` · `tab_limit` | 409 | La cuenta ya juega en línea en tantos dispositivos, o en tantas pestañas de este dispositivo, como se permite |
 | `too_large` | 413 | Cuerpo por encima del límite |
 | `locked` · `rate_limited` | 429 | Bloqueo de login / demasiadas peticiones |
-| `provider_unavailable` · `google_disabled` | 400 | Función sin configurar |
+| `provider_unavailable` · `google_disabled` · `guests_disabled` | 400 | Función sin configurar |
+| `guests_full` | 503 | El hub ya tiene `max` invitados: regístrate o prueba más tarde |
 | `maintenance` | 503 | El servidor está en mantenimiento y esta cuenta no tiene acceso (lee `GET /v1/status` para el mensaje) |
 | `internal` | 500 | Algo ha fallado dentro del hub: el detalle está en el registro del servidor, nunca en la respuesta |
 | `not_installed` · `php_8.3_required` · `php_64bit_required` | 503 · 500 · 500 | Hub PHP: no se ha ejecutado `install.php` / el PHP del hosting es anterior a 8.3 / el PHP del hosting es de 32 bits (Raspberry Pi OS de 32 bits: usa el de 64) |

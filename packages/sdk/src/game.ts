@@ -351,6 +351,27 @@ export class Mesh2Play {
     return this.needHub().login(email, password).then((r) => this.afterAuth(r));
   }
 
+  /**
+   * Plays as a guest, on hubs with guests on: no email or password; the session is remembered on
+   * this device. A guest plays online like anyone, but the hub keeps nothing it earns (saves,
+   * receipts, the economy) until `upgrade`. Unused for the hub's `guests.ttlDays`, it is deleted.
+   */
+  playAsGuest() {
+    return this.needHub().guest().then((r) => this.afterAuth(r));
+  }
+
+  /**
+   * Turns this guest into a full account with an email and a password: the same account, characters and
+   * friends, and from now on what it earns is kept. `account.guest` becomes false.
+   */
+  async upgrade(email: string, password: string): Promise<AccountView> {
+    const r = await this.needHub().upgrade(email, password);
+    await this.store.set(this.k('token'), r.token);
+    this.renewedAt = Date.now();
+    this.account = r.account;
+    return r.account;
+  }
+
   /** Google Identity Services credential (the `credential` of the callback). */
   loginWithGoogle(credential: string) {
     return this.needHub().loginWithGoogle(credential).then((r) => this.afterAuth(r));

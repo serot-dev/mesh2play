@@ -2,29 +2,42 @@
 
 A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https://serot-dev.github.io/mesh2play/). Developed by Serot.Dev · MIT License · [Español](README.es.md)
 
-Every player runs the same deterministic race (integers at 60 ticks a second) and only inputs travel, player to player over WebRTC, with rollback: your own runner answers at once, the others are predicted and corrected. The hub only introduces the players.
+Every player runs the same deterministic race (integers at 60 ticks a second) and only inputs travel, player to player over WebRTC, with rollback: your own runner answers at once, the others are predicted and corrected. The hub keeps the accounts and introduces the players; it never runs the race.
 
-> **In progress.** This is phase 1 of 6: the engine, the three bodies, pushes, checkpoints, the athletics track, the network and the controls. Rooms with friends, item boxes, more circuits, accounts and progress come next.
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, and five full circuits. Rankings, the shop and a hosted hub come next.
 
-## Play it
+## Play it on your computer
 
-**Inside the Mesh2Play repository**, build the demos and open the page in Chrome:
-
-```powershell
-node examples/browser/build.mjs
-start docs/public/demos/platformer.html
-```
-
-The page holds two players side by side (`?players=1…8` for more), each a complete client with its own account and keys, connected over real WebRTC through a hub that runs inside the page. Click a player to control it.
-
-**With Vite** (also how the downloaded project will run):
+You need [Node.js](https://nodejs.org) 20 or newer. In this folder (inside the Mesh2Play repository, run `npm.cmd install` once at the repository's root instead):
 
 ```powershell
-npm.cmd run dev      # the game on http://localhost:5173
-npm.cmd run hub      # a hub for your network, reached through the same address
+npm.cmd install
+npm.cmd run hub      # terminal 1: the hub (accounts, rooms), kept in .hub/
+npm.cmd run dev      # terminal 2: the game on http://localhost:5173
 ```
 
-Then open `http://<your computer>:5173/?hub=http://<your computer>:5173` on every device: each one is one player, and the page shows the link to share.
+Open `http://localhost:5173`, press **Play**, create an account (runner name, email and password) and play. To race against yourself, open a private window too and create a second account there. Other devices on your network open `http://<your computer's address>:5173` (Vite prints it).
+
+The screens: **title** → **how do you want to play?** (three separate choices: **sign in**, **create an account**, or **play as a guest**: only a runner name) → **main menu**, and from there:
+
+- **Quick match**: choose your runner, and the hub pairs you with another player who is looking for a race.
+- **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**. Choose your runner and wait in the **waiting room**: eight places, who is ready, the code. Players who arrive during a race run in the next one.
+- **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
+- **Profile and settings**: races, wins, coins and best times; the controls and the language.
+
+Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, Escape to go back) or a gamepad (A / ✕ to confirm, B / ○ to go back).
+
+The session is remembered on each device. Your body, colour, races, wins, coins and best times are kept in your account, so they follow you to any device.
+
+A **guest** races online like everyone (quick match, private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
+
+## How a race goes
+
+1. Everyone chooses a **runner** (a body) and a **colour**. When everyone is ready, one of the players, the host (♛; the screens agree on who), presses **Start**; if the host leaves, another one takes over.
+2. The room **votes** the circuit for 15 seconds. The more votes a circuit gets, the more likely it is; the draw is the same on every screen.
+3. The **starting grid** is drawn by lot for each race. Three, two, one, go.
+4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. The race ends 15 seconds after the first runner finishes.
+5. Results, and the vote for the next circuit (or change runner, or leave). Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, or leave the race; the others keep running.
 
 ## Controls
 
@@ -32,25 +45,54 @@ Then open `http://<your computer>:5173/?hub=http://<your computer>:5173` on ever
 |---|---|---|
 | Run | ← → or A D | Left stick or d-pad |
 | Jump (hold for higher) | Space, ↑ or W | Bottom button |
-| Action: use your first item (you carry two, in a queue) | E, Shift or Enter | Left or right button |
+| Action: use your first item | E, Shift or Enter | Left or right button |
+| Pause | Escape | Start |
 
-They can be changed on the **Controls** screen and are saved. On phones and tablets, on-screen buttons appear: a pad to move on the left, jump and action on the right (turn the phone sideways).
+They can be changed on the **Controls** screen and are saved. On phones and tablets, on-screen buttons appear: a pad to move on the left, jump and action on the right (turn the phone sideways). Pipes are entered by running into them.
+
+## Items
+
+You carry up to two, in a queue, shown in the **Items** frame at the top right: the big slot is the one the action button uses (its key is on it), and the second moves up after it. What a box gives depends on your place: the last ones get the strongest items.
+
+| Item | What it does |
+|---|---|
+| Coins | +5 coins |
+| Mine | Dropped behind you; whoever runs into it is thrown up and stunned |
+| Double jump | A second jump in the air, for 10 seconds |
+| Fireball | Rolls ahead and stuns the first runner it meets |
+| Turbo | Faster than your top speed for a moment |
+| Comet | Rare. After a 2-second warning it stuns whoever is leading |
 
 ## The bodies
 
 | Body | Speed | Jump | Weight | Agility | Its own way |
 |---|---|---|---|---|---|
-| Short | 4 | 2 | 2 | 4 | Fits through one-tile gaps |
-| Tall | 3 | 4 | 3 | 2 | Reaches platforms four tiles up |
+| Short | 4 | 2 | 2 | 4 | Fits through low gaps |
+| Tall | 3 | 4 | 3 | 2 | Reaches high platforms |
 | Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
 
-Every body adds up to 12. On the athletics track, run by the automatic runner, the three finish less than half a second apart in a 30-second race.
+Every body adds up to 12, and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3% apart.
+
+## The circuits
+
+About two minutes each. What sends you back to the last checkpoint is always in sight: a hole (no ground at all, you fall in) or spikes. Coins come in groups of three at most, and each set of item boxes is spread out (one on the track, one a jump up, one high up), so nobody takes them all.
+
+- **Athletics track**: flat, like a real track, and full of obstacles: hurdles, the steeplechase (a barrier with a pit right behind it), parkour over the pits, beds of spikes with platforms over them, speed lanes and high-jump mats.
+- **Castle**: up the ramparts and down into the dungeons, with slopes, hills and valleys. Battlements to hop, moats crossed on stepping stones (with lava far below), broken battlements to jump between, spike traps, guards, lifts.
+- **Jungle**: rolling hills, ravines crossed on fallen logs, branches to jump between, mushrooms that bounce you up, creatures and muddy hollows, and stretches with a high way and a low way (a bridge that is faster, a muddy hollow that pays coins).
+- **Snowy Mountain**: from the valley up to the summit and down the other side. Ice, where you keep sliding when you let go or turn round; rope bridges over ravines with planks missing; rocks to hop, creatures in the snow, deep snow that slows you down, and blocks of ice that the heavy runner smashes.
+- **Mushroom Caves**: a forest of giant mushrooms over a hill full of caves. Each cave has two passages that cross, one over the other: mushrooms bounce you up into the upper one, which is quicker, and holes in its floor drop you back into the lower one, which is muddy but has coins. Both come out at the far end: there are no dead ends.
+
+All five have pipes, crates, low tunnels, walkways and a secret passage, and their own scenery in three layers that stand on the ground.
 
 ## Code
 
 | Folder | What is in it |
 |---|---|
-| `src/rules/` | The race: bodies, circuits, the deterministic step, the automatic runner. No browser, no network. |
-| `src/tracks/` | Circuits as data. |
-| `src/app/` | The page: joining a room, the race over the network, drawing, controls. |
-| `test/` | Determinism, physics, balance, 8 players over a bad network, and a check in real Chrome. |
+| `src/rules/` | The race: bodies, items, circuits, the deterministic step, the room rules (loadouts, the vote), the automatic runner. No browser, no network. |
+| `src/tracks/` | The circuits, built from stretches (`course.ts`). |
+| `src/app/` | The page: the screens (title, account, menu, choose your runner, private room, profile), the room and its races over the network, the time trial, drawing (circuits, scenery, miniatures), controls and menu navigation with keys or a gamepad. |
+| `scripts/hub.ts` | The hub for your network, saved to `.hub/`. |
+| `test/` | Determinism, physics, items, circuit elements, balance, the room rules, 8 players over a bad network, and a check in real Chrome. |
+
+`?test=N` opens a hidden page with N players side by side (each a complete client on a hub inside the page): it is what the browser check uses.

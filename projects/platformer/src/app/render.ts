@@ -2,15 +2,29 @@
 // Draws one player's screen. Only the picture is smoothed here (in-between ticks, corrections that
 // glide, a camera that follows): the race state itself is never changed.
 import { BODIES, type BodyId } from '../rules/bodies';
-import { COUNTDOWN, HZ, type RaceSim, type RaceState, standings } from '../rules/race';
-import { TILE } from '../rules/track';
+import { COUNTDOWN, HZ, type RaceSim, type RaceState, type Runner, standings } from '../rules/race';
+import { ENEMY_H, ENEMY_W, MOVER_H, TILE } from '../rules/track';
+import type { ItemId } from '../rules/items';
+import { REST, Scenery, THEMES, type Theme } from './scenery';
 import { ordinal, seconds, t } from './i18n';
 
-/** Canvas size in pixels; the track (12 tiles) fits its height. */
+/** Canvas size in pixels: 22 tiles across, 12.5 up; the camera follows the runner both ways. */
 export const VIEW_W = 800;
 export const VIEW_H = 450;
-const PX = 36 / TILE; // 36 px per tile
-const TOP = VIEW_H - 12 * 36; // the track is drawn against the bottom of the canvas
+const SIZE = 36; // px per tile
+const PX = SIZE / TILE;
+/** Pixels per world unit of a runner's figure at scale 1 (as in a race). */
+export const FIGURE = PX;
+
+/** The free palettes of each body: the main colour of the runner. */
+const PALETTE_COLORS: Record<BodyId, readonly string[]> = {
+  short: ['#5ed6f0', '#f06a7a', '#f0e05e'],
+  tall: ['#9be07a', '#d98cf0', '#f0a35e'],
+  heavy: ['#7a8cf0', '#5ef0b4', '#e8e8e8'],
+};
+/** A runner's colour for its body and palette. */
+export const paletteColor = (body: BodyId, palette: number): string =>
+  PALETTE_COLORS[body][palette] ?? PALETTE_COLORS[body][0]!;
 
 /** Name and colour of each runner. */
 export interface Look {
@@ -34,12 +48,20 @@ export interface Frame {
   settled: RaceState | null;
   /** Before a race: the starting grid only, no clock or countdown. */
   preview?: boolean;
+  /** The name of the key (or button) that uses an item, shown on the item slots. */
+  actionKey?: string;
 }
 
 /** Per-screen memory of the picture: where each runner is drawn and where the camera is. */
 export class Painter {
   private readonly shown = new Map<string, { x: number; y: number }>();
   private camera = 0;
+  private cameraY = -1;
+  /** Screen y of the world's y = 0 (the camera, upside down). */
+  private oy = 0;
+  private scenery: Scenery | null = null;
+  /** Per column, the top row of the earth (the solid ground reaching the bottom), for the circuit drawn. */
+  private earth: { id: string; top: number[] } | null = null;
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
@@ -47,11 +69,15 @@ export class Painter {
   reset(): void {
     this.shown.clear();
     this.camera = 0;
+    this.cameraY = -1;
   }
 
   draw(f: Frame): void {
     const s = f.sim.state;
     const track = f.sim.track;
+    const theme = THEMES[track.data.id] ?? THEMES.athletics!;
+    if (this.scenery?.id !== track.data.id)
+      this.scenery = new Scenery(theme, track.data.id, track.width * PX, VIEW_W);
     const me = s.runners[f.me];
     // Where each runner is drawn: in between ticks, and the others gliding to where they should be
     // instead of jumping when a rollback corrects them.
@@ -63,7 +89,7 @@ export class Painter {
       let y = before.y + (now.y - before.y) * f.alpha;
       const g = this.shown.get(id);
       if (g && Math.abs(g.x - x) + Math.abs(g.y - y) < 4 * TILE) {
-        // A small correction glides (faster for your own runner); a big one (a fall) is a cut.
+        // A small correction glides (faster for your own runner); a big one (a fall, a pipe) is a cut.
         const k = id === f.me ? 0.6 : 0.35;
         x = g.x + (x - g.x) * k;
         y = g.y + (y - g.y) * k;
@@ -79,108 +105,585 @@ export class Painter {
     }
     this.camera = Math.max(0, Math.min(track.width * PX - VIEW_W, this.camera));
     const cam = this.camera;
+    // Up and down: the camera only follows when the runner's feet leave the middle band of the
+    // screen (a jump or a platform does not move it, so the ground and its holes stay in view), and
+    // while on the ground it slowly settles the feet two thirds of the way down (after a hill).
+    if (mine && me) {
+      const feet = (mine.y + BODIES[me.body].h) * PX;
+      const rest = feet - VIEW_H * REST;
+      if (this.cameraY < 0) this.cameraY = rest;
+      const lo = feet - VIEW_H * 0.85;
+      const hi = feet - VIEW_H * 0.38;
+      const want = Math.min(hi, Math.max(lo, this.cameraY));
+      this.cameraY += (want - this.cameraY) * 0.25;
+      if (me.ground) this.cameraY += (rest - this.cameraY) * 0.03;
+    }
+    this.cameraY = Math.max(0, Math.min(track.height * PX - VIEW_H, this.cameraY));
+    this.oy = -this.cameraY;
 
-    this.background(cam);
-    this.tiles(f.sim, cam);
+    // The scenery stands on the circuit's ground at the start (row 13).
+    this.scenery!.draw(this.ctx, cam, this.cameraY, VIEW_W, VIEW_H, 13 * SIZE, s.tick);
+    this.tiles(f.sim, theme, cam, me);
+    this.pickups(f.sim, cam, me);
+    this.movers(f.sim, cam);
+    this.enemies(f.sim, cam, theme);
     this.gates(f.sim, cam, me?.gate ?? 0);
+    this.items(s, cam);
     for (const id of s.order) {
       const r = s.runners[id]!;
+      if (r.pipe > 0) continue; // inside a pipe
       const p = at.get(id)!;
       this.runner(
-        r.body,
+        r,
+        s.tick,
         p.x * PX - cam,
-        TOP + p.y * PX,
+        this.oy + p.y * PX,
         f.looks.get(id) ?? { name: '?', color: '#aaa' },
-        r.face,
         id === f.me,
-        r.respawn > 0 && s.tick % 8 < 4,
         r.ground ? p.x : null,
       );
     }
-    this.bar(f, at);
-    if (!f.preview) this.hud(f);
-  }
-
-  private background(cam: number): void {
-    const { ctx } = this;
-    const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    sky.addColorStop(0, '#7cc4f2');
-    sky.addColorStop(1, '#d9f0ff');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    // Stands far away: they move slower than the track (parallax).
-    const far = cam * 0.3;
-    ctx.fillStyle = '#9fb4c8';
-    for (let i = Math.floor(far / 220) - 1; i < far / 220 + 5; i++) {
-      const x = i * 220 - far;
-      ctx.fillRect(x, 150, 200, 140);
-      ctx.fillStyle = '#b6c8d9';
-      for (let row = 0; row < 5; row++) ctx.fillRect(x + 6, 160 + row * 26, 188, 6);
-      ctx.fillStyle = '#9fb4c8';
+    this.comets(s, cam, at);
+    if (!f.preview) {
+      this.bar(f, at);
+      this.hud(f);
     }
   }
 
-  private tiles(sim: RaceSim, cam: number): void {
+  private tiles(sim: RaceSim, th: Theme, cam: number, me: Runner | undefined): void {
     const { ctx } = this;
     const track = sim.track;
-    const size = TILE * PX;
-    const from = Math.floor(cam / size);
-    const to = Math.ceil((cam + VIEW_W) / size);
-    for (let ty = 0; ty < track.map.height; ty++) {
+    const from = Math.floor(cam / SIZE);
+    const to = Math.ceil((cam + VIEW_W) / SIZE);
+    // Secret passages look like wall, and turn see-through while your runner is inside.
+    const inside = me
+      ? {
+          tx: Math.floor((me.x + BODIES[me.body].w / 2) / TILE),
+          ty: Math.floor((me.y + BODIES[me.body].h / 2) / TILE),
+        }
+      : null;
+    const tick = sim.state.tick;
+    const earth = this.earthOf(sim);
+    const rows = [
+      Math.max(0, Math.floor(-this.oy / SIZE)),
+      Math.min(track.map.height - 1, Math.ceil((VIEW_H - this.oy) / SIZE)),
+    ];
+    this.holes(track, th, earth, from, to, cam);
+    if (th.cave) this.caves(track, th.cave, earth, from, to, rows, cam);
+    // Slope surfaces are drawn after all the tiles: a band that crosses into the tile below would
+    // otherwise be painted over by it (the ground looked cut at every tile).
+    const bands: [number, number, number][] = [];
+    for (let ty = rows[0]!; ty <= rows[1]!; ty++) {
       for (let tx = from; tx <= to; tx++) {
         const ch = track.char(tx, ty);
-        const x = tx * size - cam;
-        const y = TOP + ty * size;
-        if (ch === '#') {
-          // The running surface: ground with no ground above it (a hurdle or crate standing on it still counts).
-          const surface = ty >= 10 && track.char(tx, ty - 1) !== '#' && track.char(tx, ty - 1) !== '~';
-          ctx.fillStyle = ty >= 10 ? (surface ? '#c8553d' : '#8c3b2b') : '#5b6573';
-          ctx.fillRect(x, y, size + 1, size + 1);
-          if (surface) {
-            ctx.fillStyle = '#f3e9e2';
-            ctx.fillRect(x, y + 6, size + 1, 2);
-          } else if (ty < 10) {
-            ctx.fillStyle = '#6c7787';
-            ctx.fillRect(x, y + size - 8, size + 1, 4); // grandstand seats
+        const x = tx * SIZE - cam;
+        const y = this.oy + ty * SIZE;
+        switch (ch) {
+          case '#':
+          case 'j': {
+            const top = earth[tx] ?? 0;
+            if (ty >= top) {
+              // The earth: its top tile is the running surface (grass, track, flagstones).
+              ctx.fillStyle = th.ground;
+              ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+              if (ty === top) this.surface(th, x, y, tx);
+            } else if (th.rock && ch === '#') {
+              // Rock: the earth's colours, its surface where there is air above (a cave's upper
+              // floor, the top of a boulder) and a dark edge where there is air below (a cave's roof).
+              ctx.fillStyle = th.ground;
+              ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+              if (!sim.solidAt(tx, ty - 1) && ty > 0) this.surface(th, x, y, tx);
+              if (!sim.solidAt(tx, ty + 1)) {
+                ctx.fillStyle = 'rgba(0,0,0,.35)';
+                ctx.fillRect(x, y + SIZE - 6, SIZE + 1, 6);
+              }
+            } else {
+              ctx.fillStyle = th.block;
+              ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+              ctx.fillStyle = th.blockEdge;
+              ctx.fillRect(x, y + SIZE - 8, SIZE + 1, 4);
+            }
+            if (ch === 'j') {
+              if (th.kind === 'mushroom') this.mushroomSpring(x, y);
+              else this.spring(x, y);
+            }
+            break;
           }
-        } else if (ch === 'h') {
-          ctx.fillStyle = '#e8e8e8';
-          ctx.fillRect(x + 4, y + 4, size - 8, 7);
-          ctx.fillStyle = '#d6453d';
-          for (let k = 0; k < 3; k++) ctx.fillRect(x + 6 + k * 10, y + 4, 5, 7);
-          ctx.fillStyle = '#bdbdbd';
-          ctx.fillRect(x + 5, y + 11, 3, size - 11);
-          ctx.fillRect(x + size - 8, y + 11, 3, size - 11);
-        } else if (ch === '=') {
-          ctx.fillStyle = '#b08d57';
-          ctx.fillRect(x, y, size + 1, 9);
-          ctx.fillStyle = '#8a6c3f';
-          ctx.fillRect(x, y + 9, size + 1, 2);
-        } else if (ch === '~') {
-          ctx.fillStyle = ty === 10 ? '#4d9be0' : '#2f74b5';
-          ctx.fillRect(x, y, size + 1, size + 1);
-          if (ty === 10) {
-            ctx.fillStyle = '#a9d4f7';
-            ctx.fillRect(x + ((sim.state.tick >> 2) % 12), y + 3, 12, 2);
+          case 'i': {
+            // Ice: the earth under a pale blue sheet with a shine that slides along.
+            ctx.fillStyle = th.ground;
+            ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+            ctx.fillStyle = '#bfe7f8';
+            ctx.fillRect(x, y, SIZE + 1, 14);
+            ctx.fillStyle = '#e9f8ff';
+            ctx.fillRect(x, y, SIZE + 1, 3);
+            ctx.fillStyle = 'rgba(255,255,255,.85)';
+            const shine = (tx * 13 + (tick >> 1)) % 60;
+            if (shine < SIZE - 10) ctx.fillRect(x + shine, y + 6, 10, 2);
+            break;
           }
-        } else if (ch === 's') {
-          ctx.fillStyle = '#e2c27a';
-          ctx.fillRect(x, y, size + 1, size + 1);
-          ctx.fillStyle = '#c9a65c';
-          for (let k = 0; k < 4; k++) ctx.fillRect(x + ((k * 11 + tx * 7) % 30) + 2, y + 6 + k * 7, 3, 2);
-        } else if (ch === 'b' && sim.solidAt(tx, ty)) {
-          ctx.fillStyle = '#9a6a3a';
-          ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
-          ctx.strokeStyle = '#6e4a26';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(x + 3, y + 3, size - 6, size - 6);
-          ctx.beginPath();
-          ctx.moveTo(x + 4, y + 4);
-          ctx.lineTo(x + size - 4, y + size - 4);
-          ctx.moveTo(x + size - 4, y + 4);
-          ctx.lineTo(x + 4, y + size - 4);
-          ctx.stroke();
+          case 'u':
+          case 'U':
+          case 'D':
+          case 'd': {
+            // A slope: earth under a sloping surface.
+            const rise = (px: number) => (ty + 1) * TILE - track.slopeTop(tx, ty, px)!;
+            const y0 = y + SIZE - rise(tx * TILE) * PX;
+            const y1 = y + SIZE - rise((tx + 1) * TILE) * PX;
+            ctx.fillStyle = th.ground;
+            ctx.beginPath();
+            ctx.moveTo(x, y0);
+            ctx.lineTo(x + SIZE + 1, y1);
+            ctx.lineTo(x + SIZE + 1, y + SIZE + 1);
+            ctx.lineTo(x, y + SIZE + 1);
+            ctx.fill();
+            bands.push([x, y0, y1]);
+            break;
+          }
+          case 'x': {
+            const near = inside && Math.abs(inside.tx - tx) <= 3 && Math.abs(inside.ty - ty) <= 3;
+            ctx.globalAlpha = near ? 0.35 : 1;
+            ctx.fillStyle = th.block;
+            ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+            ctx.fillStyle = th.blockEdge;
+            ctx.fillRect(x, y + SIZE - 8, SIZE + 1, 4);
+            ctx.globalAlpha = 1;
+            break;
+          }
+          case 'h':
+            ctx.fillStyle = '#e8e8e8';
+            ctx.fillRect(x + 4, y + 4, SIZE - 8, 7);
+            ctx.fillStyle = '#d6453d';
+            for (let k = 0; k < 3; k++) ctx.fillRect(x + 6 + k * 10, y + 4, 5, 7);
+            ctx.fillStyle = '#bdbdbd';
+            ctx.fillRect(x + 5, y + 11, 3, SIZE - 11);
+            ctx.fillRect(x + SIZE - 8, y + 11, 3, SIZE - 11);
+            break;
+          case '=':
+            if ((earth[tx] ?? 0) >= track.map.height) {
+              // Over a hole: a log, a stone or a beam of the circuit's own, thick enough to read as
+              // something to land on.
+              ctx.fillStyle = th.ledge[0];
+              ctx.beginPath();
+              ctx.roundRect(x - 1, y, SIZE + 2, 16, th.kind === 'jungle' ? 8 : 3);
+              ctx.fill();
+              ctx.fillStyle = th.ledge[1];
+              ctx.fillRect(x + 2, y + 3, SIZE - 4, 3);
+              if (th.kind === 'mountain') {
+                // A rope bridge: a plank on each tile, held by a rope at hand height.
+                ctx.fillStyle = 'rgba(0,0,0,.35)';
+                ctx.fillRect(x + SIZE - 2, y, 2, 16);
+                ctx.strokeStyle = '#d8c59c';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x - 1, y - 22);
+                ctx.lineTo(x + SIZE + 1, y - 22);
+                ctx.moveTo(x + SIZE / 2, y - 22);
+                ctx.lineTo(x + SIZE / 2, y);
+                ctx.stroke();
+              }
+              break;
+            }
+            if (th.kind === 'mushroom') {
+              // A shelf of mushroom cap, spotted.
+              ctx.fillStyle = '#b8405e';
+              ctx.beginPath();
+              ctx.roundRect(x - 1, y, SIZE + 2, 11, [6, 6, 2, 2]);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(255,240,236,.8)';
+              ctx.beginPath();
+              ctx.arc(x + 10 + ((tx * 7) % 18), y + 4, 2.5, 0, Math.PI * 2);
+              ctx.fill();
+              break;
+            }
+            ctx.fillStyle = '#b08d57';
+            ctx.fillRect(x, y, SIZE + 1, 9);
+            ctx.fillStyle = '#8a6c3f';
+            ctx.fillRect(x, y + 9, SIZE + 1, 2);
+            break;
+          case '~':
+          case 'l': {
+            const top = !'~l='.includes(track.char(tx, ty - 1)); // under a floating log it is not the surface
+            const [deep, surface, shine] =
+              ch === '~' ? ['#2f74b5', '#4d9be0', '#a9d4f7'] : ['#b5321f', '#e8642c', '#ffd06b'];
+            ctx.fillStyle = top ? surface : deep;
+            ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+            if (top) {
+              ctx.fillStyle = shine;
+              ctx.fillRect(x + ((tick >> 2) % 12), y + 3, 12, 2);
+            }
+            break;
+          }
+          case '^':
+            ctx.fillStyle = '#c9ced8';
+            ctx.beginPath();
+            for (let k = 0; k < 3; k++) {
+              ctx.moveTo(x + k * 12, y + SIZE);
+              ctx.lineTo(x + k * 12 + 6, y + 8);
+              ctx.lineTo(x + k * 12 + 12, y + SIZE);
+            }
+            ctx.fill();
+            break;
+          case 's':
+            ctx.fillStyle = th.slow[0];
+            ctx.fillRect(x, y, SIZE + 1, SIZE + 1);
+            ctx.fillStyle = th.slow[1];
+            for (let k = 0; k < 4; k++) ctx.fillRect(x + ((k * 11 + tx * 7) % 30) + 2, y + 6 + k * 7, 3, 2);
+            break;
+          case 'b':
+            if (sim.solidAt(tx, ty)) {
+              if (th.kind === 'mountain') this.iceBlock(x, y);
+              else this.crate(x, y);
+            }
+            break;
+          case '>':
+            // A speed pad: chevrons that light up in turn.
+            ctx.fillStyle = '#2c3240';
+            ctx.fillRect(x, y + SIZE - 8, SIZE + 1, 8);
+            for (let k = 0; k < 3; k++) {
+              ctx.fillStyle = (tick >> 3) % 3 === k ? '#ffd84d' : '#8c7a3a';
+              ctx.beginPath();
+              ctx.moveTo(x + 4 + k * 10, y + SIZE - 22);
+              ctx.lineTo(x + 12 + k * 10, y + SIZE - 15);
+              ctx.lineTo(x + 4 + k * 10, y + SIZE - 8);
+              ctx.fill();
+            }
+            break;
+          case 'P':
+            ctx.fillStyle = '#2f9a4c';
+            ctx.fillRect(x - 4, y + 6, SIZE + 8, 12);
+            ctx.fillRect(x, y + 18, SIZE, SIZE - 18);
+            ctx.fillStyle = '#7fd68f';
+            ctx.fillRect(x - 2, y + 8, 5, 8);
+            ctx.fillStyle = '#123b20';
+            ctx.fillRect(x + 4, y + 6, SIZE - 8, 3);
+            break;
         }
+      }
+    }
+    for (const [x, y0, y1] of bands) {
+      ctx.fillStyle = th.groundTop;
+      ctx.beginPath();
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x + SIZE + 1, y1);
+      ctx.lineTo(x + SIZE + 1, y1 + 12);
+      ctx.lineTo(x, y0 + 12);
+      ctx.fill();
+      ctx.strokeStyle = th.line;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y0 + 6);
+      ctx.lineTo(x + SIZE + 1, y1 + 6);
+      ctx.stroke();
+    }
+  }
+
+  /** The top of the earth: a band of the surface colour, a line, and now and then a tuft or a stone. */
+  private surface(th: Theme, x: number, y: number, tx: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = th.groundTop;
+    ctx.fillRect(x, y, SIZE + 1, 12);
+    ctx.fillStyle = th.line;
+    ctx.fillRect(x, y + 6, SIZE + 1, 2);
+    const h = (tx * 2654435761) >>> 0; // a fixed pattern per column
+    if (h % 5 !== 0) return;
+    if (th.kind === 'jungle') {
+      ctx.fillStyle = th.line;
+      for (let k = 0; k < 3; k++) ctx.fillRect(x + 8 + k * 6, y - 6 + (k % 2) * 2, 3, 7 - (k % 2) * 2);
+    } else if (th.kind === 'mountain') {
+      // A lump of snow.
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(x + 10 + (h % 16), y + 1, 9, 5, 0, Math.PI, 0);
+      ctx.fill();
+    } else if (th.kind === 'mushroom') {
+      // A tiny mushroom in the moss.
+      const mx = x + 8 + (h % 20);
+      ctx.fillStyle = '#e2dccd';
+      ctx.fillRect(mx - 1, y - 6, 3, 7);
+      ctx.fillStyle = h % 2 ? '#d0506e' : '#5fd0b0';
+      ctx.beginPath();
+      ctx.ellipse(mx + 0.5, y - 6, 5, 4, 0, Math.PI, 0);
+      ctx.fill();
+    } else if (th.kind === 'castle') {
+      ctx.fillStyle = th.blockEdge;
+      ctx.fillRect(x + 6 + (h % 17), y + 16, 10, 5);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 4 + (h % 20), y + 3, 6, 2);
+    }
+  }
+
+  /**
+   * Holes: columns with no ground at all. They are drawn as a shaft going down into the dark from the
+   * level of the ground beside them (with the castle's lava glowing far below), so it is clear that
+   * there is nothing to stand on: falling in sends you back to the last checkpoint.
+   */
+  private holes(
+    track: RaceSim['track'],
+    th: Theme,
+    earth: number[],
+    from: number,
+    to: number,
+    cam: number,
+  ): void {
+    const { ctx } = this;
+    const H = track.map.height;
+    for (let tx = from; tx <= to; tx++) {
+      if ((earth[tx] ?? 0) < H) continue;
+      // The ground on either side: the shaft starts at the higher one.
+      let l = tx;
+      while (l > 0 && (earth[l] ?? 0) >= H) l--;
+      let r = tx;
+      while (r < earth.length - 1 && (earth[r] ?? 0) >= H) r++;
+      const top = this.oy + Math.min(earth[l] ?? H, earth[r] ?? H) * SIZE;
+      const x = tx * SIZE - cam;
+      const shaft = ctx.createLinearGradient(0, top, 0, Math.max(top + 1, VIEW_H));
+      shaft.addColorStop(0, th.hole[0]);
+      shaft.addColorStop(1, th.hole[1]);
+      ctx.fillStyle = shaft;
+      ctx.fillRect(x, top, SIZE + 1, VIEW_H - top);
+      // The walls of the hole: a shadow along the earth on either side.
+      ctx.fillStyle = 'rgba(0,0,0,.4)';
+      if ((earth[tx - 1] ?? 0) < H) ctx.fillRect(x, top, 7, VIEW_H - top);
+      if ((earth[tx + 1] ?? 0) < H) ctx.fillRect(x + SIZE - 6, top, 7, VIEW_H - top);
+    }
+  }
+
+  /**
+   * The back wall of the caves: the air under rock (a cave's passages, under its roof and under its
+   * upper floor) is drawn dark, so a passage reads as inside the hill.
+   */
+  private caves(
+    track: RaceSim['track'],
+    wall: string,
+    earth: number[],
+    from: number,
+    to: number,
+    rows: number[],
+    cam: number,
+  ): void {
+    const { ctx } = this;
+    ctx.fillStyle = wall;
+    for (let tx = from; tx <= to; tx++) {
+      let roof = false;
+      const top = earth[tx] ?? 0;
+      for (let ty = 0; ty < Math.min(top, rows[1]! + 1); ty++) {
+        const ch = track.char(tx, ty);
+        if (ch === '#') roof = true;
+        else if (roof && ty >= rows[0]!)
+          ctx.fillRect(tx * SIZE - cam, this.oy + ty * SIZE, SIZE + 1, SIZE + 1);
+      }
+    }
+  }
+
+  /** The earth's top row in every column of this circuit (worked out once per circuit). */
+  private earthOf(sim: RaceSim): number[] {
+    const track = sim.track;
+    if (this.earth?.id === track.data.id) return this.earth.top;
+    const top: number[] = [];
+    for (let tx = 0; tx < track.map.width; tx++) {
+      let ty = track.map.height - 1;
+      while (ty > 0 && '#jsiuUDd'.includes(track.char(tx, ty - 1))) ty--;
+      top.push('#jsi'.includes(track.char(tx, track.map.height - 1)) ? ty : track.map.height);
+    }
+    this.earth = { id: track.data.id, top };
+    return top;
+  }
+
+  private spring(x: number, y: number): void {
+    const { ctx } = this;
+    ctx.strokeStyle = '#d0d6e0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) {
+      ctx.moveTo(x + 8, y - 2 - k * 4);
+      ctx.lineTo(x + SIZE - 8, y - 4 - k * 4);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#e04a4a';
+    ctx.fillRect(x + 4, y - 20, SIZE - 8, 5);
+  }
+
+  /** A spring in the mushroom forest: a big bouncy mushroom. */
+  private mushroomSpring(x: number, y: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#e8dfcc';
+    ctx.fillRect(x + SIZE / 2 - 5, y - 14, 10, 14);
+    ctx.fillStyle = '#d0405e';
+    ctx.beginPath();
+    ctx.ellipse(x + SIZE / 2, y - 12, SIZE * 0.62, 13, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#fff3f0';
+    for (const [dx, dy] of [
+      [-12, -16],
+      [0, -21],
+      [12, -16],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(x + SIZE / 2 + dx, y + dy, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** On the mountain the heavy runner smashes blocks of ice instead of crates. */
+  private iceBlock(x: number, y: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#b9e2f4';
+    ctx.fillRect(x + 1, y + 1, SIZE - 2, SIZE - 2);
+    ctx.strokeStyle = '#7fb6d2';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 2, y + 2, SIZE - 4, SIZE - 4);
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + SIZE - 10);
+    ctx.lineTo(x + SIZE - 12, y + 6);
+    ctx.lineTo(x + SIZE - 6, y + 6);
+    ctx.lineTo(x + 12, y + SIZE - 6);
+    ctx.fill();
+  }
+
+  private crate(x: number, y: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#9a6a3a';
+    ctx.fillRect(x + 1, y + 1, SIZE - 2, SIZE - 2);
+    ctx.strokeStyle = '#6e4a26';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 3, y + 3, SIZE - 6, SIZE - 6);
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 4);
+    ctx.lineTo(x + SIZE - 4, y + SIZE - 4);
+    ctx.moveTo(x + SIZE - 4, y + 4);
+    ctx.lineTo(x + 4, y + SIZE - 4);
+    ctx.stroke();
+  }
+
+  /** Coins (your own taken ones are gone; each runner takes each coin once) and item boxes. */
+  private pickups(sim: RaceSim, cam: number, me: Runner | undefined): void {
+    const { ctx } = this;
+    const s = sim.state;
+    const spin = Math.abs(Math.sin(s.tick / 12));
+    sim.track.coins.forEach((c, i) => {
+      const x = c.x * PX - cam;
+      if (x < -20 || x > VIEW_W + 20 || me?.taken.includes(i)) return;
+      ctx.fillStyle = '#ffd84d';
+      ctx.beginPath();
+      ctx.ellipse(x, this.oy + c.y * PX, 2 + 7 * spin, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b8921f';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+    sim.track.boxes.forEach((b, i) => {
+      const x = b.x * PX - cam;
+      if (x < -30 || x > VIEW_W + 30 || s.boxes[i]! > s.tick) return;
+      const y = this.oy + b.y * PX + Math.sin(s.tick / 10 + i) * 3;
+      ctx.fillStyle = '#f0a020';
+      ctx.beginPath();
+      ctx.roundRect(x - 15, y - 15, 30, 30, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#a86400';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('?', x, y + 7);
+    });
+  }
+
+  private movers(sim: RaceSim, cam: number): void {
+    const { ctx } = this;
+    sim.track.movers.forEach((m, i) => {
+      const at = sim.moverNow(i);
+      const x = at.x * PX - cam;
+      const w = m.w * SIZE;
+      if (x > VIEW_W || x + w < 0) return;
+      ctx.fillStyle = '#8a95a8';
+      ctx.fillRect(x, this.oy + at.y * PX, w, MOVER_H * PX + 2);
+      ctx.fillStyle = '#c7cfdc';
+      ctx.fillRect(x, this.oy + at.y * PX, w, 3);
+    });
+  }
+
+  private enemies(sim: RaceSim, cam: number, theme: Theme): void {
+    const { ctx } = this;
+    sim.track.enemies.forEach((_, i) => {
+      const e = sim.enemyNow(i);
+      if (!e) return;
+      const x = e.x * PX - cam;
+      const y = this.oy + e.y * PX;
+      const w = ENEMY_W * PX;
+      const h = ENEMY_H * PX;
+      if (x > VIEW_W || x + w < 0) return;
+      const [skin, eyes] = theme.enemy ?? ['#7a3fb0', '#fff'];
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, [h * 0.6, h * 0.6, 4, 4]);
+      ctx.fill();
+      ctx.fillStyle = eyes;
+      const ex = x + w / 2 + e.face * w * 0.2;
+      ctx.fillRect(ex - 6, y + 6, 4, 6);
+      ctx.fillRect(ex + 2, y + 6, 4, 6);
+      ctx.fillStyle = '#2a1640';
+      ctx.fillRect(x + 2, y + h - 3, w - 4, 3);
+    });
+  }
+
+  /** Mines and fireballs. */
+  private items(s: RaceState, cam: number): void {
+    const { ctx } = this;
+    for (const m of s.mines) {
+      const x = m.x * PX - cam;
+      const y = this.oy + m.y * PX;
+      ctx.fillStyle = '#2a2f3a';
+      ctx.beginPath();
+      ctx.arc(x, y - 6, 8, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = s.tick >= m.armed && (s.tick >> 3) % 2 ? '#ff4040' : '#7a2020';
+      ctx.fillRect(x - 2, y - 14, 4, 4);
+    }
+    for (const b of s.fireballs) {
+      const x = b.x * PX - cam;
+      const y = this.oy + b.y * PX;
+      ctx.fillStyle = '#ffb020';
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff5a1f';
+      ctx.beginPath();
+      ctx.arc(x - Math.sign(b.vx) * 5, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Comets: a warning over the runner they are going for, then the comet falling on it. */
+  private comets(s: RaceState, cam: number, at: Map<string, { x: number; y: number }>): void {
+    const { ctx } = this;
+    for (const c of s.comets) {
+      const p = at.get(c.target);
+      const r = s.runners[c.target];
+      if (!p || !r) continue;
+      const x = (p.x + BODIES[r.body].w / 2) * PX - cam;
+      const head = this.oy + p.y * PX;
+      const left = c.hit - s.tick;
+      if ((s.tick >> 3) % 2) {
+        ctx.strokeStyle = '#ff4040';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, head - 26, 12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (left < 30) {
+        const y = head - 20 - left * 12;
+        ctx.fillStyle = '#ffe680';
+        star(ctx, x, y, 12);
+        ctx.strokeStyle = 'rgba(255,230,128,.5)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 10);
+        ctx.lineTo(x - 20, y - 70);
+        ctx.stroke();
       }
     }
   }
@@ -190,7 +693,7 @@ export class Painter {
     sim.track.gates.forEach((g, i) => {
       const x = g.x * PX - cam;
       if (x < -60 || x > VIEW_W + 60) return;
-      const foot = TOP + g.spawnY * PX;
+      const foot = this.oy + g.spawnY * PX;
       if (i === 0) {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x - 2, foot - 4, 4, 4);
@@ -219,58 +722,48 @@ export class Painter {
 
   /** A runner: a rounded body in the player's colour, eyes looking where it goes, legs that move. */
   private runner(
-    body: BodyId,
+    r: Runner,
+    tick: number,
     x: number,
     y: number,
     look: Look,
-    face: number,
     mine: boolean,
-    blink: boolean,
     stride: number | null,
   ): void {
     const { ctx } = this;
-    const b = BODIES[body];
+    const b = BODIES[r.body];
     const w = b.w * PX;
     const h = b.h * PX;
     if (x < -w - 80 || x > VIEW_W + 80) return;
     ctx.save();
-    if (blink) ctx.globalAlpha = 0.35;
-    // Legs: two strokes that swing with the distance run.
-    const leg = Math.min(8, h * 0.2);
-    const swing = stride === null ? 3 : Math.sin(stride / 18) * 4;
-    ctx.strokeStyle = '#2a2f3a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.35, y + h - leg);
-    ctx.lineTo(x + w * 0.35 + swing, y + h);
-    ctx.moveTo(x + w * 0.65, y + h - leg);
-    ctx.lineTo(x + w * 0.65 - swing, y + h);
-    ctx.stroke();
-    // Body.
-    const r = Math.min(w, h) * (body === 'short' ? 0.5 : 0.3);
-    ctx.fillStyle = look.color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h - leg, r);
-    ctx.fill();
-    ctx.lineWidth = mine ? 3 : 1.5;
-    ctx.strokeStyle = mine ? '#ffffff' : 'rgba(0,0,0,.45)';
-    ctx.stroke();
-    if (body === 'heavy') {
-      ctx.fillStyle = 'rgba(0,0,0,.18)';
-      ctx.fillRect(x + 3, y + h * 0.45, w - 6, 5); // a belt
+    if (r.respawn > 0 && tick % 8 < 4) ctx.globalAlpha = 0.35;
+    if (tick < r.turboUntil) {
+      // Speed lines behind.
+      ctx.strokeStyle = 'rgba(255,255,255,.7)';
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.moveTo(x + w / 2 - r.face * (w / 2 + 6), y + h * (0.3 + k * 0.2));
+        ctx.lineTo(x + w / 2 - r.face * (w / 2 + 26), y + h * (0.3 + k * 0.2));
+        ctx.stroke();
+      }
     }
-    // Eyes, towards where it is facing.
-    const ey = y + Math.min(12, h * 0.22);
-    const ex = x + w / 2 + face * w * 0.18;
-    for (const dx of [-5, 5]) {
-      ctx.fillStyle = '#fff';
+    if (tick < r.doubleUntil && !r.airJumped) {
+      ctx.fillStyle = 'rgba(255,255,255,.75)'; // little wings: a jump left in the air
       ctx.beginPath();
-      ctx.arc(ex + dx, ey, 4, 0, Math.PI * 2);
+      ctx.ellipse(x + w / 2 - r.face * (w / 2 + 4), y + h * 0.35, 8, 4, -0.5 * r.face, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#1b1f27';
-      ctx.beginPath();
-      ctx.arc(ex + dx + face * 1.5, ey, 2, 0, Math.PI * 2);
-      ctx.fill();
+    }
+    drawFigure(ctx, r.body, look.color, x, y, 1, r.face, stride === null ? null : stride / 18, mine);
+    if (r.stun > 0) {
+      ctx.fillStyle = '#ffe680'; // stars over a stunned runner
+      for (let k = 0; k < 3; k++)
+        star(
+          ctx,
+          x + w / 2 + Math.cos(tick / 6 + k * 2.1) * 14,
+          y - 18 + Math.sin(tick / 6 + k * 2.1) * 4,
+          4,
+        );
     }
     // Name.
     ctx.font = '600 12px system-ui, sans-serif';
@@ -314,44 +807,243 @@ export class Painter {
     }
   }
 
+  /** Place, time, coins and the two item slots, top left (the bottom corners are for touch buttons). */
   private hud(f: Frame): void {
     const { ctx } = this;
     const s = f.sim.state;
-    const order = standings(s);
-    const place = order.indexOf(f.me) + 1;
     const me = s.runners[f.me];
+    if (!me) return;
+    const place = standings(s).indexOf(f.me) + 1;
     const time =
-      s.phase === 'countdown'
-        ? 0
-        : (me && me.finish >= 0 ? me.finish : s.end >= 0 ? s.end : s.tick) - s.start;
-    // Position and time, top left under the race bar (the bottom corners are for touch buttons).
+      s.phase === 'countdown' ? 0 : (me.finish >= 0 ? me.finish : s.end >= 0 ? s.end : s.tick) - s.start;
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(10,14,22,.6)';
-    ctx.fillRect(14, 38, 200, 44);
+    ctx.beginPath();
+    ctx.roundRect(14, 38, 250, 48, 8);
+    ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.font = '800 30px system-ui, sans-serif';
-    if (place > 0) ctx.fillText(ordinal(place), 24, 71);
+    if (place > 0) ctx.fillText(ordinal(place), 24, 73);
     ctx.font = '600 14px system-ui, sans-serif';
     ctx.fillStyle = '#cfd8e6';
-    ctx.fillText(`/ ${s.order.length}`, 88, 71);
-    ctx.fillText(seconds(Math.max(0, time), HZ), 130, 71);
+    ctx.fillText(`/ ${s.order.length}`, 86, 73);
+    ctx.fillText(seconds(Math.max(0, time), HZ), 124, 73);
+    ctx.fillStyle = '#ffd84d';
+    ctx.beginPath();
+    ctx.arc(200, 68, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(String(me.coins), 212, 73);
+    this.itemSlots(me.items, f.actionKey);
     // Countdown and start.
     if (s.phase === 'countdown' || (s.phase === 'race' && s.tick - s.start < 40)) {
       const left = Math.ceil((COUNTDOWN - s.tick) / HZ);
       const text = s.phase === 'countdown' ? String(Math.max(1, left)) : t('GO!', '¡YA!');
-      ctx.textAlign = 'center';
-      ctx.font = '900 96px system-ui, sans-serif';
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = 'rgba(0,0,0,.45)';
-      ctx.strokeText(text, VIEW_W / 2, VIEW_H / 2);
-      ctx.fillStyle = s.phase === 'countdown' ? '#ffffff' : '#ffd84d';
-      ctx.fillText(text, VIEW_W / 2, VIEW_H / 2);
+      this.banner(text, VIEW_H / 2, 96, s.phase === 'countdown' ? '#ffffff' : '#ffd84d');
     }
-    if (me && me.finish >= 0 && s.phase !== 'done') {
-      ctx.textAlign = 'center';
-      ctx.font = '800 34px system-ui, sans-serif';
+    if (s.comets.some((c) => c.target === f.me) && (s.tick >> 3) % 2)
+      this.banner(t('Comet coming!', '¡Viene un cometa!'), 130, 30, '#ff6060');
+    if (me.finish >= 0 && s.phase !== 'done') this.banner(t('Finished!', '¡Meta!'), 130, 34, '#ffd84d');
+  }
+
+  /**
+   * The item frame, top right: "Items" and two slots in a queue. The first slot is bigger and carries
+   * the action key: that is the item the key uses; the second one moves up after it. Empty slots
+   * show a faint box, so it is clear what can go there.
+   */
+  private itemSlots(items: readonly ItemId[], key = ''): void {
+    const { ctx } = this;
+    const x = VIEW_W - 150;
+    const y = 38;
+    ctx.fillStyle = 'rgba(10,14,22,.6)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, 136, 76, 8);
+    ctx.fill();
+    ctx.fillStyle = '#cfd8e6';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(t('ITEMS', 'OBJETOS'), x + 10, y + 15);
+    const slots = [
+      { sx: x + 10, sy: y + 22, size: 48 },
+      { sx: x + 72, sy: y + 30, size: 38 },
+    ];
+    slots.forEach(({ sx, sy, size }, k) => {
+      ctx.fillStyle = 'rgba(255,255,255,.08)';
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, size, size, 6);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = k === 0 ? '#ffd84d' : '#7a8598';
+      ctx.setLineDash(items[k] ? [] : [4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const item = items[k];
+      if (item) {
+        ctx.save();
+        ctx.translate(sx + size / 2, sy + size / 2);
+        const scale = size / 36;
+        ctx.scale(scale, scale);
+        itemIcon(ctx, item, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,.18)';
+        ctx.font = `800 ${Math.round(size * 0.5)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('?', sx + size / 2, sy + size * 0.68);
+      }
+    });
+    // The key that uses the first item, on its corner.
+    if (key) {
+      ctx.font = '700 11px system-ui, sans-serif';
+      const w = Math.max(18, ctx.measureText(key).width + 8);
       ctx.fillStyle = '#ffd84d';
-      ctx.fillText(t('Finished!', '¡Meta!'), VIEW_W / 2, 90);
+      ctx.beginPath();
+      ctx.roundRect(x + 10 + 48 - w + 4, y + 22 + 48 - 12, w, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = '#1b1f27';
+      ctx.textAlign = 'center';
+      ctx.fillText(key, x + 10 + 48 - w / 2 + 4, y + 22 + 48);
     }
+    ctx.fillStyle = '#7a8598';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('‹', x + 66, y + 54); // the second moves up to the first
+  }
+
+  private banner(text: string, y: number, size: number, color: string): void {
+    const { ctx } = this;
+    ctx.textAlign = 'center';
+    ctx.font = `900 ${size}px system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(4, size / 12);
+    ctx.strokeStyle = 'rgba(0,0,0,.45)';
+    ctx.strokeText(text, VIEW_W / 2, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, VIEW_W / 2, y);
+  }
+}
+
+/**
+ * A runner's figure at `scale` (1 = race size): a rounded body in its colour, legs, eyes looking
+ * towards `face`. `step` is how far its legs are into a stride (radians), or null standing still.
+ * Menus use it too, to show the runners big.
+ */
+export function drawFigure(
+  ctx: CanvasRenderingContext2D,
+  body: BodyId,
+  color: string,
+  x: number,
+  y: number,
+  scale: number,
+  face: number,
+  step: number | null,
+  outline = false,
+): void {
+  const b = BODIES[body];
+  const w = b.w * PX * scale;
+  const h = b.h * PX * scale;
+  const leg = Math.min(8 * scale, h * 0.2);
+  const swing = (step === null ? 3 : Math.sin(step) * 4) * scale;
+  ctx.strokeStyle = '#2a2f3a';
+  ctx.lineWidth = 3 * scale;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.35, y + h - leg);
+  ctx.lineTo(x + w * 0.35 + swing, y + h);
+  ctx.moveTo(x + w * 0.65, y + h - leg);
+  ctx.lineTo(x + w * 0.65 - swing, y + h);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h - leg, Math.min(w, h) * (body === 'short' ? 0.5 : 0.3));
+  ctx.fill();
+  ctx.lineWidth = (outline ? 3 : 1.5) * scale;
+  ctx.strokeStyle = outline ? '#ffffff' : 'rgba(0,0,0,.45)';
+  ctx.stroke();
+  if (body === 'heavy') {
+    ctx.fillStyle = 'rgba(0,0,0,.18)';
+    ctx.fillRect(x + 3 * scale, y + h * 0.45, w - 6 * scale, 5 * scale); // a belt
+  }
+  const ey = y + Math.min(12 * scale, h * 0.22);
+  const ex = x + w / 2 + face * w * 0.18;
+  for (const dx of [-5, 5]) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(ex + dx * scale, ey, 4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1b1f27';
+    ctx.beginPath();
+    ctx.arc(ex + (dx + face * 1.5) * scale, ey, 2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** A five-pointed star. */
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const d = k % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.fill();
+}
+
+/** The icon of an item in a HUD slot. */
+function itemIcon(ctx: CanvasRenderingContext2D, item: ItemId, x: number, y: number): void {
+  switch (item) {
+    case 'coins':
+      ctx.fillStyle = '#ffd84d';
+      for (const [dx, dy] of [
+        [-5, 4],
+        [5, 4],
+        [0, -5],
+      ] as const) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case 'mine':
+      ctx.fillStyle = '#2a2f3a';
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 11, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#ff4040';
+      ctx.fillRect(x - 2, y - 10, 4, 5);
+      break;
+    case 'double':
+      ctx.fillStyle = '#ffffff';
+      for (const dy of [-6, 4]) {
+        ctx.beginPath();
+        ctx.moveTo(x - 9, y + dy + 6);
+        ctx.lineTo(x, y + dy - 4);
+        ctx.lineTo(x + 9, y + dy + 6);
+        ctx.fill();
+      }
+      break;
+    case 'fireball':
+      ctx.fillStyle = '#ff5a1f';
+      ctx.beginPath();
+      ctx.arc(x - 3, y, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffb020';
+      ctx.beginPath();
+      ctx.arc(x + 2, y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'turbo':
+      ctx.fillStyle = '#5ef0b4';
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y - 13);
+      ctx.lineTo(x - 8, y + 2);
+      ctx.lineTo(x - 1, y + 2);
+      ctx.lineTo(x - 3, y + 13);
+      ctx.lineTo(x + 8, y - 3);
+      ctx.lineTo(x + 1, y - 3);
+      ctx.fill();
+      break;
+    case 'comet':
+      ctx.fillStyle = '#ffe680';
+      star(ctx, x, y, 13);
+      break;
   }
 }

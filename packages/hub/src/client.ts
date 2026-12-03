@@ -154,6 +154,22 @@ export class HubClient {
     this.token = r.token;
     return r;
   }
+  /**
+   * Plays as a guest: an account with no email or password, on hubs with `guests` on (else
+   * `guests_disabled`). It plays online like anyone, but the hub keeps nothing it earns until it
+   * calls `upgrade` (saves, the economy and receipts answer `guest`).
+   */
+  async guest(): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/guest', {});
+    this.token = r.token;
+    return r;
+  }
+  /** Turns this guest into a full account with an email and a password: the same account, from now on kept. */
+  async upgrade(email: string, password: string): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/upgrade', { email, password });
+    this.token = r.token;
+    return r;
+  }
   async loginWithGoogle(credential: string): Promise<AuthResponse> {
     const r = await this.call<AuthResponse>('POST', '/auth/google', { credential });
     this.token = r.token;

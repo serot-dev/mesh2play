@@ -1,23 +1,46 @@
 /* global document, Event, setTimeout */
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Plays Platform Race (docs/public/demos/platformer.html, built by examples/browser/build.mjs) in real
-// Chrome, as a reader would: players side by side in one page, a hub inside the page, real WebRTC.
-// Checks that the keys move your runner, that a race of automatic runners reaches the end on every
-// screen with the same results, with and without lag, in both languages, without page errors.
+// Chrome. The page is served together with a real hub on the same address, as `npm run hub` and
+// `npm run dev` do. It checks, without page errors:
+//   1. the game as a player sees it: sign up, the session remembered after a reload, a private room
+//      (choosing the runner with the keys), a friend (another browser profile) joining it through the
+//      invite link, a taken runner name refused, and a third player joining with the room's code;
+//   2. playing online as a guest with only a runner name, then saving the progress with an email;
+//   3. the time trial when there is no hub, and its pause menu;
+//   4. on the hidden test page (players side by side): the keys move your runner, and races of
+//      automatic runners end with the same results on every screen, with and without lag.
 //   node examples/browser/build.mjs && node projects/platformer/test/browser-check.mjs
 import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
+import { createHub, toNodeHandler } from '@mesh2play/hub';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const file = path.join(root, 'docs/public/demos/platformer.html');
-const server = createServer((req, res) => {
-  if (new URL(req.url, 'http://x').pathname !== '/platformer.html') return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
+const hub = createHub({
+  secret: 'browser-check-secret-0123456789abcdef0123456789',
+  bcryptCost: 4,
+  ratePerMinute: 100_000,
+  maxCharacters: 1,
+  guests: { perIpPerHour: 100 },
 });
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/platformer.html`;
+const toHub = toNodeHandler(hub.fetch);
+/** Serves the game, and the hub under /v1 unless `withHub` is false. */
+const serve = async (withHub) => {
+  const server = createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x');
+    if (pathname === '/platformer.html')
+      return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
+    if (withHub && pathname.startsWith('/v1/')) return toHub(req, res);
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, base: `http://127.0.0.1:${server.address().port}/platformer.html` };
+};
+const online = await serve(true);
+const offline = await serve(false);
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
@@ -31,25 +54,195 @@ const until = async (page, fn, ms, ...args) => {
 };
 const failures = [];
 
-/** Opens the page with `players` panels; resolves once every panel sees all of them in the room. */
-async function open(lang, players) {
-  const page = await browser.newPage();
+/** A new page (in `context`, a separate browser profile, if given) that records its errors. */
+async function newPage(url, context = browser) {
+  const page = await context.newPage();
   await page.setViewport({ width: 1300, height: 1000 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}?lang=${lang}&players=${players}`);
+  await page.goto(url);
+  return { page, errors };
+}
+const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? '', sel);
+const click = (page, sel) => page.evaluate((s) => document.querySelector(s).click(), sel);
+/** From the title screen, through "how do you want to play", to the create-account form, filled and sent. */
+async function signUp(page, name) {
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=register]');
+  await click(page, '[data-choice=register]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', name);
+  await page.type(
+    'form [name=email]',
+    `${name.toLowerCase()}-${Math.random().toString(36).slice(2)}@test.invalid`,
+  );
+  await page.type('form [name=password]', 'a good password');
+  await click(page, 'form button[type=submit]');
+}
+/** On the "choose your runner" screen: picks the runner `steps` to the right with the arrow keys, and confirms with Enter. */
+async function chooseRunner(page, steps = 0) {
+  await page.waitForSelector('.runner-card', { timeout: 15000 });
+  await sleep(300);
+  for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+}
+
+// 1. Sign up, remembered session, a private room, a friend through the invite link, another with the code.
+{
+  const { page, errors } = await newPage(`${online.base}?lang=en`);
+  await signUp(page, 'Rosa');
+  if (!(await until(page, () => document.querySelector('.runner-name')?.textContent === 'Rosa', 10000)))
+    failures.push('game: signing up did not reach the menu');
+  await page.reload();
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  if (!(await until(page, () => document.querySelector('.runner-name')?.textContent === 'Rosa', 10000)))
+    failures.push('game: the session was not remembered after a reload');
+  await click(page, '[data-go=private]');
+  await page.waitForSelector('[data-create]');
+  await click(page, '[data-create]');
+  await chooseRunner(page, 1);
+  await page.waitForSelector('.lobby', { timeout: 10000 });
+  const code = await text(page, '.lobby .code');
+  if (!/^[A-Z0-9]{6}$/.test(code)) failures.push(`game: the room shows no code (${code})`);
+  // The invite link the room's button copies (kept on the room's element as well).
+  const invite = await page.evaluate(() => document.querySelector('.player').dataset.invite);
+  const other = await newPage(invite, await browser.createBrowserContext());
+  await signUp(other.page, 'Teo');
+  await chooseRunner(other.page, 2);
+  const met = await until(page, () => document.querySelector('.player')?.dataset.players === '2', 20000);
+  const metToo = await until(
+    other.page,
+    () => document.querySelector('.player')?.dataset.players === '2',
+    5000,
+  );
+  if (!met || !metToo) failures.push('game: the friend with the invite link did not reach the room');
+  if (
+    !(await until(
+      page,
+      () => [...document.querySelectorAll('.slot b')].some((b) => b.textContent.includes('Teo')),
+      5000,
+    ))
+  )
+    failures.push('game: the room does not show the friend');
+  // The same runner name cannot be taken twice (any case); then another name, and in with the code.
+  const third = await newPage(`${online.base}?lang=es`, await browser.createBrowserContext());
+  await signUp(third.page, 'rosa');
+  if (
+    !(await until(
+      third.page,
+      () => /ya existe/.test(document.querySelector('.error')?.textContent ?? ''),
+      10000,
+    ))
+  )
+    failures.push('game: a taken runner name was not refused in Spanish');
+  else {
+    await third.page.type('form [name=runner]', 'Rosalía');
+    await click(third.page, 'form button[type=submit]');
+    await third.page.waitForSelector('[data-go=private]', { timeout: 10000 });
+    await click(third.page, '[data-go=private]');
+    await third.page.waitForSelector('[name=code]');
+    await third.page.type('[name=code]', code.toLowerCase());
+    await click(third.page, 'form button[type=submit]');
+    await chooseRunner(third.page);
+    if (!(await until(page, () => document.querySelector('.player')?.dataset.players === '3', 20000)))
+      failures.push('game: joining with the room code did not reach the room');
+  }
+  // Everyone is ready: the host can start.
+  if (!(await until(page, () => [...document.querySelectorAll('[data-start]')].length === 1, 3000)))
+    failures.push('game: the waiting room has no Start button');
+  for (const p of [page, other.page, third.page]) await p.close();
+  for (const [who, e] of [
+    ['host', errors],
+    ['friend', other.errors],
+    ['third', third.errors],
+  ])
+    if (e.length) failures.push(`game (${who}): page errors: ${e.join(' | ')}`);
+}
+
+// 2. A guest: only a runner name, the whole online menu marked "Guest", and then saving the progress
+//    with an email and a password (the same runner, now a full account).
+{
+  const { page, errors } = await newPage(`${online.base}?lang=en`, await browser.createBrowserContext());
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=guest]');
+  await click(page, '[data-choice=guest]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', 'Visitor');
+  await click(page, 'form button[type=submit]');
+  await page.waitForSelector('.runner-name');
+  const menu = await page.evaluate(() => ({
+    who: document.querySelector('.runner-name').textContent,
+    tag: !!document.querySelector('[data-guest]'),
+    ways: [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go),
+  }));
+  if (menu.who !== 'Visitor' || !menu.tag || !menu.ways.includes('quick') || !menu.ways.includes('private'))
+    failures.push(`guest: unexpected menu ${JSON.stringify(menu)}`);
+  await click(page, '[data-bottom]'); // "Save your progress"
+  await page.waitForSelector('form [name=email]');
+  await page.type('form [name=email]', `visitor-${Date.now()}@test.invalid`);
+  await page.type('form [name=password]', 'a-good-password');
+  await click(page, 'form button[type=submit]');
+  if (
+    !(await until(
+      page,
+      () =>
+        document.querySelector('.runner-name')?.textContent === 'Visitor' &&
+        !document.querySelector('[data-guest]'),
+      5000,
+    ))
+  )
+    failures.push(`guest: not a full account after saving the progress (${await text(page, '.error')})`);
+  if (errors.length) failures.push(`guest: page errors: ${errors.join(' | ')}`);
+  await page.close();
+}
+
+// 3. No hub: the time trial, and the pause menu.
+{
+  const { page, errors } = await newPage(`${offline.base}?lang=es`);
+  await page.waitForSelector('[data-play]', { timeout: 10000 });
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-go=trial]', { timeout: 10000 });
+  await click(page, '[data-go=trial]');
+  await chooseRunner(page);
+  await page.waitForSelector('[data-track]');
+  await click(page, '[data-track]');
+  await page.focus('.stage');
+  await sleep(3500); // the countdown
+  await page.keyboard.down('ArrowRight');
+  await sleep(1500);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('Escape');
+  if (
+    !(await until(
+      page,
+      () => /Pausa/.test(document.querySelector('.overlay:not([hidden]) h3')?.textContent ?? ''),
+      3000,
+    ))
+  )
+    failures.push('time trial: Escape did not open the pause menu');
+  if (errors.length) failures.push(`time trial: page errors: ${errors.join(' | ')}`);
+  await page.close();
+}
+
+/** The test page with `players` side by side; resolves once every one sees all of them in the room. */
+async function testPage(lang, players) {
+  const { page, errors } = await newPage(`${offline.base}?lang=${lang}&test=${players}&track=sprint`);
   const ready = await until(
     page,
     (n) =>
-      [...document.querySelectorAll('.player header small')].every((s) => s.textContent.endsWith(`: ${n}`)) &&
-      [...document.querySelectorAll('.start')].some((b) => !b.hidden && !b.disabled),
+      document.querySelectorAll('.player').length === n &&
+      [...document.querySelectorAll('.player')].every((p) => p.dataset.players === String(n)) &&
+      [...document.querySelectorAll('[data-start]')].some((b) => !b.hidden && !b.disabled),
     30000,
     players,
   );
   return { page, errors, ready };
 }
 const start = (page) =>
-  page.evaluate(() => [...document.querySelectorAll('.start')].find((b) => !b.hidden).click());
+  page.evaluate(() => [...document.querySelectorAll('[data-start]')].find((b) => !b.hidden).click());
 const results = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('.overlay')].map((o) =>
@@ -57,9 +250,9 @@ const results = (page) =>
     ),
   );
 
-// 1. The keys move your runner: Ana holds right after the countdown; she must go forward on her screen.
+// 4a. The keys move your runner: Ana holds right after the countdown; she must go forward on her screen.
 {
-  const { page, errors, ready } = await open('en', 2);
+  const { page, errors, ready } = await testPage('en', 2);
   if (!ready) failures.push('keys: the two players never met in the room');
   else {
     // Ben runs on his own, so he is not standing in Ana's way on the starting grid.
@@ -73,7 +266,7 @@ const results = (page) =>
     await sleep(800);
     const x = () => page.evaluate(() => Number(document.querySelector('.player').dataset.x));
     const before = await x();
-    await page.focus('.player');
+    await page.focus('.player .stage');
     await page.keyboard.down('ArrowRight');
     // Wait for the condition, not for a fixed time: a busy machine runs fewer frames a second.
     const moved = await until(
@@ -89,11 +282,12 @@ const results = (page) =>
   await page.close();
 }
 
-// 2. A whole race of automatic runners, 3 players (one per body), Spanish, and then with 100 ms of lag.
+// 4b. A whole race of automatic runners, 3 players (one per body), Spanish, and then with 100 ms of lag.
 for (const lag of [0, 100]) {
-  const { page, errors, ready } = await open('es', 3);
+  const { page, errors, ready } = await testPage('es', 3);
   if (!ready) {
     failures.push(`race (lag ${lag}): the players never met in the room`);
+    await page.close();
     continue;
   }
   await page.evaluate((lag) => {
@@ -110,8 +304,9 @@ for (const lag of [0, 100]) {
   const done = await until(
     page,
     () =>
-      [...document.querySelectorAll('.overlay h3')].length === document.querySelectorAll('.player').length,
-    90000,
+      [...document.querySelectorAll('.overlay:not([hidden]) table')].length ===
+      document.querySelectorAll('.player').length,
+    120000,
   );
   if (!done) failures.push(`race (lag ${lag}): not every screen reached the results`);
   else {
@@ -120,7 +315,9 @@ for (const lag of [0, 100]) {
       failures.push(`race (lag ${lag}): the screens disagree: ${JSON.stringify(all)}`);
     if (all[0].length !== 3 || all[0].some((row) => /no llegó/.test(row)))
       failures.push(`race (lag ${lag}): not everyone finished: ${JSON.stringify(all[0])}`);
-    if (!(await page.evaluate(() => document.querySelector('h3').textContent === 'Resultados')))
+    if (
+      !(await page.evaluate(() => document.querySelector('.overlay h3').textContent.startsWith('Resultados')))
+    )
       failures.push(`race (lag ${lag}): the results are not in Spanish`);
   }
   if (errors.length) failures.push(`race (lag ${lag}): page errors: ${errors.join(' | ')}`);
@@ -128,11 +325,12 @@ for (const lag of [0, 100]) {
 }
 
 await browser.close();
-server.close();
+online.server.close();
+offline.server.close();
 if (failures.length) {
   console.error(`Platform Race in Chrome:\n  ${failures.join('\n  ')}`);
   process.exit(1);
 }
 console.log(
-  'platform race: the keys move your runner, and races of 3 automatic runners (no lag and 100 ms) end with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );
