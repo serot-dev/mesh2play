@@ -297,7 +297,8 @@ export class Scenery {
             ctx.fillStyle = '#273040';
             ctx.fillRect(x + 18, top + 28, p.w - 36, Math.min(50, p.h - 40));
             ctx.fillStyle = '#ffcf4d';
-            for (let k = 0; k < 6; k++) ctx.fillRect(x + 26 + k * 14, top + 40, 8, 12);
+            // Six lights 8 wide every 14, centred on the scoreboard.
+            for (let k = 0; k < 6; k++) ctx.fillRect(x + p.w / 2 - 39 + k * 14, top + 40, 8, 12);
           } else {
             // A grandstand: a sloping block with rows of seats and a roof.
             ctx.beginPath();
@@ -324,9 +325,9 @@ export class Scenery {
           if (p.v < 60) {
             // A tower: battlements, a lit window or two, sometimes a pointed roof.
             ctx.fillRect(x, top, p.w, p.h);
-            const n = Math.max(2, Math.floor(p.w / 16));
-            for (let k = 0; k < n; k++)
-              if (k % 2 === 0) ctx.fillRect(x + (k * p.w) / n, top - 12, p.w / n, 12);
+            // An odd number of parts, so the battlements start and end with a merlon: centred.
+            const n = Math.max(3, Math.floor(p.w / 16)) | 1;
+            for (let k = 0; k < n; k += 2) ctx.fillRect(x + (k * p.w) / n, top - 12, p.w / n, 12);
             if (p.v < 20) {
               ctx.beginPath();
               ctx.moveTo(x - 6, top);
@@ -341,7 +342,10 @@ export class Scenery {
             // A stretch of wall between towers.
             const h = p.h * 0.55;
             ctx.fillRect(x, base - h, p.w, h);
-            for (let k = 0; k < p.w; k += 18) ctx.fillRect(x + k, base - h - 10, 10, 10);
+            // Merlons 10 wide every 18, the row centred on the wall.
+            const merlons = Math.max(1, Math.floor((p.w + 8) / 18));
+            const from = x + (p.w - (merlons * 18 - 8)) / 2;
+            for (let k = 0; k < merlons; k++) ctx.fillRect(from + k * 18, base - h - 10, 10, 10);
           }
         } else if (p.v < 45) torch(ctx, x, base, p.h, fill, tick + p.v * 7);
         else if (p.v < 75) banner(ctx, x, base, p.h, p.v % 2 ? '#a8323a' : '#3a4fa8');

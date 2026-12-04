@@ -367,7 +367,7 @@ export class Painter {
           case 'Q':
             // A passage's way in (an opening on top) or way out (an arrow): drawn once, from its left tile.
             if (track.char(tx - 1, ty) !== ch)
-              this.passage(th, x, y, ch === 'P', track.char(tx + 1, ty) === ch ? 2 : 1, tick);
+              this.passage(th, x, y, ch === 'P', track.char(tx + 1, ty) === ch ? 2 : 1);
             break;
         }
       }
@@ -521,7 +521,7 @@ export class Painter {
    * well in the castle, a hollow log in the jungle, an ice chimney on the mountain, a hollow mushroom
    * in the caves. The way in shows a dark opening on top (land on it); the way out an arrow.
    */
-  private passage(th: Theme, x: number, y: number, entrance: boolean, n: number, tick: number): void {
+  private passage(th: Theme, x: number, y: number, entrance: boolean, n: number): void {
     const { ctx } = this;
     const [body, edge] = (
       {
@@ -551,20 +551,11 @@ export class Painter {
       }
     }
     if (entrance) {
-      // The opening, with a pulse so it reads as "land here".
+      // The opening on top.
       ctx.fillStyle = '#120d18';
       ctx.beginPath();
       ctx.ellipse(x + w / 2, y + 10, w / 2 - 12, 7, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = `rgba(255,230,120,${0.35 + 0.3 * Math.sin(tick / 8)})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x + w / 2, y - 18);
-      ctx.lineTo(x + w / 2, y - 4);
-      ctx.moveTo(x + w / 2 - 6, y - 10);
-      ctx.lineTo(x + w / 2, y - 4);
-      ctx.lineTo(x + w / 2 + 6, y - 10);
-      ctx.stroke();
     } else {
       ctx.fillStyle = edge;
       ctx.beginPath();
@@ -682,11 +673,14 @@ export class Painter {
         ctx.setLineDash([]);
         ctx.fillStyle = '#c9ced8';
         const sy = y + MOVER_H * PX;
-        for (let k = 0; k * 20 < w - 6; k++) {
+        // Spikes 20 wide, as many as fit, the row centred under the block.
+        const spikes = Math.max(1, Math.floor((w - 8) / 20));
+        const from = x + (w - spikes * 20) / 2;
+        for (let k = 0; k < spikes; k++) {
           ctx.beginPath();
-          ctx.moveTo(x + 4 + k * 20, sy);
-          ctx.lineTo(x + 14 + k * 20, sy + SPIKE_H * PX);
-          ctx.lineTo(x + 24 + k * 20, sy);
+          ctx.moveTo(from + k * 20, sy);
+          ctx.lineTo(from + k * 20 + 10, sy + SPIKE_H * PX);
+          ctx.lineTo(from + k * 20 + 20, sy);
           ctx.fill();
         }
       }
