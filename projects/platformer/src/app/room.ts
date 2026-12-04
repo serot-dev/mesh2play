@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // A room, as the player goes through it: choose a runner, the waiting room (who is in, who is
 // ready, the code to invite), the vote for the circuit, the race (with a pause menu), the results,
-// and the next vote. Each race is independent: a new random starting grid, coins for the places.
+// and back to the waiting room. The vote opens by itself once everyone in the room is ready, public
+// or private. Each race is independent: a new random starting grid, coins for the places.
 import { Netplay } from '@mesh2play/mesh';
 import type { HubClock } from '@mesh2play/hub';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
@@ -30,8 +31,10 @@ import { lang, ordinal, seconds, t } from './i18n';
 
 /** Input delay never goes above 3 ticks (50 ms): beyond that the game feels slow; rollback covers the rest. */
 const MAX_DELAY = 3;
-/** How long the results stay before the host opens the next vote. */
-const RESULTS_MS = 6000;
+/** Everyone has to stay ready this long before the vote opens (a last-moment change of mind fits). */
+const READY_MS = 2000;
+/** Players needed for a race in a room (alone, there is the time trial). */
+const MIN_PLAYERS = 2;
 
 /** A circuit's name in the page language. */
 const trackName = (id: string): string =>
@@ -43,6 +46,7 @@ type Msg =
   | { t: 'pf.ping'; n: number }
   | { t: 'pf.pong'; n: number }
   | { t: 'pf.vote'; round: string; ends: number }
+  | { t: 'pf.cancel'; round: string }
   | { t: 'pf.pick'; round: string; track: string }
   | { t: 'pf.start'; match: string; track: string; players: { id: string; body: BodyId }[]; delay: number };
 
@@ -72,6 +76,8 @@ function parse(m: unknown): Msg | null {
       return isId(v.round, 64) && Number.isSafeInteger(v.ends)
         ? { t: 'pf.vote', round: v.round, ends: v.ends as number }
         : null;
+    case 'pf.cancel':
+      return isId(v.round, 64) ? { t: 'pf.cancel', round: v.round } : null;
     case 'pf.pick':
       return isId(v.round, 64) && isTrackId(v.track)
         ? { t: 'pf.pick', round: v.round, track: v.track }
@@ -113,7 +119,7 @@ export interface RoomOptions {
   onRace: (r: RaceOutcome) => void;
   /** The player left the room. */
   onLeave: () => void;
-  /** The runner is already chosen (a quick match, the test page): straight to the waiting room, ready. */
+  /** The runner is already chosen (a quick race, the test page): straight to the waiting room, ready. */
   chosen?: boolean;
   /** The test page: test options under the screen. */
   test?: TestOptions;
@@ -147,7 +153,10 @@ export class RoomView {
   /** Ready: has chosen a runner and is waiting in the room. */
   private ready = false;
   private race: Race | null = null;
-  private vote: { round: string; ends: number; picks: Map<string, string> } | null = null;
+  /** The open vote; `players`: who was ready when it opened (the host's screen only). */
+  private vote: { round: string; ends: number; picks: Map<string, string>; players?: string[] } | null = null;
+  /** Since when everyone in the room has been ready (the host's screen), or null. */
+  private allReadySince: number | null = null;
   private starting = false;
   private gone = false;
   private preview: { key: string; sim: RaceSim } | null = null;
@@ -241,6 +250,13 @@ export class RoomView {
           this.showVote();
         }
         break;
+      case 'pf.cancel':
+        // Someone stopped being ready before the vote closed: no race without them, back to the room.
+        if (this.isHost(from) && this.vote?.round === m.round) {
+          this.vote = null;
+          if (this.ready) this.lobby();
+        }
+        break;
       case 'pf.pick':
         if (this.vote?.round === m.round && this.o.clock.now() < this.vote.ends) {
           this.vote.picks.set(from, m.track);
@@ -319,19 +335,31 @@ export class RoomView {
         this.o.onLook(look);
         this.ready = true;
         this.hello();
-        this.lobby();
+        if (this.vote) this.showVote();
+        else this.lobby();
       },
     });
   }
 
-  /** The waiting room: eight places, who is ready, the code and the invite link, and (host) Start. */
+  /** Ready, or not ready any more (the button in the waiting room). */
+  private setReady(ready: boolean): void {
+    this.ready = ready;
+    this.hello();
+    this.updateLobby();
+  }
+
+  /**
+   * The waiting room: eight places, who is ready, the code (private rooms) and the invite link, and
+   * the Ready button. The vote opens by itself when everyone is ready. The test page keeps a Start
+   * button for its host.
+   */
   private lobby(): void {
     if (this.gone) return;
     this.stage.sheet('');
     const code = roomCode(this.o.conn.room);
     this.stage.layer.innerHTML = `<div class="screen lobby">
       <header class="top">
-        <h2>${t('Room', 'Sala')}${code ? ` <span class="code">${code}</span>` : ''}</h2>
+        <h2>${code ? `${t('Private room', 'Sala privada')} <span class="code">${code}</span>` : t('Public room', 'Sala pública')}</h2>
         <button data-invite>${t('Copy invite link', 'Copiar enlace')}</button>
       </header>
       <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small></div>').join('')}</div>
@@ -339,7 +367,8 @@ export class RoomView {
       <div class="row bottom">
         <button data-leave>${t('Leave the room', 'Salir de la sala')}</button>
         <button data-change>${t('Change runner', 'Cambiar corredor')}</button>
-        <button data-start class="main start" autofocus>${t('Start', 'Empezar')}</button>
+        <button data-ready class="main" autofocus></button>
+        ${this.o.test ? `<button data-start class="start">${t('Start', 'Empezar')}</button>` : ''}
       </div>
     </div>`;
     const el = this.stage.layer.firstElementChild as HTMLElement;
@@ -351,10 +380,13 @@ export class RoomView {
       );
     el.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
     el.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
-    el.querySelector<HTMLButtonElement>('[data-start]')!.onclick = () => {
-      if (this.o.test?.track) void this.start(this.o.test.track);
-      else this.openVote();
-    };
+    el.querySelector<HTMLButtonElement>('[data-ready]')!.onclick = () => this.setReady(!this.ready);
+    const start = el.querySelector<HTMLButtonElement>('[data-start]');
+    if (start)
+      start.onclick = () => {
+        if (this.o.test?.track) void this.start(this.o.test.track);
+        else this.openVote();
+      };
     navigable(el, { back: () => this.leave() });
     this.updateLobby();
   }
@@ -403,26 +435,59 @@ export class RoomView {
           : t('Choosing…', 'Eligiendo…');
     });
     const everyone = ids.every((id) => this.isReady(id));
-    const start = el.querySelector<HTMLButtonElement>('[data-start]')!;
-    start.hidden = !host;
-    start.disabled = !everyone || this.busy || !!this.vote;
+    const ready = el.querySelector<HTMLButtonElement>('[data-ready]')!;
+    ready.textContent = this.ready ? t('Not ready', 'No estoy listo') : t('Ready', 'Listo');
+    ready.classList.toggle('on', this.ready);
+    const start = el.querySelector<HTMLButtonElement>('[data-start]');
+    if (start) {
+      start.hidden = !host;
+      start.disabled = !everyone || this.busy || !!this.vote;
+    }
+    const waiting = ids.filter((id) => !this.isReady(id)).map((id) => this.looks.get(id)?.name ?? '?');
     const hint = el.querySelector<HTMLElement>('[data-hint]')!;
     hint.textContent = this.busy
       ? t(
           'A race is on. You will run in the next one.',
           'Hay una carrera en marcha. Correrás en la siguiente.',
         )
-      : host
-        ? everyone
-          ? t(
-              'Everyone is ready. Press Start when you want; friends can still join with the code.',
-              'Todos están listos. Pulsa Empezar cuando quieras; tus amigos aún pueden entrar con el código.',
-            )
-          : t('Waiting for everyone to choose a runner.', 'Esperando a que todos elijan corredor.')
-        : t(
-            `${this.looks.get(ids[0]!)?.name ?? '?'} starts the race.`,
-            `${this.looks.get(ids[0]!)?.name ?? '?'} empieza la carrera.`,
-          );
+      : ids.length < MIN_PLAYERS
+        ? t(
+            'Waiting for more runners. Friends can join with the invite link.',
+            'Esperando a más corredores. Tus amigos pueden entrar con el enlace.',
+          )
+        : everyone
+          ? t('Everyone is ready: the vote opens now.', 'Todos están listos: ahora se abre la votación.')
+          : t(
+              `The vote opens when everyone is ready. Waiting for: ${waiting.join(', ')}.`,
+              `La votación se abre cuando todos estén listos. Falta: ${waiting.join(', ')}.`,
+            );
+  }
+
+  /**
+   * The host opens the vote once everyone in the room (at least two) has been ready for a moment and
+   * no race is on. Called every frame.
+   */
+  private maybeOpenVote(): void {
+    const ids = this.roster();
+    const can =
+      this.isHost(this.o.conn.me) &&
+      !this.vote &&
+      !this.racingNow &&
+      !this.busy &&
+      !this.starting &&
+      !this.o.test?.track &&
+      ids.length >= MIN_PLAYERS &&
+      ids.every((id) => this.isReady(id));
+    if (!can) {
+      this.allReadySince = null;
+      return;
+    }
+    const now = performance.now();
+    this.allReadySince ??= now;
+    if (now - this.allReadySince >= READY_MS) {
+      this.allReadySince = null;
+      this.openVote();
+    }
   }
 
   // ---- The vote
@@ -435,7 +500,12 @@ export class RoomView {
       round: crypto.randomUUID(),
       ends: Math.round(this.o.clock.now() + VOTE_MS),
     };
-    this.vote = { round: msg.round, ends: msg.ends, picks: new Map() };
+    this.vote = {
+      round: msg.round,
+      ends: msg.ends,
+      picks: new Map(),
+      players: this.roster().filter((id) => this.isReady(id)),
+    };
     this.o.conn.links.broadcast(msg);
     this.showVote();
   }
@@ -590,10 +660,19 @@ export class RoomView {
   /** Called every animation frame: runs the ticks that are due by the clock, then draws. */
   frame(now: number): void {
     if (this.gone) return;
-    // The vote has closed: the host (whoever it is by then) draws the circuit and starts.
+    this.maybeOpenVote();
+    // The vote has closed: the host (whoever it is by then) draws the circuit and starts, unless someone
+    // who was in the vote is no longer ready (changing runner): then no race goes on without them.
     if (this.vote && this.o.clock.now() >= this.vote.ends) {
       if (this.isHost(this.o.conn.me)) {
-        if (!this.starting) void this.start(drawTrack(Object.fromEntries(this.vote.picks), this.vote.round));
+        const ids = this.roster();
+        const dropped = (this.vote.players ?? ids).some((id) => ids.includes(id) && !this.isReady(id));
+        if (dropped) {
+          this.o.conn.links.broadcast({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
+          this.vote = null;
+          if (this.ready) this.lobby();
+        } else if (!this.starting)
+          void this.start(drawTrack(Object.fromEntries(this.vote.picks), this.vote.round));
       } else if (this.o.clock.now() > this.vote.ends + 10_000) {
         this.vote = null; // no race came: the host left; the next host opens a new vote
         this.lobby();
@@ -638,7 +717,10 @@ export class RoomView {
     if (sim.state.phase === 'done' && !race.recorded) this.finished(race);
   }
 
-  /** The race is over on this screen: the results, the record, and (host) the vote for the next one. */
+  /**
+   * The race is over on this screen: the results and the record. Everyone is not ready again: each
+   * presses Ready (or changes runner first) and the next vote opens when all are.
+   */
   private finished(race: Race): void {
     race.recorded = true;
     const s = race.sim.state;
@@ -650,16 +732,21 @@ export class RoomView {
       time: raceTime(s, me),
       coins: coinsWon(s, me),
     });
+    this.ready = !!this.o.test; // the test page races again at once
     this.hello();
     const box = this.stage.sheet(
       `${this.results(race)}
-       <div class="row"><button data-leave>${t('Leave the room', 'Salir de la sala')}</button><button data-change>${t('Change runner', 'Cambiar corredor')}</button></div>
-       <p class="hint">${t('The vote for the next circuit opens in a moment.', 'En un momento se abre la votación del siguiente circuito.')}</p>`,
+       <div class="row"><button data-leave>${t('Leave the room', 'Salir de la sala')}</button><button data-change>${t('Change runner', 'Cambiar corredor')}</button><button data-again class="main" autofocus>${t('Ready for the next one', 'Listo para la siguiente')}</button></div>
+       <p class="hint">${t('The vote for the next circuit opens when everyone is ready.', 'La votación del siguiente circuito se abre cuando todos estén listos.')}</p>`,
       {}, // no "back" here: Escape must not take anyone out of the room by accident
     );
     box.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
     box.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
-    if (!this.o.test?.track) setTimeout(() => this.openVote(), RESULTS_MS);
+    box.querySelector<HTMLButtonElement>('[data-again]')!.onclick = () => {
+      this.ready = true;
+      this.hello();
+      this.lobby();
+    };
   }
 
   /** The results table of the last race. */

@@ -1379,6 +1379,28 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:5900,b:6000', `best (lowest) time first: ${JSON.stringify(entries)}`);
   });
 
+  await check('public rooms: the fullest with a place, a new one shared by who arrives together, listed while someone is in', async () => {
+    const queue = `q${uniq()}`.slice(0, 32);
+    const [a, b, c] = [await user(), await user(), await user()];
+    const first = (await a.c.quickRoom(queue, 2)).room;
+    assert(first.startsWith(`pub:${queue}:`), `room name ${first}`);
+    assert((await b.c.quickRoom(queue, 2)).room === first, 'two players asking together get the same new room');
+    assert((await a.c.publicRooms(queue)).rooms.length === 0, 'an empty room is not listed');
+    await a.c.announce(first, a.k.publicKey);
+    const listed = (await c.c.publicRooms(queue)).rooms;
+    assert(listed.length === 1 && listed[0]!.room === first && listed[0]!.players === 1, `listed with one player: ${JSON.stringify(listed)}`);
+    assert((await c.c.quickRoom(queue, 2)).room === first, 'the room with a place free');
+    await b.c.announce(first, b.k.publicKey);
+    assert((await c.c.publicRooms(queue)).rooms[0]!.players === 2, 'two players');
+    const other = (await c.c.quickRoom(queue, 2)).room;
+    assert(other !== first && other.startsWith(`pub:${queue}:`), 'a full room is never handed out: a new one');
+    assert((await c.c.quickRoom(queue, 3)).room === first, 'with room for three, the fullest one');
+    assert((await a.c.publicRooms(`o${uniq()}`.slice(0, 32))).rooms.length === 0, 'other games are apart');
+    await expectError(a.c.publicRooms('bad queue!'), 'bad_request');
+    await expectError(a.c.quickRoom(queue, 1), 'bad_request');
+    await expectError(o.client().quickRoom(queue, 2), 'unauthorized');
+  });
+
   if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {
     let made = 0;
     const guest = async () => {

@@ -71,6 +71,18 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' si otro d
 
 O el cliente tipado directamente: `new HubClient({ url })`; cada endpoint tiene su método.
 
+### Salas públicas
+
+Las salas públicas de un juego son salas normales con nombre `pub:<cola>:<id>`; el hub sabe quién está en cada una por la presencia de la señalización y no guarda nada más. Una sala existe mientras hay alguien dentro.
+
+```ts
+const { rooms } = await hub.publicRooms('platformer');      // [{ room, players }], de más llena a menos, 50 como mucho
+const { room } = await hub.quickRoom('platformer', 8);      // la más llena con menos de 8, o una nueva
+// después se entra como en cualquier sala: HubSignaler / announce
+```
+
+`quickRoom` da la misma sala nueva a todos los que piden en los siguientes 15 s, así que los jugadores que pulsan «partida rápida» a la vez se encuentran en vez de esperar cada uno en su sala; nunca da una sala llena. Un nombre propio `pub:<cola>:<aleatorio>` también abre una sala pública nueva.
+
 ### Invitados
 
 Con `guests` activado, un jugador puede pulsar «jugar como invitado» y entrar en línea al momento, sin correo: `game.playAsGuest()`. Un invitado hace en línea todo lo que hace una cuenta (personajes con nombre único, salas, emparejamiento, amigos, grupos, mensajes), pero **el hub no guarda nada de lo que consigue**: el guardado en la nube, la economía (tienda, intercambios, mercado, compras), los espacios compartidos, fundar un gremio y las auditorías responden `403 guest`, y los recibos que nombran a un invitado (por id de cuenta o por clave) se rechazan, así que un invitado nunca entra en una clasificación. El juego guarda el progreso del invitado en el dispositivo.
@@ -96,6 +108,7 @@ await game.save(0, progresoLocal);                          // ahora el hub lo g
 | `GET /v1/me` | Cuenta actual |
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada |
+| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Salas públicas: las salas de un juego con alguien dentro, de más llena a menos; o la más llena con sitio, si no una nueva; mira [Salas públicas](#salas-publicas) |
 | `POST /v1/signal/attacked` | Un host denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Personajes](/es/recipes/characters) |

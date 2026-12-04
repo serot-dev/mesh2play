@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // The screens around the races, as in the game's screen map: the title, how to play (sign in, create
-// an account, or play as a guest), the runner name, saving a guest's progress, the main menu, the private room (create one or join with a code), looking for a quick match,
+// an account, or play as a guest), the runner name, saving a guest's progress, the main menu, the public rooms, the private room (create one or join with a code),
 // and the profile with the settings. Every screen works with a mouse, a finger, the arrow keys or a
 // gamepad.
 import { HZ } from '../rules/race';
@@ -258,6 +258,7 @@ export function nameScreen(host: HTMLElement, account: Account, done: () => void
 /** What the main menu can start (what is missing is not offered: without a hub, only the time trial). */
 export interface MenuActions {
   quick: () => void;
+  public: () => void;
   private: () => void;
   trial: () => void;
   profile: () => void;
@@ -285,7 +286,8 @@ export function menuScreen(
        ${p ? `<span class="coins">● ${p.coins}</span>` : ''}
      </header>
      <div class="tiles">
-       ${item('quick', t('Quick match', 'Partida rápida'), t('Race whoever is looking', 'Corre con quien esté buscando'), true)}
+       ${item('quick', t('Quick race', 'Partida rápida'), t('Into a public room with a place', 'A una sala pública con sitio'), true)}
+       ${item('public', t('Public rooms', 'Salas públicas'), t('Choose one, or open a new one', 'Elige una o abre una nueva'))}
        ${item('private', t('Private room', 'Sala privada'), t('Create one or join with a code', 'Crea una o entra con un código'))}
        ${item('trial', t('Time trial', 'Contrarreloj'), t('You against the clock', 'Tú contra el reloj'), !go.quick)}
        ${item('profile', t('Profile and settings', 'Perfil y ajustes'), t('Records, controls, language', 'Récords, controles, idioma'))}
@@ -333,47 +335,70 @@ export function privateScreen(
   navigable(el, { back: go.back });
 }
 
+/** A public room as the list shows it. */
+export interface PublicRoom {
+  room: string;
+  players: number;
+}
+
 /**
- * Looks for another player through the hub's matchmaking and resolves with the room to meet in, or
- * null if the player cancelled.
+ * The public rooms: the ones with someone in them, how full each is (refreshed every few seconds), a
+ * button to join one with a place, and one to open a new room.
  */
-export function matchScreen(host: HTMLElement, account: Account): Promise<string | null> {
-  const hub = account.game.hub!;
+export function publicScreen(
+  host: HTMLElement,
+  go: {
+    list: () => Promise<PublicRoom[]>;
+    join: (room: string) => void;
+    create: () => void;
+    back: () => void;
+  },
+  max: number,
+): void {
   const el = screen(
     host,
-    `<div class="panel"><h2>${t('Looking for a race…', 'Buscando carrera…')}</h2><div class="spinner"></div><p class="hint" data-wait></p><p class="error" role="alert"></p><button data-cancel autofocus>${t('Cancel', 'Cancelar')}</button></div>`,
+    `<div class="panel wide">
+       <h2>${t('Public rooms', 'Salas públicas')}</h2>
+       <div class="rooms" data-rooms><div class="spinner"></div></div>
+       <p class="error" role="alert"></p>
+       <div class="row">
+         <button data-back>${t('Back', 'Volver')}</button>
+         <button data-create class="main">${t('Open a new room', 'Abrir una sala nueva')}</button>
+       </div>
+     </div>`,
   );
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (room: string | null) => {
-      if (done) return;
-      done = true;
-      clearInterval(timer);
-      resolve(room);
-    };
-    const poll = async (first: boolean) => {
-      try {
-        const m = first ? await hub.findMatch('race', 2) : await hub.matchStatus();
-        if (m.status === 'matched') finish(m.room);
-        else if (m.status === 'waiting')
-          el.querySelector('[data-wait]')!.textContent = t(
-            `Players waiting: ${m.waiting}`,
-            `Jugadores esperando: ${m.waiting}`,
-          );
-        else if (!first) void poll(true); // the ticket expired: queue again
-      } catch (e) {
-        el.querySelector('.error')!.textContent = explain(e);
-      }
-    };
-    const timer = setInterval(() => void poll(false), 2000);
-    void poll(true);
-    const cancel = () => {
-      void hub.cancelMatch().catch(() => {});
-      finish(null);
-    };
-    el.querySelector<HTMLButtonElement>('[data-cancel]')!.onclick = cancel;
-    navigable(el, { back: cancel });
-  });
+  const box = el.querySelector<HTMLElement>('[data-rooms]')!;
+  let gone = false;
+  const leave = (then: () => void) => {
+    gone = true;
+    clearInterval(timer);
+    then();
+  };
+  const show = (rooms: PublicRoom[]) => {
+    if (gone) return;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.room;
+    box.innerHTML = rooms.length
+      ? rooms
+          .map(
+            (r, i) =>
+              `<button data-room="${escape(r.room)}"${r.players >= max ? ' disabled' : ''}><b>${t('Room', 'Sala')} ${i + 1}</b><span class="count">${r.players}/${max}</span><small>${r.players >= max ? t('Full', 'Llena') : t('Join', 'Entrar')}</small></button>`,
+          )
+          .join('')
+      : `<p class="hint">${t('No public rooms right now. Open one and others will find it.', 'Ahora no hay salas públicas. Abre una y los demás la encontrarán.')}</p>`;
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-room]')) {
+      b.onclick = () => leave(() => go.join(b.dataset.room!));
+      if (b.dataset.room === focused) b.focus();
+    }
+  };
+  const refresh = () =>
+    go.list().then(show, (e: unknown) => {
+      if (!gone) el.querySelector('.error')!.textContent = explain(e);
+    });
+  const timer = setInterval(() => void refresh(), 3000);
+  void refresh();
+  el.querySelector<HTMLButtonElement>('[data-create]')!.onclick = () => leave(go.create);
+  el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => leave(go.back);
+  navigable(el, { back: () => leave(go.back) });
 }
 
 /** The profile (the runner's record, best times) and the settings (controls, language). */

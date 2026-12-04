@@ -20,8 +20,11 @@ Abre `http://localhost:5173`, pulsa **Jugar**, crea una cuenta (nombre de corred
 
 Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
 
-- **Partida rápida**: eliges corredor y el hub te empareja con otro jugador que busque carrera.
-- **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**. Eliges corredor y esperas en la **sala de espera**: ocho huecos, quién está listo y el código. Quien llega durante una carrera corre en la siguiente.
+- **Partida rápida**: eliges corredor y entras directamente en la **sala pública** más llena con sitio (o en una nueva, si todas están llenas).
+- **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
+- **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
+
+En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente.
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
 
@@ -29,15 +32,15 @@ Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para a
 
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
-Un **invitado** corre en línea como todos (partida rápida, salas privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
+Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
 
 ## Cómo es una carrera
 
-1. Cada uno elige **corredor** (un cuerpo) y **color**. Cuando todos están listos, uno de los jugadores, el anfitrión (♛; todas las pantallas coinciden en quién es), pulsa **Empezar**; si se va, otro ocupa su lugar.
+1. Cada uno elige **corredor** (un cuerpo) y **color** y pulsa **Listo**. Cuando toda la sala está lista, la votación se abre sola. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera espera: nunca empieza sin él.
 2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
 3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
 4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. La carrera termina 15 segundos después de que llegue el primero.
-5. Resultados y votación del siguiente circuito (o cambiar de corredor, o salir). Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles o abandonar la carrera; los demás siguen corriendo.
+5. Resultados. Cada uno pulsa **Listo para la siguiente** (o cambia de corredor, o sale), y cuando todos lo están se abre la siguiente votación. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles o abandonar la carrera; los demás siguen corriendo.
 
 ## Controles
 
@@ -48,7 +51,7 @@ Un **invitado** corre en línea como todos (partida rápida, salas privadas, con
 | Acción: usar tu primer objeto | E, Mayús o Intro | Botón izquierdo o derecho |
 | Pausa | Escape | Start |
 
-Se pueden cambiar en la pantalla **Controles** y se guardan. En móviles y tabletas aparecen botones en pantalla: una cruceta a la izquierda para moverte, y saltar y acción a la derecha (pon el móvil en horizontal). En las tuberías se entra corriendo hacia ellas.
+Se pueden cambiar en la pantalla **Controles** y se guardan. En móviles y tabletas aparecen botones en pantalla: una cruceta a la izquierda para moverte, y saltar y acción a la derecha (pon el móvil en horizontal).
 
 ## Objetos
 
@@ -57,11 +60,14 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Objeto | Qué hace |
 |---|---|
 | Monedas | +5 monedas |
-| Mina | La sueltas detrás; quien la pisa sale despedido y queda aturdido |
+| Mina | La sueltas detrás. Cuando otro se acerca, explota: todos los que pilla la explosión (tú también, si sigues ahí) salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
 | Doble salto | Un segundo salto en el aire, durante 10 segundos |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
 | Turbo | Más rápido que tu velocidad máxima durante un momento |
+| Buscador | Vuela tras el corredor que va justo delante de ti, atravesando paredes, y lo aturde. Nunca para los primeros |
 | Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero |
+
+**Golpes.** Una criatura, una mina, una bola de fuego, un buscador o un cometa te aturden un momento y **sueltas parte de tus monedas** (de 2 a 4): rebotan por el suelo y cualquiera puede cogerlas, tú también pasado un segundo, hasta que desaparecen a los 5 segundos. Caer en un agujero y los pinchos te siguen devolviendo al último punto de control.
 
 ## Los cuerpos
 
@@ -75,7 +81,7 @@ Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corre
 
 ## Los circuitos
 
-Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos. Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
+Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos, también los de las **apisonadoras**, bloques con pinchos debajo que suben y bajan (pasa por debajo cuando están arriba). Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
 
 - **Pista de atletismo**: recta, como una pista de verdad, y llena de obstáculos: vallas, la carrera de obstáculos (una valla con un foso justo detrás), parkour sobre los fosos, camas de pinchos con plataformas por encima, calles de aceleración y colchonetas de salto de altura.
 - **Castillo**: sube a las murallas y baja a las mazmorras, con cuestas, colinas y hondonadas. Almenas que saltar, fosos que se cruzan sobre piedras (con lava muy abajo), almenas rotas entre las que saltar, trampas de pinchos, guardias y elevadores.
@@ -83,7 +89,7 @@ Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempr
 - **Montaña nevada**: desde el valle hasta la cima y bajada por el otro lado. Hielo, donde sigues deslizándote al soltar o al dar la vuelta; puentes colgantes sobre barrancos a los que les faltan tablas; rocas que saltar, criaturas en la nieve, nieve profunda que frena y bloques de hielo que rompe el corredor pesado.
 - **Cuevas de setas**: un bosque de setas gigantes sobre una colina llena de cuevas. Cada cueva tiene dos pasillos que se cruzan, uno encima del otro: las setas te lanzan al de arriba, que es más rápido, y los agujeros de su suelo te devuelven al de abajo, con barro pero con monedas. Los dos salen al final: no hay callejones sin salida.
 
-Los cinco tienen tuberías, cajas, túneles bajos, pasarelas y un pasadizo secreto, y su propio decorado en tres capas apoyadas en el suelo.
+Los cinco tienen cajas, túneles bajos, pasarelas, un pasadizo secreto y un **paso**: cae encima de su entrada (hace falta saltar) y sales por su salida más adelante, saltándote el barro de en medio; la salida solo sirve para salir. Cada circuito lo dibuja a su manera: una trampilla en la pista, un pozo en el castillo, un tronco hueco en la jungla, una chimenea de hielo en la montaña y una seta hueca en las cuevas. Además de criaturas que caminan, hay unas que **saltan** y otras que **sacan pinchos** (si caes encima entonces, te hacen daño). Cada circuito tiene su propio decorado en tres capas apoyadas en el suelo.
 
 ## Código
 

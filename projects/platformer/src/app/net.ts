@@ -92,9 +92,16 @@ export function newRoom(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return roomOf([...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join(''));
 }
+/** The game's name for the hub's public rooms: they are named `pub:platformer:<id>`. */
+export const QUEUE = 'platformer';
+/** A new public room (the hub lists it once someone is in it). */
+export function newPublicRoom(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return `pub:${QUEUE}:${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
 /** The room of a code. */
 export const roomOf = (code: string): string => `race-${code}`;
-/** The code of a private room, or '' (a quick match has none). */
+/** The code of a private room, or '' (a public room has none). */
 export const roomCode = (room: string): string => /^race-([A-Z0-9]{6})$/.exec(room)?.[1] ?? '';
 /** Room names as the hub accepts them (letters, digits, `_ . : -`, up to 64). */
 export const isRoom = (s: string | null): s is string => !!s && /^[\w.:-]{1,64}$/.test(s);

@@ -159,6 +159,8 @@ final class App
             ['GET', '/me', fn ($c) => $this->view($this->authed($c))],
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
+            ['GET', '/rooms', fn ($c) => $this->publicRoomList($c)],
+            ['POST', '/rooms/quick', fn ($c) => $this->quickRoom($c)],
             ['POST', '/signal/send', fn ($c) => $this->signalSend($c)],
             ['POST', '/signal/attacked', fn ($c) => $this->signalAttacked($c)],
             ['GET', '/signal/poll', fn ($c) => $this->poll($c)],
@@ -1137,6 +1139,58 @@ final class App
         // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub.
         $peers = array_column($this->db->all('SELECT peer FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]), 'peer');
         return ['peers' => $peers];
+    }
+
+    // ---------------------------------------------------------- public rooms
+    // A game's public rooms are rooms named `pub:<queue>:<id>`; who is in each is the signalling
+    // presence. The hub keeps nothing else about them: a room exists while someone is in it.
+
+    private const QUEUE = '/^[\w-]{1,32}$/D';
+
+    /** Public rooms of a queue with someone in them, fullest first, at most 50. */
+    private function publicRooms(string $queue): array
+    {
+        $like = 'pub:' . strtr($queue, ['!' => '!!', '%' => '!%', '_' => '!_']) . ':%';
+        $rows = $this->db->all(
+            "SELECT room, COUNT(*) AS n FROM m2p_presence WHERE room LIKE ? ESCAPE '!' AND expires >= ? GROUP BY room ORDER BY n DESC, room ASC LIMIT 50",
+            [$like, $this->now()]
+        );
+        return array_map(static fn ($r) => ['room' => (string) $r['room'], 'players' => (int) $r['n']], $rows);
+    }
+
+    private function publicRoomList(array $c): array
+    {
+        $this->signalAuth($c);
+        return ['rooms' => $this->publicRooms(self::match(self::QUEUE, $c['query']['queue'] ?? null))];
+    }
+
+    private function quickRoom(array $c): array
+    {
+        $this->signalAuth($c);
+        $b = $this->json($c);
+        $queue = self::match(self::QUEUE, $b->queue ?? null);
+        $max = $b->max ?? null;
+        if (!is_int($max) || $max < 2 || $max > 64) {
+            throw new Fail(400, 'bad_request');
+        }
+        // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
+        $rooms = $this->publicRooms($queue);
+        foreach ($rooms as $r) {
+            if ($r['players'] < $max) {
+                return ['room' => $r['room']];
+            }
+        }
+        // A new room handed out recently: whoever asks next joins it rather than opening another.
+        $t = $this->now();
+        $k = 'pubroom:' . $queue;
+        $fresh = json_decode((string) ($this->db->one('SELECT v FROM m2p_kv WHERE k = ?', [$k])['v'] ?? 'null'), true);
+        // (Only while nobody is in it yet: once someone is, it is in the list above, full or not.)
+        if (is_array($fresh) && ($fresh['until'] ?? 0) > $t && !in_array($fresh['room'] ?? '', array_column($rooms, 'room'), true)) {
+            return ['room' => (string) $fresh['room']];
+        }
+        $room = 'pub:' . $queue . ':' . bin2hex(random_bytes(8));
+        $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode(['room' => $room, 'until' => $t + 15000])], ['k']);
+        return ['room' => $room];
     }
 
     private const TAB = '/^[\w-]{1,64}$/D';

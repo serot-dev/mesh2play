@@ -71,6 +71,18 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' if anothe
 
 Or the typed client directly: `new HubClient({ url })` — every endpoint has a method.
 
+### Public rooms
+
+A game's public rooms are ordinary rooms named `pub:<queue>:<id>`; the hub knows who is in each from the signalling presence and keeps nothing else. A room exists while someone is in it.
+
+```ts
+const { rooms } = await hub.publicRooms('platformer');      // [{ room, players }], fullest first, at most 50
+const { room } = await hub.quickRoom('platformer', 8);      // the fullest with fewer than 8, or a new one
+// then join it like any room: HubSignaler / announce
+```
+
+`quickRoom` hands the same new room to everyone who asks within 15 s, so players who press "quick race" together meet instead of each waiting in a room of their own; a full room is never handed out. Your own `pub:<queue>:<random>` name opens a new public room too.
+
 ### Guests
 
 With `guests` on, a player can press "play as a guest" and go online straight away, with no email: `game.playAsGuest()`. A guest does everything online that an account does — characters with unique names, rooms, matchmaking, friends, parties, messages — but **the hub keeps nothing it earns**: cloud saves, the economy (shop, trades, market, store), shared spaces, founding a guild and audits answer `403 guest`, and receipts naming a guest (by account id or key) are rejected, so a guest never reaches a leaderboard. The game keeps a guest's progress on the device.
@@ -96,6 +108,7 @@ await game.save(0, localProgress);                          // now the hub keeps
 | `GET /v1/me` | Current account |
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled |
+| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Public rooms: a game's rooms with someone in them, fullest first; or the fullest with a place, else a new one; see [Public rooms](#public-rooms) |
 | `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |

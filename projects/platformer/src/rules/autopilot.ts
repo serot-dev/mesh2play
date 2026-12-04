@@ -1,11 +1,11 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // A simple driver that runs a circuit on its own: right, a jump at hurdles, pits, hazards and
-// enemies, and onto the platforms its body needs. The tests use it to time each body on the same
+// enemies, onto the platforms its body needs, and a wait in front of a crusher on its way down. The tests use it to time each body on the same
 // circuit (balance) and to fill a race with moving runners; the game uses it for the "automatic
 // runner" test option. It reads the state only, so it is deterministic like the race.
 import { BODIES } from './bodies';
-import { ACTION, JUMP, RIGHT, type RaceSim } from './race';
-import { ENEMY_W, TILE } from './track';
+import { ACTION, JUMP, RIGHT, SPIKE_H, type RaceSim } from './race';
+import { ENEMY_W, MOVER_H, TILE, moverAt } from './track';
 
 /** Options for the autopilot. */
 export interface AutopilotOptions {
@@ -75,7 +75,28 @@ export function autopilot(sim: RaceSim, id: string, o: AutopilotOptions = {}): n
       }
     }
   }
-  const want = blockedWithin(look) || gap || platform || enemy;
+  // A crusher just ahead whose spikes would reach this runner's head while it runs under: wait.
+  const crusher =
+    r.ground &&
+    t.movers.some((m) => {
+      if (!m.spikes) return false;
+      const now = moverAt(m, s.tick);
+      const left = now.x;
+      const right = now.x + m.w * TILE;
+      // Under it already: keep going. Too far yet: not now.
+      if (r.x < right && front > left) return false;
+      if (left - front > TILE * 1.5 || right < r.x) return false;
+      const lowest = Math.max(now.y, moverAt(m, s.tick + 40).y, moverAt(m, s.tick + 20).y);
+      return lowest + MOVER_H + SPIKE_H > r.y - 10;
+    });
+  if (crusher) return 0;
+  // Under a crusher (or about to be): no jumping into its spikes.
+  const overhead = t.movers.some((m) => {
+    if (!m.spikes) return false;
+    const now = moverAt(m, s.tick);
+    return now.x < front + TILE && r.x - TILE < now.x + m.w * TILE && now.y + MOVER_H + SPIKE_H > r.y - reach;
+  });
+  const want = !overhead && (blockedWithin(look) || gap || platform || enemy);
   let input = RIGHT;
   if (r.ground) {
     // A jump is a new press: let go for one tick after landing, then press.

@@ -12,7 +12,9 @@ export const TILE = 100;
  * - `i` ice: you keep sliding when you let go or turn round
  * - `s` sand (half speed on it) · `b` crates (the heavy runner breaks them) · `j` spring (a big bounce)
  * - `~` water · `l` lava · `^` spikes: touching them sends you back to the last checkpoint
- * - `>` cannon: shoots you forward · `P` pipe mouth (where it leads is in `pipes`)
+ * - `>` cannon: shoots you forward
+ * - `P` a passage's way in: land on top of it from a jump and you come out at its way out, a `Q`
+ *   (where each leads is in `pipes`); `Q` only lets you out, never in. Both are solid.
  * - `x` a wall you can walk through: the entrance to a secret area
  * - `u` `U` a slope going up, two tiles per tile of height (`u` its lower half, `U` its upper half);
  *   `D` `d` the same going down (`D` its upper half, `d` its lower half). The ground under them is solid.
@@ -32,7 +34,8 @@ export const LEGEND: TileLegend = {
   l: { hazard: true },
   '^': { hazard: true },
   '>': { cannon: true },
-  P: { pipe: true },
+  P: { blocking: true, pipe: true },
+  Q: { blocking: true },
   x: { secret: true },
   u: { slope: true },
   U: { slope: true },
@@ -45,7 +48,12 @@ export const LEGEND: TileLegend = {
   F: {},
 };
 
-/** A platform that goes back and forth: from tile (x, y), `w` tiles wide, to (x + dx, y + dy) and back every `period` ticks. */
+/**
+ * A platform that goes back and forth: from tile (x, y), `w` tiles wide, to (x + dx, y + dy) and back
+ * every `period` ticks, `phase` ticks ahead of the others. With `spikes`, its underside is spiked:
+ * touching it sends you back to the last checkpoint (going up and down, it is a crusher to run under
+ * at the right moment).
+ */
 export interface MoverData {
   x: number;
   y: number;
@@ -53,17 +61,23 @@ export interface MoverData {
   dx: number;
   dy: number;
   period: number;
+  phase?: number;
+  spikes?: boolean;
 }
 
-/** An enemy walking on row `y` from tile `x` to `x + range` and back every `period` ticks. */
+/**
+ * An enemy walking on row `y` from tile `x` to `x + range` and back every `period` ticks. A `jumper`
+ * hops as it walks; a `spiker` puts out spikes on its back now and then (landing on it then hurts).
+ */
 export interface EnemyData {
   x: number;
   y: number;
   range: number;
   period: number;
+  kind?: 'walker' | 'jumper' | 'spiker';
 }
 
-/** A pipe: walk into its mouth at `from` (a `P` tile) and come out standing at `to`. */
+/** A passage: land on top of its way in at `from` (a `P` tile) and come out standing at `to`. */
 export interface PipeData {
   from: [number, number];
   to: [number, number];
@@ -111,7 +125,7 @@ export const MOVER_H = 24;
 /** Where a moving platform is at a tick (top-left corner). A triangle wave: integer maths, the same everywhere. */
 export function moverAt(m: MoverData, tick: number): { x: number; y: number } {
   const half = Math.max(1, m.period >> 1);
-  const phase = tick % (half * 2);
+  const phase = (tick + (m.phase ?? 0)) % (half * 2);
   const f = phase < half ? phase : half * 2 - phase;
   return {
     x: m.x * TILE + Math.trunc((m.dx * TILE * f) / half),
@@ -119,15 +133,32 @@ export function moverAt(m: MoverData, tick: number): { x: number; y: number } {
   };
 }
 
-/** Where an enemy is at a tick (top-left corner), walking back and forth. */
-export function enemyAt(e: EnemyData, tick: number): { x: number; y: number; face: number } {
+/** A jumper hops every this many ticks, for the first `HOP_AIR` of them, up to `HOP_HEIGHT` units. */
+export const HOP_EVERY = 90;
+const HOP_AIR = 30;
+const HOP_HEIGHT = 120;
+/** A spiker's spikes are out for the last `SPIKES_OUT` ticks of every `SPIKES_EVERY`. */
+export const SPIKES_EVERY = 180;
+export const SPIKES_OUT = 70;
+
+/**
+ * Where an enemy is at a tick (top-left corner), walking back and forth; a jumper's hop, and whether a
+ * spiker has its spikes out.
+ */
+export function enemyAt(e: EnemyData, tick: number): { x: number; y: number; face: number; spikes: boolean } {
   const half = Math.max(1, e.period >> 1);
   const phase = tick % (half * 2);
   const f = phase < half ? phase : half * 2 - phase;
+  const hop = tick % HOP_EVERY;
+  const lift =
+    e.kind === 'jumper' && hop < HOP_AIR
+      ? Math.trunc((hop * (HOP_AIR - hop) * HOP_HEIGHT * 4) / (HOP_AIR * HOP_AIR))
+      : 0;
   return {
     x: e.x * TILE + Math.trunc(((e.range * TILE - ENEMY_W) * f) / half) + 10,
-    y: (e.y + 1) * TILE - ENEMY_H,
+    y: (e.y + 1) * TILE - ENEMY_H - lift,
     face: phase < half ? 1 : -1,
+    spikes: e.kind === 'spiker' && tick % SPIKES_EVERY >= SPIKES_EVERY - SPIKES_OUT,
   };
 }
 
@@ -240,7 +271,7 @@ export class Track {
     const rise = SLOPE_RISE[this.char(tx, ty)];
     return rise ? (ty + 1) * TILE - rise(Math.min(TILE, Math.max(0, px - tx * TILE))) : null;
   }
-  /** Where the pipe whose mouth is this tile leads (tile of the feet), or null. */
+  /** Where the passage whose way in is this tile leads (tile of the feet), or null. */
   pipe(tx: number, ty: number): [number, number] | null {
     return this.is(tx, ty, 'pipe') ? (this.pipeTo.get(ty * this.map.width + tx) ?? null) : null;
   }

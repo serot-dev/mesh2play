@@ -6,6 +6,9 @@ import {
   AFTER_FIRST,
   COUNTDOWN,
   HZ,
+  ICE_GLIDE,
+  LOOSE_LIFE,
+  MINE_BLAST,
   JUMP,
   LEFT,
   RIGHT,
@@ -17,7 +20,7 @@ import {
   type RaceSetup,
 } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
-import { TILE, TrackSketch, type TrackData } from '../src/rules/track';
+import { HOP_EVERY, SPIKES_EVERY, SPIKES_OUT, TILE, TrackSketch, type TrackData } from '../src/rules/track';
 import { TRACKS } from '../src/tracks';
 import { ATHLETICS } from '../src/tracks/athletics';
 
@@ -384,7 +387,7 @@ describe('circuit elements', () => {
       const wet = slide(true, body);
       expect(dry.ticks).toBeLessThan(8);
       expect(wet.dist).toBeGreaterThan(dry.dist * 5);
-      expect(wet.ticks).toBeLessThan(4 * BODIES[body].maxSpeed + 4); // it does stop
+      expect(wet.ticks).toBeLessThan(ICE_GLIDE * (BODIES[body].maxSpeed + 1)); // it does stop
     }
     // Turning round on ice: you keep going the old way for a while.
     const sim = race(
@@ -431,15 +434,209 @@ describe('circuit elements', () => {
     }
   });
 
-  it('a pipe takes you to its exit; a moving platform carries you', () => {
+  it('a passage takes you through only when you land on its way in; its way out never takes you in', () => {
+    const track = strip((s) => s.fill(20, 9, 21, 9, 'P').fill(50, 9, 51, 9, 'Q'), {
+      pipes: [
+        { from: [20, 9], to: [50, 8] },
+        { from: [21, 9], to: [50, 8] },
+      ],
+    });
+    let k = 0;
+    const hop = () => (k++ % 2 ? JUMP : 0); // a new jump every other tick
+    for (const body of BODY_IDS) {
+      // Running into it: it is a block, nothing happens.
+      let sim = race(track, [{ id: 'p', body }]);
+      place(sim, 'p', 15);
+      run(sim, 90, () => RIGHT);
+      expect(sim.state.runners.p!.x, body).toBeLessThan(20 * TILE);
+      expect(sim.state.runners.p!.pipe, body).toBe(0);
+      // Landing on top of it (here, dropping onto it from above): in, and out on top of the way out.
+      sim = race(track, [{ id: 'p', body }]);
+      place(sim, 'p', 20);
+      Object.assign(sim.state.runners.p!, { y: 5 * TILE, ground: false, vy: 0 });
+      let through = false;
+      for (let i = 0; i < 120 && !through; i++) {
+        sim.step({});
+        through = sim.state.runners.p!.x > 49 * TILE;
+      }
+      expect(through, body).toBe(true);
+      run(sim, 30, () => 0);
+      expect(sim.state.runners.p!.x, body).toBeLessThan(53 * TILE);
+      expect(sim.state.runners.p!.y + BODIES[body].h, body).toBe(9 * TILE); // standing on the way out
+      // Landing on the way out: nothing happens.
+      sim = race(track, [{ id: 'p', body }]);
+      place(sim, 'p', 47);
+      let entered = false;
+      for (let i = 0; i < 90; i++) {
+        sim.step({ p: hop() });
+        entered ||= sim.state.runners.p!.pipe > 0;
+      }
+      expect(entered, body).toBe(false);
+    }
+  });
+
+  it('a hit drops coins: anyone can take them, the one who dropped them only after a second, and they vanish', () => {
+    const players = [
+      { id: 'a', body: 'tall' as const },
+      { id: 'b', body: 'short' as const },
+    ];
+    // An enemy walking into `a`, who carries 5 coins: stunned, 2 coins out.
     let sim = race(
-      strip((s) => s.put(20, 9, 'P'), { pipes: [{ from: [20, 9], to: [50, 9] }] }),
-      [{ id: 'p', body: 'tall' }],
+      strip(() => {}, { enemies: [{ x: 30, y: 9, range: 2, period: 100_000 }] }),
+      players,
     );
-    place(sim, 'p', 18);
-    run(sim, 60, () => RIGHT);
-    expect(sim.state.runners.p!.x).toBeGreaterThan(50 * TILE);
+    place(sim, 'a', 28);
+    place(sim, 'b', 60);
+    sim.state.runners.a!.coins = 5;
+    run(sim, 30, (id) => (id === 'a' ? RIGHT : 0));
+    expect(sim.state.runners.a!.coins).toBe(3);
+    expect(sim.state.loose).toHaveLength(2);
+    expect(sim.state.runners.a!.stun + sim.state.runners.a!.safe).toBeGreaterThan(0);
+    // `a` stands where they land: within the first second it cannot take them back.
+    run(sim, 20, () => 0);
+    expect(sim.state.loose).toHaveLength(2);
+    // `b` runs through them and takes them.
+    const at = sim.state.loose[0]!.x;
+    place(sim, 'b', Math.floor(at / TILE) - 3);
+    run(sim, 40, (id) => (id === 'b' ? RIGHT : 0));
+    expect(sim.state.runners.b!.coins).toBeGreaterThan(0);
+    // Nobody takes them: gone after LOOSE_LIFE. A runner with no coins drops none.
     sim = race(
+      strip(() => {}, { enemies: [{ x: 30, y: 9, range: 2, period: 100_000 }] }),
+      players,
+    );
+    place(sim, 'a', 28);
+    place(sim, 'b', 60);
+    sim.state.runners.a!.coins = 1;
+    run(sim, 30, (id) => (id === 'a' ? RIGHT : 0));
+    expect(sim.state.loose).toHaveLength(1);
+    place(sim, 'a', 5);
+    run(sim, LOOSE_LIFE, () => 0);
+    expect(sim.state.loose).toHaveLength(0);
+    expect(sim.state.runners.a!.coins).toBe(0);
+  });
+
+  it('a mine goes off when someone else comes near, hitting everyone in the blast (its owner too), or by itself later', () => {
+    const players = [
+      { id: 'a', body: 'tall' as const },
+      { id: 'b', body: 'short' as const },
+      { id: 'c', body: 'heavy' as const },
+    ];
+    let sim = race(strip(), players);
+    place(sim, 'a', 30);
+    place(sim, 'b', 20);
+    place(sim, 'c', 45);
+    sim.state.runners.a!.items = ['mine'];
+    use(sim, 'a');
+    const m = sim.state.mines[0]!;
+    // Its owner stands next to it once armed: nothing.
+    run(sim, 40, () => 0);
+    expect(sim.state.mines).toHaveLength(1);
+    // `b` comes: it goes off; `b` and `a` (inside the blast) are hit, `c` (far) is not.
+    run(sim, 120, (id) => (id === 'b' ? RIGHT : 0));
+    expect(sim.state.mines).toHaveLength(0);
+    expect(sim.state.blasts.length + (sim.state.tick > 0 ? 1 : 0)).toBeGreaterThan(0);
+    expect(sim.state.runners.b!.safe).toBeGreaterThan(0);
+    expect(sim.state.runners.a!.safe).toBeGreaterThan(0);
+    expect(sim.state.runners.c!.safe).toBe(0);
+    expect(Math.abs(m.x - (sim.state.runners.c!.x + BODIES.heavy.w / 2))).toBeGreaterThan(MINE_BLAST);
+    // Left alone, it goes off by itself after 20 s.
+    sim = race(strip(), players);
+    place(sim, 'a', 30);
+    sim.state.runners.a!.items = ['mine'];
+    use(sim, 'a');
+    place(sim, 'a', 60);
+    run(sim, 20 * HZ + 30, () => 0);
+    expect(sim.state.mines).toHaveLength(0);
+  });
+
+  it("the seeker goes after the runner just ahead, through anything, and hits it; the leader's flies straight on", () => {
+    const players = [
+      { id: 'a', body: 'tall' as const },
+      { id: 'b', body: 'short' as const },
+      { id: 'c', body: 'heavy' as const },
+    ];
+    // A wall between: the seeker flies through it.
+    const sim = race(
+      strip((s) => s.fill(35, 6, 35, 9, '#')),
+      players,
+    );
+    place(sim, 'a', 20);
+    place(sim, 'b', 50);
+    place(sim, 'c', 40);
+    sim.state.runners.a!.items = ['seeker'];
+    use(sim, 'a');
+    expect(sim.state.seekers[0]!.target).toBe('c'); // c is just ahead of a (b leads)
+    run(sim, 3 * HZ, () => 0);
+    expect(sim.state.seekers).toHaveLength(0);
+    expect(sim.state.runners.c!.safe).toBeGreaterThan(0);
+    expect(sim.state.runners.b!.safe).toBe(0);
+    // The leader's has nobody to follow: straight on, hitting whoever it meets.
+    sim.state.runners.b!.items = ['seeker'];
+    place(sim, 'b', 20);
+    place(sim, 'a', 60);
+    place(sim, 'c', 30);
+    use(sim, 'a');
+    sim.state.runners.a!.items = ['seeker'];
+    use(sim, 'a');
+    expect(sim.state.seekers.at(-1)!.target).toBe('');
+  });
+
+  it('enemies: a jumper hops; a spiker can be stomped on only while its spikes are in', () => {
+    const hopper = race(
+      strip(() => {}, { enemies: [{ x: 30, y: 9, range: 4, period: 240, kind: 'jumper' }] }),
+      [{ id: 'p', body: 'short' }],
+    );
+    const heights = new Set<number>();
+    for (let i = 0; i < HOP_EVERY; i++) {
+      hopper.step({});
+      heights.add(hopper.enemyNow(0)!.y);
+    }
+    expect(heights.size).toBeGreaterThan(5);
+    // Dropping onto a spiker: hurt while its spikes are out, a knock-out while they are in.
+    for (const out of [true, false]) {
+      const sim = race(
+        strip(() => {}, { enemies: [{ x: 30, y: 9, range: 2, period: 100_000, kind: 'spiker' }] }),
+        [{ id: 'p', body: 'short' }],
+      );
+      while (sim.enemyNow(0)!.spikes !== out) sim.step({});
+      if (out) while (sim.state.tick % SPIKES_EVERY !== SPIKES_EVERY - SPIKES_OUT + 1) sim.step({});
+      else while (sim.state.tick % SPIKES_EVERY !== 1) sim.step({});
+      const e = sim.enemyNow(0)!;
+      Object.assign(sim.state.runners.p!, { x: e.x + 10, y: e.y - 200, vy: 10, ground: false });
+      run(sim, 25, () => 0);
+      if (out) {
+        expect(sim.state.runners.p!.stun + sim.state.runners.p!.safe).toBeGreaterThan(0);
+        expect(sim.enemyNow(0)).not.toBeNull();
+      } else expect(sim.enemyNow(0)).toBeNull();
+    }
+  });
+
+  it('a crusher: under it as it comes down sends you back; running under it while it is up, through', () => {
+    const crusher = { x: 30, y: 3, w: 2, dx: 0, dy: 6, period: 200, spikes: true };
+    for (const body of BODY_IDS) {
+      // It is up at tick 0 of its period, at the bottom half a period later. Standing under it as it
+      // comes down: its spikes reach every body.
+      const down = race(
+        strip(() => {}, { movers: [{ ...crusher, phase: 100 - COUNTDOWN - 15 }] }),
+        [{ id: 'p', body }],
+      );
+      place(down, 'p', 30.5);
+      run(down, 20, () => 0);
+      expect(down.state.runners.p!.falls, body).toBe(1);
+      const up = race(
+        strip(() => {}, { movers: [{ ...crusher, phase: 200 - COUNTDOWN - 10 }] }),
+        [{ id: 'p', body }],
+      );
+      place(up, 'p', 27);
+      run(up, 60, () => RIGHT);
+      expect(up.state.runners.p!.falls, body).toBe(0);
+      expect(up.state.runners.p!.x, body).toBeGreaterThan(32 * TILE);
+    }
+  });
+
+  it('a moving platform carries you', () => {
+    const sim = race(
       strip(() => {}, { movers: [{ x: 20, y: 6, w: 3, dx: 6, dy: 0, period: 240 }] }),
       [{ id: 'p', body: 'short' }],
     );

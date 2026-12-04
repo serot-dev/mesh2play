@@ -2,7 +2,18 @@
 // Draws one player's screen. Only the picture is smoothed here (in-between ticks, corrections that
 // glide, a camera that follows): the race state itself is never changed.
 import { BODIES, type BodyId } from '../rules/bodies';
-import { COUNTDOWN, HZ, type RaceSim, type RaceState, type Runner, standings } from '../rules/race';
+import {
+  BLAST_TIME,
+  COUNTDOWN,
+  HZ,
+  LOOSE_LIFE,
+  MINE_BLAST,
+  SPIKE_H,
+  type RaceSim,
+  type RaceState,
+  type Runner,
+  standings,
+} from '../rules/race';
 import { ENEMY_H, ENEMY_W, MOVER_H, TILE } from '../rules/track';
 import type { ItemId } from '../rules/items';
 import { REST, Scenery, THEMES, type Theme } from './scenery';
@@ -129,6 +140,7 @@ export class Painter {
     this.enemies(f.sim, cam, theme);
     this.gates(f.sim, cam, me?.gate ?? 0);
     this.items(s, cam);
+    this.loose(s, cam);
     for (const id of s.order) {
       const r = s.runners[id]!;
       if (r.pipe > 0) continue; // inside a pipe
@@ -144,6 +156,8 @@ export class Painter {
       );
     }
     this.comets(s, cam, at);
+    this.seekers(s, cam);
+    this.blasts(s, cam);
     if (!f.preview) {
       this.bar(f, at);
       this.hud(f);
@@ -350,13 +364,10 @@ export class Painter {
             }
             break;
           case 'P':
-            ctx.fillStyle = '#2f9a4c';
-            ctx.fillRect(x - 4, y + 6, SIZE + 8, 12);
-            ctx.fillRect(x, y + 18, SIZE, SIZE - 18);
-            ctx.fillStyle = '#7fd68f';
-            ctx.fillRect(x - 2, y + 8, 5, 8);
-            ctx.fillStyle = '#123b20';
-            ctx.fillRect(x + 4, y + 6, SIZE - 8, 3);
+          case 'Q':
+            // A passage's way in (an opening on top) or way out (an arrow): drawn once, from its left tile.
+            if (track.char(tx - 1, ty) !== ch)
+              this.passage(th, x, y, ch === 'P', track.char(tx + 1, ty) === ch ? 2 : 1, tick);
             break;
         }
       }
@@ -505,6 +516,65 @@ export class Painter {
     ctx.fillRect(x + 4, y - 20, SIZE - 8, 5);
   }
 
+  /**
+   * A passage's way in or out, `n` tiles wide, in the circuit's own look: a trapdoor on the track, a
+   * well in the castle, a hollow log in the jungle, an ice chimney on the mountain, a hollow mushroom
+   * in the caves. The way in shows a dark opening on top (land on it); the way out an arrow.
+   */
+  private passage(th: Theme, x: number, y: number, entrance: boolean, n: number, tick: number): void {
+    const { ctx } = this;
+    const [body, edge] = (
+      {
+        stadium: ['#8b95a3', '#5c6673'],
+        castle: ['#8d8778', '#5e594d'],
+        jungle: ['#8a5a32', '#5e3a1c'],
+        mountain: ['#bfe3f3', '#7fb6d2'],
+        mushroom: ['#e8dfcc', '#b8a988'],
+      } as const
+    )[th.kind];
+    const w = n * SIZE;
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 6, w - 4, SIZE - 6, [10, 10, 2, 2]);
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (th.kind === 'castle' || th.kind === 'stadium') {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 2;
+      for (let k = 1; k < 3; k++) {
+        ctx.beginPath();
+        ctx.moveTo(x + 4, y + 6 + (k * (SIZE - 6)) / 3);
+        ctx.lineTo(x + w - 4, y + 6 + (k * (SIZE - 6)) / 3);
+        ctx.stroke();
+      }
+    }
+    if (entrance) {
+      // The opening, with a pulse so it reads as "land here".
+      ctx.fillStyle = '#120d18';
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + 10, w / 2 - 12, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,230,120,${0.35 + 0.3 * Math.sin(tick / 8)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, y - 18);
+      ctx.lineTo(x + w / 2, y - 4);
+      ctx.moveTo(x + w / 2 - 6, y - 10);
+      ctx.lineTo(x + w / 2, y - 4);
+      ctx.lineTo(x + w / 2 + 6, y - 10);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = edge;
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, y + 14);
+      ctx.lineTo(x + w / 2 + 12, y + 30);
+      ctx.lineTo(x + w / 2 - 12, y + 30);
+      ctx.fill();
+    }
+  }
+
   /** A spring in the mushroom forest: a big bouncy mushroom. */
   private mushroomSpring(x: number, y: number): void {
     const { ctx } = this;
@@ -599,10 +669,31 @@ export class Painter {
       const x = at.x * PX - cam;
       const w = m.w * SIZE;
       if (x > VIEW_W || x + w < 0) return;
-      ctx.fillStyle = '#8a95a8';
-      ctx.fillRect(x, this.oy + at.y * PX, w, MOVER_H * PX + 2);
+      const y = this.oy + at.y * PX;
+      if (m.spikes) {
+        // A crusher: its chain up out of sight, and its spiked underside.
+        ctx.strokeStyle = '#5a6070';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x + w / 2, y);
+        ctx.lineTo(x + w / 2, Math.min(y, this.oy) - 10);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#c9ced8';
+        const sy = y + MOVER_H * PX;
+        for (let k = 0; k * 20 < w - 6; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x + 4 + k * 20, sy);
+          ctx.lineTo(x + 14 + k * 20, sy + SPIKE_H * PX);
+          ctx.lineTo(x + 24 + k * 20, sy);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = m.spikes ? '#6a7080' : '#8a95a8';
+      ctx.fillRect(x, y, w, MOVER_H * PX + 2);
       ctx.fillStyle = '#c7cfdc';
-      ctx.fillRect(x, this.oy + at.y * PX, w, 3);
+      ctx.fillRect(x, y, w, 3);
     });
   }
 
@@ -617,6 +708,21 @@ export class Painter {
       const h = ENEMY_H * PX;
       if (x > VIEW_W || x + w < 0) return;
       const [skin, eyes] = theme.enemy ?? ['#7a3fb0', '#fff'];
+      if (e.spikes) {
+        // A spiker with its spikes out: landing on it hurts.
+        ctx.fillStyle = '#f2f2f2';
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x + 6 + k * ((w - 12) / 4), y + 8);
+          ctx.lineTo(x + 6 + (k + 0.5) * ((w - 12) / 4), y - 12);
+          ctx.lineTo(x + 6 + (k + 1) * ((w - 12) / 4), y + 8);
+          ctx.fill();
+        }
+      } else if (sim.track.enemies[i]!.kind === 'spiker') {
+        // Its spikes tucked in: small bumps on its back.
+        ctx.fillStyle = 'rgba(255,255,255,.6)';
+        for (let k = 0; k < 4; k++) ctx.fillRect(x + 10 + k * ((w - 20) / 4), y + 1, 5, 4);
+      }
       ctx.fillStyle = skin;
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, [h * 0.6, h * 0.6, 4, 4]);
@@ -654,6 +760,76 @@ export class Painter {
       ctx.beginPath();
       ctx.arc(x - Math.sign(b.vx) * 5, y, 5, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  /** Coins dropped by a hit: gold, spinning, blinking before they vanish. */
+  private loose(s: RaceState, cam: number): void {
+    const { ctx } = this;
+    for (const c of s.loose) {
+      const left = LOOSE_LIFE - (s.tick - c.at);
+      if (left < 90 && (s.tick >> 2) % 2) continue;
+      const x = c.x * PX - cam;
+      const y = this.oy + c.y * PX;
+      const spin = Math.abs(Math.cos((s.tick + c.at) / 6));
+      ctx.fillStyle = '#ffd84d';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 4 + 6 * spin, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b8901c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  /** Seekers: a glowing orb with a tail, flying after its runner. */
+  private seekers(s: RaceState, cam: number): void {
+    const { ctx } = this;
+    for (const k of s.seekers) {
+      const x = k.x * PX - cam;
+      const y = this.oy + k.y * PX;
+      ctx.fillStyle = 'rgba(197,107,255,.25)';
+      ctx.beginPath();
+      ctx.arc(x, y, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c56bff';
+      ctx.beginPath();
+      ctx.arc(x, y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x + 3, y - 3, 3, 0, Math.PI * 2);
+      ctx.fill();
+      for (let n = 1; n <= 3; n++) {
+        ctx.fillStyle = `rgba(197,107,255,${0.5 - n * 0.12})`;
+        ctx.beginPath();
+        ctx.arc(x - n * 9, y + Math.sin((s.tick + n * 5) / 4) * 3, 7 - n * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  /** Mines going off: a flash and a ring that grows to the blast's reach and fades. */
+  private blasts(s: RaceState, cam: number): void {
+    const { ctx } = this;
+    for (const b of s.blasts) {
+      const f = (s.tick - b.at) / BLAST_TIME;
+      const x = b.x * PX - cam;
+      const y = this.oy + (b.y - 10) * PX;
+      const r = MINE_BLAST * PX * (0.3 + 0.7 * f);
+      ctx.fillStyle = `rgba(255,150,40,${0.55 * (1 - f)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,240,180,${1 - f})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(80,40,20,${0.6 * (1 - f)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 
@@ -843,6 +1019,8 @@ export class Painter {
     }
     if (s.comets.some((c) => c.target === f.me) && (s.tick >> 3) % 2)
       this.banner(t('Comet coming!', '¡Viene un cometa!'), 130, 30, '#ff6060');
+    else if (s.seekers.some((k) => k.target === f.me) && (s.tick >> 3) % 2)
+      this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 130, 30, '#d08bff');
     if (me.finish >= 0 && s.phase !== 'done') this.banner(t('Finished!', '¡Meta!'), 130, 34, '#ffd84d');
   }
 
@@ -1044,6 +1222,20 @@ function itemIcon(ctx: CanvasRenderingContext2D, item: ItemId, x: number, y: num
     case 'comet':
       ctx.fillStyle = '#ffe680';
       star(ctx, x, y, 13);
+      break;
+    case 'seeker':
+      ctx.fillStyle = 'rgba(197,107,255,.35)';
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c56bff';
+      ctx.beginPath();
+      ctx.arc(x + 2, y, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(197,107,255,.6)';
+      ctx.beginPath();
+      ctx.arc(x - 9, y + 2, 4, 0, Math.PI * 2);
+      ctx.fill();
       break;
   }
 }

@@ -43,6 +43,10 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .screen .top { position: absolute; top: 3cqh; left: 4cqw; right: 4cqw; display: flex; align-items: center; justify-content: space-between; gap: 1em; }
 .panel { width: min(100%, 30em); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 3cqh 3cqw; display: grid; gap: 1.4cqh; max-height: 100%; overflow: auto; }
 .panel.wide { width: min(100%, 40em); }
+.rooms { display: grid; gap: .8cqh; max-height: 45cqh; overflow: auto; }
+.rooms > button { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 1.5cqw; text-align: left; }
+.rooms .count { font-variant-numeric: tabular-nums; font-weight: 700; }
+.rooms small { opacity: .75; }
 .panel form { display: grid; gap: 1cqh; }
 .panel label { display: grid; gap: .3em; color: #a9b4c4; }
 input { font: inherit; color: inherit; background: #0a0d14; border: 1px solid #2c3648; border-radius: 8px; padding: .5em .7em; }

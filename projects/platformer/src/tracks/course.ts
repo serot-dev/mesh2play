@@ -280,9 +280,9 @@ export class Course {
     return this.run(14);
   }
 
-  /** An enemy patrolling `range` tiles of flat track. */
-  enemy(range = 6, period = 240): this {
-    this.enemies.push({ x: this.x, y: this.run0, range, period });
+  /** An enemy patrolling `range` tiles of flat track: a walker, a `jumper` that hops, or a `spiker` that puts out spikes. */
+  enemy(range = 6, period = 240, kind: 'walker' | 'jumper' | 'spiker' = 'walker'): this {
+    this.enemies.push({ x: this.x, y: this.run0, range, period, ...(kind === 'walker' ? {} : { kind }) });
     return this.run(range + 2);
   }
 
@@ -353,18 +353,40 @@ export class Course {
   }
 
   /**
-   * A pipe shortcut: its mouth on a ledge three tiles up, over `len` tiles of sand. Jump up to the
-   * ledge and walk into the mouth to come out at the far end half a second later; stay on the track
-   * and cross the sand.
+   * A passage: its way in (two tiles wide, one high, on the track) and, `len` tiles on, its way out.
+   * Land on top of the way in, from a jump, to go through and skip the mud between them; the way out
+   * only lets you out. Each circuit draws them its own way (a trapdoor, a well, a hollow log…).
    */
   pipe(len: number): this {
     const x = this.x;
     const g = this.g;
-    this.s.fill(x - 4, g - 3, x, g - 3, '=');
-    this.s.put(x, g - 4, 'P');
+    this.s.fill(x, g - 1, x + 1, g - 1, 'P');
     this.s.fill(x + 3, g, x + len, g, 's');
-    this.pipes.push({ from: [x, g - 4], to: [x + len + 2, g - 1] });
-    return this.run(len + 4);
+    this.s.fill(x + len + 2, g - 1, x + len + 3, g - 1, 'Q');
+    for (const k of [0, 1]) this.pipes.push({ from: [x + k, g - 1], to: [x + len + 2, g - 2] });
+    return this.run(len + 6);
+  }
+
+  /**
+   * `n` crushers over the track: blocks with spikes underneath going up and down, out of step. Run
+   * under one while it is up; touching its spikes sends you back to the last checkpoint.
+   */
+  crushers(n: number): this {
+    this.run(2);
+    for (let i = 0; i < n; i++) {
+      this.movers.push({
+        x: this.x,
+        y: this.g - 7,
+        w: 2,
+        dx: 0,
+        dy: 6,
+        period: 200,
+        phase: i * 70,
+        spikes: true,
+      });
+      this.run(5);
+    }
+    return this.run(4);
   }
 
   /** A secret room behind a wall you can walk through: coins up on a ledge, reached by a spring. */

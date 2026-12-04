@@ -6,7 +6,10 @@
 //   1. the game as a player sees it: sign up, the session remembered after a reload, a private room
 //      (choosing the runner with the keys), a friend (another browser profile) joining it through the
 //      invite link, a taken runner name refused, and a third player joining with the room's code;
+//      the vote never opening while someone changes runner, then opening by itself once everyone is
+//      ready, and the race that follows having every runner;
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
+//      and two quick races meeting in the same public room;
 //   3. the time trial when there is no hub, and its pause menu;
 //   4. on the hidden test page (players side by side): the keys move your runner, and races of
 //      automatic runners end with the same results on every screen, with and without lag.
@@ -149,9 +152,26 @@ async function chooseRunner(page, steps = 0) {
     if (!(await until(page, () => document.querySelector('.player')?.dataset.players === '3', 20000)))
       failures.push('game: joining with the room code did not reach the room');
   }
-  // Everyone is ready: the host can start.
-  if (!(await until(page, () => [...document.querySelectorAll('[data-start]')].length === 1, 3000)))
-    failures.push('game: the waiting room has no Start button');
+  // Someone changing runner holds the vote back: it never opens without them (they were left out once).
+  await other.page.waitForSelector('[data-change]', { timeout: 10000 });
+  await click(other.page, '[data-change]');
+  await sleep(4000);
+  if (await page.evaluate(() => !!document.querySelector('.vote')))
+    failures.push('game: the vote opened while a player was changing runner');
+  // Once they confirm, everyone is ready: the vote opens by itself on every screen, and the race that
+  // follows has all three runners.
+  await chooseRunner(other.page, 1);
+  const voting = await Promise.all(
+    [page, other.page, third.page].map((p) => until(p, () => !!document.querySelector('.vote'), 10000)),
+  );
+  if (!voting.every(Boolean))
+    failures.push(`game: the vote did not open for everyone once all were ready (${voting})`);
+  const racing = await Promise.all(
+    [page, other.page, third.page].map((p) =>
+      until(p, () => !!document.querySelector('.player')?.dataset.phase, 30000),
+    ),
+  );
+  if (!racing.every(Boolean)) failures.push(`game: not everyone was in the race after the vote (${racing})`);
   for (const p of [page, other.page, third.page]) await p.close();
   for (const [who, e] of [
     ['host', errors],
@@ -197,6 +217,41 @@ async function chooseRunner(page, steps = 0) {
     failures.push(`guest: not a full account after saving the progress (${await text(page, '.error')})`);
   if (errors.length) failures.push(`guest: page errors: ${errors.join(' | ')}`);
   await page.close();
+}
+
+// 2b. Quick race: two players who press it at about the same time meet in the same public room.
+{
+  const runners = [];
+  for (const name of ['Quim', 'Lua']) {
+    const r = await newPage(`${online.base}?lang=en`, await browser.createBrowserContext());
+    await signUp(r.page, name);
+    await r.page.waitForSelector('[data-go=quick]', { timeout: 10000 });
+    runners.push(r);
+  }
+  for (const r of runners) {
+    await click(r.page, '[data-go=quick]');
+    await chooseRunner(r.page);
+  }
+  const met = await Promise.all(
+    runners.map((r) =>
+      until(r.page, () => document.querySelector('.player')?.dataset.players === '2', 20000),
+    ),
+  );
+  if (!met.every(Boolean))
+    failures.push(
+      `game: two quick races did not meet in one public room (${(
+        await Promise.all(runners.map((r) => r.page.evaluate(() => document.body.innerText.slice(0, 160))))
+      ).join(' | ')})`,
+    );
+  const rooms = await Promise.all(
+    runners.map((r) => r.page.evaluate(() => document.querySelector('.player')?.dataset.invite)),
+  );
+  if (!rooms[0]?.includes('pub%3Aplatformer%3A') || rooms[0] !== rooms[1])
+    failures.push(`game: the quick race rooms are not the same public room (${rooms.join(' / ')})`);
+  for (const r of runners) {
+    if (r.errors.length) failures.push(`game (quick race): page errors: ${r.errors.join(' | ')}`);
+    await r.page.close();
+  }
 }
 
 // 3. No hub: the time trial, and the pause menu.
@@ -332,5 +387,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, a quick race meeting in a public room, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

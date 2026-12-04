@@ -6,7 +6,9 @@ import { Rng, seedFrom } from '@mesh2play/core';
 import type { RollbackSim } from '@mesh2play/sync';
 import { BODIES, type BodyId } from './bodies';
 import { bucketOf, rollItem, type ItemId } from './items';
-import { ENEMY_H, ENEMY_W, TILE, Track, enemyAt, moverAt, type TrackData } from './track';
+import { ENEMY_H, ENEMY_W, MOVER_H, TILE, Track, enemyAt, moverAt, type TrackData } from './track';
+/** How far a spiked platform's spikes reach under it, in units. */
+export const SPIKE_H = 26;
 
 /** Ticks per second of the rules. */
 export const HZ = 60;
@@ -34,8 +36,11 @@ const MAX_FALL = 36;
 const ACCEL = 1;
 const FRICTION_GROUND = 2;
 const FRICTION_AIR = 1;
-/** On ice, letting go loses one unit of speed every this many ticks (on other ground: two a tick). */
-const ICE_GLIDE = 4;
+/**
+ * On ice, letting go loses one unit of speed every this many ticks (on other ground: two a tick), and
+ * the feet only push every other tick: you get going slowly and stop late.
+ */
+export const ICE_GLIDE = 10;
 /** Releasing jump early caps the rise at this speed: a tap is a hop, holding is a full jump. */
 const JUMP_CUT = -12;
 /** A jump still works this many ticks after running off an edge, and a press this many ticks before landing counts. */
@@ -67,7 +72,24 @@ const DOUBLE_JUMP_TIME = 10 * HZ;
 const TURBO_TIME = 90;
 const TURBO_SPEED = 6;
 const MINE_ARM = 20;
-const MINE_STUN = 40;
+const MINE_STUN = 50;
+/** A mine goes off when a runner comes this close (units, centre to centre), hitting everyone within `MINE_BLAST`. */
+const MINE_TRIGGER = 60;
+export const MINE_BLAST = 160;
+/** A mine nobody touches goes off by itself after this long. */
+const MINE_LIFE = 20 * HZ;
+/** How long an explosion is drawn. */
+export const BLAST_TIME = 30;
+/** The seeker: how fast it flies (across and up or down, per tick), how long it lasts, how hard it hits. */
+const SEEKER_VX = 20;
+const SEEKER_VY = 10;
+const SEEKER_LIFE = 8 * HZ;
+const SEEKER_STUN = 60;
+/** Coins dropped by a hit: they fly out, can be picked up by anyone, and vanish after `LOOSE_LIFE`. */
+export const LOOSE_LIFE = 5 * HZ;
+/** The one who dropped them can pick them up again only after this long. */
+const LOOSE_MINE = HZ;
+const MAX_LOOSE = 48;
 const FIREBALL_SPEED = 16;
 const FIREBALL_LIFE = 3 * HZ;
 const FIREBALL_STUN = HZ;
@@ -80,6 +102,8 @@ const BOX_RESPAWN = 3 * HZ;
 const ENEMY_RESPAWN = 5 * HZ;
 const ENEMY_STUN = 45;
 const HURT_SAFE = HZ;
+/** Coins lost by each hit (as many as the runner has, at most). */
+const DROP = { enemy: 2, mine: 3, fireball: 2, seeker: 3, comet: 4 } as const;
 /** Coins for each place at the finish (1st to 8th), on top of the coins picked up. */
 export const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
 
@@ -136,6 +160,30 @@ export interface Mine {
   owner: string;
   armed: number;
 }
+/** A mine going off (drawn for `BLAST_TIME` ticks). */
+export interface Blast {
+  x: number;
+  y: number;
+  at: number;
+}
+/** The seeker: flies after the runner just ahead of whoever threw it, through anything. */
+export interface Seeker {
+  x: number;
+  y: number;
+  owner: string;
+  target: string;
+  life: number;
+}
+/** A coin dropped by a hit, bouncing on the ground until someone takes it or it vanishes. */
+export interface LooseCoin {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Who dropped it, and the tick it was dropped. */
+  from: string;
+  at: number;
+}
 /** A fireball bouncing along. */
 export interface Fireball {
   x: number;
@@ -172,8 +220,11 @@ export interface RaceState {
   /** Tick each enemy is back after being stomped on (0 = walking). */
   enemies: number[];
   mines: Mine[];
+  blasts: Blast[];
   fireballs: Fireball[];
+  seekers: Seeker[];
   comets: Comet[];
+  loose: LooseCoin[];
 }
 
 /** Who races, with which body, on which circuit, and the race's random seed. Every screen gets the same setup. */
@@ -262,8 +313,11 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       boxes: this.track.boxes.map(() => 0),
       enemies: this.track.enemies.map(() => 0),
       mines: [],
+      blasts: [],
       fireballs: [],
+      seekers: [],
       comets: [],
+      loose: [],
     };
   }
 
@@ -314,8 +368,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     return moverAt(this.track.movers[i]!, this.state.tick);
   }
 
-  /** Whether enemy `i` is walking (not stomped on), and where. */
-  enemyNow(i: number): { x: number; y: number; face: number } | null {
+  /** Whether enemy `i` is walking (not stomped on), where, and whether its spikes are out. */
+  enemyNow(i: number): { x: number; y: number; face: number; spikes: boolean } | null {
     return this.state.enemies[i]! > this.state.tick ? null : enemyAt(this.track.enemies[i]!, this.state.tick);
   }
 
@@ -357,7 +411,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       r.face = dir;
       // Turning around brakes first, then accelerates. On ice, where nothing slows you back down,
       // running stops adding once at the top speed.
-      if (!(ice && dir * r.vx >= top)) r.vx += dir * (Math.sign(r.vx) === -dir ? ACCEL + friction : ACCEL);
+      if (!(ice && (dir * r.vx >= top || s.tick % 2 === 1)))
+        r.vx += dir * (Math.sign(r.vx) === -dir ? ACCEL + friction : ACCEL);
     } else r.vx = r.vx > 0 ? Math.max(0, r.vx - friction) : Math.min(0, r.vx + friction);
     // Faster than the top speed (a push, sand, the end of a boost): slow back down to it, without
     // stopping dead. Flying from a cannon keeps the cannon's speed, but running never adds to it.
@@ -481,6 +536,15 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         ny = row * TILE - h;
         r.vy = 0;
         r.ground = true;
+        // Landing on top of a passage's way in (from a jump or a drop): in it goes.
+        const way = wasGround ? null : (cols.map((tx) => this.track.pipe(tx, row)).find((p) => p) ?? null);
+        if (way && r.finish < 0) {
+          r.y = ny;
+          r.pipe = PIPE_TIME;
+          r.pipeTo = way;
+          r.vx = 0;
+          return;
+        }
         if (cols.some((tx) => this.track.spring(tx, row))) {
           r.vy = -SPRING_SPEED;
           r.ground = false;
@@ -555,15 +619,22 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     r.falls++;
   }
 
+  /** Out of a passage: standing on its way out, with a little hop forward. */
   private exitPipe(r: Runner): void {
     const { w, h } = BODIES[r.body];
     r.x = r.pipeTo[0] * TILE + TILE / 2 - w / 2;
     r.y = (r.pipeTo[1] + 1) * TILE - h;
-    r.vx = r.face * (BODIES[r.body].maxSpeed >> 1);
-    r.vy = 0;
+    r.vx = BODIES[r.body].maxSpeed >> 1;
+    r.face = 1;
+    r.vy = -14;
+    r.ground = false;
+    r.bounce = true;
   }
 
-  /** What a runner touches after moving: hazards, cannons, pipes, coins, boxes, enemies, mines, gates. */
+  /**
+   * What a runner touches after moving: hazards (spiked platforms too), cannons, coins (dropped ones
+   * too), boxes, enemies, mines, gates.
+   */
   private touch(id: string, r: Runner): void {
     if (r.respawn > 0 || r.pipe > 0) return;
     const s = this.state;
@@ -581,15 +652,14 @@ export class RaceSim implements RollbackSim<RaceState, number> {
           r.bounce = true;
           r.ground = false;
         }
-        const to = t.pipe(tx, ty);
-        if (to) {
-          r.pipe = PIPE_TIME;
-          r.pipeTo = to;
-          r.vx = 0;
-          r.vy = 0;
-          return;
-        }
       }
+    // The spiked underside of a moving platform.
+    for (let i = 0; i < t.movers.length; i++) {
+      const m = t.movers[i]!;
+      if (!m.spikes) continue;
+      const at = this.moverNow(i);
+      if (overlap(r.x, r.y, w, h, at.x + 6, at.y + MOVER_H, m.w * TILE - 12, SPIKE_H)) return this.fall(r);
+    }
     // Fallen into a hole: once the whole runner is below the bottom of the circuit, back to the last gate.
     if (r.y > t.height) return this.fall(r);
     // Coins (each one once per runner) and boxes (an item if there is room; the box is back in 3 s).
@@ -610,27 +680,61 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length)));
       }
     });
-    // Enemies: land on one to knock it out and bounce; touch one from the side and you are stunned.
+    // Dropped coins: anyone takes them (whoever dropped them, only after a second).
+    s.loose = s.loose.filter((c) => {
+      if (r.stun > 0 || (c.from === id && s.tick - c.at < LOOSE_MINE)) return true;
+      if (!overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) return true;
+      r.coins++;
+      return false;
+    });
+    // Enemies: land on one to knock it out and bounce (unless its spikes are out); touch one from the
+    // side and you are stunned and drop coins.
     t.enemies.forEach((_, i) => {
       const e = this.enemyNow(i);
       if (!e || !overlap(r.x, r.y, w, h, e.x, e.y, ENEMY_W, ENEMY_H)) return;
       if (r.vy > 0 && r.y + h - e.y < 30) {
+        if (e.spikes) return this.hurt(id, r, ENEMY_STUN, DROP.enemy, 0, -20);
         s.enemies[i] = s.tick + ENEMY_RESPAWN;
         r.vy = -26;
         r.bounce = true;
-      } else if (r.safe === 0) this.hurt(r, ENEMY_STUN, r.x + w / 2 < e.x + ENEMY_W / 2 ? -10 : 10);
+      } else this.hurt(id, r, ENEMY_STUN, DROP.enemy, r.x + w / 2 < e.x + ENEMY_W / 2 ? -10 : 10);
     });
-    // Mines: anyone who touches an armed one (its owner too) is thrown up and stunned.
-    s.mines = s.mines.filter((m) => {
-      if (s.tick < m.armed || !overlap(r.x, r.y, w, h, m.x - 30, m.y - 20, 60, 20)) return true;
-      this.hurt(r, MINE_STUN, 0, -26);
-      return false;
-    });
+    // Mines: one goes off when someone else comes close, and the blast hits everyone near (its owner
+    // too, if it is still there).
+    const cx = r.x + w / 2;
+    const cy = r.y + h / 2;
+    const near = s.mines.find(
+      (m) =>
+        m.owner !== id &&
+        s.tick >= m.armed &&
+        Math.abs(m.x - cx) < MINE_TRIGGER + w / 2 &&
+        Math.abs(m.y - 10 - cy) < h / 2 + 30,
+    );
+    if (near) this.explode(near);
     this.gates(r);
   }
 
-  /** Stunned for a while, maybe thrown, then safe from being hurt again for a second. */
-  private hurt(r: Runner, ticks: number, vx = 0, vy = 0): void {
+  /** A mine goes off: everyone within the blast is thrown away from it, stunned, and drops coins. */
+  private explode(m: Mine): void {
+    const s = this.state;
+    s.mines = s.mines.filter((x) => x !== m);
+    s.blasts.push({ x: m.x, y: m.y, at: s.tick });
+    for (const id of s.order) {
+      const r = s.runners[id]!;
+      if (r.respawn > 0 || r.pipe > 0) continue;
+      const b = BODIES[r.body];
+      const dx = r.x + b.w / 2 - m.x;
+      const dy = r.y + b.h / 2 - (m.y - 10);
+      if (dx * dx + dy * dy <= MINE_BLAST * MINE_BLAST)
+        this.hurt(id, r, MINE_STUN, DROP.mine, dx < 0 ? -8 : 8, -24);
+    }
+  }
+
+  /**
+   * Stunned for a while, maybe thrown, dropping up to `drop` coins, then safe from being hurt again
+   * for a second.
+   */
+  private hurt(id: string, r: Runner, ticks: number, drop: number, vx = 0, vy = 0): void {
     if (r.safe > 0 || r.finish >= 0) return;
     r.stun = ticks;
     r.safe = ticks + HURT_SAFE;
@@ -640,6 +744,20 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       r.ground = false;
       r.bounce = true;
     }
+    const s = this.state;
+    const n = Math.min(drop, r.coins);
+    r.coins -= n;
+    const { w, h } = BODIES[r.body];
+    for (let k = 0; k < n; k++)
+      s.loose.push({
+        x: r.x + w / 2,
+        y: r.y + h / 3,
+        vx: (2 * k - (n - 1)) * 3 || 4,
+        vy: -14 - (k % 2) * 3,
+        from: id,
+        at: s.tick,
+      });
+    if (s.loose.length > MAX_LOOSE) s.loose.splice(0, s.loose.length - MAX_LOOSE);
   }
 
   /** Uses an item. */
@@ -676,6 +794,19 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         r.turboUntil = s.tick + TURBO_TIME;
         r.vx = r.face * (BODIES[r.body].maxSpeed + TURBO_SPEED);
         break;
+      case 'seeker': {
+        // After whoever is just ahead; the leader's flies straight on and hits the first it meets.
+        const order = standings(s).filter((p) => s.runners[p]!.finish < 0);
+        const ahead = order[order.indexOf(id) - 1] ?? '';
+        s.seekers.push({
+          x: r.x + w / 2 + r.face * (w / 2 + 20),
+          y: r.y + h / 3,
+          owner: id,
+          target: ahead,
+          life: SEEKER_LIFE,
+        });
+        break;
+      }
       case 'comet': {
         // At whoever leads (if that is you, the next one), unless they already finished.
         const target = standings(s).find((p) => p !== id && s.runners[p]!.finish < 0);
@@ -685,9 +816,48 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     }
   }
 
-  /** Fireballs bounce along the floor until they hit a wall or a runner; comets land when due. */
+  /**
+   * Fireballs bounce along the floor until they hit a wall or a runner; seekers fly after their
+   * runner; comets land when due; mines left too long go off; dropped coins bounce and vanish.
+   */
   private projectiles(): void {
     const s = this.state;
+    for (const m of [...s.mines]) if (s.tick - m.armed >= MINE_LIFE) this.explode(m);
+    s.blasts = s.blasts.filter((b) => s.tick - b.at < BLAST_TIME);
+    s.seekers = s.seekers.filter((k) => {
+      if (--k.life <= 0) return false;
+      const target = s.runners[k.target];
+      if (k.target && (!target || target.finish >= 0)) return false;
+      if (target && target.respawn === 0 && target.pipe === 0) {
+        const b = BODIES[target.body];
+        k.x += Math.max(-SEEKER_VX, Math.min(SEEKER_VX, target.x + b.w / 2 - k.x));
+        k.y += Math.max(-SEEKER_VY, Math.min(SEEKER_VY, target.y + b.h / 3 - k.y));
+      } else if (!k.target) k.x += SEEKER_VX;
+      for (const id of s.order) {
+        const r = s.runners[id]!;
+        const b = BODIES[r.body];
+        if (id === k.owner || r.respawn > 0 || r.pipe > 0 || r.finish >= 0) continue;
+        if (overlap(r.x, r.y, b.w, b.h, k.x - 20, k.y - 20, 40, 40)) {
+          this.hurt(id, r, SEEKER_STUN, DROP.seeker, Math.sign(r.x + b.w / 2 - k.x) * 8 || 8, -16);
+          return false;
+        }
+      }
+      return true;
+    });
+    s.loose = s.loose.filter((c) => {
+      if (s.tick - c.at >= LOOSE_LIFE) return false;
+      c.vy = Math.min(MAX_FALL, c.vy + 1);
+      const nx = c.x + c.vx;
+      if (this.solidAt(Math.floor(nx / TILE), Math.floor((c.y - 10) / TILE))) c.vx = -c.vx >> 1;
+      else c.x = nx;
+      const ny = c.y + c.vy;
+      if (c.vy > 0 && this.solidAt(Math.floor(c.x / TILE), Math.floor((ny + 10) / TILE))) {
+        c.y = Math.floor((ny + 10) / TILE) * TILE - 10;
+        c.vy = c.vy > 6 ? -(c.vy >> 1) : 0;
+        c.vx = Math.trunc((c.vx * 3) / 4);
+      } else c.y = ny;
+      return c.y < this.track.height;
+    });
     s.fireballs = s.fireballs.filter((f) => {
       if (--f.life <= 0) return false;
       f.vy = Math.min(MAX_FALL, f.vy + 1);
@@ -714,7 +884,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
           overlap(r.x, r.y, b.w, b.h, f.x - 15, f.y - 15, 30, 30) &&
           r.safe === 0
         ) {
-          this.hurt(r, FIREBALL_STUN, Math.sign(f.vx) * 6);
+          this.hurt(id, r, FIREBALL_STUN, DROP.fireball, Math.sign(f.vx) * 6);
           return false;
         }
       }
@@ -723,7 +893,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     s.comets = s.comets.filter((c) => {
       if (s.tick < c.hit) return true;
       const r = s.runners[c.target];
-      if (r && r.finish < 0) this.hurt(r, COMET_STUN, 0, -18);
+      if (r && r.finish < 0) this.hurt(c.target, r, COMET_STUN, DROP.comet, 0, -18);
       return false;
     });
   }

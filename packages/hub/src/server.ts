@@ -1258,6 +1258,48 @@ export function createHub(o: HubOptions) {
     return { peers: [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50) };
   });
 
+  // ---------- Public rooms ----------
+  // A game's public rooms are rooms named `pub:<queue>:<id>`; who is in each is the signalling
+  // presence above. The hub keeps nothing else about them: a room exists while someone is in it.
+  const Queue = z.string().regex(/^[\w-]{1,32}$/);
+  /** A new room handed out recently, per queue: whoever asks next joins it rather than opening another. */
+  const freshRooms = new Map<string, { room: string; until: number }>();
+  const publicRooms = (queue: string) => {
+    const prefix = `pub:${queue}:`, t = now();
+    const out: { room: string; players: number }[] = [];
+    for (const [room, m] of presence) {
+      if (!room.startsWith(prefix)) continue;
+      let players = 0;
+      for (const exp of m.values()) if (exp >= t) players++;
+      if (players) out.push({ room, players });
+    }
+    return out.sort((x, y) => y.players - x.players || (x.room < y.room ? -1 : 1)).slice(0, 50);
+  };
+
+  route('GET', '/rooms', async (req, url) => {
+    await signalAuth(req);
+    const queue = Queue.safeParse(url.searchParams.get('queue') ?? '');
+    if (!queue.success) fail(400, 'bad_request');
+    return { rooms: publicRooms(queue.data!) };
+  });
+
+  route('POST', '/rooms/quick', async (req) => {
+    await signalAuth(req);
+    const { queue, max } = await body(req, z.object({ queue: Queue, max: z.number().int().min(2).max(64) }));
+    // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
+    const rooms = publicRooms(queue);
+    const open = rooms.find((r) => r.players < max);
+    if (open) return { room: open.room };
+    const t = now();
+    const fresh = freshRooms.get(queue);
+    // (Only while nobody is in it yet: once someone is, it is in the list above, full or not.)
+    if (fresh && fresh.until > t && !rooms.some((r) => r.room === fresh.room)) return { room: fresh.room };
+    if (freshRooms.size >= 1000) for (const [q, f] of freshRooms) if (f.until <= t) freshRooms.delete(q);
+    const room = `pub:${queue}:${randomHex(8)}`;
+    freshRooms.set(queue, { room, until: t + 15_000 });
+    return { room };
+  });
+
   route('POST', '/signal/send', async (req) => {
     const a = await signalAuth(req);
     const { room, from, to, data } = await body(req, z.object({ room: Room, from: Peer, to: Peer, data: z.string().max(16_384) }));

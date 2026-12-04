@@ -188,6 +188,20 @@ export class HubClient {
   announce(room: string, peer: string) {
     return this.call<{ peers: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab });
   }
+  /**
+   * The public rooms of a game (`queue`) with someone in them, fullest first, at most 50. A public room
+   * is a room named `pub:<queue>:<id>`: join it like any other, with `announce`.
+   */
+  publicRooms(queue: string) {
+    return this.call<{ rooms: { room: string; players: number }[] }>('GET', `/rooms?queue=${encodeURIComponent(queue)}`);
+  }
+  /**
+   * A public room of `queue` to join now: the fullest one with fewer than `max` players, or a new one
+   * (handed to everyone who asks in the next 15 s, so players arriving together meet).
+   */
+  quickRoom(queue: string, max: number) {
+    return this.call<{ room: string }>('POST', '/rooms/quick', { queue, max });
+  }
   signal(room: string, from: string, to: string, data: string) {
     return this.call<{ id: number }>('POST', '/signal/send', { room, from, to, data });
   }

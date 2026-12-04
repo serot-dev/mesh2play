@@ -9,17 +9,17 @@
 // own account, talking over real WebRTC through a hub that runs inside the page.
 import { HubClock } from '@mesh2play/hub';
 import { BODY_IDS } from './rules/bodies';
-import type { Loadout } from './rules/room';
+import { MAX_PLAYERS, type Loadout } from './rules/room';
 import { Account, type HubAccess } from './app/account';
 import { Backdrop } from './app/backdrop';
 import {
   accountScreen,
   guestScreen,
   loginScreen,
-  matchScreen,
   menuScreen,
   nameScreen,
   privateScreen,
+  publicScreen,
   profileScreen,
   registerScreen,
   titleScreen,
@@ -27,7 +27,7 @@ import {
 } from './app/screens';
 import { toast } from './app/ui';
 import { selectScreen } from './app/select';
-import { findHub, isRoom, joinRoom, newRoom, pageHub, roomOf } from './app/net';
+import { findHub, isRoom, joinRoom, newPublicRoom, newRoom, pageHub, roomOf, QUEUE } from './app/net';
 import { RoomView } from './app/room';
 import { TrialView } from './app/trial';
 import { addStyles } from './app/style';
@@ -153,6 +153,17 @@ async function play(): Promise<void> {
         { name: online.runnerName!, account: online },
         {
           quick: () => quick(),
+          public: () =>
+            publicScreen(
+              app,
+              {
+                list: async () => (await online.game.hub!.publicRooms(QUEUE)).rooms,
+                join: (room) => void enter(room),
+                create: () => void enter(newPublicRoom()),
+                back: menu,
+              },
+              MAX_PLAYERS,
+            ),
           private: () =>
             privateScreen(app, {
               create: () => void enter(newRoom()),
@@ -206,19 +217,29 @@ async function play(): Promise<void> {
     void enter(room);
   };
 
-  /** Quick match: choose the runner, then look for a rival, then the room. */
+  /** Quick race: choose the runner, then into the fullest public room with a place, ready. */
   const quick = (): void =>
     selectScreen(app, {
       look,
-      confirm: t('Find a race', 'Buscar carrera'),
+      confirm: t('Find a room', 'Buscar sala'),
       back: () => menu(),
       done: (l) => {
         keepLook(l);
-        void matchScreen(app, account!).then((room) => (room ? enter(room, true) : menu()));
+        app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Looking for a room…', 'Buscando sala…')}</p></div>`;
+        account!.game.hub!.quickRoom(QUEUE, MAX_PLAYERS).then(
+          ({ room }) => enter(room, true),
+          () => {
+            menu();
+            toast(
+              app.firstElementChild as HTMLElement,
+              t('Could not reach the hub. Try again.', 'No se pudo contactar con el hub. Prueba otra vez.'),
+            );
+          },
+        );
       },
     });
 
-  /** Into a room; back to the menu on leaving. `chosen`: the runner is already chosen (quick match). */
+  /** Into a room; back to the menu on leaving. `chosen`: the runner is already chosen (quick race). */
   const enter = async (room: string, chosen = false): Promise<void> => {
     app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Joining the room…', 'Entrando en la sala…')}</p></div>`;
     try {
