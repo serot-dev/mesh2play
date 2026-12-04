@@ -28,6 +28,7 @@ const hub = createHub({
   ratePerMinute: 100_000,
   maxCharacters: 1,
   guests: { perIpPerHour: 100 },
+  roomLimits: { 'pub:platformer:': 8, 'race-': 8 },
 });
 const toHub = toNodeHandler(hub.fetch);
 /** Serves the game, and the hub under /v1 unless `withHub` is false. */

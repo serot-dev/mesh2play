@@ -14,6 +14,7 @@ const N = 20;
 const iapProduct = { id: 'gems_iap', name: '100 gems', price: { amount: 99, currency: 'eur' }, grants: { add: { gems: 100 } }, apple: 'com.mesh2play.test.gems', google: 'gems_test' };
 const nodeHub = createHub({
   secret: 'c'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, exchange: [{ from: 'gold', to: 'silver', give: 1, get: 100 }],
+  roomLimits: { 'cap-': 2 },
   catalog: [{ sku: 'plot-1', kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }, { sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }],
   store: { products: [iapProduct], iap: { apple: { bundleId: TEST_BUNDLE, environment: 'Sandbox', rootFingerprints: [TEST_ROOT_FP] } } },
 });
@@ -36,6 +37,23 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
   const gold = async (u: Awaited<ReturnType<typeof user>>, amount: number) => {
     await u.c.call('POST', '/admin/grant', { accountId: u.id, grant: { add: { gold: amount } } }, { 'x-admin-token': ADMIN });
   };
+
+  it(`${N} players entering a room of 2 at once: never more than 2 inside, the rest refused with room_full`, async () => {
+    const room = `cap-${run}-${n++}`;
+    const players = await Promise.all(Array.from({ length: N }, () => user()));
+    const r = await settle(players.map((p) => p.c.announce(room, p.k.publicKey)));
+    expect(count(r, 'ok') + count(r, 'room_full')).toBe(N);
+    expect(count(r, 'ok')).toBeGreaterThanOrEqual(1);
+    expect(count(r, 'ok')).toBeLessThanOrEqual(2);
+    // Those in see each other and nobody else; a newcomer is still refused while the room is full.
+    const inside = players.filter((_, i) => r[i] === 'ok');
+    const seen = (await inside[0]!.c.announce(room, inside[0]!.k.publicKey)).peers;
+    expect(seen.length).toBe(inside.length - 1);
+    if (inside.length === 2) {
+      const late = players.find((_, i) => r[i] !== 'ok')!;
+      await expect(late.c.announce(room, late.k.publicKey)).rejects.toMatchObject({ code: 'room_full' });
+    }
+  });
 
   it(`${N} bids of the same amount at once: one leads, everyone else keeps their money`, async () => {
     const seller = await user();

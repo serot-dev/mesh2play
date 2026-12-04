@@ -30,6 +30,8 @@ export type HubErrorCode =
   | 'too_low'
   /** Guests (`HubOptions.guests`): 400 not enabled on this hub, 503 the hub has as many as it allows, 403 a guest cannot do this (it keeps nothing until it upgrades), 409 upgrading an account that is not a guest. */
   | 'guests_disabled' | 'guests_full' | 'guest' | 'not_guest'
+  /** The signalling room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`). */
+  | 'room_full'
   /** Client side (status 0): the hub did not answer within `HubClientOptions.timeoutMs`. */
   | 'timeout'
   /** 503 from the PHP hub when its database is down, or (client side) any 5xx that is not JSON, e.g. a proxy's 502 page: retry later. */

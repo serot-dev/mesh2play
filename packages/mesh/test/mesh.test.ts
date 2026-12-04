@@ -209,6 +209,35 @@ describe('HubSignaler', () => {
     await expect(sig(keys[3]!).start()).rejects.toMatchObject({ code: 'device_limit' });
   });
 
+  it('a full room refuses a newcomer; a player whose presence lapsed and lost its place stops polling and says so', async () => {
+    let t = 1_000_000;
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, now: () => t, roomLimits: { 'duo-': 2 } });
+    const player = async (n: number) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`room${n}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return { c, k };
+    };
+    const [a, b, late] = [await player(1), await player(2), await player(3)];
+    let next: (() => void) | null = null;
+    const limits: string[] = [];
+    const sa = new HubSignaler({ hub: a.c, room: 'duo-1', peer: a.k.publicKey, setTimeout: (fn) => (next = fn), clearTimeout: () => {}, onLimit: (code) => limits.push(code) });
+    await sa.start();
+    await new HubSignaler({ hub: b.c, room: 'duo-1', peer: b.k.publicKey, setTimeout: () => 0, clearTimeout: () => {} }).start();
+    await expect(new HubSignaler({ hub: late.c, room: 'duo-1', peer: late.k.publicKey, setTimeout: () => 0, clearTimeout: () => {} }).start()).rejects.toMatchObject({ code: 'room_full' });
+    // `a` sleeps for 61 s; meanwhile `b` stays and `late` takes the free place. `a` wakes up: refused.
+    t += 61_000;
+    await b.c.poll('duo-1', b.k.publicKey, 0);
+    await late.c.announce('duo-1', late.k.publicKey);
+    const f = next!;
+    next = null;
+    f();
+    for (let i = 0; i < 50 && !limits.length; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(limits).toEqual(['room_full']);
+    expect(next).toBeNull(); // no more polls
+  });
+
   it('backs off with jitter while the hub is down, and goes back to its pace when it answers', async () => {
     let up = false;
     const hub = {

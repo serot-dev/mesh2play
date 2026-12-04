@@ -19,6 +19,7 @@ describe.skipIf(!url)('PHP hub', () => {
       lowerBoards: process.env.M2P_PHP_LOWER === '1',
       guildCap: Number(process.env.M2P_PHP_GUILD_CAP ?? 0) || undefined,
       guests: Number(process.env.M2P_PHP_GUESTS ?? 0) ? { perIpPerHour: Number(process.env.M2P_PHP_GUESTS) } : undefined,
+      roomCap: process.env.M2P_PHP_ROOMCAP ? { prefix: 'cap-', queue: 'capq', max: 2 } : undefined,
       worlds: process.env.M2P_PHP_WORLDS?.split(','),
       store: process.env.M2P_PHP_STORE_SECRET
         ? { product: 'starter', webhookSecret: process.env.M2P_PHP_STORE_SECRET, stripeWebhookSecret: process.env.M2P_PHP_STRIPE_SECRET }

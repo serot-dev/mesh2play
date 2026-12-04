@@ -81,7 +81,9 @@ const { room } = await hub.quickRoom('platformer', 8);      // la más llena con
 // después se entra como en cualquier sala: HubSignaler / announce
 ```
 
-`quickRoom` da la misma sala nueva a todos los que piden en los siguientes 15 s, así que los jugadores que pulsan «partida rápida» a la vez se encuentran en vez de esperar cada uno en su sala; nunca da una sala llena. Un nombre propio `pub:<cola>:<aleatorio>` también abre una sala pública nueva.
+`quickRoom` da la misma sala nueva a todos los que piden en los siguientes 15 s, así que los jugadores que pulsan «partida rápida» a la vez se encuentran en vez de esperar cada uno en su sala; nunca da una sala llena.
+
+Toda sala, pública o no, tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits`: pon ahí el tamaño real de tu juego (`{ 'pub:platformer:': 8, 'race-': 8 }`) y el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado. `quickRoom` nunca da más plazas que eso. Un nombre propio `pub:<cola>:<aleatorio>` también abre una sala pública nueva.
 
 ### Invitados
 
@@ -203,6 +205,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
+| `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · ninguno |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 caracteres · 30 por minuto · 200 guardados · 30 días |
 | `maxItems` (objetos que puede tener una cuenta; comprar e intercambiar por encima falla, lo ganado y lo pagado nunca; `0` = sin límite) | `max_items` | `100000` |
@@ -227,6 +230,7 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `invalid_purchase` | 400 · 409 | Compra integrada: la tienda no la confirma (400), o se reembolsó o revocó (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Correo o contraseña incorrectos / token de Google no válido |
 | `email_taken` · `name_taken` | 409 | Ya hay una cuenta con ese correo / un personaje con ese nombre |
+| `room_full` | 409 | La sala ya tiene tantos jugadores como permite el hub (`maxRoomPeers`, `roomLimits`); a los que ya están dentro nunca se les rechaza |
 | `not_guest` | 409 | Conversión: la cuenta ya tiene correo (o el invitado caducó mientras tanto) |
 | `device_limit` · `tab_limit` | 409 | La cuenta ya juega en línea en tantos dispositivos, o en tantas pestañas de este dispositivo, como se permite |
 | `too_large` | 413 | Cuerpo por encima del límite |

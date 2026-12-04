@@ -7,10 +7,10 @@
 //
 // `?test=N` is a hidden page for the tests: N players side by side, each a complete client with its
 // own account, talking over real WebRTC through a hub that runs inside the page.
-import { HubClock } from '@mesh2play/hub';
+import { HubClock, HubError } from '@mesh2play/hub';
 import { BODY_IDS } from './rules/bodies';
 import { MAX_PLAYERS, type Loadout } from './rules/room';
-import { Account, type HubAccess } from './app/account';
+import { Account, explain, type HubAccess } from './app/account';
 import { Backdrop } from './app/backdrop';
 import {
   accountScreen,
@@ -240,7 +240,7 @@ async function play(): Promise<void> {
     });
 
   /** Into a room; back to the menu on leaving. `chosen`: the runner is already chosen (quick race). */
-  const enter = async (room: string, chosen = false): Promise<void> => {
+  const enter = async (room: string, chosen = false, retried = false): Promise<void> => {
     app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Joining the room…', 'Entrando en la sala…')}</p></div>`;
     try {
       const conn = await joinRoom(account!.game, room);
@@ -262,8 +262,24 @@ async function play(): Promise<void> {
       playing(true);
       app.replaceChildren(view.el);
       live.add(view);
-    } catch {
-      app.innerHTML = `<div class="screen"><p class="error">${t('Could not join the room.', 'No se pudo entrar en la sala.')}</p></div>`;
+    } catch (e) {
+      // A quick race that lost the last place to someone arriving at the same instant: another room.
+      if (
+        chosen &&
+        e instanceof HubError &&
+        e.code === 'room_full' &&
+        room.startsWith(`pub:${QUEUE}:`) &&
+        !retried
+      )
+        return void account!.game.hub!.quickRoom(QUEUE, MAX_PLAYERS).then(
+          ({ room: next }) => enter(next, true, true),
+          () => menu(),
+        );
+      const why =
+        e instanceof HubError && e.code === 'room_full'
+          ? explain(e)
+          : t('Could not join the room.', 'No se pudo entrar en la sala.');
+      app.innerHTML = `<div class="screen"><p class="error">${why}</p></div>`;
       setTimeout(menu, 2500);
     }
   };

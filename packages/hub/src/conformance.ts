@@ -52,6 +52,11 @@ export interface ConformanceOptions {
    * then expect `rate_limited`), and the tests reach it from one address.
    */
   guests?: { perIpPerHour: number };
+  /**
+   * The hub limits rooms starting with `prefix`, and the public rooms of `queue`, to `max` players
+   * (`roomLimits: { [prefix]: max, ['pub:' + queue + ':']: max }`, `max` small, e.g. 2).
+   */
+  roomCap?: { prefix: string; queue: string; max: number };
   /** The hub's staff roles are the defaults plus `lead: ['roles', 'mute', 'kick']`. */
   leadRole?: boolean;
   /**
@@ -1399,6 +1404,30 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(a.c.publicRooms('bad queue!'), 'bad_request');
     await expectError(a.c.quickRoom(queue, 1), 'bad_request');
     await expectError(o.client().quickRoom(queue, 2), 'unauthorized');
+  });
+
+  if (o.roomCap) await check('rooms: a full room refuses newcomers (room_full), never those already in; quick rooms respect the limit', async () => {
+    const { prefix, queue, max } = o.roomCap!;
+    const room = `${prefix}${uniq()}`.slice(0, 64);
+    const inside = [];
+    for (let i = 0; i < max; i++) {
+      const u = await user();
+      await u.c.announce(room, u.k.publicKey);
+      inside.push(u);
+    }
+    const late = await user();
+    await expectError(late.c.announce(room, late.k.publicKey), 'room_full');
+    await expectError(late.c.poll(room, late.k.publicKey, 0), 'room_full'); // polling does not get it in either
+    await inside[0]!.c.announce(room, inside[0]!.k.publicKey); // those inside stay, announcing again
+    await inside[0]!.c.poll(room, inside[0]!.k.publicKey, 0);
+    // Other rooms are not affected.
+    await late.c.announce(`free${uniq()}`.slice(0, 64), late.k.publicKey);
+    // A quick room never hands out a full one, even when asked for more places.
+    const first = (await late.c.quickRoom(queue, 8)).room;
+    for (const u of inside) await u.c.announce(first, u.k.publicKey);
+    const next = (await late.c.quickRoom(queue, 8)).room;
+    assert(next !== first, 'a quick room at the hub limit is full');
+    await expectError(late.c.announce(first, late.k.publicKey), 'room_full');
   });
 
   if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {

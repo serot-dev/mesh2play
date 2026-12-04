@@ -64,6 +64,15 @@ export interface HubOptions {
    * them by the thousand. Both hubs.
    */
   guests?: { ttlDays?: number; perIpPerHour?: number; max?: number };
+  /**
+   * Most players present in one signalling room at once (default 64). A player who is not in the room
+   * yet is refused with `room_full` (on announce, and on a poll that would bring it back) until
+   * someone leaves; `quickRoom` never hands out more places. `roomLimits` sets other limits by the
+   * start of the room name (the longest prefix wins), e.g. `{ 'pub:platformer:': 8, 'race-': 8 }`.
+   */
+  maxRoomPeers?: number;
+  /** Limits by room-name prefix, over `maxRoomPeers`; see there. */
+  roomLimits?: Record<string, number>;
   /** Google sign-in: your OAuth client id (`POST /v1/auth/google` is off without it). */
   googleClientId?: string;
   /**
@@ -1207,6 +1216,14 @@ export function createHub(o: HubOptions) {
     else presence.delete(room);
     return m;
   };
+  const roomPrefixes = Object.entries(o.roomLimits ?? {}).sort((x, y) => y[0].length - x[0].length);
+  /** How many players a room holds at most: the longest `roomLimits` prefix, else `maxRoomPeers`. */
+  const roomLimit = (room: string) =>
+    Math.max(1, roomPrefixes.find(([prefix]) => room.startsWith(prefix))?.[1] ?? o.maxRoomPeers ?? 64);
+  /** A player not in the room yet may come in only while there is a place. */
+  const enterRoom = (m: Map<string, number>, room: string, peer: string) => {
+    if (!m.has(peer) && m.size >= roomLimit(room)) fail(409, 'room_full');
+  };
 
   // ----- worlds (server picker) -----
   /** Without configured worlds (e.g. an edge hub), report every room prefix in use. */
@@ -1251,6 +1268,7 @@ export function createHub(o: HubOptions) {
     ownsKey(a, peer);
     takeSeat(a.id, peer, tab ?? 'main');
     const m = alive(room);
+    enterRoom(m, room, peer);
     m.delete(peer); // re-inserted last: the map stays ordered by last activity
     m.set(peer, now() + 60_000);
     presence.set(room, m);
@@ -1285,7 +1303,10 @@ export function createHub(o: HubOptions) {
 
   route('POST', '/rooms/quick', async (req) => {
     await signalAuth(req);
-    const { queue, max } = await body(req, z.object({ queue: Queue, max: z.number().int().min(2).max(64) }));
+    const asked = await body(req, z.object({ queue: Queue, max: z.number().int().min(2).max(64) }));
+    const queue = asked.queue;
+    // Never more places than the hub allows in these rooms.
+    const max = Math.min(asked.max, roomLimit(`pub:${queue}:`));
     // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
     const rooms = publicRooms(queue);
     const open = rooms.find((r) => r.players < max);
@@ -1353,6 +1374,7 @@ export function createHub(o: HubOptions) {
     // Polling keeps a player present: without it, an idle player vanished from the room after
     // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
     const pm = alive(room);
+    enterRoom(pm, room, peer);
     if ((pm.get(peer) ?? 0) < now() + 30_000) {
       pm.delete(peer);
       pm.set(peer, now() + 60_000);

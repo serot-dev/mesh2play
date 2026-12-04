@@ -24,7 +24,7 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
 
-In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two players at least), the vote opens by itself. Players who arrive during a race run in the next one.
+In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two players at least), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
 - **Profile and settings**: races, wins, coins and best times; the controls and the language.
 

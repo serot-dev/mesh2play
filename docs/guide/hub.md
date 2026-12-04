@@ -81,7 +81,9 @@ const { room } = await hub.quickRoom('platformer', 8);      // the fullest with 
 // then join it like any room: HubSignaler / announce
 ```
 
-`quickRoom` hands the same new room to everyone who asks within 15 s, so players who press "quick race" together meet instead of each waiting in a room of their own; a full room is never handed out. Your own `pub:<queue>:<random>` name opens a new public room too.
+`quickRoom` hands the same new room to everyone who asks within 15 s, so players who press "quick race" together meet instead of each waiting in a room of their own; a full room is never handed out.
+
+Every room, public or not, holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits`: set your game's real size there (`{ 'pub:platformer:': 8, 'race-': 8 }`) and the hub itself turns away the next one with `room_full`, whatever a modified client does. `quickRoom` never hands out more places than that. Your own `pub:<queue>:<random>` name opens a new public room too.
 
 ### Guests
 
@@ -203,6 +205,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
+| `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
 | `maxItems` (items one account may hold; buying and trading past it fail, earned and paid items never do; `0` = no limit) | `max_items` | `100000` |
@@ -227,6 +230,7 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Wrong email or password / Google sign-in token not valid |
 | `email_taken` · `name_taken` | 409 | An account already uses that email / a character already has that name |
+| `room_full` | 409 | The room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`); those inside are never refused |
 | `not_guest` | 409 | Upgrade: the account already has an email (or the guest expired meanwhile) |
 | `device_limit` · `tab_limit` | 409 | The account already plays online on as many devices, or as many tabs of this device, as allowed |
 | `too_large` | 413 | Body over the limit |

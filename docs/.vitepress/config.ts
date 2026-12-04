@@ -54,6 +54,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Mesh mode & Proof-of-Play', 'Modo Mesh y Proof-of-Play'), link: `${p}/guide/mesh-mode` },
         { text: t('The player mesh', 'La red de jugadores'), link: `${p}/guide/mesh-network` },
         { text: t('Sectors in practice', 'Sectores en la práctica'), link: `${p}/guide/sectors` },
+        { text: t('Big matches', 'Partidas grandes'), link: `${p}/guide/big-matches` },
         { text: t('3D games', 'Juegos 3D'), link: `${p}/guide/3d` },
         { text: t('Few players, solo & offline', 'Pocos jugadores, solo y offline'), link: `${p}/guide/offline` },
       ],

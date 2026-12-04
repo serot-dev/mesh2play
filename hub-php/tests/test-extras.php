@@ -3,7 +3,7 @@
 
 /**
  * Adds to a test hub's config.php what the gated conformance checks need (M2P_PHP_MONEY,
- * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3, M2P_PHP_GUESTS=4): the same options as the Node test hub.
+ * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3, M2P_PHP_GUESTS=4, M2P_PHP_ROOMCAP=1): the same options as the Node test hub.
  * Usage: php hub-php/tests/test-extras.php /path/to/config.php
  */
 
@@ -28,6 +28,7 @@ $c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'ann
 $c['lower_is_better'] = ['laps.*'];
 $c['guild_max_members'] = 3;
 $c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];
+$c['room_limits'] = ['cap-' => 2, 'pub:capq:' => 2];
 return $c;
 PHP;
 $src = preg_replace('/\breturn\s+(?=array\s*\(|\[)/', '$c = ', $src, 1, $n);

@@ -24,7 +24,7 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
 
-En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente.
+En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
 

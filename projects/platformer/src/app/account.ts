@@ -206,6 +206,11 @@ export function explain(e: unknown): string {
       ),
     locked: () => t('Too many attempts. Wait a few minutes.', 'Demasiados intentos. Espera unos minutos.'),
     rate_limited: () => t('Too many requests. Wait a moment.', 'Demasiadas peticiones. Espera un momento.'),
+    room_full: () =>
+      t(
+        'The room is full. Try another one, or a quick race.',
+        'La sala está llena. Prueba otra, o una partida rápida.',
+      ),
     guests_full: () =>
       t(
         'There is no room for more guests right now. Create an account, or try later.',

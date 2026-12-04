@@ -40,10 +40,11 @@ export interface HubSignalerOptions {
   mailHints?: boolean;
   /**
    * The account is already playing on as many devices, or as many tabs of this device, as the
-   * hub allows (`device_limit`, `tab_limit`): polling stops. Tell the player to close another
-   * one; `start()` again to retry. (`start()` itself throws the same `HubError`.)
+   * hub allows (`device_limit`, `tab_limit`), or the room is full (`room_full`: this player's
+   * presence lapsed, a sleeping tab, and others took the places): polling stops. Tell the player;
+   * `start()` again to retry. (`start()` itself throws the same `HubError`.)
    */
-  onLimit?: (code: 'device_limit' | 'tab_limit') => void;
+  onLimit?: (code: 'device_limit' | 'tab_limit' | 'room_full') => void;
   /**
    * Maintenance, a notice for everyone or a new client version: called once when polling starts
    * and again whenever the server's status changes (polls carry its revision, so this costs one
@@ -174,7 +175,7 @@ export class HubSignaler implements Signaler {
         this.failures = 0;
       } catch (e) {
         const code = (e as { code?: string }).code;
-        if (code === 'device_limit' || code === 'tab_limit') {
+        if (code === 'device_limit' || code === 'tab_limit' || code === 'room_full') {
           this.stopped = true; // retrying would only be refused again
           this.o.onLimit?.(code);
           return;

@@ -50,6 +50,8 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `max_open_trades`, `max_open_listings` | `50`, `500` | Open trade offers sent and open market listings per account (`limit_reached`); `0` = no limit |
 | `guild_max_members` | `500` | Members per guild (`limit_reached` on join); `0` = no limit |
 | `guests` | `null` (off) | Guest accounts with no email: `['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000]`. A guest plays online but keeps nothing on the hub (saves, economy, shared spaces, guilds and audits answer `guest`; its receipts are rejected) until `POST /v1/auth/upgrade` adds an email and password. Unused for `ttl_days`, it is deleted and its names freed |
+| `max_room_peers` | `64` | Players present in one signalling room at once. A newcomer to a full room gets `409 room_full` (those inside never); written first and counted after, so parallel requests never overfill it |
+| `room_limits` | `[]` | Other limits by room-name prefix, the longest wins: `['pub:platformer:' => 8, 'race-' => 8]` |
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
 | `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `*`) |
 | `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |

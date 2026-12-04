@@ -50,6 +50,8 @@ final class App
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
+            'max_room_peers' => 64,
+            'room_limits' => [],
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags']],
@@ -1130,15 +1132,50 @@ final class App
         $t = $this->now();
         // Expired presence is skipped by every read; deleting it on each announce made every worker
         // delete (and lock) the same rows at once: PostgreSQL stopped answering at 200 players.
-        $this->db->ephemeralTx(function () use ($room, $peer, $t) {
-            if (random_int(0, 49) === 0) {
-                $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]);
-            }
-            $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000], ['room', 'peer']);
-        });
+        if (random_int(0, 49) === 0) {
+            $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]));
+        }
+        $this->present($room, $peer, $t);
         // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub.
         $peers = array_column($this->db->all('SELECT peer FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]), 'peer');
         return ['peers' => $peers];
+    }
+
+    /** How many players a room holds at most: the longest `room_limits` prefix, else `max_room_peers`. */
+    private function roomLimit(string $room): int
+    {
+        $limit = null;
+        $longest = -1;
+        foreach ((array) ($this->cfg['room_limits'] ?? []) as $prefix => $n) {
+            $prefix = (string) $prefix;
+            if (strlen($prefix) > $longest && str_starts_with($room, $prefix)) {
+                $limit = (int) $n;
+                $longest = strlen($prefix);
+            }
+        }
+        return max(1, $limit ?? (int) ($this->cfg['max_room_peers'] ?? 64));
+    }
+
+    /**
+     * Puts `peer` in `room` (or keeps it there) for 60 s. A player not in the room yet comes in only
+     * while there is a place. Requests run at the same time on several workers, so a newcomer is
+     * written first and counted after: if the room turns out to be over its limit (others came in at
+     * the same instant), the newcomer leaves again with `room_full`. The room never holds more; at
+     * worst two players arriving together both have to try again.
+     */
+    private function present(string $room, string $peer, int $t): void
+    {
+        $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'];
+        $already = (bool) $this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t]);
+        $limit = $this->roomLimit($room);
+        if (!$already && $count() >= $limit) {
+            throw new Fail(409, 'room_full');
+        }
+        $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000], ['room', 'peer']));
+        if (!$already && $count() > $limit) {
+            $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE room = ? AND peer = ?', [$room, $peer]));
+            throw new Fail(409, 'room_full');
+        }
     }
 
     // ---------------------------------------------------------- public rooms
@@ -1173,6 +1210,8 @@ final class App
         if (!is_int($max) || $max < 2 || $max > 64) {
             throw new Fail(400, 'bad_request');
         }
+        // Never more places than the hub allows in these rooms.
+        $max = min($max, $this->roomLimit('pub:' . $queue . ':'));
         // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
         $rooms = $this->publicRooms($queue);
         foreach ($rooms as $r) {
@@ -1301,7 +1340,7 @@ final class App
         // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
         $t = $this->now();
         if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t + 30000])) {
-            $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000], ['room', 'peer']));
+            $this->present($room, $peer, $t);
         }
         // Long-poll (opt-in: it keeps a PHP worker busy, so only where workers are plentiful). At most
         // `signal_wait_slots` polls wait at once: 300 players waiting on 4 workers left none for
