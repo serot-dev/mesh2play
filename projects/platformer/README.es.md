@@ -61,9 +61,9 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 
 ### Bots
 
-El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además van a por monedas y cajas de objetos (saltando a por las que tienen justo encima) y cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
+El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Principiante**, **Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; todos van a por monedas y cajas de objetos (saltando a por las que tienen justo encima), usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
 
-Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil es lento, se para a menudo y falla más saltos, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
+Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil y Principiante son más lentos y torpes aún, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
 
 ## Cómo es una carrera
 
@@ -98,14 +98,19 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 
 | Objeto | Qué hace |
 |---|---|
-| Monedas | +5 monedas |
+| Monedas | +3 monedas |
 | Mina | La sueltas detrás y cae desde donde la sueltas sobre lo que haya debajo: el suelo, una plataforma o una plataforma móvil, que la lleva consigo. Mientras cae no puede explotar. Cuando alguien se acerca, explota (tú también, una vez te has alejado de ella): todos los que pilla la explosión salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
 | Doble salto | Un segundo salto en el aire, durante 10 segundos |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
-| Turbo | Más rápido que tu velocidad máxima durante un momento |
+| Turbo | Más rápido que tu velocidad máxima durante un momento (su icono: dos flechas) |
 | Buscador | Vuela tras el corredor que va justo delante de ti, atravesando paredes, y lo aturde. Nunca para los primeros |
 | Escudo | Durante 5 segundos aguanta el siguiente golpe, mortal o no (una criatura, una mina, unos pinchos…). Sobre todo para los primeros, nunca para los últimos. Un agujero te sigue devolviendo al punto de control |
-| Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero |
+| Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero; el primero ve «¡Viene un cometa!» y una marca sobre su cabeza, igual que con el buscador |
+| Imán | Durante 8 segundos atrae todas las monedas a cuatro casillas, las de la pista y las que se han soltado |
+| Rayo | Para los últimos. Todos los que van delante de ti corren a media velocidad durante 3 segundos (un escudo lo para y se rompe; a una estrella no le hace nada) |
+| Intercambio | Cambias el sitio con el corredor que va justo delante: dónde está cada uno, a qué velocidad y el punto de control pasado. Nunca para los tres primeros puestos |
+| Estrella | Para los de atrás. Durante 8 segundos vas más rápido, brillas y sueltas destellos, y nada te hace daño: las criaturas que tocas caen, y minas, bolas de fuego, buscadores, cometas, rayos y pinchos no te hacen nada. Un agujero te sigue devolviendo al punto de control |
+| Cohete | Para los últimos. Durante 20 segundos vas más rápido y rompes las cajas sea cual sea tu cuerpo |
 
 **Golpes.** Una criatura, una mina, una bola de fuego, un buscador o un cometa te aturden un momento y **sueltas parte de tus monedas** (de 2 a 4): rebotan por el suelo y cualquiera puede cogerlas, tú también pasado un segundo, hasta que desaparecen a los 5 segundos. Caer en un agujero y los pinchos te siguen devolviendo al último punto de control.
 

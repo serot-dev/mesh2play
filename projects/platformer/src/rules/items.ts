@@ -15,6 +15,11 @@ export const ITEM_IDS = [
   'comet',
   'seeker',
   'shield',
+  'magnet',
+  'bolt',
+  'swap',
+  'star',
+  'rocket',
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -24,24 +29,61 @@ export type Bucket = 'front' | 'middle' | 'back';
 /**
  * Relative weights per place (0 = never). The comet is rare and only for the last ones; the seeker,
  * which goes after the runner just ahead, never for the leaders; the shield, which only helps those
- * with something to lose, mostly for the leaders and never for the last ones.
+ * with something to lose, mostly for the leaders and never for the last ones. The rocket and the
+ * lightning are for the last ones, the star for those behind, and the swap (places with whoever is
+ * just ahead) never for the first three places, whatever third they are in.
  */
 const WEIGHTS: Record<Bucket, Partial<Record<ItemId, number>>> = {
-  front: { coins: 5, mine: 4, double: 2, shield: 4 },
-  middle: { coins: 2, mine: 4, double: 5, fireball: 3, turbo: 2, seeker: 3, shield: 1 },
-  back: { mine: 2, double: 4, fireball: 3, turbo: 5, comet: 1, seeker: 3 },
+  front: { coins: 5, mine: 4, double: 2, shield: 4, magnet: 3, swap: 1 },
+  middle: {
+    coins: 2,
+    mine: 4,
+    double: 4,
+    fireball: 3,
+    turbo: 2,
+    seeker: 3,
+    shield: 1,
+    magnet: 2,
+    swap: 2,
+    star: 1,
+  },
+  back: {
+    mine: 2,
+    double: 3,
+    fireball: 3,
+    turbo: 3,
+    comet: 1,
+    seeker: 3,
+    bolt: 2,
+    swap: 2,
+    star: 2,
+    rocket: 3,
+  },
 };
 
-const table = (b: Bucket): DropTable =>
+/** The places that never get a swap: there is hardly anyone to swap with, or no point. */
+export const NO_SWAP = 3;
+
+const table = (b: Bucket, swap: boolean): DropTable =>
   DropTableSchema.parse([
-    { chance: 10000, oneOf: Object.entries(WEIGHTS[b]).map(([item, weight]) => ({ item, weight })) },
+    {
+      chance: 10000,
+      oneOf: Object.entries(WEIGHTS[b])
+        .filter(([item]) => swap || item !== 'swap')
+        .map(([item, weight]) => ({ item, weight })),
+    },
   ]);
 
-/** The tables, checked once when the game loads. */
+/** The tables, checked once when the game loads: with the swap, and without it for the first places. */
 export const TABLES: Record<Bucket, DropTable> = {
-  front: table('front'),
-  middle: table('middle'),
-  back: table('back'),
+  front: table('front', true),
+  middle: table('middle', true),
+  back: table('back', true),
+};
+const NO_SWAP_TABLES: Record<Bucket, DropTable> = {
+  front: table('front', false),
+  middle: table('middle', false),
+  back: table('back', false),
 };
 
 /**
@@ -59,9 +101,17 @@ export function bucketOf(place: number, runners: number): Bucket {
 /**
  * The item a box gives. The generator is seeded with the race, the box, the tick and the runner,
  * so the result is the same on every screen and fixed: taking the box again later is a new roll
- * at a new tick, never a repeat of this one.
+ * at a new tick, never a repeat of this one. `place` (from 1) keeps the swap from the first places.
  */
-export function rollItem(seed: number, box: number, tick: number, runner: string, bucket: Bucket): ItemId {
-  const [drop] = rollDrops(TABLES[bucket], new Rng(seedFrom(seed, 'box', box, tick, runner)));
+export function rollItem(
+  seed: number,
+  box: number,
+  tick: number,
+  runner: string,
+  bucket: Bucket,
+  place = NO_SWAP + 1,
+): ItemId {
+  const tables = place <= NO_SWAP ? NO_SWAP_TABLES : TABLES;
+  const [drop] = rollDrops(tables[bucket], new Rng(seedFrom(seed, 'box', box, tick, runner)));
   return (drop?.item ?? 'coins') as ItemId;
 }

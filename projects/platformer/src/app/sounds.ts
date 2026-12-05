@@ -22,6 +22,11 @@ export const SFX_IDS = [
   'shield',
   'shieldBreak',
   'comet',
+  'magnet',
+  'bolt',
+  'swap',
+  'star',
+  'rocket',
   'warning',
   'powerUp',
   'hit',
@@ -58,6 +63,11 @@ const USE: Record<ItemId, SfxId> = {
   seeker: 'seeker',
   shield: 'shield',
   comet: 'comet',
+  magnet: 'magnet',
+  bolt: 'bolt',
+  swap: 'swap',
+  star: 'star',
+  rocket: 'rocket',
 };
 
 /** Beyond this distance (game units: 100 = a tile) nothing near another runner is heard. */
@@ -137,6 +147,8 @@ export class RaceSounds {
       if (r.shieldUntil > s.tick && a.shieldUntil <= prev.tick && !used) add('shield');
       if (a.shieldUntil > prev.tick && r.shieldUntil <= s.tick && s.tick < a.shieldUntil) add('shieldBreak');
       if (stomped && !r.bounce) add('stomp', 0.5);
+      // Struck by someone else's lightning.
+      if (r.slowUntil > s.tick && a.slowUntil <= prev.tick && !used) add('bolt', 0.8);
     }
     if (r) {
       // What happened around: explosions, crates breaking, a comet or a seeker coming for this player.

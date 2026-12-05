@@ -61,9 +61,9 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 
 ### Bots
 
-The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they use their items and win coins and places in the results like anyone else; Normal and Hard also go for coins and item boxes (jumping for those just above) and hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
+The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Beginner**, **Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they all go for coins and item boxes (jumping for those just above), use their items and win coins and places in the results like anyone else; Normal and Hard also hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
 
-Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy is slow, stops often and misses more jumps, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
+Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy and Beginner are slower and clumsier still, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
 
 ## How a race goes
 
@@ -98,16 +98,21 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 
 | Item | What it does |
 |---|---|
-| Coins | +5 coins |
+| Coins | +3 coins |
 | Mine | Dropped behind you; it falls from where you let it go onto whatever is below: the ground, a platform, or a moving platform, which carries it. It cannot go off while falling. When anyone comes close it explodes (you too, once you have moved away from it): everyone in the blast is thrown, stunned and drops coins. Left alone, it goes off after 20 seconds |
 | Double jump | A second jump in the air, for 10 seconds |
 | Fireball | Rolls ahead and stuns the first runner it meets |
-| Turbo | Faster than your top speed for a moment |
+| Turbo | Faster than your top speed for a moment (its icon: two arrows) |
 | Seeker | Flies after the runner just ahead of you, through walls, and stuns it. Never for the leaders |
 | Shield | For 5 seconds it takes the next hit, deadly or not (a creature, a mine, spikes…). Mostly for the leaders, never for the last ones. A hole still sends you back |
-| Comet | Rare. After a 2-second warning it stuns whoever is leading |
+| Comet | Rare. After a 2-second warning it stuns whoever is leading; the leader sees "Comet coming!" and a mark over its head, as with the seeker |
+| Magnet | For 8 seconds it pulls in every coin within four tiles, on the track and dropped ones |
+| Lightning | For the last ones. Everyone ahead of you runs at half speed for 3 seconds (a shield takes it and breaks; a star is untouched) |
+| Swap | You swap places with the runner just ahead: where each one is, how fast, and the checkpoint passed. Never for the first three places |
+| Star | For those behind. For 8 seconds you are faster, glow and sparkle, and nothing hurts you: creatures you touch are knocked out, and mines, fireballs, seekers, comets, lightning and spikes do nothing. A hole still sends you back |
+| Rocket | For the last ones. For 20 seconds you are faster and break crates whatever your body |
 
-**Hits.** A creature, a mine, a fireball, a seeker or a comet stuns you for a moment and you **drop some of your coins** (2 to 4): they bounce on the ground and anyone can pick them up, you included after a second, until they vanish 5 seconds later. Falling into a hole and spikes still send you back to the last checkpoint.
+**Hits.** A creature, a mine, a fireball, a seeker or a comet (unless you have a star) stuns you for a moment and you **drop some of your coins** (2 to 4): they bounce on the ground and anyone can pick them up, you included after a second, until they vanish 5 seconds later. Falling into a hole and spikes still send you back to the last checkpoint.
 
 ## The bodies
 

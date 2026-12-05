@@ -103,6 +103,29 @@ export const RECIPES: Record<SfxId, Part[]> = {
     { f: 1200, to: 200, dur: 0.6, wave: 'sawtooth', vol: 0.12 },
     { f: 600, to: 150, dur: 0.6, wave: 'noise', vol: 0.3 },
   ],
+  magnet: [
+    { f: 300, to: 600, dur: 0.25, wave: 'sine', vol: 0.3 },
+    { f: 600, to: 300, at: 0.2, dur: 0.25, wave: 'sine', vol: 0.2 },
+  ],
+  bolt: [
+    { f: 3000, to: 200, dur: 0.3, wave: 'noise', vol: 0.45 },
+    { f: 90, to: 40, dur: 0.4, wave: 'sawtooth', vol: 0.2 },
+  ],
+  swap: [
+    { f: 900, to: 300, dur: 0.15, wave: 'triangle', vol: 0.3 },
+    { f: 300, to: 900, at: 0.15, dur: 0.15, wave: 'triangle', vol: 0.3 },
+  ],
+  star: [523, 659, 784, 1047, 1319, 1568].map((f, i) => ({
+    f,
+    at: i * 0.05,
+    dur: 0.12,
+    wave: 'square' as const,
+    vol: 0.14,
+  })),
+  rocket: [
+    { f: 1500, to: 300, dur: 0.6, wave: 'noise', vol: 0.3 },
+    { f: 80, to: 220, dur: 0.6, wave: 'sawtooth', vol: 0.15 },
+  ],
   warning: [0, 1, 2, 3].map((i) => ({
     f: i % 2 ? 660 : 880,
     at: i * 0.16,

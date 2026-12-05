@@ -11,6 +11,9 @@ import {
   LOOSE_LIFE,
   MINE_BLAST,
   SHIELD_TIME,
+  BOLT_TIME,
+  STAR_TIME,
+  ROCKET_TIME,
   JUMP,
   LEFT,
   RIGHT,
@@ -373,10 +376,10 @@ describe('coins and items', () => {
     sim.state.runners.a!.items = ['turbo'];
     use(sim, 'a');
     expect(sim.state.runners.a!.vx).toBeGreaterThan(BODIES.tall.maxSpeed);
-    // Coins: +5.
+    // Coins: +3.
     sim.state.runners.a!.items = ['coins'];
     use(sim, 'a');
-    expect(sim.state.runners.a!.coins).toBe(5);
+    expect(sim.state.runners.a!.coins).toBe(3);
     // Double jump: a second jump in the air.
     sim = race(strip(), players);
     place(sim, 'a', 20);
@@ -417,6 +420,145 @@ describe('coins and items', () => {
     expect(sim.state.runners.b!.stun).toBeGreaterThan(0);
   });
 
+  it('the magnet pulls in the coins within its reach, on the track and dropped ones', () => {
+    // A coin about three tiles above the runner's middle: out of reach without the magnet.
+    const track = strip((s) => s.put(22, 6, 'o'));
+    for (const magnet of [false, true]) {
+      const sim = race(track, [{ id: 'a', body: 'short' }]);
+      place(sim, 'a', 22);
+      if (magnet) {
+        sim.state.runners.a!.items = ['magnet'];
+        use(sim, 'a');
+      }
+      run(sim, 10, () => 0);
+      expect(sim.state.runners.a!.coins, String(magnet)).toBe(magnet ? 1 : 0);
+    }
+    // Dropped coins three tiles away come to it.
+    const sim = race(strip(), [{ id: 'a', body: 'short' }]);
+    place(sim, 'a', 20);
+    sim.state.runners.a!.items = ['magnet'];
+    use(sim, 'a');
+    sim.state.loose.push({
+      x: 23 * TILE + 50,
+      y: 10 * TILE - 30,
+      vx: 0,
+      vy: 0,
+      from: 'x',
+      at: sim.state.tick,
+    });
+    run(sim, 60, () => 0);
+    expect(sim.state.loose).toHaveLength(0);
+    expect(sim.state.runners.a!.coins).toBe(1);
+  });
+
+  it('lightning slows everyone ahead (not those behind); a shield takes it, a star ignores it', () => {
+    const players = [
+      { id: 'a', body: 'short' as const },
+      { id: 'b', body: 'short' as const },
+      { id: 'c', body: 'short' as const },
+      { id: 'd', body: 'short' as const },
+    ];
+    const sim = race(strip(), players);
+    place(sim, 'a', 30); // ahead
+    place(sim, 'b', 25); // ahead, with a shield
+    place(sim, 'c', 20); // throws it
+    place(sim, 'd', 10); // behind
+    sim.state.runners.b!.shieldUntil = sim.state.tick + SHIELD_TIME;
+    sim.state.runners.c!.items = ['bolt'];
+    use(sim, 'c');
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => sim.state.runners[id]!);
+    expect(a!.slowUntil).toBeGreaterThan(sim.state.tick);
+    expect(b!.slowUntil).toBe(0);
+    expect(b!.shieldUntil).toBe(0);
+    expect(c!.slowUntil).toBe(0);
+    expect(d!.slowUntil).toBe(0);
+    // Slowed: half the top speed while it lasts, all of it again after.
+    run(sim, 60, (id) => (id === 'a' ? RIGHT : 0));
+    expect(a!.vx).toBe(BODIES.short.maxSpeed >> 1);
+    run(sim, BOLT_TIME, (id) => (id === 'a' ? RIGHT : 0));
+    expect(a!.vx).toBe(BODIES.short.maxSpeed);
+    // With a star, nothing.
+    const sim2 = race(strip(), players.slice(0, 2));
+    place(sim2, 'a', 30);
+    place(sim2, 'b', 20);
+    sim2.state.runners.a!.starUntil = sim2.state.tick + STAR_TIME;
+    sim2.state.runners.b!.items = ['bolt'];
+    use(sim2, 'b');
+    expect(sim2.state.runners.a!.slowUntil).toBe(0);
+  });
+
+  it('the swap: places with whoever is just ahead, checkpoint included', () => {
+    const sim = race(
+      strip((s) => s.put(30, 9, 'C')),
+      [
+        { id: 'a', body: 'short' },
+        { id: 'b', body: 'heavy' },
+      ],
+    );
+    place(sim, 'a', 20);
+    place(sim, 'b', 40);
+    run(sim, 1, () => 0);
+    const [a, b] = [sim.state.runners.a!, sim.state.runners.b!];
+    b.gate = 1; // b passed the checkpoint, a has not
+    a.items = ['swap'];
+    use(sim, 'a');
+    expect(Math.round((a.x + BODIES.short.w / 2) / TILE)).toBe(
+      Math.round((40 * TILE + BODIES.heavy.w / 2) / TILE),
+    );
+    expect(Math.round((b.x + BODIES.heavy.w / 2) / TILE)).toBe(
+      Math.round((20 * TILE + BODIES.short.w / 2) / TILE),
+    );
+    expect([a.gate, b.gate]).toEqual([1, 0]);
+    // Feet on the ground, both of them.
+    expect(a.y + BODIES.short.h).toBe(10 * TILE);
+    expect(b.y + BODIES.heavy.h).toBe(10 * TILE);
+    expect(sim.state.puffs).toHaveLength(2);
+  });
+
+  it('the star: faster, and nothing hurts it (creatures, mines, spikes); a hole still does', () => {
+    const sim = race(
+      strip((s) => s.fill(30, 9, 32, 9, '^')),
+      [
+        { id: 'a', body: 'short' },
+        { id: 'b', body: 'short' },
+      ],
+    );
+    place(sim, 'a', 20);
+    place(sim, 'b', 10);
+    const a = sim.state.runners.a!;
+    a.items = ['star'];
+    use(sim, 'a');
+    run(sim, 30, (id) => (id === 'a' ? RIGHT : 0));
+    expect(a.vx).toBeGreaterThan(BODIES.short.maxSpeed);
+    // Across the spikes, never sent back.
+    run(sim, 60, (id) => (id === 'a' ? RIGHT : 0));
+    expect(a.falls).toBe(0);
+    expect(a.x).toBeGreaterThan(33 * TILE);
+    // A fireball does nothing.
+    sim.state.runners.b!.items = ['fireball'];
+    place(sim, 'b', Math.floor(a.x / TILE) - 6);
+    a.vx = 0;
+    use(sim, 'b');
+    run(sim, 60, () => 0);
+    expect(a.stun).toBe(0);
+  });
+
+  it('the rocket: faster for 20 s, and any body breaks crates with it', () => {
+    const crates = () => strip((s) => s.fill(30, 7, 30, 9, 'b'));
+    for (const rocket of [false, true]) {
+      const sim = race(crates(), [{ id: 'a', body: 'short' }]);
+      place(sim, 'a', 20);
+      if (rocket) {
+        sim.state.runners.a!.items = ['rocket'];
+        use(sim, 'a');
+      }
+      run(sim, 90, () => RIGHT);
+      expect(sim.state.runners.a!.x > 31 * TILE, String(rocket)).toBe(rocket);
+      if (rocket) expect(sim.state.runners.a!.vx).toBeGreaterThan(BODIES.short.maxSpeed);
+    }
+    expect(ROCKET_TIME).toBe(20 * HZ);
+  });
+
   it('the item tables: the leaders never get the comet; the last ones sometimes do', async () => {
     const { bucketOf, rollItem } = await import('../src/rules/items');
     expect([1, 2, 3, 4, 5, 6, 7, 8].map((p) => bucketOf(p, 8))).toEqual([
@@ -439,6 +581,18 @@ describe('coins and items', () => {
     expect(roll('back')).not.toContain('shield');
     expect(roll('front')).not.toContain('seeker');
     expect(rollItem(9, 3, 100, 'p', 'back')).toBe(rollItem(9, 3, 100, 'p', 'back')); // nobody rolls again
+    // The rocket and the lightning for the last ones; the swap never for the first three places,
+    // whatever third they are in, and for anyone else.
+    expect(roll('back')).toContain('rocket');
+    expect(roll('back')).toContain('bolt');
+    expect(roll('front')).not.toContain('rocket');
+    expect(roll('front')).not.toContain('bolt');
+    const at = (place: number, runners: number) =>
+      Array.from({ length: 600 }, (_, i) => rollItem(9, 0, i, 'p', bucketOf(place, runners), place));
+    for (const place of [1, 2, 3]) expect(at(place, 8), String(place)).not.toContain('swap');
+    expect(at(3, 4)).not.toContain('swap'); // third of four is behind, still no swap
+    for (const place of [4, 6, 8]) expect(at(place, 8), String(place)).toContain('swap');
+    expect(at(1, 8)).toContain('magnet');
   });
 });
 
@@ -1157,7 +1311,7 @@ describe('bots', () => {
     expect(sim.state.runners.p!.finish).toBeGreaterThanOrEqual(0);
   }, 60_000);
 
-  it('bots of every level use their items (after their wait), so they keep picking up boxes', () => {
+  it('bots of every level pick up coins and use their items (after their wait), so they keep picking up boxes', () => {
     for (const track of TRACKS) {
       const bots = BOT_LEVELS.map((level, i) => ({ id: `bot-${i + 1}`, level }));
       const sim = new RaceSim({
@@ -1176,7 +1330,11 @@ describe('bots', () => {
           before[b.id] = n;
         }
       }
-      for (const b of bots) expect(used[b.id] ?? 0, `${track.id} ${b.level}`).toBeGreaterThan(0);
+      for (const b of bots) {
+        expect(used[b.id] ?? 0, `${track.id} ${b.level}`).toBeGreaterThan(0);
+        // and every level picks up coins along the way
+        expect(sim.state.runners[b.id]!.taken.length, `${track.id} ${b.level} coins`).toBeGreaterThan(5);
+      }
     }
   }, 60_000);
 

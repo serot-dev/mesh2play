@@ -109,14 +109,15 @@ Players who arrive during a race run in the next one; players who leave are drop
 
 ### Bots
 
-The host (in private and public rooms) adds bots in the waiting room at four levels: **Very easy**, **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, use their items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
+The host (in private and public rooms) adds bots in the waiting room at five levels: **Beginner**, **Very easy**, **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, go for coins and item boxes (jumping for those just above when the landing is safe), use their items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
 
 | Level | How it runs | Time, compared with Hard |
 |---|---|---|
-| Hard | Flat out, using every item at once; goes for coins and boxes just above (when the landing is safe); hops across mud | — |
-| Normal | A little slower on open ground; keeps items a moment; goes for coins and boxes; hops across mud | about 10 % slower |
-| Easy | Slower still, stops now and then, sometimes misses a jump, uses items late, does not go out of its way | about 40 % slower |
-| Very easy | Slow, stops often, misses jumps more, uses items very late | about 70 % slower |
+| Hard | Flat out, using every item at once; hops across mud | — |
+| Normal | A little slower on open ground; keeps items a moment; hops across mud | about 5 % slower |
+| Easy | Slower still, stops now and then, sometimes misses a jump, uses items late | about 30 % slower |
+| Very easy | Slow, stops more often, misses more jumps, uses items later | about 40 % slower |
+| Beginner | The slowest and clumsiest: stops often, misses jumps, uses items very late | about 75 % slower |
 
 Near holes and obstacles every level runs at full speed, so all of them finish every circuit with every body (a test checks it).
 
@@ -148,14 +149,19 @@ Item boxes come back 3 seconds after being taken. A runner carries two items in 
 
 | Item | What it does |
 |---|---|
-| Coins | +5 coins |
+| Coins | +3 coins |
 | Mine | Dropped behind; it falls from where it is let go until it lies on the ground, a platform or a moving platform (which carries it), and only then can it go off; explodes when anyone comes near (its owner once it has moved away), or by itself after 20 s |
 | Double jump | A second jump in the air for 10 s |
 | Fireball | Rolls ahead and stuns the first runner it meets |
 | Turbo | Faster than top speed for a moment |
 | Seeker | Flies through anything after the runner just ahead. Never for the leaders |
 | Shield | Takes the next hit, spikes included, for 5 s. Mostly for the leaders, never for the last ones |
-| Comet | Rare: after a 2 s warning it stuns the leader |
+| Comet | Rare: after a 2 s warning (on the leader's screen, as with the seeker) it stuns the leader |
+| Magnet | For 8 s it pulls in every coin within four tiles, dropped ones too |
+| Lightning | For the last ones: everyone ahead runs at half speed for 3 s (a shield takes it; a star ignores it) |
+| Swap | Places with the runner just ahead (position, speed, checkpoint). Never for the first three places |
+| Star | For those behind: 8 s faster, glowing and sparkling, and nothing hurts it (creatures touched are knocked out); a hole still sends it back |
+| Rocket | For the last ones: 20 s faster, breaking crates whatever the body |
 
 A hit stuns the runner and makes it drop 2 to 4 coins, which bounce on the ground for anyone to take until they vanish 5 seconds later. Coins on the track are taken once per runner. Coins buy colours in the [shop](#the-shop-and-the-colours).
 
@@ -254,7 +260,7 @@ Six phases, each one playable when it ends.
 
 1. **Engine and controls** *(done)*: the race for 1 to 8 players, the three bodies, pushes, checkpoints, rollback, drawing, `ActionInput`.
 2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
-3. **Boxes, items and coins** *(done)*: the eight items, coins on the track and for the places, hits that drop coins.
+3. **Boxes, items and coins** *(done)*: the thirteen items, coins on the track and for the places, hits that drop coins.
 4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, bots, and the colour shop with its medal colours.
 5. **Hosted hub and progression** *(next)*: a hub on the internet (the documentation's demo uses it), sign in with Google, best-time and win rankings, results signed by the players (and coins from them, see below).
 6. **Release**: a page here with a full-screen **Play** button, a downloadable zip, and the next library version.

@@ -109,14 +109,15 @@ Quien llega durante una carrera corre en la siguiente; quien se va desaparece en
 
 ### Bots
 
-El anfitrión (en salas privadas y públicas) añade bots en la sala de espera con cuatro niveles: **Muy fácil**, **Fácil**, **Normal** y **Difícil**; puede cambiar el nivel de un bot o quitarlo. Los bots siempre están listos, usan sus objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
+El anfitrión (en salas privadas y públicas) añade bots en la sala de espera con cinco niveles: **Principiante**, **Muy fácil**, **Fácil**, **Normal** y **Difícil**; puede cambiar el nivel de un bot o quitarlo. Los bots siempre están listos, van a por monedas y cajas de objetos (saltando a por las que tienen justo encima si el aterrizaje es seguro), usan sus objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
 
 | Nivel | Cómo corre | Tiempo, comparado con Difícil |
 |---|---|---|
-| Difícil | A tope, usa cada objeto en cuanto lo tiene; salta a por las monedas y cajas que tiene justo encima (si el aterrizaje es seguro); cruza el barro a saltos | — |
-| Normal | Algo más despacio en terreno despejado; guarda los objetos un momento; va a por monedas y cajas; cruza el barro a saltos | un 10 % más lento, aprox. |
-| Fácil | Más despacio aún, se para a veces, alguna vez falla un salto, usa los objetos tarde y no se desvía a por nada | un 40 % más lento, aprox. |
-| Muy fácil | Lento, se para a menudo, falla más saltos y usa los objetos muy tarde | un 70 % más lento, aprox. |
+| Difícil | A tope, usa cada objeto en cuanto lo tiene; cruza el barro a saltos | — |
+| Normal | Algo más despacio en terreno despejado; guarda los objetos un momento; cruza el barro a saltos | un 5 % más lento, aprox. |
+| Fácil | Más despacio aún, se para a veces, alguna vez falla un salto y usa los objetos tarde | un 30 % más lento, aprox. |
+| Muy fácil | Lento, se para más a menudo, falla más saltos y usa los objetos más tarde | un 40 % más lento, aprox. |
+| Principiante | El más lento y torpe: se para a menudo, falla saltos y usa los objetos muy tarde | un 75 % más lento, aprox. |
 
 Cerca de agujeros y obstáculos todos los niveles corren a tope, así que todos terminan todos los circuitos con todos los cuerpos (lo comprueba un test).
 
@@ -148,14 +149,19 @@ Las cajas vuelven 3 segundos después de cogerlas. Cada corredor lleva dos objet
 
 | Objeto | Qué hace |
 |---|---|
-| Monedas | +5 monedas |
+| Monedas | +3 monedas |
 | Mina | Se suelta detrás; cae desde donde se suelta hasta quedar en el suelo, una plataforma o una plataforma móvil (que la lleva), y solo entonces puede explotar; explota cuando alguien se acerca (su dueño, cuando ya se ha alejado), o sola a los 20 s |
 | Doble salto | Un segundo salto en el aire durante 10 s |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
 | Turbo | Más rápido que la velocidad máxima durante un momento |
 | Buscador | Vuela a través de todo hacia el corredor justo delante. Nunca para los primeros |
 | Escudo | Para el siguiente golpe, pinchos incluidos, durante 5 s. Sobre todo para los primeros, nunca para los últimos |
-| Cometa | Raro: tras un aviso de 2 s aturde al primero |
+| Cometa | Raro: tras un aviso de 2 s (en la pantalla del primero, como con el buscador) aturde al primero |
+| Imán | Durante 8 s atrae todas las monedas a cuatro casillas, también las soltadas |
+| Rayo | Para los últimos: todos los que van delante corren a media velocidad 3 s (un escudo lo para; a una estrella no le afecta) |
+| Intercambio | Cambia el sitio con el corredor justo delante (posición, velocidad, punto de control). Nunca para los tres primeros puestos |
+| Estrella | Para los de atrás: 8 s más rápido, brillando y con destellos, y nada le hace daño (las criaturas que toca caen); un agujero sí lo devuelve |
+| Cohete | Para los últimos: 20 s más rápido y rompiendo cajas sea cual sea el cuerpo |
 
 Un golpe aturde al corredor y le hace soltar de 2 a 4 monedas, que rebotan en el suelo para quien las coja hasta que desaparecen 5 segundos después. Las monedas de la pista se cogen una vez por corredor. Las monedas sirven para comprar colores en la [tienda](#la-tienda-y-los-colores).
 
@@ -254,7 +260,7 @@ Seis fases, cada una jugable al terminar.
 
 1. **Motor y controles** *(hecha)*: la carrera de 1 a 8 jugadores, los tres cuerpos, empujones, checkpoints, rollback, dibujo, `ActionInput`.
 2. **El juego de verdad** *(hecha)*: cuentas e invitados, el perfil en la nube, salas públicas y privadas, la sala de espera, la votación, jugadores que entran y salen.
-3. **Cajas, objetos y monedas** *(hecha)*: los ocho objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
+3. **Cajas, objetos y monedas** *(hecha)*: los trece objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
 4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos, los bots y la tienda de colores con sus colores de medalla.
 5. **Hub publicado y progresión** *(la siguiente)*: un hub en internet (la demo de la documentación lo usará), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores (y de ahí las monedas, ver abajo).
 6. **Entrega**: una página aquí con el botón **Jugar** a pantalla completa, un zip descargable y la siguiente versión de la librería.

@@ -48,7 +48,8 @@ const MIN_PLAYERS = 2;
 /** A bot level's name in the page language. */
 const levelName = (l: BotLevel): string =>
   ({
-    beginner: t('Very easy', 'Muy fácil'),
+    beginner: t('Beginner', 'Principiante'),
+    veryEasy: t('Very easy', 'Muy fácil'),
     easy: t('Easy', 'Fácil'),
     normal: t('Normal', 'Normal'),
     hard: t('Hard', 'Difícil'),

@@ -1,11 +1,12 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Bots: runners the race drives itself. A bot's buttons are worked out inside the simulation from
 // the race's state, the same way on every screen, so a bot needs no network and no host: every
-// screen runs it identically, through rollbacks too. Four levels: the automatic runner flat out,
-// going for coins and boxes and hopping across mud (hard); the same but cruising a little slower on
-// open ground and using items later (normal); slower still, with pauses, the odd missed jump and
-// items used late (easy); and clumsier yet, slow, often stopping and missing jumps (beginner). The
-// "mistakes" come from the race's seed, never from Math.random.
+// screen runs it identically, through rollbacks too. Five levels, all going for coins and item boxes
+// and using their items: the automatic runner flat out, hopping across mud (hard); the same but
+// cruising a little slower on open ground and using items later (normal); slower still, with pauses,
+// the odd missed jump and items used late (easy); and two clumsier ones, slower, stopping and
+// missing jumps more often (very easy, beginner). The "mistakes" come from the race's seed, never
+// from Math.random.
 import { autopilot } from './autopilot';
 import { BODIES } from './bodies';
 import { ACTION, JUMP, RIGHT, type RaceSim } from './race';
@@ -13,8 +14,8 @@ import { TILE } from './track';
 import { Rng, seedFrom } from '@mesh2play/core';
 
 /** How well a bot runs. */
-export type BotLevel = 'beginner' | 'easy' | 'normal' | 'hard';
-export const BOT_LEVELS: readonly BotLevel[] = ['beginner', 'easy', 'normal', 'hard'];
+export type BotLevel = 'beginner' | 'veryEasy' | 'easy' | 'normal' | 'hard';
+export const BOT_LEVELS: readonly BotLevel[] = ['beginner', 'veryEasy', 'easy', 'normal', 'hard'];
 export const isBotLevel = (v: unknown): v is BotLevel => BOT_LEVELS.includes(v as BotLevel);
 
 /**
@@ -27,9 +28,10 @@ const LEVELS: Record<
   BotLevel,
   { cruise: number; window: number; stall: number; stallTicks: number; missJump: number; itemDelay: number }
 > = {
-  beginner: { cruise: 60, window: 60, stall: 30, stallTicks: 30, missJump: 4, itemDelay: 6 * 60 },
+  beginner: { cruise: 55, window: 60, stall: 35, stallTicks: 35, missJump: 5, itemDelay: 7 * 60 },
+  veryEasy: { cruise: 65, window: 60, stall: 22, stallTicks: 25, missJump: 3, itemDelay: 5 * 60 },
   easy: { cruise: 75, window: 60, stall: 12, stallTicks: 20, missJump: 2, itemDelay: 4 * 60 },
-  normal: { cruise: 80, window: 60, stall: 0, stallTicks: 0, missJump: 0, itemDelay: 2 * 60 },
+  normal: { cruise: 85, window: 60, stall: 0, stallTicks: 0, missJump: 0, itemDelay: 2 * 60 },
   hard: { cruise: 100, window: 60, stall: 0, stallTicks: 0, missJump: 0, itemDelay: 0 },
 };
 
@@ -46,9 +48,9 @@ export function botInput(sim: RaceSim, id: string, level: BotLevel, seed: number
   const r = s.runners[id];
   if (!r || s.phase !== 'race' || r.finish >= 0) return 0;
   const l = LEVELS[level];
-  // Only the better levels go out of their way for coins and boxes, or hop across mud.
+  // Every level goes for coins and boxes; only the better ones hop across mud.
   const keen = level === 'normal' || level === 'hard';
-  let input = autopilot(sim, id, { items: true, collect: keen, hop: keen });
+  let input = autopilot(sim, id, { items: true, collect: true, hop: keen });
   if (level === 'hard') return input;
   const w = Math.floor(s.tick / l.window);
   const into = s.tick % l.window;

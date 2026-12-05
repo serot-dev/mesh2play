@@ -7,7 +7,9 @@ import {
   COUNTDOWN,
   HZ,
   LOOSE_LIFE,
+  MAGNET_REACH,
   MINE_BLAST,
+  PUFF_TIME,
   SPIKE_H,
   type RaceSim,
   type RaceState,
@@ -301,6 +303,12 @@ export class Painter {
     this.comets(s, cam, at);
     this.seekers(s, cam);
     this.blasts(s, cam);
+    this.puffs(s, cam);
+    // Lightning: the whole screen flashes for a moment.
+    if (s.bolt >= 0 && s.tick - s.bolt < 12) {
+      this.ctx.fillStyle = `rgba(255,250,200,${0.45 * (1 - (s.tick - s.bolt) / 12)})`;
+      this.ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
     if (!f.preview) {
       this.bar(f, at);
       this.hud(f);
@@ -946,6 +954,23 @@ export class Painter {
     }
   }
 
+  /** Two runners swapped places: a puff of smoke where each one was. */
+  private puffs(s: RaceState, cam: number): void {
+    const { ctx } = this;
+    for (const p of s.puffs) {
+      const f = (s.tick - p.at) / PUFF_TIME;
+      const x = p.x * PX - cam;
+      const y = this.oy + p.y * PX;
+      ctx.fillStyle = `rgba(235,235,245,${0.8 * (1 - f)})`;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * 22 * f, y + Math.sin(a) * 16 * f, 10 + 8 * f, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
   /** Mines going off: a flash and a ring that grows to the blast's reach and fades. */
   private blasts(s: RaceState, cam: number): void {
     const { ctx } = this;
@@ -1062,13 +1087,73 @@ export class Painter {
         ctx.stroke();
       }
     }
+    if (tick < r.rocketUntil) {
+      // A rocket on the back, with its flame.
+      const bx = x + w / 2 - r.face * (w / 2 + 4);
+      const by = y + h * 0.35;
+      ctx.fillStyle = '#d0d6e0';
+      ctx.fillRect(bx - 5, by - 4, 10, h * 0.4);
+      ctx.fillStyle = tick % 6 < 3 ? '#ffb020' : '#ff5a1f';
+      ctx.beginPath();
+      ctx.moveTo(bx - 5, by + h * 0.4 - 4);
+      ctx.lineTo(bx, by + h * 0.4 + 10 + (tick % 4) * 3);
+      ctx.lineTo(bx + 5, by + h * 0.4 - 4);
+      ctx.fill();
+    }
+    if (tick < r.magnetUntil) {
+      // The magnet's reach, a faint pulsing ring.
+      ctx.strokeStyle = `rgba(255,90,90,${0.25 + 0.15 * Math.sin(tick / 5)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y + h / 2, MAGNET_REACH * PX * (0.9 + 0.1 * Math.sin(tick / 5)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (tick < r.doubleUntil && !r.airJumped) {
       ctx.fillStyle = 'rgba(255,255,255,.75)'; // little wings: a jump left in the air
       ctx.beginPath();
       ctx.ellipse(x + w / 2 - r.face * (w / 2 + 4), y + h * 0.35, 8, 4, -0.5 * r.face, 0, Math.PI * 2);
       ctx.fill();
     }
+    const starred = tick < r.starUntil;
+    if (starred) {
+      // The star: a glow changing colour around the runner.
+      ctx.save();
+      ctx.shadowColor = `hsl(${(tick * 12) % 360},100%,65%)`;
+      ctx.shadowBlur = 22;
+    }
     drawFigure(ctx, r.body, look.color, x, y, 1, r.face, stride === null ? null : stride / 18, mine);
+    if (starred) {
+      ctx.restore();
+      // Star sparkles all around it, twinkling.
+      for (let k = 0; k < 6; k++) {
+        const a = tick / 9 + k * 1.05;
+        const d = 0.65 + 0.2 * Math.sin(tick / 4 + k);
+        ctx.fillStyle = `hsl(${(tick * 12 + k * 60) % 360},100%,75%)`;
+        star(
+          ctx,
+          x + w / 2 + Math.cos(a) * (w / 2 + 14) * d * 1.4,
+          y + h / 2 + Math.sin(a) * (h / 2 + 10) * d,
+          3 + ((tick + k * 3) % 8 < 4 ? 2 : 0),
+        );
+      }
+    }
+    if (tick < r.slowUntil) {
+      // Struck by lightning: little sparks crackling over it.
+      ctx.strokeStyle = '#fff36b';
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 2; k++) {
+        const sx = x + ((tick * 7 + k * 23) % Math.max(1, Math.round(w)));
+        const sy = y + ((tick * 5 + k * 31) % Math.max(1, Math.round(h)));
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 6);
+        ctx.lineTo(sx - 4, sy);
+        ctx.lineTo(sx + 3, sy);
+        ctx.lineTo(sx - 1, sy + 7);
+        ctx.stroke();
+      }
+    }
     const shield = r.shieldUntil - tick;
     if (shield > 0 && (shield > HZ || tick % 10 < 6)) {
       // A bubble around the runner while the shield lasts (it blinks in its last second).
@@ -1186,6 +1271,8 @@ export class Painter {
       this.banner(t('Comet coming!', '¡Viene un cometa!'), 90 + 40 * k, 30 * k, '#ff6060');
     else if (s.seekers.some((sk) => sk.target === f.me) && (s.tick >> 3) % 2)
       this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 90 + 40 * k, 30 * k, '#d08bff');
+    else if (me.slowUntil > s.tick && (s.tick >> 3) % 2)
+      this.banner(t('Struck by lightning!', '¡Te ha caído un rayo!'), 90 + 40 * k, 30 * k, '#fff36b');
     if (me.finish >= 0 && s.phase !== 'done')
       this.banner(t('Finished!', '¡Meta!'), 90 + 40 * k, 34 * k, '#ffd84d');
     // The last call: the podium is complete and the rest have a minute. Small under the place, out of
@@ -1427,19 +1514,110 @@ function itemIcon(ctx: CanvasRenderingContext2D, item: ItemId, x: number, y: num
       ctx.fill();
       break;
     case 'turbo':
+      // Two arrows forward.
       ctx.fillStyle = '#5ef0b4';
-      ctx.beginPath();
-      ctx.moveTo(x + 2, y - 13);
-      ctx.lineTo(x - 8, y + 2);
-      ctx.lineTo(x - 1, y + 2);
-      ctx.lineTo(x - 3, y + 13);
-      ctx.lineTo(x + 8, y - 3);
-      ctx.lineTo(x + 1, y - 3);
-      ctx.fill();
+      for (const dx of [-7, 3]) {
+        ctx.beginPath();
+        ctx.moveTo(x + dx - 4, y - 11);
+        ctx.lineTo(x + dx + 6, y);
+        ctx.lineTo(x + dx - 4, y + 11);
+        ctx.lineTo(x + dx - 1, y);
+        ctx.fill();
+      }
       break;
     case 'comet':
-      ctx.fillStyle = '#ffe680';
+      // A ball of fire with its tail.
+      ctx.fillStyle = 'rgba(255,200,90,.6)';
+      ctx.beginPath();
+      ctx.moveTo(x + 3, y - 9);
+      ctx.lineTo(x - 13, y - 13);
+      ctx.lineTo(x - 3, y + 9);
+      ctx.fill();
+      ctx.fillStyle = '#ff8a3c';
+      ctx.beginPath();
+      ctx.arc(x + 3, y + 3, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe0a0';
+      ctx.beginPath();
+      ctx.arc(x + 5, y + 1, 4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'star':
+      ctx.fillStyle = '#ffe14d';
       star(ctx, x, y, 13);
+      ctx.fillStyle = '#fff8d0'; // a shine
+      star(ctx, x - 2, y - 2, 4);
+      break;
+    case 'bolt':
+      ctx.fillStyle = '#fff36b';
+      ctx.strokeStyle = '#c9a400';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 3, y - 14);
+      ctx.lineTo(x - 8, y + 2);
+      ctx.lineTo(x - 1, y + 2);
+      ctx.lineTo(x - 4, y + 14);
+      ctx.lineTo(x + 8, y - 3);
+      ctx.lineTo(x + 1, y - 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'magnet':
+      ctx.strokeStyle = '#e8384f';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(x, y - 1, 8, Math.PI, 0);
+      ctx.moveTo(x - 8, y - 1);
+      ctx.lineTo(x - 8, y + 8);
+      ctx.moveTo(x + 8, y - 1);
+      ctx.lineTo(x + 8, y + 8);
+      ctx.stroke();
+      ctx.fillStyle = '#e8edf5';
+      ctx.fillRect(x - 11, y + 7, 6, 5);
+      ctx.fillRect(x + 5, y + 7, 6, 5);
+      break;
+    case 'swap':
+      // Two arrows, one each way.
+      ctx.strokeStyle = '#7fd4ff';
+      ctx.fillStyle = '#7fd4ff';
+      ctx.lineWidth = 3;
+      for (const [dy, dir] of [
+        [-5, 1],
+        [5, -1],
+      ] as const) {
+        ctx.beginPath();
+        ctx.moveTo(x - 9 * dir, y + dy);
+        ctx.lineTo(x + 5 * dir, y + dy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + 11 * dir, y + dy);
+        ctx.lineTo(x + 4 * dir, y + dy - 5);
+        ctx.lineTo(x + 4 * dir, y + dy + 5);
+        ctx.fill();
+      }
+      break;
+    case 'rocket':
+      ctx.fillStyle = '#ff5a1f';
+      ctx.beginPath();
+      ctx.moveTo(x - 12, y + 5);
+      ctx.lineTo(x - 18, y);
+      ctx.lineTo(x - 12, y - 5);
+      ctx.fill();
+      ctx.fillStyle = '#d0d6e0';
+      ctx.beginPath();
+      ctx.moveTo(x - 12, y - 6);
+      ctx.lineTo(x + 6, y - 6);
+      ctx.lineTo(x + 14, y);
+      ctx.lineTo(x + 6, y + 6);
+      ctx.lineTo(x - 12, y + 6);
+      ctx.fill();
+      ctx.fillStyle = '#e8384f';
+      ctx.fillRect(x - 12, y - 10, 5, 20);
+      ctx.fillStyle = '#5ab0ff';
+      ctx.beginPath();
+      ctx.arc(x + 3, y, 3, 0, Math.PI * 2);
+      ctx.fill();
       break;
     case 'shield':
       ctx.fillStyle = 'rgba(120,210,255,.3)';

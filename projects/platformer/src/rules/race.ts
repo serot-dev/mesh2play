@@ -111,7 +111,22 @@ const FIREBALL_LIFE = 3 * HZ;
 const FIREBALL_STUN = HZ;
 const COMET_DELAY = 2 * HZ;
 const COMET_STUN = 90;
-const COINS_ITEM = 5;
+const COINS_ITEM = 3;
+/** The magnet: how long it lasts, and how far (from the runner's middle) it pulls coins in. */
+export const MAGNET_TIME = 8 * HZ;
+export const MAGNET_REACH = 4 * TILE;
+const MAGNET_PULL = 14;
+/** The lightning: everyone ahead runs at half speed this long (a shield takes it instead). */
+export const BOLT_TIME = 3 * HZ;
+/** The star: faster, and nothing hurts or sends back (except a hole) while it lasts. */
+export const STAR_TIME = 8 * HZ;
+const STAR_SPEED = 4;
+/** The rocket: faster and breaking crates, whatever the body, for 20 s. */
+export const ROCKET_TIME = 20 * HZ;
+const ROCKET_SPEED = 3;
+/** After a swap, both runners are safe from hits this long (and a puff is drawn where each was). */
+const SWAP_SAFE = HZ;
+export const PUFF_TIME = 30;
 /** A box comes back this long after someone takes it. */
 const BOX_RESPAWN = 3 * HZ;
 /** An enemy stomped on comes back after 5 s; touching one from the side stuns you, then you are safe for 1 s. */
@@ -162,6 +177,11 @@ export interface Runner {
   turboUntil: number;
   /** Tick until which the shield lasts: it takes the next hit (spikes included) and breaks. */
   shieldUntil: number;
+  /** Ticks until which the magnet, the star and the rocket last, and until which lightning slows it. */
+  magnetUntil: number;
+  starUntil: number;
+  rocketUntil: number;
+  slowUntil: number;
   /** Tick until which spikes cannot send the runner back, after a shield broke on them. */
   guardUntil: number;
   /** Ticks flying from a cannon (its speed is allowed over the top speed, but never increased). */
@@ -226,6 +246,12 @@ export interface Fireball {
   owner: string;
   life: number;
 }
+/** A puff of smoke where a runner was when two swapped places (drawn for `PUFF_TIME` ticks). */
+export interface Puff {
+  x: number;
+  y: number;
+  at: number;
+}
 /** A comet on its way to the leader. */
 export interface Comet {
   owner: string;
@@ -260,6 +286,9 @@ export interface RaceState {
   seekers: Seeker[];
   comets: Comet[];
   loose: LooseCoin[];
+  puffs: Puff[];
+  /** Tick of the last lightning (-1 = none), for the flash on every screen. */
+  bolt: number;
 }
 
 /** Who races, with which body, on which circuit, and the race's random seed. Every screen gets the same setup. */
@@ -357,6 +386,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         airJumped: false,
         turboUntil: 0,
         shieldUntil: 0,
+        magnetUntil: 0,
+        starUntil: 0,
+        rocketUntil: 0,
+        slowUntil: 0,
         guardUntil: 0,
         launch: 0,
         bounce: false,
@@ -382,6 +415,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       fireballs: [],
       seekers: [],
       comets: [],
+      puffs: [],
+      bolt: -1,
       loose: [],
     };
   }
@@ -489,9 +524,14 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     // On ice the feet barely grip: letting go glides on, and turning round brakes slowly.
     const ice = r.ground && this.onIce(r);
     const friction = ice ? (s.tick % ICE_GLIDE === 0 ? 1 : 0) : r.ground ? FRICTION_GROUND : FRICTION_AIR;
-    const turbo = s.tick < r.turboUntil ? TURBO_SPEED : 0;
+    const boost =
+      (s.tick < r.turboUntil ? TURBO_SPEED : 0) +
+      (s.tick < r.starUntil ? STAR_SPEED : 0) +
+      (s.tick < r.rocketUntil ? ROCKET_SPEED : 0);
     const mud = r.ground && this.onSand(r);
-    const top = r.launch > 0 ? CANNON_VX : (mud ? body.maxSpeed >> 1 : body.maxSpeed) + turbo;
+    // Mud and lightning each halve the running speed (not what an item adds).
+    const run = (mud ? body.maxSpeed >> 1 : body.maxSpeed) >> (s.tick < r.slowUntil ? 1 : 0);
+    const top = r.launch > 0 ? CANNON_VX : run + boost;
     if (dir !== 0) {
       r.face = dir;
       // Turning around brakes first, then accelerates. On ice, where nothing slows you back down,
@@ -566,7 +606,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
    * not count), losing a little speed for each column it breaks.
    */
   private smash(r: Runner, col: number, rows: number[], push: boolean): void {
-    if (push || r.body !== 'heavy' || Math.abs(r.vx) < SMASH_SPEED) return;
+    const rocket = this.state.tick < r.rocketUntil;
+    if (push || (r.body !== 'heavy' && !rocket) || Math.abs(r.vx) < SMASH_SPEED) return;
     let broke = false;
     for (const ty of rows) {
       if (this.track.breakable(col, ty) && this.solidAt(col, ty)) {
@@ -574,7 +615,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         broke = true;
       }
     }
-    if (broke) r.vx -= Math.sign(r.vx) * 2;
+    if (broke && !rocket) r.vx -= Math.sign(r.vx) * 2;
   }
 
   /**
@@ -706,7 +747,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
 
   /** Spikes (on the ground or under a crusher): back to the last checkpoint, unless a shield takes it. */
   private spiked(r: Runner): void {
-    if (this.state.tick < r.guardUntil || this.shielded(r)) return;
+    const s = this.state;
+    if (s.tick < r.starUntil || s.tick < r.guardUntil || this.shielded(r)) return;
     this.fall(r);
   }
 
@@ -780,8 +822,14 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     // Fallen into a hole: once the whole runner is below the bottom of the circuit, back to the last gate.
     if (r.y > t.height) return this.fall(r);
     // Coins (each one once per runner) and boxes (an item if there is room; the box is back in 3 s).
+    // With the magnet, every coin within its reach comes to the runner.
+    const magnet = s.tick < r.magnetUntil;
+    const near = (x: number, y: number) =>
+      magnet
+        ? Math.abs(x - (r.x + w / 2)) <= MAGNET_REACH && Math.abs(y - (r.y + h / 2)) <= MAGNET_REACH
+        : overlap(r.x, r.y, w, h, x - 25, y - 25, 50, 50);
     t.coins.forEach((c, i) => {
-      if (!r.taken.includes(i) && overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
+      if (!r.taken.includes(i) && near(c.x, c.y)) {
         r.taken.push(i);
         r.coins++;
       }
@@ -795,13 +843,25 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         s.boxes[i] = s.tick + BOX_RESPAWN;
         const place = standings(s).indexOf(id) + 1;
         if (!r.items.length) r.itemSince = s.tick;
-        r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length)));
+        r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length), place));
       }
     });
     // Dropped coins: anyone takes them (whoever dropped them, only after a second).
     s.loose = s.loose.filter((c) => {
       if (r.stun > 0 || (c.from === id && s.tick - c.at < LOOSE_MINE)) return true;
-      if (!overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) return true;
+      if (!overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
+        // The magnet pulls dropped coins in.
+        if (
+          magnet &&
+          Math.abs(c.x - (r.x + w / 2)) <= MAGNET_REACH &&
+          Math.abs(c.y - (r.y + h / 2)) <= MAGNET_REACH
+        ) {
+          c.x += Math.max(-MAGNET_PULL, Math.min(MAGNET_PULL, r.x + w / 2 - c.x));
+          c.y += Math.max(-MAGNET_PULL, Math.min(MAGNET_PULL, r.y + h / 2 - c.y));
+          c.vy = 0;
+        }
+        return true;
+      }
       r.coins++;
       return false;
     });
@@ -810,6 +870,11 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     t.enemies.forEach((_, i) => {
       const e = this.enemyNow(i);
       if (!e || !overlap(r.x, r.y, w, h, e.x, e.y, ENEMY_W, ENEMY_H)) return;
+      // With the star, a creature touched is knocked out, spikes or not.
+      if (s.tick < r.starUntil) {
+        s.enemies[i] = s.tick + ENEMY_RESPAWN;
+        return;
+      }
       if (r.vy > 0 && r.y + h - e.y < 30) {
         if (e.spikes) return this.hurt(id, r, ENEMY_STUN, DROP.enemy, 0, -20);
         s.enemies[i] = s.tick + ENEMY_RESPAWN;
@@ -854,7 +919,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
    * for a second.
    */
   private hurt(id: string, r: Runner, ticks: number, drop: number, vx = 0, vy = 0): void {
-    if (r.safe > 0 || r.finish >= 0) return;
+    if (r.safe > 0 || r.finish >= 0 || this.state.tick < r.starUntil) return;
     if (this.shielded(r)) return;
     r.stun = ticks;
     r.safe = ticks + HURT_SAFE;
@@ -972,6 +1037,56 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       case 'shield':
         r.shieldUntil = s.tick + SHIELD_TIME;
         break;
+      case 'magnet':
+        r.magnetUntil = s.tick + MAGNET_TIME;
+        break;
+      case 'star':
+        r.starUntil = s.tick + STAR_TIME;
+        break;
+      case 'rocket':
+        r.rocketUntil = s.tick + ROCKET_TIME;
+        break;
+      case 'bolt': {
+        // Everyone ahead still racing runs at half speed for a moment; a star is untouched, a shield
+        // takes it and breaks.
+        s.bolt = s.tick;
+        const order = standings(s);
+        for (const p of order.slice(0, order.indexOf(id))) {
+          const o = s.runners[p]!;
+          if (o.finish >= 0 || s.tick < o.starUntil || this.shielded(o)) continue;
+          o.slowUntil = s.tick + BOLT_TIME;
+          o.vx = o.vx >> 1;
+        }
+        break;
+      }
+      case 'swap': {
+        // Places with whoever is just ahead and still racing (not falling or in a passage): where each
+        // is, how fast, and the checkpoint each passed.
+        const order = standings(s).filter((p) => s.runners[p]!.finish < 0);
+        const other = s.runners[order[order.indexOf(id) - 1] ?? ''];
+        if (!other || other.respawn > 0 || other.pipe > 0 || r.respawn > 0 || r.pipe > 0) break;
+        const a = BODIES[r.body];
+        const b = BODIES[other.body];
+        s.puffs.push(
+          { x: r.x + a.w / 2, y: r.y + a.h / 2, at: s.tick },
+          { x: other.x + b.w / 2, y: other.y + b.h / 2, at: s.tick },
+        );
+        // Feet where the other's feet were, centred on the same spot.
+        const [ax, ay, bx, by] = [r.x + a.w / 2, r.y + a.h, other.x + b.w / 2, other.y + b.h];
+        r.x = bx - a.w / 2;
+        r.y = by - a.h;
+        other.x = ax - b.w / 2;
+        other.y = ay - b.h;
+        const [ra, rb] = [
+          r as unknown as Record<string, unknown>,
+          other as unknown as Record<string, unknown>,
+        ];
+        for (const k of ['vx', 'vy', 'ground', 'gate', 'on', 'launch', 'bounce', 'coyote'])
+          [ra[k], rb[k]] = [rb[k], ra[k]];
+        r.safe = Math.max(r.safe, SWAP_SAFE);
+        other.safe = Math.max(other.safe, SWAP_SAFE);
+        break;
+      }
       case 'comet': {
         // At whoever leads (if that is you, the next one), unless they already finished.
         const target = standings(s).find((p) => p !== id && s.runners[p]!.finish < 0);
@@ -999,6 +1114,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       }
     for (const m of [...s.mines]) if (s.tick - m.armed >= MINE_LIFE) this.explode(m);
     s.blasts = s.blasts.filter((b) => s.tick - b.at < BLAST_TIME);
+    s.puffs = s.puffs.filter((p) => s.tick - p.at < PUFF_TIME);
     s.seekers = s.seekers.filter((k) => {
       if (--k.life <= 0) return false;
       const target = s.runners[k.target];
