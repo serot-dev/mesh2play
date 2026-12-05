@@ -8,6 +8,8 @@ Every player runs the same deterministic race (integers at 60 ticks a second) an
 
 ## Play it on your computer
 
+The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
+
 You need [Node.js](https://nodejs.org) 20 or newer. In this folder (inside the Mesh2Play repository, run `npm.cmd install` once at the repository's root instead):
 
 ```powershell
@@ -16,6 +18,8 @@ npm.cmd run hub      # terminal 1: the hub (accounts, rooms), kept in .hub/
 npm.cmd run dev      # terminal 2: the game on http://localhost:5173
 ```
 
+On macOS and Linux, write `npm` instead of `npm.cmd`. Inside the repository, the two terminals run in `projects/platformer`.
+
 Open `http://localhost:5173`, press **Play**, create an account (runner name, email and password) and play. To race against yourself, open a private window too and create a second account there. Other devices on your network open `http://<your computer's address>:5173` (Vite prints it).
 
 The screens: **title** → **how do you want to play?** (three separate choices: **sign in**, **create an account**, or **play as a guest**: only a runner name) → **main menu**, and from there:
@@ -23,10 +27,10 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Quick race**: choose your runner and you go straight into the fullest **public room** with a place (or a new one, if they are all full).
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
-
-In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
 - **Profile and settings**: races, wins, coins and best times; the controls and the language.
+
+In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 
 Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, Escape to go back) or a gamepad (A / ✕ to confirm, B / ○ to go back).
 

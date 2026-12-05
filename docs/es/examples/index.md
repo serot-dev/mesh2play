@@ -3,7 +3,7 @@
 Tres tipos, para tres necesidades:
 
 - **Por concepto**: una idea cada uno, en un archivo corto, funcionando aquí mismo con su código al lado. Léelos para entender una parte de la librería y cópiala en tu juego.
-- **Proyectos completos** *(en preparación)*: juegos pequeños enteros que puedes jugar, descargar y cambiar: un plataformas y un juego de cartas por salas, un RPG online isométrico y un juego 3D sencillo.
+- **Proyectos completos**: juegos pequeños enteros que puedes jugar, descargar y cambiar. El primero es la [Carrera de plataformas](/es/games/platform-race), un juego de carreras de plataformas de 1 a 8 jugadores por sala; más adelante, un juego de cartas por salas, un RPG online isométrico y un juego 3D sencillo.
 - **Demostraciones técnicas**: la librería al máximo (multitudes, tribunales, carga), para ver lo que puede hacer.
 
 ## Por concepto

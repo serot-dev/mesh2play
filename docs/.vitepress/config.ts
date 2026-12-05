@@ -131,8 +131,14 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     },
     { text: t('Project', 'Proyecto'), items: [{ text: t('Contributing', 'Contribuir'), link: `${p}/guide/contributing` }] },
   ];
+  // Complete games built with the library: their design, how to run them, their architecture.
+  const games: DefaultTheme.SidebarItem = {
+    text: t('Demo games', 'Juegos de demostración'),
+    items: [{ text: t('Platform Race', 'Carrera de plataformas'), link: `${p}/games/platform-race` }],
+  };
   const examples: DefaultTheme.SidebarItem[] = [
     { text: t('Examples', 'Ejemplos'), items: [{ text: t('Overview', 'Resumen'), link: `${p}/examples/` }] },
+    games,
     {
       text: t('By concept', 'Por concepto'),
       items: [
@@ -170,6 +176,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     [`${p}/guide/`]: guide,
     [`${p}/recipes/`]: guide,
     [`${p}/examples/`]: examples,
+    [`${p}/games/`]: examples,
     [`${p}/packages/`]: [
       { text: t('Packages', 'Paquetes'), items: packages.map((n) => ({ text: `@mesh2play/${n}`, link: `${p}/packages/${n}` })) },
     ],
@@ -184,6 +191,7 @@ const nav = (lang: 'en' | 'es'): DefaultTheme.NavItem[] => {
     { text: lang === 'en' ? 'Recipes' : 'Recetas', link: `${p}/recipes/` },
     { text: lang === 'en' ? 'Packages' : 'Paquetes', link: `${p}/packages/core` },
     { text: lang === 'en' ? 'Examples' : 'Ejemplos', link: `${p}/examples/` },
+    { text: lang === 'en' ? 'Games' : 'Juegos', link: `${p}/games/platform-race` },
     { text: 'API', link: '/api/' },
   ];
 };

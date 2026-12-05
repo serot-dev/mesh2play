@@ -1,0 +1,230 @@
+# Platform Race
+
+A platform racing game for 1 to 8 players per room, and the first complete project built with Mesh2Play. It lives in the repository in [`projects/platformer/`](https://github.com/serot-dev/mesh2play/tree/main/projects/platformer) (MIT License), with its README in [English](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.md) and [Spanish](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.es.md).
+
+This page is its design document: what the game is, how to play it on your computer, how it is built and which parts of Mesh2Play it uses.
+
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits and bots. Next come a hosted hub, rankings and the shop ([phases](#phases)).
+
+## Play it on your computer
+
+The game needs two programs running at once, each in its own terminal: the **hub** (accounts and rooms) and the **game** (the page). You need [Node.js](https://nodejs.org) 20 or newer.
+
+**1. Install, once.** In a copy of the Mesh2Play repository, at its root:
+
+::: code-group
+
+```powershell [Windows]
+npm.cmd install
+```
+
+```bash [macOS / Linux]
+npm install
+```
+
+:::
+
+(With only the game's folder downloaded, run the same command inside that folder instead.)
+
+**2. Terminal 1: the hub.** Go to the game's folder and start it; leave it running.
+
+::: code-group
+
+```powershell [Windows]
+cd projects\platformer
+npm.cmd run hub
+```
+
+```bash [macOS / Linux]
+cd projects/platformer
+npm run hub
+```
+
+:::
+
+It prints `hub on http://127.0.0.1:8080/v1/health (data in .hub/)`. Accounts are saved in `.hub/` every 10 seconds and when you stop it with **Ctrl+C**, so they survive a restart. Delete that folder to start over.
+
+**3. Terminal 2: the game.** Open a second terminal, go to the same folder and start the page:
+
+::: code-group
+
+```powershell [Windows]
+cd projects\platformer
+npm.cmd run dev
+```
+
+```bash [macOS / Linux]
+cd projects/platformer
+npm run dev
+```
+
+:::
+
+**4. Play.** Open `http://localhost:5173`, press **Play** and create an account (or play as a guest with only a runner name).
+
+- **Another player on the same computer:** open a private window (or another browser) and create a second account there. Each window is one player.
+- **Phones and other computers on your network:** open `http://<your computer's address>:5173` (the game's terminal prints the address under *Network*). On Windows, allow Node.js through the firewall the first time it asks.
+- **Racing alone:** in a room, the host can add [bots](#bots); the time trial needs no hub at all.
+
+If the game says it cannot reach the hub, terminal 1 is not running. If port 5173 is taken, Vite picks the next one and prints it.
+
+## The game
+
+- **For whom:** players who want a quick race with friends in the browser, on a computer or a phone; and developers who want to see Mesh2Play in a finished game.
+- **What it shows:** rooms and quick matches, rollback at 60 ticks a second with up to 8 players, random items that come out the same on every screen, bots that need no network, accounts, guests, cloud saves, keyboard, gamepad and touch controls.
+- **Originality:** characters, graphics and names are the project's own.
+
+### Screens
+
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **profile and settings**. Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+
+### A room
+
+1. Everyone chooses a **runner** (body and colour). Nobody comes in ready: each player presses **Ready**.
+2. When everyone in the room is ready (two runners at least, bots included), the host opens a 15-second **vote** for the circuit on the hub's clock. More votes make a circuit more likely, not certain; the draw comes out the same on every screen. If someone stops being ready before it closes (to change runner), the race waits for them.
+3. The **starting grid** is how the last race finished: the winner in front, players new to the room behind.
+4. The **race**. It ends when every person has crossed the line, or 15 seconds after the first runner did; whoever has not finished is ranked by how far they got.
+5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1). Everyone presses **Ready for the next one**, and the next vote opens when all are.
+
+Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** is the person with the lowest id in the room, the same answer on every screen; when it leaves, the next one takes over.
+
+### Bots
+
+The host (in private and public rooms) adds bots in the waiting room at three levels: **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, take and use items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
+
+| Level | How it runs | Time, compared with Hard |
+|---|---|---|
+| Hard | Flat out, using every item at once | — |
+| Normal | A little slower on open ground; keeps items a moment | about 5 % slower |
+| Easy | Slower still, stops now and then, sometimes misses a jump, uses items late | about 20 % slower |
+
+Near holes and obstacles every level runs at full speed, so all of them finish every circuit with every body (a test checks it).
+
+### Bodies
+
+| Body | Speed | Jump | Weight | Agility | Its own way |
+|---|---|---|---|---|---|
+| Short | 4 | 2 | 2 | 4 | Fits through low gaps |
+| Tall | 3 | 4 | 3 | 2 | Reaches high platforms |
+| Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
+
+Every body adds up to 12 and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3 % apart. Runners push each other according to their weight. Each body has three colours.
+
+### Controls
+
+Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets (held sideways); keys and buttons can be changed and are saved on each device.
+
+### Items and coins
+
+Item boxes come back 3 seconds after being taken. A runner carries two items in a queue; what a box gives depends on the place (the last ones get the strongest).
+
+| Item | What it does |
+|---|---|
+| Coins | +5 coins |
+| Mine | Dropped onto the ground behind; explodes when anyone comes near (its owner once it has moved away), or by itself after 20 s |
+| Double jump | A second jump in the air for 10 s |
+| Fireball | Rolls ahead and stuns the first runner it meets |
+| Turbo | Faster than top speed for a moment |
+| Seeker | Flies through anything after the runner just ahead. Never for the leaders |
+| Shield | Takes the next hit, spikes included, for 5 s. Mostly for the leaders, never for the last ones |
+| Comet | Rare: after a 2 s warning it stuns the leader |
+
+A hit stuns the runner and makes it drop 2 to 4 coins, which bounce on the ground for anyone to take until they vanish 5 seconds later. Coins on the track are taken once per runner. Coins buy colours in the shop ([phase 5](#phases)).
+
+### Circuits
+
+Five circuits of about two minutes: an **athletics track** (flat, full of hurdles and pits), a **castle**, a **jungle**, a **snowy mountain** (ice and rope bridges) and **mushroom caves** (two crossing passages). What sends a runner back is always in sight: a hole or spikes. They share their elements: springs, speed pads, moving platforms, crushers (their top is safe), creatures that walk, hop or put out spikes, crates only the heavy body breaks, low tunnels for the short one, walkways for the tall one, a secret passage, and a passage entered by landing on top of it. Coins come in groups of three at most, and item boxes are spread in distance and height so nobody takes them all.
+
+### Guests
+
+A guest races online with only a runner name. The hub keeps none of its progress (it stays on the device) and it never appears in global rankings, until **Save your progress** adds an email and a password and turns the same runner into a full account. An unused guest is deleted after 7 days.
+
+### Time trial
+
+Alone against the clock on any circuit, with the best time kept on the device. It needs no hub, and gives no coins and no ranking (nobody checks it).
+
+## Architecture
+
+Every player runs the same race on its own screen. Only **inputs** travel, player to player over WebRTC; the hub keeps the accounts and introduces the players, and never runs a race.
+
+```text
+ ┌─────────────────────────┐            ┌─────────────────────────┐
+ │ Player A's browser      │  WebRTC,   │ Player B's browser      │
+ │ app/   screens, room,   │◄─ direct ─►│ app/   the same         │
+ │        drawing, input   │   inputs,  │                         │
+ │ rules/ RaceSim, 60/s    │  room msgs │ rules/ the same RaceSim │
+ └────────────┬────────────┘            └────────────┬────────────┘
+              │   HTTPS: account, save, presence,    │
+              │   signalling, public rooms, clock    │
+              └───────────────► Hub ◄────────────────┘
+                        (no race runs here)
+```
+
+### Layers
+
+| Folder | What is in it | Rules it follows |
+|---|---|---|
+| `src/rules/` | The race (`RaceSim`): bodies, physics, items, mines and projectiles, checkpoints, results; the automatic runner and the bots; the room rules (loadouts, bot lists, the vote draw) | Deterministic: integers only, 60 ticks a second, a tile is 100 units; randomness only from the race's seed. No browser, no network, no clock |
+| `src/tracks/` | The five circuits, built from stretches (`course.ts`), plus a short test circuit | Data checked by tests (a flat athletics track, coin groups, spread boxes) |
+| `src/app/` | The page: screens, accounts and profile, the room and its races over the network, the time trial, drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
+| `scripts/hub.ts` | A hub for your network, saved to `.hub/` | Listens on 127.0.0.1; the game's server passes `/v1` on to it |
+| `test/` | Determinism, physics, items, circuits, balance, bots, room rules, the profile, 8 players over a bad network, and a check in real Chrome | Run by the repository's CI |
+
+### The race over the network
+
+- **Rollback.** `Netplay` runs `RaceSim` with an input delay the host picks from the measured round trip (at most 3 ticks, 50 ms). A player's own runner answers at once; the others are predicted (the last input held for a few ticks, then released) and corrected when the real input arrives, by going back and replaying.
+- **The same state everywhere.** The race uses only integers and the seed of the match; items, the grid draw and the bots' "mistakes" come from `Rng` seeded with it. Tests compare the state hash of every screen tick by tick, with lag, jitter and loss.
+- **Bots** are computed inside `RaceSim.step()` from the state and the seed, so they need no network and replay identically in a rollback.
+- **Leaving.** A player whose connection dies is dropped on every screen at the same tick, and the race goes on.
+
+### The room protocol
+
+Around the races, players exchange small messages over the same links. Each one is checked when it arrives (`parse` in `room.ts`); anything else is ignored.
+
+| Message | From | What it says |
+|---|---|---|
+| `pf.hi` | everyone | name, body and colour, ready or racing |
+| `pf.bots` | the host | the room's bots (sent on each change and to whoever arrives) |
+| `pf.vote` · `pf.cancel` | the host | a vote opens, closing at a time of the hub's clock; or is cancelled |
+| `pf.pick` | everyone | a player's vote |
+| `pf.ping` · `pf.pong` | the host · everyone | the round trip, to pick the input delay |
+| `pf.start` | the host | the match id, circuit, runners, input delay, starting grid and bots: every screen starts the same race |
+
+### What the hub keeps
+
+Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times; written over the version read, so a change from another device is never lost), guests, and who is in each room right now (public rooms are named `pub:platformer:<id>`). Nothing about a race.
+
+## Mesh2Play systems it uses
+
+| Package | Pieces | What the game does with them |
+|---|---|---|
+| [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
+| [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubClock`, `HubError` | The local hub (`scripts/hub.ts`); the vote closing at the same moment on every screen; readable errors (a taken name, a full room) |
+| Hub services | presence and signalling, public rooms (`quickRoom`, `publicRooms`), room limits, leaving a room, guests, characters | Rooms, the quick race, the public room list, eight runners per room, runner names |
+| [`@mesh2play/mesh`](/packages/mesh) | `HubSignaler`, `PeerLinks`, `Netplay` | Direct WebRTC links between the players of a room; the race with rollback |
+| [`@mesh2play/sync`](/packages/sync) | `RollbackSim` | The shape `RaceSim` follows so `Netplay` can save, restore and replay it |
+| [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |
+| [`@mesh2play/rules`](/packages/rules) | `rollDrops`, `DropTableSchema` | The item tables by place |
+| `@mesh2play/world` | `TileMap` | The circuits' tiles and collisions |
+| [`@mesh2play/client`](/packages/client) | `ActionInput` | Keyboard, gamepad and touch buttons as four actions, with rebinding |
+
+Further reading: [Determinism](/guide/determinism), [Online as easy as local](/recipes/netplay), [The player mesh](/guide/mesh-network), [Rooms with friends](/recipes/rooms) and [The hub](/guide/hub).
+
+## Phases
+
+Six phases, each one playable when it ends.
+
+1. **Engine and controls** *(done)*: the race for 1 to 8 players, the three bodies, pushes, checkpoints, rollback, drawing, `ActionInput`.
+2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
+3. **Boxes, items and coins** *(done)*: the eight items, coins on the track and for the places, hits that drop coins.
+4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, and bots.
+5. **Hosted hub and progression** *(next)*: a hub on the internet (the documentation's demo uses it), sign in with Google, best-time and win rankings, results signed by the players, the shop with colours.
+6. **Release**: a page here with a full-screen **Play** button, a downloadable zip, and the next library version.
+
+## Decisions and risks
+
+- One player per screen, like any online game; the page with several players side by side (`?test=N`) is only for tests and CI.
+- Each race is independent; the prize is coins, spent on colours (the gold colour can only be won).
+- Eight players with rollback load the simulation: it is kept light, with small snapshots, and measured with 8 players over a bad network in the tests.
+- Pushes look odd with a lot of lag: corrections are smoothed on screen.
+- The time trial has no ranking because nobody checks it; rankings come with results signed by the players (phase 5).

@@ -8,6 +8,8 @@ Todos los jugadores corren la misma carrera determinista (enteros a 60 ticks por
 
 ## Jugar en tu ordenador
 
+El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
+
 Necesitas [Node.js](https://nodejs.org) 20 o más reciente. En esta carpeta (dentro del repositorio de Mesh2Play, ejecuta `npm.cmd install` una vez en la raíz del repositorio):
 
 ```powershell
@@ -16,6 +18,8 @@ npm.cmd run hub      # terminal 1: el hub (cuentas, salas), guardado en .hub/
 npm.cmd run dev      # terminal 2: el juego en http://localhost:5173
 ```
 
+En macOS y Linux, escribe `npm` en lugar de `npm.cmd`. Dentro del repositorio, las dos terminales se abren en `projects/platformer`.
+
 Abre `http://localhost:5173`, pulsa **Jugar**, crea una cuenta (nombre de corredor, email y contraseña) y juega. Para correr contra ti mismo, abre también una ventana privada y crea allí una segunda cuenta. Otros dispositivos de tu red abren `http://<dirección de tu ordenador>:5173` (Vite la muestra).
 
 Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
@@ -23,10 +27,10 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Partida rápida**: eliges corredor y entras directamente en la **sala pública** más llena con sitio (o en una nueva, si todas están llenas).
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
-
-En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
+
+En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 
 Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para aceptar, Escape para volver) o un mando (A / ✕ para aceptar, B / ○ para volver).
 

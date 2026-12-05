@@ -3,7 +3,7 @@
 Three kinds, for three needs:
 
 - **By concept**: one idea each, in a short file, running right here with its code beside it. Read them to understand a part of the library and copy it into your game.
-- **Complete projects** *(in preparation)*: whole small games you can play, download and change: a platformer and a card game by rooms, an isometric online RPG and a simple 3D game.
+- **Complete projects**: whole small games you can play, download and change. The first one is [Platform Race](/games/platform-race), a platform racing game for 1 to 8 players per room; a card game by rooms, an isometric online RPG and a simple 3D game come later.
 - **Technical demos**: the library at full stretch (crowds, tribunals, load), to see what it can do.
 
 ## By concept
