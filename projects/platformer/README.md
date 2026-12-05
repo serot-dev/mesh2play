@@ -27,6 +27,8 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Quick race**: choose your runner and you go straight into the fullest **public room** with a place (or a new one, if they are all full).
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
+- **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
+- **Shop**: colours for your runners, bought with the coins won racing (see [The shop](#the-shop-and-the-colours)).
 - **Profile**: races, wins, coins and best times.
 - **Settings**: the **controls** (every key and every gamepad button can be changed), the **sound** (music and effects, each with its volume and a switch) and the language. All kept on the device.
 
@@ -36,7 +38,7 @@ Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, E
 
 The session is remembered on each device. Your body, colour, races, wins, coins and best times are kept in your account, so they follow you to any device.
 
-A **guest** races online like everyone (quick race, public and private rooms) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, the game says so: create an account instead. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
+A **guest** races online like everyone (quick race, public and private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
 
 ### Bots
 
@@ -49,7 +51,7 @@ Bots need no connection: the race itself drives them, the same way on every scre
 1. Everyone chooses a **runner** (a body) and a **colour** and presses **Ready**. The starting grid is how the last race finished (the winner in front; players new to the room behind). When the whole room is ready, the vote opens by itself. Someone who stops being ready before it closes (to change runner) holds the race back: it never starts without them.
 2. The room **votes** the circuit for 15 seconds. The more votes a circuit gets, the more likely it is; the draw is the same on every screen.
 3. The **starting grid** is drawn by lot for each race. Three, two, one, go.
-4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. The race ends 15 seconds after the first runner finishes.
+4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. Once the **podium** is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have 20 seconds to finish, with the countdown on screen. If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
 5. Results. Everyone presses **Ready for the next one** (or changes runner, or leaves), and when all are ready the next vote opens. Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, or leave the race; the others keep running.
 
 ## Controls
@@ -97,6 +99,16 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 | Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
 
 Every body adds up to 12, and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3% apart.
+
+## The shop and the colours
+
+Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
+
+- **Bronze**: finish in the top 3 on every circuit with that body.
+- **Silver**: finish in the top 2 on every circuit with that body.
+- **Gold**: win on every circuit with that body.
+
+The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"). When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
 
 ## The circuits
 

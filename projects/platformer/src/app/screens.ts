@@ -5,6 +5,7 @@
 // gamepad.
 import { HZ } from '../rules/race';
 import { TRACKS } from '../tracks';
+import { HubError } from '@mesh2play/hub';
 import { explain, type Account } from './account';
 import { controlsScreen, createControls } from './controls';
 import { isCode } from './net';
@@ -160,13 +161,13 @@ export function registerScreen(
 }
 
 /**
- * Playing as a guest: only the runner name. On a hub without guests, it says so (create an account
- * instead). `done` gets a message when the guest was made but its name was taken.
+ * Playing as a guest: only the runner name. On a hub without guests, `offline` plays what needs no
+ * account (the time trial). `done` gets a message when the guest was made but its name was taken.
  */
 export function guestScreen(
   host: HTMLElement,
   account: Account,
-  go: { done: (note?: string) => void; register: () => void; back: () => void },
+  go: { done: (note?: string) => void; offline: () => void; register: () => void; back: () => void },
 ): void {
   const el = screen(
     host,
@@ -188,6 +189,7 @@ export function guestScreen(
     try {
       await account.playAsGuest(field(form, 'runner'));
     } catch (e) {
+      if (e instanceof HubError && e.code === 'guests_disabled') return go.offline();
       if (!account.signedIn) throw e;
       return go.done(explain(e)); // a guest, but the name was taken: choose another one
     }
@@ -254,11 +256,13 @@ export function nameScreen(host: HTMLElement, account: Account, done: () => void
   navigable(el);
 }
 
-/** What the main menu can start (what is missing is not offered: without a hub, only the settings). */
+/** What the main menu can start (what is missing is not offered: without a hub, the time trial and the settings). */
 export interface MenuActions {
   quick: () => void;
   public: () => void;
   private: () => void;
+  trial: () => void;
+  shop: () => void;
   profile: () => void;
   settings: () => void;
 }
@@ -288,8 +292,10 @@ export function menuScreen(
        ${item('quick', t('Quick race', 'Partida rápida'), t('Into a public room with a place', 'A una sala pública con sitio'), true)}
        ${item('public', t('Public rooms', 'Salas públicas'), t('Choose one, or open a new one', 'Elige una o abre una nueva'))}
        ${item('private', t('Private room', 'Sala privada'), t('Create one or join with a code', 'Crea una o entra con un código'))}
+       ${item('trial', t('Time trial', 'Contrarreloj'), t('You against the clock', 'Tú contra el reloj'), !go.quick)}
+       ${item('shop', t('Shop', 'Tienda'), t('Colours for your runners', 'Colores para tus corredores'))}
        ${item('profile', t('Profile', 'Perfil'), t('Races, wins, coins, records', 'Carreras, victorias, monedas, récords'))}
-       ${item('settings', t('Settings', 'Ajustes'), t('Keys and gamepad, sound, language', 'Teclas y mando, sonido, idioma'), !go.quick)}
+       ${item('settings', t('Settings', 'Ajustes'), t('Keys and gamepad, sound, language', 'Teclas y mando, sonido, idioma'))}
      </div>
      <button data-bottom class="link">${escape(bottom.label)}</button>`,
   );

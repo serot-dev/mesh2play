@@ -16,7 +16,7 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 #players { display: grid; grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 700px) { #players { grid-template-columns: 1fr; } }
 
-/* A room: the stage fills the game; on the test page each player has its own. */
+/* A room or a time trial: the stage fills the game; on the test page each player has its own. */
 .player { position: absolute; inset: 0; }
 #players .player { position: relative; border: 1px solid #1f2633; border-radius: 10px; overflow: hidden; background: #0f131c; }
 .stage { position: absolute; inset: 0; overflow: hidden; container-type: size; outline: none; background: #05070c; }
@@ -95,6 +95,7 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .tile small { color: #9aa6b8; }
 .tile.main small { color: #dfe7ff; }
 .tiles > .tile.main:first-child { grid-column: 1 / -1; }
+.tiles > .tile:last-child:nth-child(even) { grid-column: 1 / -1; }
 .settings .menu { min-width: min(100%, 22em); }
 .settings .menu button { display: grid; gap: .1em; text-align: left; padding: .7em 1em; }
 .settings .menu small { color: #9aa6b8; }
@@ -130,7 +131,7 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .lobby .row.bots select { font: inherit; }
 .code { display: inline-block; margin-left: .3em; padding: .1em .5em; border-radius: 8px; background: #1a2130; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .15em; font-family: ui-monospace, monospace; }
 
-/* Circuit cards (the vote). */
+/* Circuit cards (the vote, the time trial). */
 .vote { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4cqw; margin: 1cqh 0; }
 .vote > button { flex: 0 1 calc((100% - 2.8cqw) / 3); min-width: 0; }
 .vote button { display: grid; gap: .3em; justify-items: center; padding: .6em; border-radius: 12px; }
@@ -138,6 +139,34 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .vote canvas { width: 100%; border-radius: 6px; }
 .vote small { color: var(--gold); }
 .vote.big { width: min(100%, 50em); }
+
+/* The shop: a card per colour of the body shown. */
+.shop .top h2 { margin: 0; }
+.shop .skins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: max(8px, 1.2cqh) max(8px, 1.2cqw); width: min(100%, 42em); font-size: .85em; }
+.skin { display: grid; justify-items: center; align-content: start; gap: .25em; padding: .6em .4em; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: center; }
+.skin canvas { width: 60%; max-width: 4.6em; aspect-ratio: 110 / 96; }
+.skin b { font-size: .9em; }
+.skin small { color: #9aa6b8; font-size: .75em; min-height: 2.4em; }
+.skin button { padding: .3em .8em; font-size: .85em; }
+.skin.worn { border-color: var(--gold); }
+.skin .worn { color: var(--gold); font-weight: 700; }
+.skin.medal:not(.mine) canvas { filter: brightness(.7) saturate(.8); }
+.skin.medal.mine { animation: glow 2.4s ease-in-out infinite; }
+.skin.medal.gold.mine { --glow: rgba(255,207,58,.55); border-color: #ffcf3a; }
+.skin.medal.silver.mine { --glow: rgba(220,228,240,.5); border-color: #c7d0dc; }
+.skin.medal.bronze.mine { --glow: rgba(201,138,75,.55); border-color: #c98a4b; }
+@keyframes glow { 50% { box-shadow: 0 0 1.2em var(--glow); } }
+@media (prefers-reduced-motion: reduce) { .skin.medal.mine { animation: none; } }
+.skin.medal.gold { background: linear-gradient(160deg, rgba(255,207,58,.16), var(--panel) 60%); }
+.skin.medal.silver { background: linear-gradient(160deg, rgba(199,208,220,.16), var(--panel) 60%); }
+.skin.medal.bronze { background: linear-gradient(160deg, rgba(201,138,75,.18), var(--panel) 60%); }
+.skin .progress { color: #e4eaf3; }
+@container (max-width: 900px) { .shop .skins { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 560px) { .shop .skins { grid-template-columns: repeat(3, minmax(0, 1fr)); } .skin small { min-height: 0; } }
+@container (max-width: 380px) { .shop .skins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.unlocked { display: grid; gap: .4em; margin: .8em 0; }
+.unlocked p { margin: 0; padding: .5em .8em; border-radius: .6em; border: 1px solid var(--gold); background: rgba(255,207,58,.12); color: var(--gold); font-weight: 700; }
 
 /* Profile. */
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; text-align: center; }

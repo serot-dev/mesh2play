@@ -1,10 +1,12 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // "Choose your runner": the three bodies side by side, big and moving, with their stats and what
-// each one can do that the others cannot, and the colours of the one picked. Arrow keys, a gamepad,
-// a mouse or a finger all work.
+// each one can do that the others cannot, and the colours of the one picked that this player has
+// (the free ones, the ones bought in the shop, the medal ones earned). Arrow keys, a gamepad, a mouse
+// or a finger all work.
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
-import { PALETTES, type Loadout } from '../rules/room';
-import { FIGURE, drawFigure, paletteColor } from './render';
+import type { Loadout } from '../rules/room';
+import { FREE_PALETTES } from '../rules/skins';
+import { FIGURE, drawFigure, paletteColor, paletteCss, paletteName } from './render';
 import { navigable, screen } from './ui';
 import { t } from './i18n';
 
@@ -28,6 +30,8 @@ const STATS = [
 export interface SelectOptions {
   /** What was picked last time (it starts there). */
   look: Loadout;
+  /** The colours this player has for a body (default: the free ones). */
+  palettes?: (body: BodyId) => number[];
   /** The runner is confirmed. */
   done: (look: Loadout) => void;
   /** Back without choosing. */
@@ -59,33 +63,43 @@ export function selectScreen(host: HTMLElement, o: SelectOptions): void {
     'select',
   );
   const cards = [...el.querySelectorAll<HTMLButtonElement>('.runner-card')];
+  const has = (b: BodyId): number[] => {
+    const list = o.palettes?.(b) ?? Array.from({ length: FREE_PALETTES }, (_, i) => i);
+    return list.length ? list : [0];
+  };
+  if (!has(look.body).includes(look.palette)) look = { ...look, palette: 0 };
   const palettes = el.querySelector<HTMLElement>('.palette-row')!;
   const show = () => {
     for (const c of cards) c.classList.toggle('on', c.dataset.body === look.body);
-    palettes.innerHTML = Array.from(
-      { length: PALETTES },
-      (_, i) =>
-        `<button class="swatch${i === look.palette ? ' on' : ''}" data-p="${i}" style="background:${paletteColor(look.body, i)}" aria-label="${t('Colour', 'Color')} ${i + 1}"></button>`,
-    ).join('');
+    palettes.innerHTML = has(look.body)
+      .map(
+        (i) =>
+          `<button class="swatch${i === look.palette ? ' on' : ''}" data-p="${i}" style="background:${paletteCss(look.body, i)}" aria-label="${paletteName(look.body, i) ?? `${t('Colour', 'Color')} ${i + 1}`}" title="${paletteName(look.body, i) ?? ''}"></button>`,
+      )
+      .join('');
     for (const b of palettes.querySelectorAll<HTMLButtonElement>('button'))
       b.onclick = () => {
         look = { ...look, palette: Number(b.dataset.p) };
         show();
       };
   };
+  /** A body's colours for this player; changing body keeps the colour if that body has it too. */
+  const pick = (b: BodyId, palette: number): Loadout => ({ body: b, palette: has(b).includes(palette) ? palette : 0 });
   const body = (step: number) => {
     const i = (BODY_IDS.indexOf(look.body) + step + BODY_IDS.length) % BODY_IDS.length;
-    look = { body: BODY_IDS[i]!, palette: look.palette };
+    look = pick(BODY_IDS[i]!, look.palette);
     show();
   };
   const colour = (step: number) => {
-    look = { ...look, palette: (look.palette + step + PALETTES) % PALETTES };
+    const list = has(look.body);
+    const i = Math.max(0, list.indexOf(look.palette));
+    look = { ...look, palette: list[(i + step + list.length) % list.length]! };
     show();
   };
   for (const c of cards)
     c.onclick = () => {
       if (look.body === c.dataset.body) return o.done(look); // a second click on the chosen one confirms
-      look = { body: c.dataset.body as BodyId, palette: look.palette };
+      look = pick(c.dataset.body as BodyId, look.palette);
       show();
     };
   el.querySelector<HTMLButtonElement>('[data-ok]')!.onclick = () => o.done(look);

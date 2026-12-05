@@ -4,7 +4,7 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, y el primer pro
 
 Esta página es su documento de diseño: qué es el juego, cómo jugarlo en tu ordenador, cómo está hecho y qué partes de Mesh2Play usa.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos y los bots. Faltan un hub publicado, los rankings y la tienda ([fases](#fases)).
+> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots y la tienda de colores. Faltan un hub publicado y los rankings ([fases](#fases)).
 
 ## Jugar en tu ordenador
 
@@ -64,7 +64,7 @@ npm run dev
 
 - **Otro jugador en el mismo ordenador:** abre una ventana privada (u otro navegador) y crea allí una segunda cuenta. Cada ventana es un jugador.
 - **Móviles y otros ordenadores de tu red:** abre `http://<dirección de tu ordenador>:5173` (la terminal del juego la muestra en *Network*). En Windows, deja pasar a Node.js por el cortafuegos la primera vez que lo pida.
-- **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots).
+- **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots); la contrarreloj no necesita hub.
 
 Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si el puerto 5173 está ocupado, Vite usa el siguiente y lo muestra.
 
@@ -76,14 +76,14 @@ Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si e
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **perfil** y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
 1. Cada uno elige **corredor** (cuerpo y color). Nadie entra listo: cada jugador pulsa **Listo**.
 2. Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), el anfitrión abre una **votación** de 15 segundos del circuito con el reloj del hub. Más votos hacen un circuito más probable, no seguro; el sorteo sale igual en todas las pantallas. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera le espera.
 3. La **parrilla de salida** es como acabó la carrera anterior: el ganador delante y los recién llegados a la sala detrás.
-4. La **carrera**. Acaba cuando todas las personas han cruzado la meta, o 15 segundos después del primer corredor que la cruzó; quien no ha llegado queda clasificado por lo que avanzó.
+4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen 20 segundos, con la cuenta atrás en pantalla (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
 5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1). Cada uno pulsa **Listo para la siguiente** y, cuando todos lo están, se abre la siguiente votación.
 
 Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** es la persona con el id más bajo de la sala, la misma respuesta en todas las pantallas; si se va, le sustituye el siguiente.
@@ -108,7 +108,7 @@ Cerca de agujeros y obstáculos todos los niveles corren a tope, así que todos 
 | Alto | 3 | 4 | 3 | 2 | Llega a las plataformas altas |
 | Pesado | 3 | 2 | 4 | 3 | Rompe cajas, aparta a los demás |
 
-Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia. Los corredores se empujan según su peso. Cada cuerpo tiene tres colores.
+Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia. Los corredores se empujan según su peso.
 
 ### Controles
 
@@ -137,7 +137,17 @@ Las cajas vuelven 3 segundos después de cogerlas. Cada corredor lleva dos objet
 | Escudo | Para el siguiente golpe, pinchos incluidos, durante 5 s. Sobre todo para los primeros, nunca para los últimos |
 | Cometa | Raro: tras un aviso de 2 s aturde al primero |
 
-Un golpe aturde al corredor y le hace soltar de 2 a 4 monedas, que rebotan en el suelo para quien las coja hasta que desaparecen 5 segundos después. Las monedas de la pista se cogen una vez por corredor. Las monedas sirven para comprar colores en la tienda ([fase 5](#fases)).
+Un golpe aturde al corredor y le hace soltar de 2 a 4 monedas, que rebotan en el suelo para quien las coja hasta que desaparecen 5 segundos después. Las monedas de la pista se cogen una vez por corredor. Las monedas sirven para comprar colores en la [tienda](#la-tienda-y-los-colores).
+
+### La tienda y los colores
+
+Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
+
+- **Bronce**: quedar entre los 3 primeros en todos los circuitos con ese cuerpo.
+- **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.
+- **Oro**: ganar en todos los circuitos con ese cuerpo.
+
+Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»). Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
 
 ### Circuitos
 
@@ -146,6 +156,10 @@ Cinco circuitos de unos dos minutos: una **pista de atletismo** (llana, llena de
 ### Invitados
 
 Un invitado corre online solo con un nombre de corredor. El hub no guarda nada de su progreso (se queda en el dispositivo) y nunca sale en los rankings globales, hasta que **Guarda tu progreso** le añade un email y una contraseña y convierte al mismo corredor en una cuenta completa. Un invitado sin usar se borra a los 7 días.
+
+### Contrarreloj
+
+Solo contra el reloj en cualquier circuito, con el mejor tiempo guardado en el dispositivo. No necesita hub y no da monedas ni ranking (nadie la comprueba).
 
 ## Arquitectura
 
@@ -170,7 +184,7 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 |---|---|---|
 | `src/rules/` | La carrera (`RaceSim`): cuerpos, física, objetos, minas y proyectiles, checkpoints, resultados; el corredor automático y los bots; las reglas de la sala (corredores, lista de bots, sorteo de la votación) | Determinista: solo enteros, 60 ticks por segundo, una casilla son 100 unidades; el azar solo sale de la semilla de la carrera. Sin navegador, sin red, sin reloj |
 | `src/tracks/` | Los cinco circuitos, hechos por tramos (`course.ts`), y un circuito corto de pruebas | Datos comprobados por tests (pista de atletismo llana, grupos de monedas, cajas repartidas) |
-| `src/app/` | La página: pantallas, cuentas, perfil y ajustes, la sala y sus carreras por red, la música y los efectos de sonido (`audio.ts`, y `sounds.ts`, que convierte lo que pasa en la carrera en sonidos), la colocación para cualquier pantalla (`layout.ts`), el dibujo (circuitos, decorado, miniaturas), los controles | Todo lo que llega de otro jugador se comprueba antes de usarlo |
+| `src/app/` | La página: pantallas, cuentas, perfil y ajustes, la sala y sus carreras por red, la contrarreloj, la música y los efectos de sonido (`audio.ts`, y `sounds.ts`, que convierte lo que pasa en la carrera en sonidos), la colocación para cualquier pantalla (`layout.ts`), el dibujo (circuitos, decorado, miniaturas), los controles | Todo lo que llega de otro jugador se comprueba antes de usarlo |
 | `scripts/hub.ts` | Un hub para tu red, guardado en `.hub/` | Escucha en 127.0.0.1; el servidor del juego le pasa `/v1` |
 | `test/` | Determinismo, física, objetos, circuitos, equilibrio, bots, reglas de la sala, el perfil, 8 jugadores con mala red y una prueba en Chrome real | Los ejecuta el CI del repositorio |
 
@@ -196,7 +210,7 @@ Alrededor de las carreras, los jugadores se mandan mensajes pequeños por las mi
 
 ### Qué guarda el hub
 
-Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados y quién está ahora en cada sala (las salas públicas se llaman `pub:platformer:<id>`). Nada de las carreras.
+Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos, colores comprados, mejor puesto por cuerpo y circuito; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados y quién está ahora en cada sala (las salas públicas se llaman `pub:platformer:<id>`). Nada de las carreras.
 
 ## Sistemas de Mesh2Play que usa
 
@@ -221,15 +235,17 @@ Seis fases, cada una jugable al terminar.
 1. **Motor y controles** *(hecha)*: la carrera de 1 a 8 jugadores, los tres cuerpos, empujones, checkpoints, rollback, dibujo, `ActionInput`.
 2. **El juego de verdad** *(hecha)*: cuentas e invitados, el perfil en la nube, salas públicas y privadas, la sala de espera, la votación, jugadores que entran y salen.
 3. **Cajas, objetos y monedas** *(hecha)*: los ocho objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
-4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos y los bots.
-5. **Hub publicado y progresión** *(la siguiente)*: un hub en internet (la demo de la documentación lo usará), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores, la tienda de colores.
+4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos, los bots y la tienda de colores con sus colores de medalla.
+5. **Hub publicado y progresión** *(la siguiente)*: un hub en internet (la demo de la documentación lo usará), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores (y de ahí las monedas, ver abajo).
 6. **Entrega**: una página aquí con el botón **Jugar** a pantalla completa, un zip descargable y la siguiente versión de la librería.
 
 ## Decisiones y riesgos
 
 - Un jugador por pantalla, como cualquier juego online; la página con varios jugadores a la vez (`?test=N`) es solo para pruebas y para el CI.
-- Cada carrera es independiente; el premio son monedas, que se gastan en colores (el color dorado solo se gana).
+- Cada carrera es independiente; el premio son monedas, que se gastan en colores. Los colores de medalla (bronce, plata, oro) nunca se venden: se ganan en todos los circuitos.
+- Hasta la fase 5, las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Los colores solo cambian el aspecto, así que en la carrera no hay nada en juego; con los resultados firmados por los jugadores, las monedas vendrán del hub.
 - Ocho jugadores con rollback cargan la simulación: se mantiene ligera, con instantáneas pequeñas, y se mide en los tests con 8 jugadores y mala red.
 - Los empujones se ven raros con mucho lag: las correcciones se suavizan en pantalla.
-- No hay carrera solo contra el reloj: nadie podría comprobar sus tiempos. Los rankings llegan con los resultados firmados por los jugadores (fase 5).
+- La contrarreloj no tiene ranking porque nadie la comprueba; los rankings llegan con los resultados firmados por los jugadores (fase 5).
+- Esperar a todos deja que un jugador que se va retenga la sala para siempre; acabar poco después del ganador deja fuera a los más nuevos. La cuenta final tras el podio (con un límite de un minuto) evita las dos cosas.
 - El sonido nunca toca la carrera: solo lee lo que ha pasado, así que no puede hacer que las pantallas difieran.

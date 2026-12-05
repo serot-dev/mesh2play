@@ -41,7 +41,7 @@ import { RaceSounds } from './sounds';
 const MAX_DELAY = 3;
 /** Everyone has to stay ready this long before the vote opens (a last-moment change of mind fits). */
 const READY_MS = 2000;
-/** Runners needed for a race in a room (a person and a bot will do). */
+/** Runners needed for a race in a room (a person and a bot will do; alone, there is the time trial). */
 const MIN_PLAYERS = 2;
 
 /** A bot level's name in the page language. */
@@ -167,10 +167,15 @@ export interface RoomOptions {
   touch: boolean;
   /** The runner or its colour was changed: keep it in the profile. */
   onLook: (look: Loadout) => void;
-  /** A race this player took part in has ended. */
-  onRace: (r: RaceOutcome) => void;
+  /**
+   * A race this player took part in has ended. It may answer with news to show on the results (the
+   * medal colours this race unlocked), one line each.
+   */
+  onRace: (r: RaceOutcome) => Promise<string[]> | void;
   /** The player left the room. */
   onLeave: () => void;
+  /** The colours this player has for a body (bought and earned ones included). */
+  palettes?: (body: BodyId) => number[];
   /** The runner is already chosen (a quick race, the test page): straight to the waiting room, ready. */
   chosen?: boolean;
   /** The test page: test options under the screen. */
@@ -428,6 +433,7 @@ export class RoomView {
     this.stage.sheet('');
     selectScreen(this.stage.layer, {
       look: this.look,
+      palettes: this.o.palettes,
       confirm: t('Choose', 'Elegir'),
       back: () => (this.race ? this.lobby() : this.leave()),
       done: (look) => {
@@ -892,13 +898,15 @@ export class RoomView {
     const s = race.sim.state;
     const me = this.o.conn.me;
     this.lastFinish = standings(s);
-    this.o.onRace({
+    const news = this.o.onRace({
       track: race.track,
+      body: s.runners[me]?.body ?? this.look.body,
       place: standings(s).indexOf(me) + 1,
       players: s.order.length,
       time: raceTime(s, me),
       coins: coinsWon(s, me),
     });
+    void Promise.resolve(news).then((lines) => lines && this.news(race, lines));
     this.ready = !!this.o.test; // the test page races again at once
     this.hello();
     const box = this.stage.sheet(
@@ -914,6 +922,27 @@ export class RoomView {
       this.hello();
       this.lobby();
     };
+  }
+
+  /**
+   * Good news after a race (medal colours unlocked): one line each on the results while they are
+   * showing, with a fanfare; once they are gone, as notes over the screen.
+   */
+  private news(race: Race, lines: string[]): void {
+    if (!lines.length || this.gone) return;
+    audio.play('powerUp');
+    const box = this.race === race ? this.stage.el.querySelector('.overlay:not([hidden]) .sheet') : null;
+    if (box) {
+      const list = document.createElement('div');
+      list.className = 'unlocked';
+      list.setAttribute('role', 'status');
+      for (const line of lines) {
+        const p = document.createElement('p');
+        p.textContent = line;
+        list.appendChild(p);
+      }
+      box.querySelector('table')?.after(list);
+    } else for (const line of lines) this.note(line);
   }
 
   /** The results table of the last race. */

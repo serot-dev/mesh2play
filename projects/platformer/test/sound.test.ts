@@ -116,4 +116,29 @@ describe('race sounds', () => {
     expect(heard).toContain('fall');
     expect(new Set(watched)).toEqual(new Set(['beep', 'go']));
   });
+
+  it('the last call is heard: a warning when it starts, then a beep each of its last five seconds', () => {
+    const sim = new RaceSim({
+      track: ATHLETICS,
+      players: [
+        { id: 'a', body: 'short' },
+        { id: 'b', body: 'tall' },
+      ],
+      seed: 2,
+      grid: ['a'],
+    });
+    const sounds = new RaceSounds();
+    const heard: SfxId[] = [];
+    let closeStarted = -1;
+    for (let i = 0; i < 260 * HZ && sim.state.phase !== 'done'; i++) {
+      sim.step({ a: autopilot(sim, 'a'), b: 0 }); // b never moves: the last call comes for it
+      const ids = sounds.update(sim, 'b').map((e) => e.id);
+      if (sim.state.closeAt >= 0 && closeStarted < 0) closeStarted = heard.length;
+      heard.push(...ids);
+    }
+    expect(sim.state.phase).toBe('done');
+    const after = heard.slice(closeStarted);
+    expect(after[0]).toBe('warning');
+    expect(after.filter((id) => id === 'beep')).toHaveLength(5);
+  }, 30_000);
 });

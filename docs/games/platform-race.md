@@ -4,7 +4,7 @@ A platform racing game for 1 to 8 players per room, and the first complete proje
 
 This page is its design document: what the game is, how to play it on your computer, how it is built and which parts of Mesh2Play it uses.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits and bots. Next come a hosted hub, rankings and the shop ([phases](#phases)).
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits, bots and the colour shop. Next come a hosted hub and rankings ([phases](#phases)).
 
 ## Play it on your computer
 
@@ -64,7 +64,7 @@ npm run dev
 
 - **Another player on the same computer:** open a private window (or another browser) and create a second account there. Each window is one player.
 - **Phones and other computers on your network:** open `http://<your computer's address>:5173` (the game's terminal prints the address under *Network*). On Windows, allow Node.js through the firewall the first time it asks.
-- **Racing alone:** in a room, the host can add [bots](#bots).
+- **Racing alone:** in a room, the host can add [bots](#bots); the time trial needs no hub at all.
 
 If the game says it cannot reach the hub, terminal 1 is not running. If port 5173 is taken, Vite picks the next one and prints it.
 
@@ -76,14 +76,14 @@ If the game says it cannot reach the hub, terminal 1 is not running. If port 517
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **profile** and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
 1. Everyone chooses a **runner** (body and colour). Nobody comes in ready: each player presses **Ready**.
 2. When everyone in the room is ready (two runners at least, bots included), the host opens a 15-second **vote** for the circuit on the hub's clock. More votes make a circuit more likely, not certain; the draw comes out the same on every screen. If someone stops being ready before it closes (to change runner), the race waits for them.
 3. The **starting grid** is how the last race finished: the winner in front, players new to the room behind.
-4. The **race**. It ends when every person has crossed the line, or 15 seconds after the first runner did; whoever has not finished is ranked by how far they got.
+4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have 20 seconds, counted down on screen (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
 5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1). Everyone presses **Ready for the next one**, and the next vote opens when all are.
 
 Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** is the person with the lowest id in the room, the same answer on every screen; when it leaves, the next one takes over.
@@ -108,7 +108,7 @@ Near holes and obstacles every level runs at full speed, so all of them finish e
 | Tall | 3 | 4 | 3 | 2 | Reaches high platforms |
 | Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
 
-Every body adds up to 12 and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3 % apart. Runners push each other according to their weight. Each body has three colours.
+Every body adds up to 12 and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3 % apart. Runners push each other according to their weight.
 
 ### Controls
 
@@ -137,7 +137,17 @@ Item boxes come back 3 seconds after being taken. A runner carries two items in 
 | Shield | Takes the next hit, spikes included, for 5 s. Mostly for the leaders, never for the last ones |
 | Comet | Rare: after a 2 s warning it stuns the leader |
 
-A hit stuns the runner and makes it drop 2 to 4 coins, which bounce on the ground for anyone to take until they vanish 5 seconds later. Coins on the track are taken once per runner. Coins buy colours in the shop ([phase 5](#phases)).
+A hit stuns the runner and makes it drop 2 to 4 coins, which bounce on the ground for anyone to take until they vanish 5 seconds later. Coins on the track are taken once per runner. Coins buy colours in the [shop](#the-shop-and-the-colours).
+
+### The shop and the colours
+
+Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
+
+- **Bronze**: finish in the top 3 on every circuit with that body.
+- **Silver**: finish in the top 2 on every circuit with that body.
+- **Gold**: win on every circuit with that body.
+
+The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"). When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
 
 ### Circuits
 
@@ -146,6 +156,10 @@ Five circuits of about two minutes: an **athletics track** (flat, full of hurdle
 ### Guests
 
 A guest races online with only a runner name. The hub keeps none of its progress (it stays on the device) and it never appears in global rankings, until **Save your progress** adds an email and a password and turns the same runner into a full account. An unused guest is deleted after 7 days.
+
+### Time trial
+
+Alone against the clock on any circuit, with the best time kept on the device. It needs no hub, and gives no coins and no ranking (nobody checks it).
 
 ## Architecture
 
@@ -170,7 +184,7 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 |---|---|---|
 | `src/rules/` | The race (`RaceSim`): bodies, physics, items, mines and projectiles, checkpoints, results; the automatic runner and the bots; the room rules (loadouts, bot lists, the vote draw) | Deterministic: integers only, 60 ticks a second, a tile is 100 units; randomness only from the race's seed. No browser, no network, no clock |
 | `src/tracks/` | The five circuits, built from stretches (`course.ts`), plus a short test circuit | Data checked by tests (a flat athletics track, coin groups, spread boxes) |
-| `src/app/` | The page: screens, accounts, profile and settings, the room and its races over the network, music and sound effects (`audio.ts`, and `sounds.ts`, which turns what happens in the race into sounds), the layout for any screen (`layout.ts`), drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
+| `src/app/` | The page: screens, accounts, profile and settings, the room and its races over the network, the time trial, music and sound effects (`audio.ts`, and `sounds.ts`, which turns what happens in the race into sounds), the layout for any screen (`layout.ts`), drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
 | `scripts/hub.ts` | A hub for your network, saved to `.hub/` | Listens on 127.0.0.1; the game's server passes `/v1` on to it |
 | `test/` | Determinism, physics, items, circuits, balance, bots, room rules, the profile, 8 players over a bad network, and a check in real Chrome | Run by the repository's CI |
 
@@ -196,7 +210,7 @@ Around the races, players exchange small messages over the same links. Each one 
 
 ### What the hub keeps
 
-Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times; written over the version read, so a change from another device is never lost), guests, and who is in each room right now (public rooms are named `pub:platformer:<id>`). Nothing about a race.
+Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times, colours bought, best place per body and circuit; written over the version read, so a change from another device is never lost), guests, and who is in each room right now (public rooms are named `pub:platformer:<id>`). Nothing about a race.
 
 ## Mesh2Play systems it uses
 
@@ -221,15 +235,17 @@ Six phases, each one playable when it ends.
 1. **Engine and controls** *(done)*: the race for 1 to 8 players, the three bodies, pushes, checkpoints, rollback, drawing, `ActionInput`.
 2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
 3. **Boxes, items and coins** *(done)*: the eight items, coins on the track and for the places, hits that drop coins.
-4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, and bots.
-5. **Hosted hub and progression** *(next)*: a hub on the internet (the documentation's demo uses it), sign in with Google, best-time and win rankings, results signed by the players, the shop with colours.
+4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, bots, and the colour shop with its medal colours.
+5. **Hosted hub and progression** *(next)*: a hub on the internet (the documentation's demo uses it), sign in with Google, best-time and win rankings, results signed by the players (and coins from them, see below).
 6. **Release**: a page here with a full-screen **Play** button, a downloadable zip, and the next library version.
 
 ## Decisions and risks
 
 - One player per screen, like any online game; the page with several players side by side (`?test=N`) is only for tests and CI.
-- Each race is independent; the prize is coins, spent on colours (the gold colour can only be won).
+- Each race is independent; the prize is coins, spent on colours. The medal colours (bronze, silver, gold) are never sold: they are won on every circuit.
+- Until phase 5, the coins are added by each player's own game to its cloud save, so a modified game could give itself coins. Colours change only the look, so nothing in a race is at stake; with results signed by the players, the coins will come from the hub.
 - Eight players with rollback load the simulation: it is kept light, with small snapshots, and measured with 8 players over a bad network in the tests.
 - Pushes look odd with a lot of lag: corrections are smoothed on screen.
-- No race alone against the clock: nobody could check its times. Rankings come with results signed by the players (phase 5).
+- The time trial has no ranking because nobody checks it; rankings come with results signed by the players (phase 5).
+- Waiting for everyone lets one player who walks away hold the room forever; ending soon after the winner cuts off the newest players. The last call after the podium (with a one-minute limit) keeps both away.
 - Sound never touches the race: it only reads what happened, so it cannot make screens disagree.

@@ -24,7 +24,7 @@ const hubWith = (guests?: { ttlDays?: number }) => {
     fetch: ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof fetch,
   };
 };
-const race = { track: 'castle', place: 1, players: 3, time: 7000, coins: 12 };
+const race = { track: 'castle', body: 'short' as const, place: 1, players: 3, time: 7000, coins: 12 };
 
 describe('a guest', () => {
   it('races online with a runner name; its record stays on the device, never in the cloud save', async () => {
@@ -95,6 +95,8 @@ describe('a guest', () => {
       wins: 3,
       coins: 50,
       best: { castle: 6900, jungle: 9000, sprint: 3000 },
+      owned: [],
+      podium: {},
     });
   });
 });

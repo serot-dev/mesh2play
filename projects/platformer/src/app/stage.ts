@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// The game screen of a room: the canvas, a sheet drawn over it
+// The game screen shared by a room and a time trial: the canvas, a sheet drawn over it
 // (the vote, the results, the pause menu), a layer for full screens (choosing a runner, the room),
 // the player's controls and the on-screen buttons.
 //

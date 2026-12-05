@@ -5,10 +5,11 @@
 import { Rng, seedFrom } from '@mesh2play/core';
 import { BODY_IDS, isBodyId, type BodyId } from './bodies';
 import { isBotLevel, type BotLevel } from './bots';
+import { FREE_PALETTES, PALETTE_COUNT } from './skins';
 import { TRACKS } from '../tracks';
 
-/** Free palettes per body (shop palettes come later). */
-export const PALETTES = 3;
+/** Colours per body that a player may send (free, shop and medal ones; see skins.ts). */
+export const PALETTES = PALETTE_COUNT;
 /** Longest runner name shown (the hub allows 3–24 characters). */
 export const NAME_MAX = 24;
 /** How long the vote for the next circuit lasts, in ms of the hub's clock. */
@@ -22,7 +23,10 @@ export interface Loadout {
   palette: number;
 }
 
-/** Checks a loadout received from another player: a known body and one of the free palettes. */
+/**
+ * Checks a loadout received from another player: a known body and one of the colours. Whether that
+ * player owns the colour is its own screen's business (a colour changes nothing in the race).
+ */
 export function checkLoadout(v: unknown): Loadout | null {
   const o = v as Partial<Loadout> | null;
   if (!o || typeof o !== 'object' || !isBodyId(o.body)) return null;
@@ -68,7 +72,7 @@ export function newBot(bots: readonly Bot[], level: BotLevel): Bot {
   let n = 1;
   while (bots.some((b) => b.n === n)) n++;
   const body = BODY_IDS[(n - 1) % BODY_IDS.length]!;
-  const palette = Math.floor((n - 1) / BODY_IDS.length) % PALETTES;
+  const palette = Math.floor((n - 1) / BODY_IDS.length) % FREE_PALETTES; // bots wear the free colours
   return { id: `bot-${n}`, n, level, body, palette };
 }
 

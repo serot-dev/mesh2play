@@ -68,6 +68,8 @@ interface Snap {
   tick: number;
   phase: string;
   left: number;
+  /** Whole seconds left of the last call (0 = none). */
+  closing: number;
   me: Runner | null;
   broken: number;
   enemies: number[];
@@ -92,6 +94,7 @@ export class RaceSounds {
       tick: s.tick,
       phase: s.phase,
       left: s.phase === 'countdown' ? Math.max(1, Math.ceil((COUNTDOWN - s.tick) / HZ)) : 0,
+      closing: s.closeAt >= 0 && s.phase === 'race' ? Math.ceil((s.closeAt - s.tick) / HZ) : 0,
       me: r ? { ...r, items: [...r.items] } : null,
       broken: s.broken.length,
       enemies: [...s.enemies],
@@ -110,6 +113,9 @@ export class RaceSounds {
 
     if (now.phase === 'countdown' && now.left !== prev.left) add('beep');
     if (prev.phase === 'countdown' && now.phase === 'race') add('go');
+    // The last call: a warning when it starts, and a beep each of its last five seconds.
+    if (now.closing > 0 && prev.closing === 0) add('warning', 0.8);
+    else if (now.closing > 0 && now.closing <= 5 && now.closing !== prev.closing) add('beep');
 
     const a = prev.me;
     if (r && a) {

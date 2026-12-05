@@ -27,12 +27,46 @@ const PX = SIZE / TILE;
 /** Pixels per world unit of a runner's figure at scale 1 (as in a race). */
 export const FIGURE = PX;
 
-/** The free palettes of each body: the main colour of the runner. */
-const PALETTE_COLORS: Record<BodyId, readonly string[]> = {
-  short: ['#5ed6f0', '#f06a7a', '#f0e05e'],
-  tall: ['#9be07a', '#d98cf0', '#f0a35e'],
-  heavy: ['#7a8cf0', '#5ef0b4', '#e8e8e8'],
+/**
+ * The colours of each body, the runner's main colour: three free, nine from the shop, and the medal
+ * ones (bronze, silver, gold), in the order of skins.ts.
+ */
+const MEDAL_COLORS = ['#c98a4b', '#c7d0dc', '#ffcf3a'];
+/**
+ * The medal colours are drawn as metal: shades from dark to bright across the body (dark edge,
+ * highlight, base, shadow) and a gleam that sweeps over it every couple of seconds.
+ */
+const METALS: Record<string, readonly [string, string, string, string]> = {
+  '#c98a4b': ['#6e3d16', '#f3bd88', '#c98a4b', '#8a5228'], // bronze
+  '#c7d0dc': ['#66707d', '#ffffff', '#c7d0dc', '#8a94a1'], // silver
+  '#ffcf3a': ['#8a6410', '#fff1a8', '#ffcf3a', '#b98a12'], // gold
 };
+/** Whether a runner colour is a metal (a medal colour). */
+export const isMetal = (color: string): boolean => color in METALS;
+/** A colour as a CSS background: the metal ones as a gradient, like the figure. */
+export const paletteCss = (body: BodyId, palette: number): string => {
+  const c = paletteColor(body, palette);
+  const m = METALS[c];
+  return m ? `linear-gradient(135deg, ${m[0]} 0%, ${m[1]} 35%, ${m[2]} 55%, ${m[3]} 100%)` : c;
+};
+const PALETTE_COLORS: Record<BodyId, readonly string[]> = {
+  short: ['#5ed6f0', '#f06a7a', '#f0e05e', '#ff9f43', '#7bed9f', '#a29bfe', '#ff4d8d', '#2bd1a6', '#3d7bff', '#b8e994', '#e17055', '#fd79a8', ...MEDAL_COLORS],
+  tall: ['#9be07a', '#d98cf0', '#f0a35e', '#5ed6f0', '#ffd166', '#ef476f', '#06d6a0', '#8d6bff', '#ff8fab', '#00cec9', '#e84393', '#fab1a0', ...MEDAL_COLORS],
+  heavy: ['#7a8cf0', '#5ef0b4', '#e8e8e8', '#ff7b54', '#c56cf0', '#3ae374', '#f9ca24', '#ff5e8a', '#48dbfb', '#a3cb38', '#ff9ff3', '#9c88ff', ...MEDAL_COLORS],
+};
+/** The names of the colours, in English and Spanish, in the same order (the medals come from the shop). */
+const PALETTE_NAMES: Record<BodyId, readonly (readonly [string, string])[]> = {
+  short: [['Cyan', 'Cian'], ['Coral', 'Coral'], ['Lemon', 'Limón'], ['Orange', 'Naranja'], ['Mint', 'Menta'], ['Lavender', 'Lavanda'], ['Fuchsia', 'Fucsia'], ['Turquoise', 'Turquesa'], ['Blue', 'Azul'], ['Pistachio', 'Pistacho'], ['Terracotta', 'Teja'], ['Rose', 'Rosa']],
+  tall: [['Grass', 'Hierba'], ['Orchid', 'Orquídea'], ['Apricot', 'Albaricoque'], ['Sky', 'Cielo'], ['Mango', 'Mango'], ['Raspberry', 'Frambuesa'], ['Emerald', 'Esmeralda'], ['Indigo', 'Índigo'], ['Bubblegum', 'Chicle'], ['Aquamarine', 'Aguamarina'], ['Berry', 'Mora'], ['Peach', 'Melocotón']],
+  heavy: [['Periwinkle', 'Pervinca'], ['Jade', 'Jade'], ['Snow', 'Nieve'], ['Pumpkin', 'Calabaza'], ['Grape', 'Uva'], ['Lime', 'Lima'], ['Sunflower', 'Girasol'], ['Watermelon', 'Sandía'], ['Ice', 'Hielo'], ['Olive', 'Oliva'], ['Candy', 'Algodón'], ['Lilac', 'Lila']],
+};
+const METAL_NAMES: readonly (readonly [string, string])[] = [['Bronze', 'Bronce'], ['Silver', 'Plata'], ['Gold', 'Oro']];
+/** A colour's name in the page language (the medal ones by their metal). */
+export const paletteName = (body: BodyId, palette: number): string | null => {
+  const n = PALETTE_NAMES[body][palette] ?? METAL_NAMES[palette - PALETTE_NAMES[body].length];
+  return n ? t(n[0], n[1]) : null;
+};
+
 /** A runner's colour for its body and palette. */
 export const paletteColor = (body: BodyId, palette: number): string =>
   PALETTE_COLORS[body][palette] ?? PALETTE_COLORS[body][0]!;
@@ -1068,6 +1102,19 @@ export class Painter {
       this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 90 + 40 * k, 30 * k, '#d08bff');
     if (me.finish >= 0 && s.phase !== 'done')
       this.banner(t('Finished!', '¡Meta!'), 90 + 40 * k, 34 * k, '#ffd84d');
+    // The last call: the podium is complete, the rest have a few seconds to finish.
+    if (s.closeAt >= 0 && s.phase === 'race') {
+      const left = Math.max(0, Math.ceil((s.closeAt - s.tick) / HZ));
+      const urgent = left <= 5 && me.finish < 0;
+      this.banner(
+        me.finish >= 0
+          ? t(`Race ends in ${left} s`, `La carrera acaba en ${left} s`)
+          : t(`Finish in ${left} s!`, `¡Llega en ${left} s!`),
+        me.finish >= 0 ? 90 + 80 * k : 90 + 40 * k,
+        (urgent ? 40 : 26) * k,
+        urgent ? '#ff6060' : '#ffffff',
+      );
+    }
   }
 
   /**
@@ -1175,10 +1222,34 @@ export function drawFigure(
   ctx.moveTo(x + w * 0.65, y + h - leg);
   ctx.lineTo(x + w * 0.65 - swing, y + h);
   ctx.stroke();
-  ctx.fillStyle = color;
+  const metal = METALS[color];
+  if (metal) {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h - leg);
+    g.addColorStop(0, metal[0]);
+    g.addColorStop(0.35, metal[1]);
+    g.addColorStop(0.55, metal[2]);
+    g.addColorStop(1, metal[3]);
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = color;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h - leg, Math.min(w, h) * (body === 'short' ? 0.5 : 0.3));
   ctx.fill();
+  if (metal) {
+    // The gleam: a bright slanted band crossing the body, then a pause (only the look moves).
+    ctx.save();
+    ctx.clip();
+    const cycle = (performance.now() % 2400) / 1400;
+    if (cycle < 1) {
+      const bx = x - w + cycle * (w * 3);
+      const shine = ctx.createLinearGradient(bx, y, bx + w * 0.6, y + h);
+      shine.addColorStop(0, 'rgba(255,255,255,0)');
+      shine.addColorStop(0.5, 'rgba(255,255,255,.75)');
+      shine.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = shine;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+  }
   ctx.lineWidth = (outline ? 3 : 1.5) * scale;
   ctx.strokeStyle = outline ? '#ffffff' : 'rgba(0,0,0,.45)';
   ctx.stroke();

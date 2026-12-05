@@ -15,7 +15,7 @@
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
 //      two quick races meeting in the same public room, and the room list counting down at once
 //      when one of them closes the tab;
-//   3. with no hub: the menu says how to start one, and the settings change a key;
+//   3. with no hub: the time trial and its pause menu, and the settings changing a key;
 //   4. on the hidden test page (players side by side): the keys move your runner, and races of
 //      automatic runners end with the same results on every screen, with and without lag.
 //   node examples/browser/build.mjs && node projects/platformer/test/browser-check.mjs
@@ -298,8 +298,7 @@ async function pressReady(page) {
   if (
     menu.who !== 'Visitor' ||
     !menu.tag ||
-    ['quick', 'public', 'private', 'profile', 'settings'].some((w) => !menu.ways.includes(w)) ||
-    menu.ways.includes('trial')
+    ['quick', 'public', 'private', 'trial', 'profile', 'settings'].some((w) => !menu.ways.includes(w))
   )
     failures.push(`guest: unexpected menu ${JSON.stringify(menu)}`);
   await click(page, '[data-bottom]'); // "Save your progress"
@@ -318,6 +317,50 @@ async function pressReady(page) {
   )
     failures.push(`guest: not a full account after saving the progress (${await text(page, '.error')})`);
   if (errors.length) failures.push(`guest: page errors: ${errors.join(' | ')}`);
+  await page.close();
+}
+
+// 2c. The shop: a guest with coins (kept on its device) buys a colour, wears it, and finds it among
+//     its colours when choosing a runner; a colour it cannot afford stays locked.
+{
+  const { page, errors } = await newPage(`${online.base}?lang=es`, await browser.createBrowserContext());
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=guest]');
+  await click(page, '[data-choice=guest]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', 'Compras');
+  await click(page, 'form button[type=submit]');
+  await page.waitForSelector('[data-go=shop]', { timeout: 10000 });
+  await page.evaluate(() =>
+    localStorage.setItem(`platformer.guest.${localStorage.getItem('m2p.account')}`, JSON.stringify({ coins: 260 })),
+  );
+  await page.reload();
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-go=shop]', { timeout: 10000 });
+  await click(page, '[data-go=shop]');
+  await page.waitForSelector('[data-skin]');
+  const cards = await page.evaluate(() => document.querySelectorAll('[data-skin]').length);
+  if (cards !== 15) failures.push(`shop: ${cards} colours shown for a runner instead of 15`);
+  if (!(await page.evaluate(() => document.querySelector('[data-buy="11"]')?.disabled)))
+    failures.push('shop: a colour the player cannot afford can be bought');
+  await click(page, '[data-buy="4"]'); // 150 coins: a first press asks
+  await page.waitForSelector('[data-buy="4"].main');
+  await click(page, '[data-buy="4"]'); // and the second buys
+  if (!(await until(page, () => document.querySelector('[data-coins]')?.textContent.includes('110'), 5000)))
+    failures.push(`shop: buying did not take the coins (${await text(page, '[data-coins]')})`);
+  if (!(await page.evaluate(() => document.querySelector('[data-skin="4"]')?.classList.contains('worn'))))
+    failures.push('shop: the colour bought is not worn');
+  await click(page, '[data-back]');
+  await page.waitForSelector('[data-go=private]');
+  await click(page, '[data-go=private]');
+  await page.waitForSelector('[data-create]');
+  await click(page, '[data-create]');
+  await page.waitForSelector('.palette-row');
+  const swatches = await page.evaluate(() => [...document.querySelectorAll('.palette-row .swatch')].map((s) => s.dataset.p));
+  if (swatches.join() !== '0,1,2,4') failures.push(`shop: choosing a runner offers ${swatches} instead of the free colours and the one bought`);
+  if (errors.length) failures.push(`shop: page errors: ${errors.join(' | ')}`);
   await page.close();
 }
 
@@ -452,14 +495,14 @@ async function pressReady(page) {
   await context.close();
 }
 
-// 3. No hub: the menu says how to start one and offers the settings, where a key can be changed.
+// 3. No hub: the time trial and its pause menu, and the settings, where a key can be changed.
 {
   const { page, errors } = await newPage(`${offline.base}?lang=es`);
   await page.waitForSelector('[data-play]', { timeout: 10000 });
   await click(page, '[data-play]');
-  await page.waitForSelector('[data-go=settings]', { timeout: 10000 });
+  await page.waitForSelector('[data-go=trial]', { timeout: 10000 });
   const ways = await page.evaluate(() => [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go));
-  if (ways.join() !== 'settings') failures.push(`no hub: unexpected menu (${ways})`);
+  if (ways.join() !== 'trial,settings') failures.push(`no hub: unexpected menu (${ways})`);
   if (!/No hay hub/.test(await page.evaluate(() => document.body.innerText)))
     failures.push('no hub: the menu does not say how to start a hub');
   await click(page, '[data-go=settings]');
@@ -480,6 +523,28 @@ async function pressReady(page) {
     ))
   )
     failures.push('no hub: changing the jump key in the settings did not take');
+  await click(page, '.sheet [data-reset]'); // back to the default keys for the race below
+  await click(page, '.sheet [data-close]');
+  await click(page, '[data-back]');
+  await page.waitForSelector('[data-go=trial]');
+  await click(page, '[data-go=trial]');
+  await chooseRunner(page);
+  await page.waitForSelector('[data-track]');
+  await click(page, '[data-track]');
+  await page.focus('.stage');
+  await sleep(3500); // the countdown
+  await page.keyboard.down('ArrowRight');
+  await sleep(1500);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('Escape');
+  if (
+    !(await until(
+      page,
+      () => /Pausa/.test(document.querySelector('.overlay:not([hidden]) h3')?.textContent ?? ''),
+      3000,
+    ))
+  )
+    failures.push('time trial: Escape did not open the pause menu');
   if (errors.length) failures.push(`no hub: page errors: ${errors.join(' | ')}`);
   await page.close();
 }
@@ -589,5 +654,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress, the menu and settings without a hub (changing a key), the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

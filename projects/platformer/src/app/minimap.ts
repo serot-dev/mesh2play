@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// A circuit in miniature for the vote: its sky, the line of its ground with the
+// A circuit in miniature for the vote and the time trial: its sky, the line of its ground with the
 // hills and valleys, water and lava, and its platforms, all in its own colours.
 import { Track, type TrackData } from '../rules/track';
 import { THEMES } from './scenery';

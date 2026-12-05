@@ -4,13 +4,14 @@ import { addRace, newProfile, readProfile } from '../src/app/profile';
 import { TRACKS } from '../src/tracks';
 
 describe('the room', () => {
-  it('a loadout from another player is used only if it is a known body and a free palette', () => {
+  it('a loadout from another player is used only if it is a known body and one of the colours', () => {
     expect(checkLoadout({ body: 'tall', palette: 2 })).toEqual({ body: 'tall', palette: 2 });
+    expect(checkLoadout({ body: 'tall', palette: 14 })).toEqual({ body: 'tall', palette: 14 }); // the gold colour
     for (const bad of [
       null,
       'tall',
       { body: 'giant', palette: 0 },
-      { body: 'tall', palette: 3 },
+      { body: 'tall', palette: 15 },
       { body: 'tall', palette: -1 },
       { body: 'tall', palette: 1.5 },
     ])
@@ -71,25 +72,33 @@ describe('the profile', () => {
     expect(
       readProfile({
         body: 'heavy',
-        palette: 9,
+        palette: 13, // a medal colour it has not earned: the body stays, the colour goes back to the first
         races: -3,
         wins: 2,
         coins: 'x',
         best: { castle: 7000, moon: 1, jungle: -5 },
+        owned: ['heavy:4', 'heavy:4', 'heavy:1', 'giant:4', 'tall:99', 7],
+        podium: { short: { castle: 2, moon: 1, jungle: 0 }, giant: { castle: 1 } },
       }),
     ).toEqual({
       ...newProfile(),
+      body: 'heavy',
       wins: 2,
       best: { castle: 7000 },
+      owned: ['heavy:4'],
+      podium: { short: { castle: 2 } },
     });
+    // A bought colour is kept as the last choice.
+    expect(readProfile({ body: 'heavy', palette: 4, owned: ['heavy:4'] }).palette).toBe(4);
+    expect(readProfile({ body: 'tall', palette: 4, owned: ['heavy:4'] }).palette).toBe(0);
   });
 
   it('races alone add their coins (none) but not races, wins or best times; races against others add everything', () => {
-    let p = addRace(newProfile(), { track: 'castle', place: 1, players: 1, time: 7000, coins: 0 });
+    let p = addRace(newProfile(), { track: 'castle', body: 'short', place: 1, players: 1, time: 7000, coins: 0 });
     expect(p).toEqual(newProfile());
-    p = addRace(p, { track: 'castle', place: 1, players: 3, time: 7200, coins: 17 });
-    p = addRace(p, { track: 'castle', place: 2, players: 3, time: 7100, coins: 9 });
-    p = addRace(p, { track: 'castle', place: 3, players: 3, time: -1, coins: 6 });
+    p = addRace(p, { track: 'castle', body: 'short', place: 1, players: 3, time: 7200, coins: 17 });
+    p = addRace(p, { track: 'castle', body: 'short', place: 2, players: 3, time: 7100, coins: 9 });
+    p = addRace(p, { track: 'castle', body: 'short', place: 3, players: 3, time: -1, coins: 6 });
     expect(p).toMatchObject({ races: 3, wins: 1, coins: 32, best: { castle: 7100 } });
   });
 });

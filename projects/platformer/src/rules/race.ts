@@ -51,8 +51,15 @@ const BUFFER = 6;
 const RESPAWN = 45;
 /** Countdown before the start: 3 s. */
 export const COUNTDOWN = 3 * HZ;
-/** Once the first runner finishes, the rest have 15 s. */
-export const AFTER_FIRST = 15 * HZ;
+/**
+ * How a race ends. Once the podium is complete (`PODIUM` runners finished, or all but the last in a
+ * race of fewer), the rest have `LAST_CALL` to finish. If the podium is still not complete
+ * `LAST_CALL_AT` after the first finisher (runners who stopped playing), the last call starts anyway.
+ * The race is over when every person has finished (nobody waits for a bot) or the last call runs out.
+ */
+export const PODIUM = 3;
+export const LAST_CALL = 20 * HZ;
+export const LAST_CALL_AT = 60 * HZ;
 /** Space between runners on the starting grid. */
 const GRID_GAP = 90;
 /** A runner on the ground steps over this much without jumping: half a tile, where a slope meets flat ground. */
@@ -226,6 +233,8 @@ export interface RaceState {
   start: number;
   /** Tick the first runner finished (-1 = nobody yet). */
   firstFinish: number;
+  /** Tick the last call ends and so the race (-1 = no last call yet). */
+  closeAt: number;
   /** Tick the race ended (-1 = still on). */
   end: number;
   /** Player ids, sorted: the order every screen processes them in. */
@@ -353,6 +362,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       phase: 'countdown',
       start: COUNTDOWN,
       firstFinish: -1,
+      closeAt: -1,
       end: -1,
       order,
       runners,
@@ -404,11 +414,16 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     this.pushes();
     for (const id of s.order) this.touch(id, s.runners[id]!);
     this.projectiles();
-    // Over when every runner has finished (bots aside: nobody waits for a bot), or a while after the
-    // first one did.
+    // The last call: once the podium is complete, or a minute after the first finisher at the latest.
+    if (s.closeAt < 0 && s.firstFinish >= 0) {
+      const finished = s.order.filter((id) => s.runners[id]!.finish >= 0).length;
+      const podium = Math.max(1, Math.min(PODIUM, s.order.length - 1));
+      if (finished >= podium || s.tick - s.firstFinish >= LAST_CALL_AT) s.closeAt = s.tick + LAST_CALL;
+    }
+    // Over when every person has finished (nobody waits for a bot), or when the last call runs out.
     const people = s.order.filter((id) => !this.isBot(id));
     const all = (people.length ? people : s.order).every((id) => s.runners[id]!.finish >= 0);
-    if (all || (s.firstFinish >= 0 && s.tick - s.firstFinish >= AFTER_FIRST)) {
+    if (all || (s.closeAt >= 0 && s.tick >= s.closeAt)) {
       s.phase = 'done';
       s.end = s.tick;
     }

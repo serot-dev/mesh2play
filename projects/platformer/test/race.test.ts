@@ -3,7 +3,8 @@ import { hashState } from '@mesh2play/core';
 import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import {
   ACTION,
-  AFTER_FIRST,
+  LAST_CALL,
+  LAST_CALL_AT,
   COUNTDOWN,
   HZ,
   ICE_GLIDE,
@@ -206,7 +207,7 @@ describe('the race', () => {
     }
   });
 
-  it('gates count only in order, and the race ends 15 s after the first finisher', () => {
+  it('gates count only in order; with two runners the last call starts when the first finishes', () => {
     const sim = race(ATHLETICS, [
       { id: 'a', body: 'short' },
       { id: 'b', body: 'heavy' },
@@ -217,10 +218,58 @@ describe('the race', () => {
     let t = 0;
     while (sim.state.runners.a!.finish < 0 && t++ < 200 * HZ) sim.step({ a: autopilot(sim, 'a'), b: 0 });
     expect(sim.state.firstFinish).toBe(sim.state.runners.a!.finish);
-    run(sim, AFTER_FIRST, () => 0);
+    expect(sim.state.closeAt).toBe(sim.state.firstFinish + LAST_CALL);
+    run(sim, LAST_CALL - 2, () => 0);
+    expect(sim.state.phase).toBe('race'); // b still has a moment
+    run(sim, 2, () => 0);
     expect(sim.state.phase).toBe('done');
     expect(standings(sim.state)[0]).toBe('a');
   });
+
+  it('with more runners the last call waits for the podium: three finishers, then 20 s for the rest', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const sim = new RaceSim({
+      track: ATHLETICS,
+      players: ids.map((id) => ({ id, body: 'tall' as const })),
+      seed: 1,
+      grid: ['a', 'b', 'c'], // those who race start in front
+    });
+    // Runners a, b and c race; d and e stay on the grid.
+    const racing = (id: string) => ['a', 'b', 'c'].includes(id);
+    const finished = () => ids.filter((id) => sim.state.runners[id]!.finish >= 0).length;
+    let t = 0;
+    while (finished() < 1 && t++ < 200 * HZ)
+      run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
+    expect(sim.state.closeAt).toBe(-1); // one on the podium is not enough
+    while (finished() < 3 && t++ < 200 * HZ)
+      run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
+    expect(finished()).toBe(3);
+    const third = Math.max(...['a', 'b', 'c'].map((id) => sim.state.runners[id]!.finish));
+    expect(sim.state.closeAt).toBe(third + LAST_CALL);
+    run(sim, LAST_CALL, () => 0);
+    expect(sim.state.phase).toBe('done');
+    expect(standings(sim.state).slice(3).sort()).toEqual(['d', 'e']); // ranked by how far they got
+  }, 30_000);
+
+  it('runners who stopped playing never hold a race forever: the last call starts a minute after the first finisher', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const sim = new RaceSim({
+      track: ATHLETICS,
+      players: ids.map((id) => ({ id, body: 'short' as const })),
+      seed: 1,
+      grid: ['a'],
+    });
+    let t = 0;
+    // Only a plays (from the front of the grid); the others never move.
+    while (sim.state.runners.a!.finish < 0 && t++ < 200 * HZ)
+      run(sim, 1, (id) => (id === 'a' ? autopilot(sim, 'a') : 0));
+    run(sim, LAST_CALL_AT - 1, () => 0);
+    expect(sim.state.closeAt).toBe(-1);
+    run(sim, 1, () => 0);
+    expect(sim.state.closeAt).toBe(sim.state.firstFinish + LAST_CALL_AT + LAST_CALL);
+    run(sim, LAST_CALL, () => 0);
+    expect(sim.state.phase).toBe('done');
+  }, 30_000);
 
   it('honest case: two runners crossing the line in the same tick both finish, ordered by who was further past it', () => {
     const sim = race(strip(), [

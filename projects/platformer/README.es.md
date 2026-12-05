@@ -27,6 +27,8 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Partida rápida**: eliges corredor y entras directamente en la **sala pública** más llena con sitio (o en una nueva, si todas están llenas).
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
+- **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
+- **Tienda**: colores para tus corredores, comprados con las monedas ganadas corriendo (ver [La tienda](#la-tienda-y-los-colores)).
 - **Perfil**: carreras, victorias, monedas y mejores tiempos.
 - **Ajustes**: los **controles** (se puede cambiar cada tecla y cada botón del mando), el **sonido** (música y efectos, cada uno con su volumen y su interruptor) y el idioma. Todo se guarda en el dispositivo.
 
@@ -36,7 +38,7 @@ Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para a
 
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
-Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, el juego lo dice: crea una cuenta.
+Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
 
 ### Bots
 
@@ -49,7 +51,7 @@ Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las
 1. Cada uno elige **corredor** (un cuerpo) y **color** y pulsa **Listo**. La parrilla de salida es como acabó la carrera anterior (el ganador delante; los recién llegados a la sala, detrás). Cuando toda la sala está lista, la votación se abre sola. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera espera: nunca empieza sin él.
 2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
 3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
-4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. La carrera termina 15 segundos después de que llegue el primero.
+4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. Cuando el **podio** está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen 20 segundos para llegar, con la cuenta atrás en pantalla. Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
 5. Resultados. Cada uno pulsa **Listo para la siguiente** (o cambia de corredor, o sale), y cuando todos lo están se abre la siguiente votación. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles o abandonar la carrera; los demás siguen corriendo.
 
 ## Controles
@@ -97,6 +99,16 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Pesado | 3 | 2 | 4 | 3 | Rompe cajas, empuja a los demás |
 
 Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia.
+
+## La tienda y los colores
+
+Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
+
+- **Bronce**: quedar entre los 3 primeros en todos los circuitos con ese cuerpo.
+- **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.
+- **Oro**: ganar en todos los circuitos con ese cuerpo.
+
+Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»). Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
 
 ## Los circuitos
 

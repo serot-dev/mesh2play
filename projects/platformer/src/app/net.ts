@@ -8,8 +8,8 @@ import type { HubAccess } from './account';
 
 /**
  * Which hub the game uses: `?hub=<url>` if the link names one, else the hub on this same address
- * (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the game then says how
- * to start one.
+ * (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the game still offers
+ * the time trial, which needs no hub.
  */
 export async function findHub(): Promise<HubAccess | null> {
   const named = new URLSearchParams(location.search).get('hub');

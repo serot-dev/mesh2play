@@ -1,9 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Platform Race. One player per screen, like any online game, following the screen map: the title,
-// signing up or in (remembered), the main menu, then a quick race, the public rooms or a private room
-// (with a code and an invite link); the profile and the settings. The hub is the one on this same
-// address (`npm run hub` behind `npm run dev`) or the one named with `?hub=`. Without a hub, the
-// game says how to start one.
+// signing up or in (remembered), the main menu, then a quick race, the public rooms, a private room
+// (with a code and an invite link) or the time trial; the profile and the settings. The hub is the one
+// on this same address (`npm run hub` behind `npm run dev`) or the one named with `?hub=`. Without a
+// hub the time trial still works.
 //
 // `?test=N` is a hidden page for the tests: N players side by side, each a complete client with its
 // own account, talking over real WebRTC through a hub that runs inside the page.
@@ -27,14 +27,19 @@ import {
   upgradeScreen,
 } from './app/screens';
 import { toast } from './app/ui';
-import { selectScreen } from './app/select';
+import { bodyName, selectScreen } from './app/select';
 import { findHub, isRoom, joinRoom, newPublicRoom, newRoom, pageHub, roomOf, QUEUE } from './app/net';
 import { RoomView } from './app/room';
+import { TrialView } from './app/trial';
 import { addStyles } from './app/style';
 import { t } from './app/i18n';
 import { audio } from './app/audio';
+import { shopScreen } from './app/shop';
+import { FREE_PALETTES, newMedals, wearable } from './rules/skins';
+import { medalName } from './app/shop';
+import type { BodyId } from './rules/bodies';
 
-/** Anything drawn every animation frame (a room, the backdrop). */
+/** Anything drawn every animation frame (a room, a time trial, the backdrop). */
 interface Live {
   frame(now: number): void;
   tickClock?(): void;
@@ -86,10 +91,17 @@ async function play(): Promise<void> {
     }
   }
   let invited = isRoom(q.get('room')) ? q.get('room') : null;
+  /** Playing without an account on a hub that has no guests: only what needs no hub (the time trial). */
+  let offlineGuest = false;
   /** The runner and colour last chosen: the profile's, or this device's when offline. */
   let look: Loadout = account
     ? { body: account.profile.body, palette: account.profile.palette }
     : { body: BODY_IDS[0], palette: 0 };
+  /** The colours this player has for a body: what its profile owns and earned, or the free ones. */
+  const palettes = (b: BodyId): number[] =>
+    account?.signedIn
+      ? wearable(account.profile, b)
+      : Array.from({ length: FREE_PALETTES }, (_, i) => i);
   const keepLook = (l: Loadout) => {
     look = l;
     if (account?.signedIn) void account.update((p) => ({ ...p, ...l })).catch(() => {});
@@ -112,6 +124,10 @@ async function play(): Promise<void> {
   const guestPlay = (): void =>
     guestScreen(app, account!, {
       done: (note) => afterSignIn(note),
+      offline: () => {
+        offlineGuest = true;
+        menu();
+      },
       register: () => register(),
       back: choose,
     });
@@ -141,7 +157,7 @@ async function play(): Promise<void> {
   const menu = (note?: string): void => {
     playing(false);
     audio.music('menu');
-    if (account && !account.signedIn) return choose();
+    if (account && !account.signedIn && !offlineGuest) return choose();
     if (account?.signedIn && !account.runnerName) return nameScreen(app, account, () => menu(), note);
     const online = account?.signedIn ? account : null;
     if (online) {
@@ -168,6 +184,8 @@ async function play(): Promise<void> {
               join: (code) => void enter(roomOf(code)),
               back: menu,
             }),
+          trial: () => trial(),
+          shop: () => shopScreen(app, online, menu),
           profile: () => profileScreen(app, online, menu, () => upgrade(menu)),
           settings: () => settingsScreen(app, menu),
         },
@@ -177,20 +195,33 @@ async function play(): Promise<void> {
       );
       return;
     }
-    // No hub: nothing to race on, only the settings, and how to start a hub.
+    // No hub (or a hub without guests, playing as a guest): the time trial, which needs no hub.
     menuScreen(
       app,
-      { name: t('Offline', 'Sin conexión'), account: null },
-      { settings: () => settingsScreen(app, menu) },
-      { label: t('Back to the title', 'Volver al título'), run: title },
+      { name: account ? t('Guest', 'Invitado') : t('Offline', 'Sin conexión'), account: null },
+      { trial: () => trial(), settings: () => settingsScreen(app, menu) },
+      account
+        ? {
+            label: t(
+              'Sign in or create an account to race online',
+              'Inicia sesión o crea una cuenta para correr en línea',
+            ),
+            run: () => {
+              offlineGuest = false;
+              choose();
+            },
+          }
+        : { label: t('Back to the title', 'Volver al título'), run: title },
     );
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = t(
-      'No hub found. To race, start the hub next to the game (npm run hub, then npm run dev) or open the game with ?hub=<address>.',
-      'No hay hub. Para correr, arranca el hub junto al juego (npm run hub y después npm run dev) o abre el juego con ?hub=<dirección>.',
-    );
-    app.firstElementChild!.appendChild(hint);
+    if (!account) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = t(
+        'No hub found: only the time trial. To race online, start the hub next to the game (npm run hub, then npm run dev) or open the game with ?hub=<address>.',
+        'No hay hub: solo la contrarreloj. Para correr en línea, arranca el hub junto al juego (npm run hub y después npm run dev) o abre el juego con ?hub=<dirección>.',
+      );
+      app.firstElementChild!.appendChild(hint);
+    }
   };
 
   /** Signed in with an invite link: straight into that room. */
@@ -207,6 +238,7 @@ async function play(): Promise<void> {
   const quick = (): void =>
     selectScreen(app, {
       look,
+      palettes,
       confirm: t('Find a room', 'Buscar sala'),
       back: () => menu(),
       done: (l) => {
@@ -239,7 +271,18 @@ async function play(): Promise<void> {
         pad: 'any',
         touch,
         onLook: keepLook,
-        onRace: (r) => void account!.recordRace(r).catch(() => {}),
+        palettes,
+        onRace: async (r) => {
+          // Medal colours this race unlocked: one line each (several can come at once).
+          const before = account!.profile;
+          await account!.recordRace(r).catch(() => {});
+          return newMedals(before, account!.profile).map(({ body, medal }) =>
+            t(
+              `New colour unlocked: ${medalName(medal)} for the ${bodyName(body).toLowerCase()} runner!`,
+              `¡Nuevo color desbloqueado: ${medalName(medal)} para el corredor ${bodyName(body).toLowerCase()}!`,
+            ),
+          );
+        },
         onLeave: () => {
           live.delete(view);
           menu();
@@ -268,6 +311,23 @@ async function play(): Promise<void> {
       app.innerHTML = `<div class="screen"><p class="error">${why}</p></div>`;
       setTimeout(menu, 2500);
     }
+  };
+
+  const trial = (): void => {
+    const view = new TrialView({
+      name: account?.runnerName ?? t('You', 'Tú'),
+      look,
+      touch,
+      onLook: keepLook,
+      palettes,
+      onLeave: () => {
+        live.delete(view);
+        menu();
+      },
+    });
+    playing(true);
+    app.replaceChildren(view.el);
+    live.add(view);
   };
 
   title();
