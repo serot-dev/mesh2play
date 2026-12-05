@@ -24,7 +24,7 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
 
-In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two players at least), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
+In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two players at least), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
 - **Profile and settings**: races, wins, coins and best times; the controls and the language.
 
@@ -36,7 +36,7 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 
 ## How a race goes
 
-1. Everyone chooses a **runner** (a body) and a **colour** and presses **Ready**. When the whole room is ready, the vote opens by itself. Someone who stops being ready before it closes (to change runner) holds the race back: it never starts without them.
+1. Everyone chooses a **runner** (a body) and a **colour** and presses **Ready**. The starting grid is how the last race finished (the winner in front; players new to the room behind). When the whole room is ready, the vote opens by itself. Someone who stops being ready before it closes (to change runner) holds the race back: it never starts without them.
 2. The room **votes** the circuit for 15 seconds. The more votes a circuit gets, the more likely it is; the draw is the same on every screen.
 3. The **starting grid** is drawn by lot for each race. Three, two, one, go.
 4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. The race ends 15 seconds after the first runner finishes.
@@ -60,11 +60,12 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 | Item | What it does |
 |---|---|
 | Coins | +5 coins |
-| Mine | Dropped behind you. When someone else comes close it explodes: everyone in the blast (you too, if you are still there) is thrown, stunned and drops coins. Left alone, it goes off after 20 seconds |
+| Mine | Dropped behind you, onto the ground. When anyone comes close it explodes (you too, once you have moved away from it): everyone in the blast is thrown, stunned and drops coins. Left alone, it goes off after 20 seconds |
 | Double jump | A second jump in the air, for 10 seconds |
 | Fireball | Rolls ahead and stuns the first runner it meets |
 | Turbo | Faster than your top speed for a moment |
 | Seeker | Flies after the runner just ahead of you, through walls, and stuns it. Never for the leaders |
+| Shield | For 5 seconds it takes the next hit, deadly or not (a creature, a mine, spikes…). Mostly for the leaders, never for the last ones. A hole still sends you back |
 | Comet | Rare. After a 2-second warning it stuns whoever is leading |
 
 **Hits.** A creature, a mine, a fireball, a seeker or a comet stuns you for a moment and you **drop some of your coins** (2 to 4): they bounce on the ground and anyone can pick them up, you included after a second, until they vanish 5 seconds later. Falling into a hole and spikes still send you back to the last checkpoint.
@@ -81,7 +82,7 @@ Every body adds up to 12, and every circuit has a way through for each one. Run 
 
 ## The circuits
 
-About two minutes each. What sends you back to the last checkpoint is always in sight: a hole (no ground at all, you fall in) or spikes, including the **crushers**, blocks with spikes underneath that go up and down (run under one while it is up). Coins come in groups of three at most, and each set of item boxes is spread out (one on the track, one a jump up, one high up), so nobody takes them all.
+About two minutes each. What sends you back to the last checkpoint is always in sight: a hole (no ground at all, you fall in) or spikes, including the **crushers**, blocks with spikes underneath that go up and down (run under one while it is up; their top is safe to stand on). Coins come in groups of three at most, and each set of item boxes is spread out (one on the track, one a jump up, one high up), so nobody takes them all.
 
 - **Athletics track**: flat, like a real track, and full of obstacles: hurdles, the steeplechase (a barrier with a pit right behind it), parkour over the pits, beds of spikes with platforms over them, speed lanes and high-jump mats.
 - **Castle**: up the ramparts and down into the dungeons, with slopes, hills and valleys. Battlements to hop, moats crossed on stepping stones (with lava far below), broken battlements to jump between, spike traps, guards, lifts.

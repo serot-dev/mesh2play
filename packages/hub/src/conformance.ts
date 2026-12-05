@@ -1404,6 +1404,14 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(a.c.publicRooms('bad queue!'), 'bad_request');
     await expectError(a.c.quickRoom(queue, 1), 'bad_request');
     await expectError(o.client().quickRoom(queue, 2), 'unauthorized');
+    // Leaving: off the list at once, and only the key's own account can take it out.
+    await expectError(c.c.leave(first, a.k.publicKey), 'forbidden');
+    await b.c.leave(first, b.k.publicKey);
+    const after = (await c.c.publicRooms(queue)).rooms.find((r) => r.room === first);
+    assert(after?.players === 1, `one player after one left: ${JSON.stringify(after)}`);
+    await a.c.leave(first, a.k.publicKey);
+    await a.c.leave(first, a.k.publicKey); // twice is fine
+    assert(!(await c.c.publicRooms(queue)).rooms.some((r) => r.room === first), 'an empty room is off the list at once');
   });
 
   if (o.roomCap) await check('rooms: a full room refuses newcomers (room_full), never those already in; quick rooms respect the limit', async () => {
@@ -1428,6 +1436,9 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const next = (await late.c.quickRoom(queue, 8)).room;
     assert(next !== first, 'a quick room at the hub limit is full');
     await expectError(late.c.announce(first, late.k.publicKey), 'room_full');
+    // Someone leaves: the place is free at once.
+    await inside[0]!.c.leave(first, inside[0]!.k.publicKey);
+    await late.c.announce(first, late.k.publicKey);
   });
 
   if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {

@@ -24,7 +24,7 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
 
-En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
+En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
 
@@ -36,7 +36,7 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 
 ## Cómo es una carrera
 
-1. Cada uno elige **corredor** (un cuerpo) y **color** y pulsa **Listo**. Cuando toda la sala está lista, la votación se abre sola. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera espera: nunca empieza sin él.
+1. Cada uno elige **corredor** (un cuerpo) y **color** y pulsa **Listo**. La parrilla de salida es como acabó la carrera anterior (el ganador delante; los recién llegados a la sala, detrás). Cuando toda la sala está lista, la votación se abre sola. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera espera: nunca empieza sin él.
 2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
 3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
 4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. La carrera termina 15 segundos después de que llegue el primero.
@@ -60,11 +60,12 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Objeto | Qué hace |
 |---|---|
 | Monedas | +5 monedas |
-| Mina | La sueltas detrás. Cuando otro se acerca, explota: todos los que pilla la explosión (tú también, si sigues ahí) salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
+| Mina | La sueltas detrás y cae al suelo. Cuando alguien se acerca, explota (tú también, una vez te has alejado de ella): todos los que pilla la explosión salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
 | Doble salto | Un segundo salto en el aire, durante 10 segundos |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
 | Turbo | Más rápido que tu velocidad máxima durante un momento |
 | Buscador | Vuela tras el corredor que va justo delante de ti, atravesando paredes, y lo aturde. Nunca para los primeros |
+| Escudo | Durante 5 segundos aguanta el siguiente golpe, mortal o no (una criatura, una mina, unos pinchos…). Sobre todo para los primeros, nunca para los últimos. Un agujero te sigue devolviendo al punto de control |
 | Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero |
 
 **Golpes.** Una criatura, una mina, una bola de fuego, un buscador o un cometa te aturden un momento y **sueltas parte de tus monedas** (de 2 a 4): rebotan por el suelo y cualquiera puede cogerlas, tú también pasado un segundo, hasta que desaparecen a los 5 segundos. Caer en un agujero y los pinchos te siguen devolviendo al último punto de control.
@@ -81,7 +82,7 @@ Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corre
 
 ## Los circuitos
 
-Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos, también los de las **apisonadoras**, bloques con pinchos debajo que suben y bajan (pasa por debajo cuando están arriba). Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
+Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos, también los de las **apisonadoras**, bloques con pinchos debajo que suben y bajan (pasa por debajo cuando están arriba; encima de ellas no hay peligro). Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
 
 - **Pista de atletismo**: recta, como una pista de verdad, y llena de obstáculos: vallas, la carrera de obstáculos (una valla con un foso justo detrás), parkour sobre los fosos, camas de pinchos con plataformas por encima, calles de aceleración y colchonetas de salto de altura.
 - **Castillo**: sube a las murallas y baja a las mazmorras, con cuestas, colinas y hondonadas. Almenas que saltar, fosos que se cruzan sobre piedras (con lava muy abajo), almenas rotas entre las que saltar, trampas de pinchos, guardias y elevadores.

@@ -161,6 +161,7 @@ final class App
             ['GET', '/me', fn ($c) => $this->view($this->authed($c))],
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
+            ['POST', '/signal/leave', fn ($c) => $this->leaveRoom($c)],
             ['GET', '/rooms', fn ($c) => $this->publicRoomList($c)],
             ['POST', '/rooms/quick', fn ($c) => $this->quickRoom($c)],
             ['POST', '/signal/send', fn ($c) => $this->signalSend($c)],
@@ -1139,6 +1140,20 @@ final class App
         // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub.
         $peers = array_column($this->db->all('SELECT peer FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]), 'peer');
         return ['peers' => $peers];
+    }
+
+    /**
+     * Leaving a room: the place is free at once, instead of after 60 s without polling. Only the key's
+     * own account can take it out; leaving a room it is not in is fine.
+     */
+    private function leaveRoom(array $c): array
+    {
+        $a = $this->signalAuth($c);
+        $b = $this->json($c);
+        $room = self::match(self::ROOM, $b->room ?? null);
+        $peer = $this->ownsKey($a, self::match(self::HEX64, $b->peer ?? null));
+        $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE room = ? AND peer = ?', [$room, $peer]));
+        return [];
     }
 
     /** How many players a room holds at most: the longest `room_limits` prefix, else `max_room_peers`. */

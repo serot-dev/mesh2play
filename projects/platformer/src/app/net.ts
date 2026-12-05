@@ -68,12 +68,16 @@ export async function joinRoom(game: Mesh2Play, room: string): Promise<Connectio
       ),
     15_000,
   );
+  // Closing the tab leaves the room too, so its place is free and the room lists are right at once.
+  const hide = () => signaler.stop();
+  addEventListener('pagehide', hide);
   return {
     room,
     me,
     links,
     close: () => {
       clearInterval(timer);
+      removeEventListener('pagehide', hide);
       links.close();
       signaler.stop();
     },

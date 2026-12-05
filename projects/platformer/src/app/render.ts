@@ -925,6 +925,24 @@ export class Painter {
       ctx.fill();
     }
     drawFigure(ctx, r.body, look.color, x, y, 1, r.face, stride === null ? null : stride / 18, mine);
+    const shield = r.shieldUntil - tick;
+    if (shield > 0 && (shield > HZ || tick % 10 < 6)) {
+      // A bubble around the runner while the shield lasts (it blinks in its last second).
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const rad = Math.max(w, h) / 2 + 10;
+      ctx.fillStyle = 'rgba(120,210,255,.18)';
+      ctx.strokeStyle = 'rgba(150,225,255,.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(rad * 0.75, w / 2 + 12), rad, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.7)';
+      ctx.beginPath();
+      ctx.ellipse(cx - w / 4, cy - rad * 0.55, 6, 3, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (r.stun > 0) {
       ctx.fillStyle = '#ffe680'; // stars over a stunned runner
       for (let k = 0; k < 3; k++)
@@ -1216,6 +1234,19 @@ function itemIcon(ctx: CanvasRenderingContext2D, item: ItemId, x: number, y: num
     case 'comet':
       ctx.fillStyle = '#ffe680';
       star(ctx, x, y, 13);
+      break;
+    case 'shield':
+      ctx.fillStyle = 'rgba(120,210,255,.3)';
+      ctx.strokeStyle = '#96e1ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      ctx.beginPath();
+      ctx.ellipse(x - 4, y - 5, 4, 2, -0.6, 0, Math.PI * 2);
+      ctx.fill();
       break;
     case 'seeker':
       ctx.fillStyle = 'rgba(197,107,255,.35)';

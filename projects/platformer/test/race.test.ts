@@ -9,6 +9,7 @@ import {
   ICE_GLIDE,
   LOOSE_LIFE,
   MINE_BLAST,
+  SHIELD_TIME,
   JUMP,
   LEFT,
   RIGHT,
@@ -119,6 +120,25 @@ describe('the race', () => {
     };
     expect(grid(7)).toBe(grid(7));
     expect(new Set([1, 2, 3, 4, 5, 6].map(grid)).size).toBeGreaterThan(1);
+  });
+
+  it('a given grid (how the last race finished) starts in that order, front first; newcomers behind', () => {
+    const players = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, body: 'tall' as const }));
+    const grid = (seed: number, order?: string[]) => {
+      const s = new RaceSim({ track: ATHLETICS, players, seed, ...(order ? { grid: order } : {}) }).state;
+      return [...s.order].sort((x, y) => s.runners[y]!.x - s.runners[x]!.x).join('');
+    };
+    for (const seed of [1, 2, 3]) {
+      expect(grid(seed, ['d', 'b', 'e', 'a', 'c'])).toBe('dbeac');
+      // `c` and `e` did not run the last race: behind the others, in an order drawn from the seed.
+      const g = grid(seed, ['d', 'a', 'b']);
+      expect(g.slice(0, 3)).toBe('dab');
+      expect(new Set(g.slice(3))).toEqual(new Set(['c', 'e']));
+      // Unknown or repeated ids in the given order change nothing.
+      expect(grid(seed, ['d', 'x', 'd', 'b', 'e', 'a', 'c'])).toBe('dbeac');
+    }
+    // Without a given order it is drawn as before.
+    expect(grid(7)).toBe(grid(7, []));
   });
 
   it('is deterministic: the same inputs give the same state, and a restored snapshot replays the same', () => {
@@ -329,6 +349,10 @@ describe('coins and items', () => {
       Array.from({ length: 400 }, (_, i) => rollItem(9, 0, i, 'p', bucket));
     expect(roll('front')).not.toContain('comet');
     expect(roll('back')).toContain('comet');
+    // The shield helps those with something to lose: often in front, never last.
+    expect(roll('front').filter((i) => i === 'shield').length).toBeGreaterThan(40);
+    expect(roll('back')).not.toContain('shield');
+    expect(roll('front')).not.toContain('seeker');
     expect(rollItem(9, 3, 100, 'p', 'back')).toBe(rollItem(9, 3, 100, 'p', 'back')); // nobody rolls again
   });
 });
@@ -550,6 +574,90 @@ describe('circuit elements', () => {
     expect(sim.state.mines).toHaveLength(0);
   });
 
+  it('the shield takes one hit, deadly or not, for 5 seconds: creatures, mines and spikes', () => {
+    const shielded = (sim: RaceSim) => {
+      sim.state.runners.p!.items = ['shield'];
+      use(sim, 'p');
+    };
+    for (const body of BODY_IDS) {
+      // A creature: no stun, no coins lost; the shield is gone, so the next hit counts.
+      let sim = race(
+        strip(() => {}, { enemies: [{ x: 30, y: 9, range: 2, period: 100_000 }] }),
+        [{ id: 'p', body }],
+      );
+      place(sim, 'p', 27);
+      sim.state.runners.p!.coins = 5;
+      shielded(sim);
+      run(sim, 30, () => RIGHT);
+      expect(sim.state.runners.p!.coins, body).toBe(5);
+      expect(sim.state.runners.p!.stun, body).toBe(0);
+      expect(sim.state.runners.p!.shieldUntil, body).toBe(0);
+      // Spikes: the shield breaks and the runner is not sent back; a second time, without it, it is.
+      sim = race(
+        strip((s) => s.fill(30, 9, 33, 9, '^')),
+        [{ id: 'p', body }],
+      );
+      place(sim, 'p', 27);
+      shielded(sim);
+      run(sim, 90, () => RIGHT);
+      expect(sim.state.runners.p!.falls, body).toBe(0);
+      expect(sim.state.runners.p!.x, body).toBeGreaterThan(33 * TILE);
+      place(sim, 'p', 37);
+      run(sim, 60, () => LEFT);
+      expect(sim.state.runners.p!.falls, body).toBe(1);
+      // It lasts 5 seconds: after that, the creature hits.
+      sim = race(
+        strip(() => {}, { enemies: [{ x: 40, y: 9, range: 2, period: 100_000 }] }),
+        [{ id: 'p', body }],
+      );
+      place(sim, 'p', 10);
+      sim.state.runners.p!.coins = 5;
+      shielded(sim);
+      run(sim, SHIELD_TIME, () => 0);
+      run(sim, 360, () => RIGHT);
+      expect(sim.state.runners.p!.coins, body).toBeLessThan(5);
+    }
+    // A hole still sends you back: there is nothing to land on.
+    const sim = race(
+      strip((s) => s.fill(30, 10, 33, 11, '.')),
+      [{ id: 'p', body: 'heavy' }],
+    );
+    place(sim, 'p', 31);
+    shielded(sim);
+    run(sim, 60, () => 0);
+    expect(sim.state.runners.p!.falls).toBe(1);
+  });
+
+  it('a mine dropped in the air falls to the ground; its owner sets it off too once it has been away', () => {
+    for (const body of BODY_IDS) {
+      // Dropped mid-jump: it lies on the ground, not in the air.
+      const sim = race(strip(), [{ id: 'a', body }]);
+      place(sim, 'a', 30);
+      sim.state.runners.a!.items = ['mine'];
+      Object.assign(sim.state.runners.a!, { y: 5 * TILE, ground: false, vy: 0 });
+      use(sim, 'a');
+      expect(sim.state.mines[0]!.y, body).toBe(10 * TILE);
+      // The owner lands next to it: nothing. It walks away, then back over it: it goes off.
+      run(sim, 60, () => 0);
+      expect(sim.state.mines, body).toHaveLength(1);
+      run(sim, 40, () => RIGHT);
+      expect(sim.state.mines, body).toHaveLength(1);
+      run(sim, 120, () => LEFT);
+      expect(sim.state.mines, body).toHaveLength(0);
+      expect(sim.state.runners.a!.safe, body).toBeGreaterThan(0);
+    }
+    // Over a hole, a mine is lost.
+    const sim = race(
+      strip((s) => s.fill(28, 10, 34, 11, '.')),
+      [{ id: 'a', body: 'short' }],
+    );
+    place(sim, 'a', 33);
+    Object.assign(sim.state.runners.a!, { y: 5 * TILE, ground: false, vy: 0, face: 1 });
+    sim.state.runners.a!.items = ['mine'];
+    use(sim, 'a');
+    expect(sim.state.mines).toHaveLength(0);
+  });
+
   it("the seeker goes after the runner just ahead, through anything, and hits it; the leader's flies straight on", () => {
     const players = [
       { id: 'a', body: 'tall' as const },
@@ -618,11 +726,11 @@ describe('circuit elements', () => {
       // It is up at tick 0 of its period, at the bottom half a period later. Standing under it as it
       // comes down: its spikes reach every body.
       const down = race(
-        strip(() => {}, { movers: [{ ...crusher, phase: 100 - COUNTDOWN - 15 }] }),
+        strip(() => {}, { movers: [{ ...crusher, phase: 100 - COUNTDOWN - 40 }] }),
         [{ id: 'p', body }],
       );
       place(down, 'p', 30.5);
-      run(down, 20, () => 0);
+      run(down, 45, () => 0);
       expect(down.state.runners.p!.falls, body).toBe(1);
       const up = race(
         strip(() => {}, { movers: [{ ...crusher, phase: 200 - COUNTDOWN - 10 }] }),
@@ -632,6 +740,32 @@ describe('circuit elements', () => {
       run(up, 60, () => RIGHT);
       expect(up.state.runners.p!.falls, body).toBe(0);
       expect(up.state.runners.p!.x, body).toBeGreaterThan(32 * TILE);
+    }
+  });
+
+  it("a crusher's top is safe: jumping at it from the side, landing on it and riding it never send you back", () => {
+    const crusher = { x: 30, y: 6, w: 2, dx: 0, dy: 2, period: 120, spikes: true };
+    for (const body of BODY_IDS) {
+      // Running at it, jumping again and again.
+      let sim = race(
+        strip(() => {}, { movers: [crusher] }),
+        [{ id: 'p', body }],
+      );
+      place(sim, 'p', 26);
+      let k = 0;
+      run(sim, 120, () => (k++ % 2 ? RIGHT | JUMP : RIGHT));
+      expect(sim.state.runners.p!.falls, body).toBe(0);
+      // Dropping onto it from above, then riding it up and down for two seconds.
+      sim = race(
+        strip(() => {}, { movers: [crusher] }),
+        [{ id: 'p', body }],
+      );
+      place(sim, 'p', 30.4);
+      Object.assign(sim.state.runners.p!, { y: 1 * TILE, ground: false, vy: 0 });
+      run(sim, 150, () => 0);
+      const r = sim.state.runners.p!;
+      expect(r.falls, body).toBe(0);
+      expect(r.y + BODIES[body].h, body).toBeLessThan(9 * TILE); // still on top of it
     }
   });
 

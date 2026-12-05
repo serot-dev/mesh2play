@@ -9,7 +9,8 @@
 //      the vote never opening while someone changes runner, then opening by itself once everyone is
 //      ready, and the race that follows having every runner;
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
-//      and two quick races meeting in the same public room;
+//      two quick races meeting in the same public room, and the room list counting down at once
+//      when one of them closes the tab;
 //   3. the time trial when there is no hub, and its pause menu;
 //   4. on the hidden test page (players side by side): the keys move your runner, and races of
 //      automatic runners end with the same results on every screen, with and without lag.
@@ -92,6 +93,14 @@ async function chooseRunner(page, steps = 0) {
   await page.keyboard.press('Enter');
 }
 
+/** In the waiting room: nobody comes in ready; press Ready. */
+async function pressReady(page) {
+  await page.waitForSelector('[data-ready]', { timeout: 15000 });
+  if (await page.evaluate(() => document.querySelector('[data-ready]').classList.contains('on')))
+    failures.push('game: a player came into the waiting room already ready');
+  await click(page, '[data-ready]');
+}
+
 // 1. Sign up, remembered session, a private room, a friend through the invite link, another with the code.
 {
   const { page, errors } = await newPage(`${online.base}?lang=en`);
@@ -108,6 +117,7 @@ async function chooseRunner(page, steps = 0) {
   await click(page, '[data-create]');
   await chooseRunner(page, 1);
   await page.waitForSelector('.lobby', { timeout: 10000 });
+  await pressReady(page);
   const code = await text(page, '.lobby .code');
   if (!/^[A-Z0-9]{6}$/.test(code)) failures.push(`game: the room shows no code (${code})`);
   // The invite link the room's button copies (kept on the room's element as well).
@@ -115,6 +125,7 @@ async function chooseRunner(page, steps = 0) {
   const other = await newPage(invite, await browser.createBrowserContext());
   await signUp(other.page, 'Teo');
   await chooseRunner(other.page, 2);
+  await pressReady(other.page);
   const met = await until(page, () => document.querySelector('.player')?.dataset.players === '2', 20000);
   const metToo = await until(
     other.page,
@@ -150,6 +161,7 @@ async function chooseRunner(page, steps = 0) {
     await third.page.type('[name=code]', code.toLowerCase());
     await click(third.page, 'form button[type=submit]');
     await chooseRunner(third.page);
+    await pressReady(third.page);
     if (!(await until(page, () => document.querySelector('.player')?.dataset.players === '3', 20000)))
       failures.push('game: joining with the room code did not reach the room');
   }
@@ -159,9 +171,13 @@ async function chooseRunner(page, steps = 0) {
   await sleep(4000);
   if (await page.evaluate(() => !!document.querySelector('.vote')))
     failures.push('game: the vote opened while a player was changing runner');
-  // Once they confirm, everyone is ready: the vote opens by itself on every screen, and the race that
-  // follows has all three runners.
+  // Back in the waiting room with the new runner, not ready yet: still no vote. Once they press Ready,
+  // everyone is: the vote opens by itself on every screen, and the race that follows has all three.
   await chooseRunner(other.page, 1);
+  await sleep(3500);
+  if (await page.evaluate(() => !!document.querySelector('.vote')))
+    failures.push('game: the vote opened before the player who changed runner pressed Ready');
+  await pressReady(other.page);
   const voting = await Promise.all(
     [page, other.page, third.page].map((p) => until(p, () => !!document.querySelector('.vote'), 10000)),
   );
@@ -232,6 +248,7 @@ async function chooseRunner(page, steps = 0) {
   for (const r of runners) {
     await click(r.page, '[data-go=quick]');
     await chooseRunner(r.page);
+    await pressReady(r.page);
   }
   const met = await Promise.all(
     runners.map((r) =>
@@ -249,6 +266,32 @@ async function chooseRunner(page, steps = 0) {
   );
   if (!rooms[0]?.includes('pub%3Aplatformer%3A') || rooms[0] !== rooms[1])
     failures.push(`game: the quick race rooms are not the same public room (${rooms.join(' / ')})`);
+  // A third player looking at the public rooms sees 2/8; one runner closes the tab: 1/8 within
+  // seconds (it leaves the room on the hub; before, its place stayed taken for a minute).
+  const watcher = await newPage(`${online.base}?lang=en`, await browser.createBrowserContext());
+  await signUp(watcher.page, 'Vera');
+  await watcher.page.waitForSelector('[data-go=public]', { timeout: 10000 });
+  await click(watcher.page, '[data-go=public]');
+  if (
+    !(await until(
+      watcher.page,
+      () => document.querySelector('[data-rooms]')?.innerText.includes('2/8'),
+      10000,
+    ))
+  )
+    failures.push('game: the public rooms list does not show the room with 2 players');
+  const gone = runners.pop();
+  await gone.page.goto('about:blank'); // the tab goes away: 'pagehide' fires
+  await gone.page.close();
+  if (
+    !(await until(
+      watcher.page,
+      () => document.querySelector('[data-rooms]')?.innerText.includes('1/8'),
+      8000,
+    ))
+  )
+    failures.push('game: the public rooms list still counted a player who had closed the tab');
+  await watcher.page.close();
   for (const r of runners) {
     if (r.errors.length) failures.push(`game (quick race): page errors: ${r.errors.join(' | ')}`);
     await r.page.close();

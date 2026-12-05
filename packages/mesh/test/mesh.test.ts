@@ -238,6 +238,25 @@ describe('HubSignaler', () => {
     expect(next).toBeNull(); // no more polls
   });
 
+  it('stop() takes the player out of the room at once: its place is free for the next one', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, roomLimits: { 'duo-': 2 } });
+    const player = async (n: number) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`leave${n}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return new HubSignaler({ hub: c, room: 'duo-9', peer: k.publicKey, setTimeout: () => 0, clearTimeout: () => {} });
+    };
+    const [a, b, c] = [await player(1), await player(2), await player(3)];
+    a.stop(); // never in the room: nothing to leave
+    await a.start();
+    await b.start();
+    await expect(c.start()).rejects.toMatchObject({ code: 'room_full' });
+    a.stop();
+    for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(await c.start()).toHaveLength(1); // in, next to `b`
+  });
+
   it('backs off with jitter while the hub is down, and goes back to its pace when it answers', async () => {
     let up = false;
     const hub = {

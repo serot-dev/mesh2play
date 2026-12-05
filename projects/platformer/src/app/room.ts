@@ -2,7 +2,7 @@
 // A room, as the player goes through it: choose a runner, the waiting room (who is in, who is
 // ready, the code to invite), the vote for the circuit, the race (with a pause menu), the results,
 // and back to the waiting room. The vote opens by itself once everyone in the room is ready, public
-// or private. Each race is independent: a new random starting grid, coins for the places.
+// or private. Each race starts from how the last one finished; coins for the places.
 import { Netplay } from '@mesh2play/mesh';
 import type { HubClock } from '@mesh2play/hub';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
@@ -48,7 +48,15 @@ type Msg =
   | { t: 'pf.vote'; round: string; ends: number }
   | { t: 'pf.cancel'; round: string }
   | { t: 'pf.pick'; round: string; track: string }
-  | { t: 'pf.start'; match: string; track: string; players: { id: string; body: BodyId }[]; delay: number };
+  | {
+      t: 'pf.start';
+      match: string;
+      track: string;
+      players: { id: string; body: BodyId }[];
+      delay: number;
+      /** The starting order the host chose (how the last race finished), front first. */
+      grid: string[];
+    };
 
 const isId = (v: unknown, max = 128): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
@@ -93,7 +101,20 @@ function parse(m: unknown): Msg | null {
       ) as { id: string; body: BodyId }[];
       if (players.length !== v.players.length || new Set(players.map((p) => p.id)).size !== players.length)
         return null;
-      return { t: 'pf.start', match: v.match, track: v.track as string, players, delay: v.delay as number };
+      const ids = players.map((p) => p.id);
+      const grid = Array.isArray(v.grid)
+        ? (v.grid as unknown[]).filter((id): id is string => isId(id) && ids.includes(id))
+        : [];
+      if (!Array.isArray(v.grid) || grid.length !== v.grid.length || new Set(grid).size !== grid.length)
+        return null;
+      return {
+        t: 'pf.start',
+        match: v.match,
+        track: v.track as string,
+        players,
+        delay: v.delay as number,
+        grid,
+      };
     }
   }
   return null;
@@ -152,6 +173,8 @@ export class RoomView {
   private look: Loadout;
   /** Ready: has chosen a runner and is waiting in the room. */
   private ready = false;
+  /** How the last race in this room finished (ids, first to last): the next starting grid. */
+  private lastFinish: string[] = [];
   private race: Race | null = null;
   /** The open vote; `players`: who was ready when it opened (the host's screen only). */
   private vote: { round: string; ends: number; picks: Map<string, string>; players?: string[] } | null = null;
@@ -197,8 +220,9 @@ export class RoomView {
       () => this.stage.pause({ label: t('Leave the race', 'Abandonar carrera'), run: () => this.quitRace() }),
     );
     this.listen();
+    // Nobody comes in ready: each player presses Ready in the waiting room (the test page excepted).
     if (o.chosen) {
-      this.ready = true;
+      this.ready = !!o.test;
       this.hello();
       this.lobby();
     } else this.choose();
@@ -327,16 +351,16 @@ export class RoomView {
     this.stage.sheet('');
     selectScreen(this.stage.layer, {
       look: this.look,
-      confirm: t('Ready', 'Listo'),
+      confirm: t('Choose', 'Elegir'),
       back: () => (this.race ? this.lobby() : this.leave()),
       done: (look) => {
         this.look = look;
         this.looks.set(this.o.conn.me, { name: this.o.name, color: paletteColor(look.body, look.palette) });
         this.o.onLook(look);
-        this.ready = true;
+        // Back in the waiting room, not ready yet: the player presses Ready there.
+        this.ready = !!this.o.test;
         this.hello();
-        if (this.vote) this.showVote();
-        else this.lobby();
+        this.lobby();
       },
     });
   }
@@ -564,9 +588,16 @@ export class RoomView {
     this.starting = true;
     try {
       const { me, links } = this.o.conn;
+      // The starting grid is how the last race finished: the winner in front. Players who did not run
+      // it go behind (the race draws their order).
       const players = this.roster()
         .filter((id) => this.isReady(id) && !(id !== me && this.peers.get(id)?.racing))
         .slice(0, MAX_PLAYERS);
+      const rank = (id: string) => {
+        const i = this.lastFinish.indexOf(id);
+        return i < 0 ? MAX_PLAYERS : i;
+      };
+      players.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
       const others = players.filter((p) => p !== me);
       this.pings = new Map(others.map((p) => [p, []]));
       for (let i = 0; i < 3 && others.length; i++) {
@@ -583,6 +614,7 @@ export class RoomView {
         track,
         players: players.map((id) => ({ id, body: this.loadoutOf(id).body })),
         delay: Math.max(1, Math.min(MAX_DELAY, Math.ceil(rtt / 2 / TICK_MS))),
+        grid: players.filter((id) => this.lastFinish.includes(id)),
       };
       links.broadcast(msg);
       this.begin(msg);
@@ -608,7 +640,12 @@ export class RoomView {
     this.stage.painter.reset();
     this.stage.layer.innerHTML = '';
     const track: TrackData = trackById(m.track) ?? SPRINT;
-    const sim = new RaceSim({ track, players: m.players, seed: seedOf(m.match) });
+    const sim = new RaceSim({
+      track,
+      players: m.players,
+      seed: seedOf(m.match),
+      grid: m.grid, // the host's, so every screen starts the same grid
+    });
     const play = new Netplay<number>({
       links: withLag(this.o.conn.links, this.lab.lag),
       me,
@@ -725,6 +762,7 @@ export class RoomView {
     race.recorded = true;
     const s = race.sim.state;
     const me = this.o.conn.me;
+    this.lastFinish = standings(s);
     this.o.onRace({
       track: race.track,
       place: standings(s).indexOf(me) + 1,

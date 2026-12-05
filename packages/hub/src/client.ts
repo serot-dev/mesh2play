@@ -111,6 +111,8 @@ export class HubClient {
           ...headers,
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        // Leaving a room is often the last thing a page does: let the browser finish sending it.
+        ...(path === '/signal/leave' ? { keepalive: true } : {}),
         ...(ctl ? { signal: ctl.signal } : {}),
       });
       text = await res.text();
@@ -201,6 +203,14 @@ export class HubClient {
    */
   quickRoom(queue: string, max: number) {
     return this.call<{ room: string }>('POST', '/rooms/quick', { queue, max });
+  }
+  /**
+   * Takes this device's key out of a room at once (otherwise it lapses 60 s after the last poll), so
+   * its place is free and room lists are right. Sent with `keepalive`, so it still goes out while
+   * the page is closing. `HubSignaler.stop()` sends it for you.
+   */
+  leave(room: string, peer: string) {
+    return this.call<Record<string, never>>('POST', '/signal/leave', { room, peer });
   }
   signal(room: string, from: string, to: string, data: string) {
     return this.call<{ id: number }>('POST', '/signal/send', { room, from, to, data });

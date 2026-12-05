@@ -1276,6 +1276,18 @@ export function createHub(o: HubOptions) {
     return { peers: [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50) };
   });
 
+  // Leaving a room: the place is free at once, instead of after 60 s without polling. Only the key's
+  // own account can take it out; leaving a room it is not in is fine.
+  route('POST', '/signal/leave', async (req) => {
+    const a = await signalAuth(req);
+    const { room, peer } = await body(req, z.object({ room: Room, peer: Peer }));
+    ownsKey(a, peer);
+    const m = alive(room);
+    m.delete(peer);
+    if (!m.size) presence.delete(room);
+    return {};
+  });
+
   // ---------- Public rooms ----------
   // A game's public rooms are rooms named `pub:<queue>:<id>`; who is in each is the signalling
   // presence above. The hub keeps nothing else about them: a room exists while someone is in it.

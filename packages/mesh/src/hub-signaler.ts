@@ -74,6 +74,8 @@ export class HubSignaler implements Signaler {
   private timer: unknown = null;
   private hotUntil = 0;
   private stopped = false;
+  /** Announced in the room (and not taken out since): `stop()` then tells the hub it leaves. */
+  private inRoom = false;
   private readonly st: (fn: () => void, ms: number) => unknown;
   private readonly ct: (h: unknown) => void;
 
@@ -86,13 +88,22 @@ export class HubSignaler implements Signaler {
   async start(): Promise<string[]> {
     this.stopped = false;
     const { peers } = await this.o.hub.announce(this.o.room, this.o.peer);
+    this.inRoom = true;
     this.schedule(0);
     return peers;
   }
 
+  /**
+   * Stops polling and takes this player out of the room at once (best effort), so its place is free
+   * and the room's player count is right straight away.
+   */
   stop(): void {
     this.stopped = true;
     if (this.timer !== null) this.ct(this.timer);
+    // (A stand-in hub in a test may have no `leave`.)
+    const hub = this.o.hub as Partial<HubClient>;
+    if (this.inRoom && typeof hub.leave === 'function') void hub.leave(this.o.room, this.o.peer).catch(() => {});
+    this.inRoom = false;
   }
 
   send(msg: RtcSignal): void {
@@ -177,6 +188,7 @@ export class HubSignaler implements Signaler {
         const code = (e as { code?: string }).code;
         if (code === 'device_limit' || code === 'tab_limit' || code === 'room_full') {
           this.stopped = true; // retrying would only be refused again
+          this.inRoom = code !== 'room_full' && this.inRoom; // out of the room: nothing to leave
           this.o.onLimit?.(code);
           return;
         }

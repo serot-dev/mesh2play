@@ -6,7 +6,16 @@
 import { Rng, seedFrom } from '@mesh2play/core';
 import { DropTableSchema, rollDrops, type DropTable } from '@mesh2play/rules';
 
-export const ITEM_IDS = ['coins', 'mine', 'double', 'fireball', 'turbo', 'comet', 'seeker'] as const;
+export const ITEM_IDS = [
+  'coins',
+  'mine',
+  'double',
+  'fireball',
+  'turbo',
+  'comet',
+  'seeker',
+  'shield',
+] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
 /** Where a runner is in the race, for the item tables. */
@@ -14,11 +23,12 @@ export type Bucket = 'front' | 'middle' | 'back';
 
 /**
  * Relative weights per place (0 = never). The comet is rare and only for the last ones; the seeker,
- * which goes after the runner just ahead, never for the leaders.
+ * which goes after the runner just ahead, never for the leaders; the shield, which only helps those
+ * with something to lose, mostly for the leaders and never for the last ones.
  */
 const WEIGHTS: Record<Bucket, Partial<Record<ItemId, number>>> = {
-  front: { coins: 6, mine: 4, double: 2 },
-  middle: { coins: 2, mine: 4, double: 5, fireball: 3, turbo: 2, seeker: 3 },
+  front: { coins: 5, mine: 4, double: 2, shield: 4 },
+  middle: { coins: 2, mine: 4, double: 5, fireball: 3, turbo: 2, seeker: 3, shield: 1 },
   back: { mine: 2, double: 4, fireball: 3, turbo: 5, comet: 1, seeker: 3 },
 };
 
