@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLoadout, drawTrack } from '../src/rules/room';
+import { MAX_PLAYERS, checkBots, checkLoadout, drawTrack, isBotId, newBot, type Bot } from '../src/rules/room';
 import { addRace, newProfile, readProfile } from '../src/app/profile';
 import { TRACKS } from '../src/tracks';
 
@@ -28,6 +28,40 @@ describe('the room', () => {
     // Nobody voted (or only for circuits that do not exist): any circuit can come out.
     const any = new Set(Array.from({ length: 100 }, (_, i) => drawTrack({ a: 'moon' }, `r${i}`)));
     expect([...any].sort()).toEqual(TRACKS.map((t) => t.id).sort());
+  });
+});
+
+describe('bots in the room', () => {
+  it('new bots take the lowest free number and look different from one another', () => {
+    let bots: Bot[] = [];
+    for (let i = 0; i < 4; i++) bots = [...bots, newBot(bots, 'normal')];
+    expect(bots.map((b) => b.id)).toEqual(['bot-1', 'bot-2', 'bot-3', 'bot-4']);
+    expect(new Set(bots.map((b) => `${b.body}/${b.palette}`)).size).toBe(4);
+    const gap = bots.filter((b) => b.id !== 'bot-2');
+    expect(newBot(gap, 'hard')).toMatchObject({ id: 'bot-2', n: 2, level: 'hard' });
+  });
+
+  it("the host's bot list is used only if every bot is well formed and the list leaves room for a person", () => {
+    const ok = [newBot([], 'easy')];
+    expect(checkBots(ok)).toEqual(ok);
+    expect(checkBots([])).toEqual([]);
+    const bad: unknown[] = [
+      null,
+      'bots',
+      [{ ...ok[0], level: 'impossible' }],
+      [{ ...ok[0], id: 'p-123' }], // not a bot id: a bot could never take a person's place
+      [{ ...ok[0], n: 7 }], // number and id disagree
+      [{ ...ok[0], body: 'giant' }],
+      [{ ...ok[0], palette: 99 }],
+      [ok[0], ok[0]], // the same bot twice
+      Array.from({ length: MAX_PLAYERS }, (_, i) => ({ ...ok[0], id: `bot-${i + 1}`, n: i + 1 })), // no room for a person
+    ];
+    for (const v of bad) expect(checkBots(v), JSON.stringify(v)).toBeNull();
+  });
+
+  it("only bot-N ids are bots: a person's id never is", () => {
+    for (const id of ['bot-1', 'bot-7', 'bot-42']) expect(isBotId(id)).toBe(true);
+    for (const id of ['bot-0', 'bot-', 'bot-123', 'Bot-1', 'bot-1x', 'b0t-1', '3f2a-bot-1', 1, null]) expect(isBotId(id)).toBe(false);
   });
 });
 

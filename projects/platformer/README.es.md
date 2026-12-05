@@ -24,7 +24,7 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
 
-En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos como mínimo), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
+En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
 
@@ -33,6 +33,12 @@ Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para a
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
 Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
+
+### Bots
+
+El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; cogen objetos, los usan y ganan monedas y puestos en los resultados como cualquiera. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
+
+Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
 
 ## Cómo es una carrera
 

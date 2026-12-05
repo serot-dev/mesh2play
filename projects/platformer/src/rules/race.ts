@@ -5,6 +5,7 @@
 import { Rng, seedFrom } from '@mesh2play/core';
 import type { RollbackSim } from '@mesh2play/sync';
 import { BODIES, type BodyId } from './bodies';
+import { botInput, type BotLevel } from './bots';
 import { bucketOf, rollItem, type ItemId } from './items';
 import { ENEMY_H, ENEMY_W, MOVER_H, TILE, Track, enemyAt, moverAt, type TrackData } from './track';
 /** How far a spiked platform's spikes reach under it, in units. */
@@ -141,6 +142,8 @@ export interface Runner {
   taken: number[];
   /** Items carried, first one used next (at most two). */
   items: ItemId[];
+  /** The tick the first item in the queue was picked up (bots wait a while before using it). */
+  itemSince: number;
   /** Ticks left stunned (no control), and safe from being hurt again. */
   stun: number;
   safe: number;
@@ -253,6 +256,11 @@ export interface RaceSetup {
    * it start behind, in a random order drawn from the seed. Without it the whole grid is drawn.
    */
   grid?: readonly string[];
+  /**
+   * Which players are bots, and how well each runs. The race works out their buttons itself, the
+   * same on every screen; the race ends once every other runner has finished.
+   */
+  bots?: readonly { id: string; level: BotLevel }[];
 }
 
 const overlap = (
@@ -280,11 +288,14 @@ const reach = (m: { x: number; y: number }, x: number, y: number, w: number, h: 
 export class RaceSim implements RollbackSim<RaceState, number> {
   readonly track: Track;
   readonly seed: number;
+  /** The bots in this race (their ids and levels). */
+  readonly bots: readonly { id: string; level: BotLevel }[];
   state: RaceState;
 
   constructor(setup: RaceSetup) {
     this.track = new Track(setup.track);
     this.seed = setup.seed;
+    this.bots = (setup.bots ?? []).filter((b) => setup.players.some((p) => p.id === b.id));
     const order = setup.players.map((p) => p.id).sort();
     if (order.length === 0 || order.length > 8) throw new RangeError('RaceSim: 1 to 8 players');
     if (new Set(order).size !== order.length) throw new Error('RaceSim: player ids must be unique');
@@ -322,6 +333,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         coins: 0,
         taken: [],
         items: [],
+        itemSince: 0,
         stun: 0,
         safe: 0,
         doubleUntil: 0,
@@ -364,8 +376,15 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     this.state = structuredClone(state);
   }
 
-  step(inputs: Readonly<Record<string, number>>): void {
+  step(given: Readonly<Record<string, number>>): void {
     const s = this.state;
+    // The bots' buttons, from the state as it is before this tick (as a player's would be).
+    let inputs = given;
+    if (this.bots.length) {
+      const all: Record<string, number> = { ...given };
+      for (const b of this.bots) all[b.id] = botInput(this, b.id, b.level, this.seed);
+      inputs = all;
+    }
     s.tick++;
     if (s.phase === 'done') return;
     if (s.phase === 'countdown') {
@@ -385,7 +404,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     this.pushes();
     for (const id of s.order) this.touch(id, s.runners[id]!);
     this.projectiles();
-    const all = s.order.every((id) => s.runners[id]!.finish >= 0);
+    // Over when every runner has finished (bots aside: nobody waits for a bot), or a while after the
+    // first one did.
+    const people = s.order.filter((id) => !this.isBot(id));
+    const all = (people.length ? people : s.order).every((id) => s.runners[id]!.finish >= 0);
     if (all || (s.firstFinish >= 0 && s.tick - s.firstFinish >= AFTER_FIRST)) {
       s.phase = 'done';
       s.end = s.tick;
@@ -401,6 +423,11 @@ export class RaceSim implements RollbackSim<RaceState, number> {
   /** Where moving platform `i` is now. */
   moverNow(i: number): { x: number; y: number } {
     return moverAt(this.track.movers[i]!, this.state.tick);
+  }
+
+  /** Whether a runner is a bot. */
+  isBot(id: string): boolean {
+    return this.bots.some((b) => b.id === id);
   }
 
   /** Whether enemy `i` is walking (not stomped on), where, and whether its spikes are out. */
@@ -475,6 +502,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     const action = (input & ACTION) !== 0;
     if (action && !r.actionHeld && r.items.length > 0 && s.phase === 'race')
       this.use(id, r, r.items.shift()!);
+      r.itemSince = s.tick; // the next one in the queue starts waiting now
     r.actionHeld = action;
 
     this.moveX(r, r.vx);
@@ -741,6 +769,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       ) {
         s.boxes[i] = s.tick + BOX_RESPAWN;
         const place = standings(s).indexOf(id) + 1;
+        if (!r.items.length) r.itemSince = s.tick;
         r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length)));
       }
     });

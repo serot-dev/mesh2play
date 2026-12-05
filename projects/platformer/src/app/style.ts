@@ -117,6 +117,11 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .slot canvas { width: 70%; aspect-ratio: 90 / 80; }
 .slot b { font-size: .95em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot small { color: #9aa6b8; font-size: .8em; }
+.slot .bot-tools { display: flex; gap: .3em; margin-top: .2em; }
+.slot .bot-tools:empty { display: none; }
+.slot .bot-tools button { padding: .1em .5em; font-size: .75em; }
+.lobby .row.bots { margin-top: 1.2cqh; align-items: center; }
+.lobby .row.bots select { font: inherit; }
 .code { display: inline-block; margin-left: .3em; padding: .1em .5em; border-radius: 8px; background: #1a2130; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .15em; font-family: ui-monospace, monospace; }
 
 /* Circuit cards (the vote, the time trial). */

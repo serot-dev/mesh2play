@@ -24,7 +24,7 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
 
-In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two players at least), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
+In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
 - **Profile and settings**: races, wins, coins and best times; the controls and the language.
 
@@ -33,6 +33,12 @@ Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, E
 The session is remembered on each device. Your body, colour, races, wins, coins and best times are kept in your account, so they follow you to any device.
 
 A **guest** races online like everyone (quick race, public and private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
+
+### Bots
+
+The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they take items, use them and win coins and places in the results like anyone else. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
+
+Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump. Near holes and obstacles they all run at full speed, so none of them gets stuck.
 
 ## How a race goes
 

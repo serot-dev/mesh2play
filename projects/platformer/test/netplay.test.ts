@@ -4,6 +4,7 @@ import { Netplay } from '@mesh2play/mesh';
 import { BODY_IDS, type BodyId } from '../src/rules/bodies';
 import { HZ, RIGHT, RaceSim, isInput } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
+import type { BotLevel } from '../src/rules/bots';
 import { SPRINT } from '../src/tracks/sprint';
 
 /**
@@ -18,6 +19,8 @@ function match(o: {
   loss: number;
   frames: number;
   leaveAt?: number;
+  /** Bots in the race (driven by the race on every screen; they send nothing). */
+  bots?: BotLevel[];
   input?: (sim: RaceSim, id: string, frame: number) => number;
 }) {
   const ids = Array.from({ length: o.players }, (_, i) => `p${i}`);
@@ -30,10 +33,15 @@ function match(o: {
   const gone = new Set<string>();
   let desyncs = 0;
   const screens = ids.map((me) => {
+    const bots = (o.bots ?? []).map((level, i) => ({ id: `bot-${i + 1}`, level }));
     const sim = new RaceSim({
       track: SPRINT,
-      players: ids.map((id) => ({ id, body: bodies[id]! })),
+      players: [
+        ...ids.map((id) => ({ id, body: bodies[id]! })),
+        ...bots.map((b, i) => ({ id: b.id, body: BODY_IDS[i % 3]! })),
+      ],
       seed: 5,
+      bots,
     });
     const links = {
       broadcast: (msg: unknown, opts?: { reliable?: boolean }) => {
@@ -114,6 +122,26 @@ describe('the race over the network', () => {
     expect(common.filter((t) => t > 15 * HZ).length).toBeGreaterThan(50); // well into the shoving
     for (const t of common) expect(a!.settled.get(t), `tick ${t}`).toBe(b!.settled.get(t));
   });
+
+  it('bots ride the rollbacks: two people and three bots with lag and loss agree tick by tick', () => {
+    const { screens, desyncs } = match({
+      record: true,
+      players: 2,
+      latency: 10,
+      jitter: 6,
+      loss: 0.2,
+      frames: 60 * HZ,
+      bots: ['easy', 'normal', 'hard'],
+    });
+    expect(desyncs()).toBe(0);
+    const [a, b] = screens;
+    const common = [...a!.settled.keys()].filter((t) => b!.settled.has(t));
+    expect(common.length).toBeGreaterThan(10 * HZ); // the whole short race, settled on both
+    for (const t of common) expect(a!.settled.get(t), `tick ${t}`).toBe(b!.settled.get(t));
+    expect(a!.sim.state.phase).toBe('done');
+    expect(hashState(a!.sim.state.runners)).toBe(hashState(b!.sim.state.runners));
+    expect(a!.sim.state.order).toHaveLength(5);
+  }, 60_000);
 
   it('a player whose connection dies is dropped on every screen and the race goes on', () => {
     const { screens, desyncs, ids } = match({

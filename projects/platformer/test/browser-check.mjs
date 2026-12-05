@@ -7,7 +7,8 @@
 //      (choosing the runner with the keys), a friend (another browser profile) joining it through the
 //      invite link, a taken runner name refused, and a third player joining with the room's code;
 //      the vote never opening while someone changes runner, then opening by itself once everyone is
-//      ready, and the race that follows having every runner;
+//      ready, and the race that follows having every runner; one player alone adding two bots
+//      (one hard), pressing Ready and racing them;
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
 //      two quick races meeting in the same public room, and the room list counting down at once
 //      when one of them closes the tab;
@@ -196,6 +197,46 @@ async function pressReady(page) {
     ['third', third.errors],
   ])
     if (e.length) failures.push(`game (${who}): page errors: ${e.join(' | ')}`);
+}
+
+// 1b. Bots: a player alone in a private room adds two (the second one hard), presses Ready, and the
+//     vote opens and a race of three runners starts.
+{
+  const { page, errors } = await newPage(`${online.base}?lang=es`, await browser.createBrowserContext());
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=guest]');
+  await click(page, '[data-choice=guest]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', 'Solo');
+  await click(page, 'form button[type=submit]');
+  await page.waitForSelector('[data-go=private]', { timeout: 10000 });
+  await click(page, '[data-go=private]');
+  await page.waitForSelector('[data-create]');
+  await click(page, '[data-create]');
+  await chooseRunner(page);
+  await page.waitForSelector('.lobby', { timeout: 10000 });
+  if (await page.evaluate(() => document.querySelector('[data-bots]').hidden))
+    failures.push('game: the host of a room cannot add bots');
+  await click(page, '[data-add-bot]');
+  await page.select('[data-bot-level]', 'hard');
+  await click(page, '[data-add-bot]');
+  const slots = await page.evaluate(() =>
+    [...document.querySelectorAll('.slot.bot')].map((s) => s.querySelector('small').textContent),
+  );
+  if (slots.length !== 2 || !slots[0].includes('Normal') || !slots[1].includes('Difícil'))
+    failures.push(`game: the bots are not in the waiting room as added (${slots.join(' / ')})`);
+  // No vote before the person is ready, bots or not.
+  await sleep(3000);
+  if (await page.evaluate(() => !!document.querySelector('.vote')))
+    failures.push('game: the vote opened with bots before the person pressed Ready');
+  await pressReady(page);
+  if (!(await until(page, () => !!document.querySelector('.vote'), 10000)))
+    failures.push('game: the vote did not open for one person and two bots');
+  else if (!(await until(page, () => document.querySelector('.player')?.dataset.runners === '3', 30000)))
+    failures.push('game: the race with two bots did not start with three runners');
+  await page.close();
+  if (errors.length) failures.push(`game (bots): page errors: ${errors.join(' | ')}`);
 }
 
 // 2. A guest: only a runner name, the whole online menu marked "Guest", and then saving the progress
@@ -431,5 +472,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, a quick race meeting in a public room, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots, a quick race meeting in a public room, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

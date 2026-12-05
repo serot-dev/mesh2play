@@ -21,9 +21,11 @@ import {
   type RaceSetup,
 } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
+import { BOT_LEVELS, botInput } from '../src/rules/bots';
 import { HOP_EVERY, SPIKES_EVERY, SPIKES_OUT, TILE, TrackSketch, type TrackData } from '../src/rules/track';
 import { TRACKS } from '../src/tracks';
 import { ATHLETICS } from '../src/tracks/athletics';
+import { SPRINT } from '../src/tracks/sprint';
 
 /** A flat test strip with a start and a finish, plus whatever a test draws on it. */
 function strip(draw: (s: TrackSketch) => void = () => {}, extra: Partial<TrackData> = {}): TrackData {
@@ -920,5 +922,84 @@ describe('the circuits', () => {
       ground.add(y);
     }
     expect(ground.size).toBe(1);
+  });
+});
+
+describe('bots', () => {
+  /** A race of one bot per level on `track`, run to the end (at most five minutes). */
+  const botRace = (track: TrackData, seed: number, people: string[] = []) => {
+    const bots = BOT_LEVELS.map((level, i) => ({ id: `bot-${i + 1}`, level }));
+    const sim = new RaceSim({
+      track,
+      players: [
+        ...people.map((id) => ({ id, body: 'tall' as const })),
+        ...bots.map((b, i) => ({ id: b.id, body: BODY_IDS[i % 3]! })),
+      ],
+      seed,
+      bots,
+    });
+    return { sim, bots };
+  };
+
+  it('the same race with bots gives the same state, tick for tick: their inputs come from the race', () => {
+    const a = botRace(ATHLETICS, 4).sim;
+    const b = botRace(ATHLETICS, 4).sim;
+    for (let i = 0; i < 40 * HZ; i++) {
+      a.step({});
+      b.step({});
+    }
+    expect(hashState(a.state)).toBe(hashState(b.state));
+    // Rolled back and replayed (what Netplay does): the same again.
+    const c = botRace(ATHLETICS, 4).sim;
+    for (let i = 0; i < 20 * HZ; i++) c.step({});
+    const saved = c.snapshot();
+    for (let i = 0; i < 5 * HZ; i++) c.step({});
+    c.restore(saved);
+    for (let i = 0; i < 20 * HZ; i++) c.step({});
+    expect(hashState(c.state)).toBe(hashState(a.state));
+  });
+
+  it('every level finishes every circuit with every body, and a harder level is faster on average', () => {
+    for (const track of TRACKS) {
+      const avg: Record<string, number> = {};
+      for (const level of BOT_LEVELS) {
+        let sum = 0;
+        for (const body of BODY_IDS) {
+          const sim = new RaceSim({ track, players: [{ id: 'bot-1', body }], seed: 2, bots: [{ id: 'bot-1', level }] });
+          for (let i = 0; i < 300 * HZ && sim.state.phase !== 'done'; i++) sim.step({});
+          expect(raceTime(sim.state, 'bot-1'), `${track.id} ${level} ${body}`).toBeGreaterThan(0);
+          sum += raceTime(sim.state, 'bot-1');
+        }
+        avg[level] = sum / BODY_IDS.length;
+      }
+      expect(avg.easy!, track.id).toBeGreaterThan(avg.normal!);
+      expect(avg.normal!, track.id).toBeGreaterThan(avg.hard!);
+    }
+  }, 120_000);
+
+  it('a race of bots alone ends; with a person, it ends when the person finishes', () => {
+    const alone = botRace(SPRINT, 1).sim;
+    for (let i = 0; i < 120 * HZ && alone.state.phase !== 'done'; i++) alone.step({});
+    expect(alone.state.phase).toBe('done');
+    // The person reaches the line on autopilot: the race does not wait for the bots behind.
+    const { sim } = botRace(ATHLETICS, 1, ['p']);
+    while (sim.state.phase !== 'done' && sim.state.tick < 300 * HZ) sim.step({ p: autopilot(sim, 'p') });
+    expect(sim.state.phase).toBe('done');
+    expect(sim.state.runners.p!.finish).toBeGreaterThanOrEqual(0);
+  }, 60_000);
+
+  it('a bot presses nothing before the start, after its finish, or when it is not in the race', () => {
+    const { sim } = botRace(SPRINT, 1);
+    expect(sim.state.phase).toBe('countdown');
+    expect(botInput(sim, 'bot-1', 'hard', 1)).toBe(0);
+    expect(botInput(sim, 'nobody', 'hard', 1)).toBe(0);
+    // A person's input with a bot's id in it is ignored: bots run on their own.
+    const a = botRace(SPRINT, 3).sim;
+    const b = botRace(SPRINT, 3).sim;
+    for (let i = 0; i < 20 * HZ; i++) {
+      a.step({});
+      b.step({ 'bot-1': 0, 'bot-2': 0, 'bot-3': 0 });
+    }
+    expect(hashState(a.state)).toBe(hashState(b.state));
   });
 });
