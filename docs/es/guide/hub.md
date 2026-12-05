@@ -26,6 +26,7 @@ Un hosting compartido no puede mantener miles de WebSockets abiertos. El hub sol
 4. Abre `https://api.mijuego.com/install.php` **nada más subirlo** (hasta entonces, cualquiera que lo encuentre podría instalarlo; si dice *Already installed* y no fuiste tú, borra `config.php` e instala de nuevo). Con SQLite, usa un archivo en `data/`, como `sqlite:/home/tu/hub-php/data/hub.db` (se rechaza un archivo `.php` o uno dentro de `public/`). Escribe el DSN, p. ej. `mysql:host=localhost;dbname=cpuser_juego;charset=utf8mb4`, el usuario y la contraseña, el origen de tu juego (para CORS) y, si quieres, tu client ID de Google.
 5. Apunta el **token de administrador** que aparece y **borra `install.php`**.
 6. Comprueba: `https://api.mijuego.com/v1/health` → `{"ok":true,...,"version":"v1"}`.
+7. Los jugadores de redes distintas se conectan gracias a servidores STUN: `config.php` ya trae unos públicos y gratuitos. Cámbialos o añade tu propio TURN como explica [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn).
 
 Desde la línea de comandos (VPS, CI):
 
@@ -98,6 +99,37 @@ await game.save(0, progresoLocal);                          // ahora el hub lo g
 
 `upgrade` convierte al invitado en una cuenta completa (`409 not_guest` si la cuenta ya tiene correo). Un invitado que no se usa en `ttlDays` días (7 por defecto) se borra con todo lo que tenía y sus nombres de personaje quedan libres; uno que sigue volviendo nunca se borra. Los invitados nuevos tienen un límite por dirección y hora (`perIpPerHour`, 5 por defecto) y un total (`max`, `503 guests_full`).
 
+## Conectar jugadores por internet: STUN y TURN
+
+Los jugadores se conectan entre ellos directamente (WebRTC): el hub los presenta y, a partir de ahí, la partida va de jugador a jugador. Cada jugador está detrás del router de su casa o de su red móvil, que no conoce a los demás, así que intervienen dos piezas más. Las dos son estándar de WebRTC y ninguna ejecuta el juego.
+
+| Pieza | Qué hace | ¿Hace falta? | Coste |
+|---|---|---|---|
+| **STUN** | Le dice a cada navegador su dirección pública («así es como te veo»), para que dos jugadores de redes distintas se encuentren. No ve nada de la partida. | **Sí**, para jugar por internet. Sin él los jugadores solo se conectan en la misma red (una wifi de casa). | Gratis: servidores STUN públicos |
+| **TURN** | Reenvía el tráfico de las pocas redes que no permiten ninguna conexión directa (algunas operadoras móviles, empresas, universidades). | Opcional: un plan B para esos jugadores, o para ocultar la dirección de todos | El ancho de banda del relé: tu propio coturn o un servicio de pago |
+
+**El hub se los entrega al juego.** Cada jugador con sesión recibe la lista de `GET /v1/ice`, así que se configuran en un solo sitio, donde se configura el hub, y el juego no cambia:
+
+```ts
+const { iceServers } = await game.hub!.iceServers();
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+```
+
+- `iceServers` (`ice_servers` en PHP) es la lista de servidores STUN. **Por defecto trae servidores públicos gratuitos** (los de Cloudflare y Google, `DEFAULT_ICE_SERVERS`; el instalador PHP los escribe en `config.php`): suficientes para la mayoría de jugadores. Cámbialos por los tuyos, añade más o vacía la lista.
+- `turn` añade tu TURN como **plan B**, nunca en lugar del STUN: el navegador prueba primero la conexión directa y solo reenvía si no puede conectar. El hub da a cada jugador con sesión su propia contraseña, válida `ttl` segundos (12 h por defecto), hecha con un secreto que nunca sale del hub (el `use-auth-secret` de coturn): nadie puede copiarla de la página y usar tu TURN gratis.
+
+```php
+// config.php
+'ice_servers' => [['urls' => ['stun:stun.cloudflare.com:3478']], ['urls' => ['stun:stun.l.google.com:19302']]],
+'turn' => ['urls' => ['turn:turn.mijuego.com:3478', 'turns:turn.mijuego.com:5349'], 'secret' => 'un-secreto-largo-y-aleatorio', 'ttl' => 43200],
+```
+
+**Tu propio TURN con coturn** (un VPS pequeño; necesita UDP, así que no vale un hosting web compartido): instala `coturn` y en `/etc/turnserver.conf` pon `use-auth-secret`, `static-auth-secret=` con el mismo secreto que el hub, `realm=turn.mijuego.com`, `listening-port=3478` y, para `turns:`, `tls-listening-port=5349` con un certificado (`cert=`, `pkey=`). Abre esos puertos y el rango de relés (`min-port`/`max-port`) en el cortafuegos.
+
+**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): ahí un jugador que no puede conectar con otro necesita TURN.
+
+**Direcciones.** La dirección de un jugador la ven el servidor STUN y los jugadores con los que se conecta (su sala, su sector), como en cualquier conexión directa; [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) explica cómo ocultarla con TURN y `privacy: 'relay'`.
+
 ## API v1
 
 | Método y ruta | Para qué |
@@ -111,6 +143,7 @@ await game.save(0, progresoLocal);                          // ahora el hub lo g
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
+| `GET /v1/ice` | Los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
 | `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Salas públicas: las salas de un juego con alguien dentro, de más llena a menos; o la más llena con sitio, si no una nueva; mira [Salas públicas](#salas-publicas) |
 | `POST /v1/signal/attacked` | Un host denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
@@ -207,6 +240,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
 | `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · ninguno |
+| `iceServers` (STUN/TURN para los jugadores, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: tu TURN con contraseñas que caducan, añadido como plan B) | `ice_servers` · `turn` | STUN públicos gratuitos (Cloudflare, Google) · ninguno (12 h si se pone) |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 caracteres · 30 por minuto · 200 guardados · 30 días |
 | `maxItems` (objetos que puede tener una cuenta; comprar e intercambiar por encima falla, lo ganado y lo pagado nunca; `0` = sin límite) | `max_items` | `100000` |

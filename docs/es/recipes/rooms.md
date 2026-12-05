@@ -14,7 +14,8 @@ const room = `room:${codigo}`;
 const me = (await game.deviceKey()).publicKey;
 
 const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, greeter: true }); // el dueño responde rápido
-const links = new PeerLinks({ signaler, me });
+const { iceServers } = await game.hub!.iceServers(); // STUN/TURN del hub (ver la guía del hub)
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 ```
 

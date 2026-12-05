@@ -63,6 +63,8 @@ Both hubs speak the same API and pass the same conformance suite, so the game do
 | [Cloudflare Workers](/packages/hub#reference-hub) | Demos and small games with nothing to maintain | A Cloudflare account; the hub runs in one Durable Object (`examples/server/cloudflare-worker.ts`) | Free plan with daily limits; paid above them |
 | [No hub](/recipes/serverless) | Offline games, or two players joined by a link | Nothing | Free |
 
+Whichever hub you choose, the players' game goes player to player; to find each other across different networks they use STUN servers, which the hub hands out (free public ones by default, nothing to install), and optionally a TURN relay for the few networks that allow no direct connection: see [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn).
+
 As a game grows: one PHP hub holds thousands of players online, then a VPS, then **edge hubs** per region for signalling near the players ([deployment and scaling](/recipes/deployment)).
 
 ## The game client: what you can build it with

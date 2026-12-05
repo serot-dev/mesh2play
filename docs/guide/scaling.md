@@ -60,7 +60,7 @@ The packet RTT in the 400-player run (p50 80 ms) is the 2 cores running 1,600 We
 
 1. **Visibility and hot spots.** No network shows a million players in one place. Interest management (`AOIGrid`, `Replicator({ maxUpdates })`), elastic sectors with pinned encounters, and time dilation keep each client's view and each host's load bounded. A 600-player siege costs its busiest host ~8–10 ms per tick and ~0.5 MB/s with `DeltaCodec`; past ~150 players in one pinned area, crowd shards give the spot one host per 60 players (3,150 around one boss: under 0.5 MB/s per host). See [Sectors in practice](/guide/sectors#thousands-in-one-spot-crowd-shards).
 2. **Sybil resistance.** Cheap fake accounts could try to dominate tribunals. Defences: reputation needed to host, bonds, VRF sortition, region and account exclusion, random audits with canaries. Make accounts cost something real (time played, verified email, a purchase) before they can host.
-3. **NAT traversal.** A share of players cannot connect directly. Mesh relays cover low-bandwidth traffic; a TURN server is still advisable for real-time links.
+3. **NAT traversal.** A share of players cannot connect directly. Mesh relays cover low-bandwidth traffic; a TURN server is still advisable for real-time links, and rooms need it for those players ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 4. **Browser limits.** Each browser keeps tens of WebRTC connections at most; the mesh uses 8–12 neighbours, well within limits.
 5. **Ban propagation to edges.** Edges with `home_url` / `homeUrl` pull bans and erasures every 10 s and refuse those tickets at once; without it, tickets still expire (15 min by default).
 

@@ -30,7 +30,7 @@ Mesh2Play es una caja de piezas independientes. Elige las que necesita tu juego;
 |---|---|
 | Cuentas, login con Google, sesiones | hub (`register`, `login`, `loginWithGoogle`) |
 | Encontrar jugadores, servidores, regiones | `worlds`, `HubSignaler`, hubs edge |
-| Conexiones directas | `PeerLinks`, `RtcPeer`, `ManualSignaler` |
+| Conexiones directas | `PeerLinks`, `RtcPeer`, `ManualSignaler`; STUN/TURN del hub (`hub.iceServers()`, [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)) |
 | Azar determinista, botín | `Rng`, `seedFrom`, `rollDrops`, loot sellado |
 | Inventario, intercambios, mercado | `assets`, `offerTrade`, `sell` |
 | Casas, bases, piezas de vehículos, mejoras | `setContents`, recibos `modify` |

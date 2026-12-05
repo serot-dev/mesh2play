@@ -33,7 +33,8 @@ Integers, no `Math.random` (use `Rng` in the state), no clock — see [Good prac
 import { HubSignaler, Netplay, PeerLinks } from '@mesh2play/mesh';
 
 const signaler = new HubSignaler({ hub: game.hub!, room: `match:${matchId}`, peer: me });
-const links = new PeerLinks({ signaler, me });
+const { iceServers } = await game.hub!.iceServers(); // STUN/TURN from the hub (see the hub guide)
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 
 const sim = new Game();

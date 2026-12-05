@@ -7,6 +7,7 @@ Start small; every step keeps the same game code and the same API. Numbers come 
 - Upload `hub-php/` to `api.mygame.com`, run the installer, use MySQL.
 - Host the game's static files on the same account or any static host.
 - Put Cloudflare (free plan) in front and set `trusted_ip_headers => ['CF-Connecting-IP']`.
+- STUN for the players comes ready in `config.php` (free public servers). A TURN needs UDP, so it goes on a small VPS when you want one ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 
 ## Step 2 — a VPS (up to ~50,000)
 
@@ -41,5 +42,6 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 
 - Same `secret` on home and edges; keep it out of the repository.
 - `allowed_origins` set to your game's domain.
+- STUN servers in the hub (`ice_servers`, ready by default) and, for players on networks that allow no direct connection, a TURN (`turn`). Test two players on different networks: a phone on mobile data and a computer at home.
 - Backups of the database; the `secret` is needed to verify old tokens and loot seeds.
 - A staged load test with real devices.

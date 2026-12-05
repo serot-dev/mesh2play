@@ -21,9 +21,10 @@ new MeshNode({ id: keys.publicKey, identity: keys, requireSigned: true, transpor
 
 ## PeerLinks
 
-Todas las conexiones directas de un jugador en una sala: el id menor inicia cada apretón de manos, los recién llegados se aceptan y los enlaces caídos se reconectan.
+Todas las conexiones directas de un jugador en una sala: el id menor inicia cada apretón de manos, los recién llegados se aceptan y los enlaces caídos se reconectan. `iceServers` (STUN, y TURN si hay) vienen del hub: [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn).
 
 ```ts
+const { iceServers } = await hub.iceServers();
 const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); links.open;

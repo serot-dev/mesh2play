@@ -19,7 +19,8 @@ import { RtcPeer } from '@mesh2play/net';
 
 const signaler = new HubSignaler({ hub, room: 'eu-sector-12', peer: device.publicKey });
 const peers = await signaler.start();
-const link = new RtcPeer({ signaler, remote: peers[0], initiator: device.publicKey < peers[0] });
+const { iceServers } = await hub.iceServers(); // STUN/TURN, configurados en el hub
+const link = new RtcPeer({ signaler, remote: peers[0], initiator: device.publicKey < peers[0], iceServers });
 ```
 
 ## Qué hace un MeshNode
@@ -39,7 +40,7 @@ node.rtt(remoteKey);                           // ms suavizados → latencyWeigh
 ```
 
 - **Gossip** con deduplicación y TTL: presencia, checkpoints, valores del faro, denuncias.
-- **Relés**: si dos jugadores no pueden conectarse directamente (NAT estricto), el tráfico pasa por un vecino común; una alternativa gratuita a TURN para mensajes ligeros.
+- **Relés**: si dos jugadores no pueden conectarse directamente (NAT estricto), el tráfico pasa por un vecino común; una alternativa gratuita a TURN para mensajes ligeros. Solo lo hace la red de jugadores; las salas (`PeerLinks`) conectan a cada jugador directamente y usan TURN ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 - **Penalizaciones**: un vecino que envía gossip falsificado, o mensajes que tu manejador rechaza (`subscribe(tema, (d) => esValido(d))` devolviendo `false`), recibe una falta. Los mensajes rechazados no se reenvían, y con 3 faltas el vecino se desconecta y no puede volver en 10 minutos.
 - **Resistencia al aislamiento (eclipse)**: `PeerLinks` reserva una cuarta parte de sus huecos para las conexiones que abres tú, así que los desconocidos que llaman no pueden ocuparlas todas.
 - **RTT** por vecino, cronometrado con el reloj del propio nodo contra el ping que envió (un par no puede parecer más cerca de lo que está). Para los pesos de los tribunales usa `measuredRtt()` con lo que midieron los jugadores, nunca lo que un nodo dice de sí mismo.

@@ -2,18 +2,21 @@
 // Finding the hub and getting into a room: direct WebRTC links to everyone else in it. The hub only
 // introduces the players; the race itself goes player to player.
 import type { Mesh2Play } from '@mesh2play/sdk';
-import { createHub } from '@mesh2play/hub';
+import { DEFAULT_ICE_SERVERS, createHub } from '@mesh2play/hub';
 import { HubSignaler, PeerLinks, type NetplayLinks } from '@mesh2play/mesh';
 import type { HubAccess } from './account';
 
 /**
- * Which hub the game uses: `?hub=<url>` if the link names one, else the hub on this same address
- * (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the game still offers
- * the time trial, which needs no hub.
+ * Which hub the game uses: `?hub=<url>` if the link names one, else the one the page was built for
+ * (`<meta name="m2p-hub">`, set by the documentation's demo build from `DEMO_HUB`), else the hub on
+ * this same address (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the
+ * game still offers the time trial, which needs no hub.
  */
 export async function findHub(): Promise<HubAccess | null> {
   const named = new URLSearchParams(location.search).get('hub');
   if (named) return { url: named };
+  const built = document.querySelector<HTMLMetaElement>('meta[name="m2p-hub"]')?.content;
+  if (built && /^https:\/\/[^\s"<>]+$/.test(built)) return { url: built };
   try {
     const r = await fetch('/v1/health', { signal: AbortSignal.timeout(3000) });
     const body = r.ok ? ((await r.json()) as { ok?: boolean }) : null;
@@ -32,6 +35,7 @@ export function pageHub(): HubAccess {
     secret: crypto.randomUUID() + crypto.randomUUID(),
     bcryptCost: 4,
     ratePerMinute: 1e6,
+    iceServers: [], // everyone is on this page: no STUN needed
   });
   return {
     url: 'https://hub.in-this-page',
@@ -54,11 +58,19 @@ export interface Connection {
  * Joins a room with a signed-in account and connects to everyone in it. Players who arrive later
  * connect to us themselves (their signals reach us through the signaler's polling); asking the hub
  * for the room's players again every 15 s only repairs a link that failed on both sides.
+ *
+ * The STUN/TURN servers come from the hub (`GET /v1/ice`, set up where the hub is set up): STUN lets
+ * players on different networks find each other, TURN (if the hub has one) relays the few that
+ * cannot connect directly. A hub too old to answer gets the free public STUN servers.
  */
 export async function joinRoom(game: Mesh2Play, room: string): Promise<Connection> {
   const me = (await game.deviceKey()).publicKey;
+  const iceServers = await game.hub!.iceServers().then(
+    (r) => r.iceServers,
+    () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
+  );
   const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300 });
-  const links = new PeerLinks({ signaler, me });
+  const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
   links.connectAll(await signaler.start());
   const timer = setInterval(
     () =>

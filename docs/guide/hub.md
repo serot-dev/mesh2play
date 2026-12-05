@@ -26,6 +26,7 @@ Shared hosting cannot keep thousands of WebSockets open. The hub only handles **
 4. Open `https://api.mygame.com/install.php` **right after uploading** (until then anyone who finds it could install it; if it says *Already installed* and that was not you, delete `config.php` and install again). For SQLite, use a file in `data/` such as `sqlite:/home/you/hub-php/data/hub.db` (a `.php` file or one inside `public/` is refused). Enter the DSN, e.g. `mysql:host=localhost;dbname=cpuser_game;charset=utf8mb4`, the DB user/password, your game's origin (for CORS) and, optionally, your Google client ID.
 5. Write down the **admin token** it shows, then **delete `install.php`**.
 6. Check: `https://api.mygame.com/v1/health` → `{"ok":true,...,"version":"v1"}`.
+7. Players on different networks connect through STUN servers: `config.php` already lists free public ones. Change them, or add your own TURN, as [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) explains.
 
 From the command line (VPS, CI):
 
@@ -98,6 +99,37 @@ await game.save(0, localProgress);                          // now the hub keeps
 
 `upgrade` turns the guest into a full account (`409 not_guest` for an account that already has an email). A guest unused for `ttlDays` (7 by default) is deleted with everything it had, and its character names are free again; one that keeps coming back is never deleted. New guests are limited per address and hour (`perIpPerHour`, 5 by default) and in total (`max`, `503 guests_full`).
 
+## Connecting players over the internet: STUN and TURN
+
+Players connect to each other directly (WebRTC): the hub introduces them, and from then on the game goes player to player. Each player is behind the router of its home or its mobile network, which does not know about the others, so two more pieces take part. Both are standard WebRTC; neither runs the game.
+
+| Piece | What it does | Needed? | Cost |
+|---|---|---|---|
+| **STUN** | Tells each browser its public address ("this is how I see you"), so two players on different networks can find each other. It sees nothing of the game. | **Yes**, for playing over the internet. Without it players only connect on the same network (a home Wi-Fi). | Free: public STUN servers |
+| **TURN** | Relays the traffic of the few networks that allow no direct connection at all (some mobile operators, companies, universities). | Optional: a plan B for those players, or to hide every player's address | The relay's bandwidth: your own coturn, or a paid service |
+
+**The hub hands them to the game.** Every signed-in player gets the list from `GET /v1/ice`, so they are set up in one place, where the hub is set up, and the game never changes:
+
+```ts
+const { iceServers } = await game.hub!.iceServers();
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+```
+
+- `iceServers` (`ice_servers` in PHP) is the list of STUN servers. **By default it holds free public ones** (Cloudflare's and Google's, `DEFAULT_ICE_SERVERS`; the PHP installer writes them into `config.php`): enough for most players. Replace them with your own, add more, or empty the list.
+- `turn` adds your TURN as a **plan B**, never in place of STUN: the browser tries the direct connection first and relays only if it cannot connect. The hub gives each signed-in player its own password, valid for `ttl` seconds (12 h by default), made from a secret that never leaves the hub (coturn's `use-auth-secret`): nobody can copy it out of the page and use your TURN for free.
+
+```php
+// config.php
+'ice_servers' => [['urls' => ['stun:stun.cloudflare.com:3478']], ['urls' => ['stun:stun.l.google.com:19302']]],
+'turn' => ['urls' => ['turn:turn.mygame.com:3478', 'turns:turn.mygame.com:5349'], 'secret' => 'a-long-random-secret', 'ttl' => 43200],
+```
+
+**Your own TURN with coturn** (a small VPS; it needs UDP, so not shared web hosting): install `coturn` and in `/etc/turnserver.conf` set `use-auth-secret`, `static-auth-secret=` the same secret as the hub, `realm=turn.mygame.com`, `listening-port=3478` and, for `turns:`, `tls-listening-port=5349` with a certificate (`cert=`, `pkey=`). Open those ports and the relay range (`min-port`/`max-port`) in the firewall.
+
+**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`): there a player who cannot connect to another needs TURN.
+
+**Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, its sector), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
+
 ## API v1
 
 | Method & path | Purpose |
@@ -111,6 +143,7 @@ await game.save(0, localProgress);                          // now the hub keeps
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
+| `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Public rooms: a game's rooms with someone in them, fullest first; or the fullest with a place, else a new one; see [Public rooms](#public-rooms) |
 | `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
@@ -207,6 +240,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
+| `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) | `ice_servers` · `turn` | free public STUN (Cloudflare, Google) · none (12 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
 | `maxItems` (items one account may hold; buying and trading past it fail, earned and paid items never do; `0` = no limit) | `max_items` | `100000` |

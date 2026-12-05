@@ -82,6 +82,8 @@ peer.send({ t: 'vote', ... });                       // reliable channel
 peer.send({ t: 'pos', x, y }, { reliable: false }); // "fast" channel, UDP-like
 ```
 
+`iceServers` are the STUN servers that let players on different networks find each other (needed over the internet) and, optionally, a TURN relay for the networks that allow no direct connection. With a hub, take them from `hub.iceServers()`, which serves what the hub is configured with (free public STUN by default): see [Connecting players over the internet](/guide/hub#connecting-players-over-the-internet-stun-and-turn).
+
 ::: warning Privacy
 Direct WebRTC reveals each peer's IP address to the other. Under GDPR treat it as personal data: to hide IPs, add a TURN relay in `iceServers` **and** set `privacy: 'relay'` (`new RtcPeer({ …, privacy: 'relay' })`, or `rtc: { iceServers, privacy: 'relay' }` in `PeerLinks`), or ask for informed consent. A TURN server alone is not enough: the browser still sends its local and public addresses as candidates. `privacy: 'relay'` forces relay-only connections, signals only relay candidates (with their related address blanked), and ignores the other side's direct candidates.
 :::

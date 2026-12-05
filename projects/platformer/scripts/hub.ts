@@ -29,6 +29,12 @@ const hub = createHub({
   guests: { ttlDays: 7 },
   // A race holds 8 runners: the hub itself turns away a ninth, in public and private rooms alike.
   roomLimits: { 'pub:platformer:': 8, 'race-': 8 },
+  // STUN/TURN for the players (GET /v1/ice). The default, free public STUN, is enough on your own
+  // network and for most players over the internet; TURN_URLS and TURN_SECRET add your own TURN
+  // (coturn with use-auth-secret) for the few networks that allow no direct connection.
+  ...(process.env.TURN_SECRET
+    ? { turn: { urls: (process.env.TURN_URLS ?? '').split(',').filter(Boolean), secret: process.env.TURN_SECRET } }
+    : {}),
   // Only the Vite server reaches this hub (it listens on 127.0.0.1), and it passes on each player's
   // address: the limits apply per player.
   trustProxyHeaders: true,

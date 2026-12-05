@@ -205,6 +205,14 @@ export class HubClient {
     return this.call<{ room: string }>('POST', '/rooms/quick', { queue, max });
   }
   /**
+   * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is
+   * configured (`iceServers`, `turn`). Empty when the hub has none: use your own default then (a
+   * public STUN). TURN credentials from `turn` expire after `ttl` seconds: ask again for new rooms.
+   */
+  iceServers() {
+    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number }>('GET', '/ice');
+  }
+  /**
    * Takes this device's key out of a room at once (otherwise it lapses 60 s after the last poll), so
    * its place is free and room lists are right. Sent with `keepalive`, so it still goes out while
    * the page is closing. `HubSignaler.stop()` sends it for you.

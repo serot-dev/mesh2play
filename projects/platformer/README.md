@@ -18,7 +18,7 @@ npm.cmd run hub      # terminal 1: the hub (accounts, rooms), kept in .hub/
 npm.cmd run dev      # terminal 2: the game on http://localhost:5173
 ```
 
-On macOS and Linux, write `npm` instead of `npm.cmd`. Inside the repository, the two terminals run in `projects/platformer`.
+On macOS and Linux, write `npm` instead of `npm.cmd`. Players on other networks connect through the free public STUN servers the hub hands out; for the few networks that allow no direct connection, start the hub with `TURN_URLS` and `TURN_SECRET` set for your own TURN (coturn). To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). Inside the repository, the two terminals run in `projects/platformer`.
 
 Open `http://localhost:5173`, press **Play**, create an account (runner name, email and password) and play. To race against yourself, open a private window too and create a second account there. Other devices on your network open `http://<your computer's address>:5173` (Vite prints it).
 

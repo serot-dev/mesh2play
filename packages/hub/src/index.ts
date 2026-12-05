@@ -10,6 +10,6 @@ export { createHub, toNodeHandler, withClientIp, type HubOptions, type ExtraRout
 export { HubClock, type HubTimeSource } from './clock';
 export { runConformance, type ConformanceResult, type ConformanceOptions } from './conformance';
 export { ECONOMY_RULES, type EconomyAction, type MarketRule } from './economy';
-export { DEFAULT_STAFF_ROLES, type HubStatus } from './server';
+export { DEFAULT_ICE_SERVERS, DEFAULT_STAFF_ROLES, type HubStatus } from './server';
 export { verifyStripeSignature, hmacHex, type StoreOptions, type StripeOptions } from './payments';
 export type { IapOptions, AppleIapOptions, GoogleIapOptions, VerifiedPurchase } from './iap';

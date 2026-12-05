@@ -36,6 +36,8 @@ const hub = createHub({
   roomLimits: { 'pub:platformer:': 8, 'race-': 8 },
 });
 const toHub = toNodeHandler(hub.fetch);
+/** How many times the game asked the hub for its STUN/TURN servers (GET /v1/ice). */
+let iceAsked = 0;
 /** Serves the game, and the hub under /v1 unless `withHub` is false. */
 const serve = async (withHub) => {
   const server = createServer((req, res) => {
@@ -47,6 +49,7 @@ const serve = async (withHub) => {
       return res
         .writeHead(200, { 'content-type': 'audio/mpeg' })
         .end(fs.readFileSync(path.join(path.dirname(file), 'music', music[1])));
+    if (withHub && pathname === '/v1/ice') iceAsked++;
     if (withHub && pathname.startsWith('/v1/')) return toHub(req, res);
     res.writeHead(404).end();
   });
@@ -227,6 +230,7 @@ async function pressReady(page) {
   await page.waitForSelector('.lobby', { timeout: 10000 });
   if (await page.evaluate(() => document.querySelector('[data-bots]').hidden))
     failures.push('game: the host of a room cannot add bots');
+  if (!iceAsked) failures.push('game: entering a room did not ask the hub for its STUN/TURN servers');
   await click(page, '[data-add-bot]');
   await page.select('[data-bot-level]', 'hard');
   await click(page, '[data-add-bot]');

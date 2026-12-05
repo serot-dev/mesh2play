@@ -63,6 +63,9 @@ if ($dsn !== '' && !$errors && $csrfOk) {
             'google_client_id' => (string) ($in['google'] ?? ''),
             'allowed_origins' => array_values(array_filter([(string) ($in['origin'] ?? '')])),
             'trusted_ip_headers' => [],
+            // STUN servers the players use to connect to each other over the internet (GET /v1/ice):
+            // free public ones to start with; change them, add your own, or add a TURN under 'turn'.
+            'ice_servers' => [['urls' => ['stun:stun.cloudflare.com:3478']], ['urls' => ['stun:stun.l.google.com:19302']]],
             // Files the hub writes (the beacon's hash chain, which holds future beacon values; schema
             // flags; Google's keys) go to data/, which is never served, rather than next to config.php.
             'data_dir' => is_writable(dirname(__DIR__) . '/data') ? realpath(dirname(__DIR__) . '/data') : dirname($configFile),

@@ -63,6 +63,8 @@ Los dos hubs hablan la misma API y pasan la misma suite de conformidad, así que
 | [Cloudflare Workers](/es/packages/hub#hub-de-referencia) | Demos y juegos pequeños sin nada que mantener | Una cuenta de Cloudflare; el hub va en un Durable Object (`examples/server/cloudflare-worker.ts`) | Plan gratuito con límites diarios; de pago por encima |
 | [Sin hub](/es/recipes/serverless) | Juegos sin conexión, o dos jugadores unidos por un enlace | Nada | Gratis |
 
+Elijas el hub que elijas, la partida va de jugador a jugador; para encontrarse entre redes distintas los jugadores usan servidores STUN, que reparte el hub (públicos y gratuitos por defecto, nada que instalar), y si quieres un relé TURN para las pocas redes que no permiten conexión directa: ver [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn).
+
 Cuando el juego crece: un hub PHP aguanta miles de jugadores conectados, después un VPS y después **hubs de borde** por región para la señalización cerca de los jugadores ([despliegue y escalado](/es/recipes/deployment)).
 
 ## El cliente del juego: con qué puedes hacerlo

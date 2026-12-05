@@ -6,6 +6,12 @@ Esta página es su documento de diseño: qué es el juego, cómo jugarlo en tu o
 
 > **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots y la tienda de colores. Faltan un hub publicado y los rankings ([fases](#fases)).
 
+## Jugar
+
+<Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Carrera de plataformas" :height="560" />
+
+Las carreras online necesitan un hub: la demo publicada usa el de `DEMO_HUB` (ver [Publicar la demo](#publicar-la-demo)); sin él ofrece la contrarreloj. La pantalla completa y abrir en otra pestaña están en la barra de encima del juego.
+
 ## Jugar en tu ordenador
 
 El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). Hace falta [Node.js](https://nodejs.org) 20 o más reciente.
@@ -67,6 +73,19 @@ npm run dev
 - **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots); la contrarreloj no necesita hub.
 
 Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si el puerto 5173 está ocupado, Vite usa el siguiente y lo muestra.
+
+## Publicar la demo
+
+Para que cualquiera pueda correr desde la documentación sin instalar nada:
+
+1. **El hub.** Sube `hub-php` a cualquier hosting con PHP 8.3+ (por ejemplo `https://api.mijuego.com`) y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Como origen del juego pon la dirección de la documentación, por ejemplo `https://serot-dev.github.io`.
+2. **Sus ajustes para el juego**, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y carreras de ocho (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`). El STUN ya está (servidores públicos gratuitos); añade un TURN en `'turn'` si tienes uno ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+3. **Compruébalo:** `https://api.mijuego.com/v1/health` responde `{"ok":true,…}`.
+4. **El hub de la demo.** En el repositorio de GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable** llamada `DEMO_HUB` con la dirección del hub (`https://api.mijuego.com`). El workflow de la documentación compila la demo con ella, así que su enlace no necesita nada más.
+5. **Publica:** sube a `main` (o lanza a mano el workflow Docs). La página del juego juega online; `…/demos/platformer.html?hub=<otra dirección>` prueba otro hub.
+6. **Pruébalo de verdad:** dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada.
+
+Quien se descargue el juego hace lo mismo con su propio hub, o juega en su red con `npm run hub` y `npm run dev`; `TURN_URLS` y `TURN_SECRET` le dan un TURN a ese hub local.
 
 ## El juego
 
@@ -218,7 +237,7 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 |---|---|---|
 | [`@mesh2play/sdk`](/es/packages/sdk) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
 | [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubClock`, `HubError` | El hub local (`scripts/hub.ts`); que la votación se cierre a la vez en todas las pantallas; errores legibles (nombre ocupado, sala llena) |
-| Servicios del hub | presencia y señalización, salas públicas (`quickRoom`, `publicRooms`), límites de sala, salir de una sala, invitados, personajes | Las salas, la partida rápida, la lista de salas públicas, ocho corredores por sala, los nombres de corredor |
+| Servicios del hub | los servidores STUN/TURN (`iceServers`), presencia y señalización, salas públicas (`quickRoom`, `publicRooms`), límites de sala, salir de una sala, invitados, personajes | Que los jugadores se encuentren entre redes distintas, las salas, la partida rápida, la lista de salas públicas, ocho corredores por sala, los nombres de corredor |
 | [`@mesh2play/mesh`](/es/packages/mesh) | `HubSignaler`, `PeerLinks`, `Netplay` | Conexiones WebRTC directas entre los jugadores de una sala; la carrera con rollback |
 | [`@mesh2play/sync`](/es/packages/sync) | `RollbackSim` | La forma que sigue `RaceSim` para que `Netplay` pueda guardarla, restaurarla y repetirla |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |

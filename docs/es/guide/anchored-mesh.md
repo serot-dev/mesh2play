@@ -55,7 +55,7 @@ La parte pesada y rápida (el juego) se ejecuta en los dispositivos de los jugad
 | **El anfitrión se va** y la partida termina para todos | Un suplente toma el relevo en unos 0,5 s, con el mismo estado | [La red de jugadores](/es/guide/mesh-network) |
 | **Se pierde el progreso**: nada sobrevive a la partida | Cuentas, guardados, inventarios y economía viven en el hub ancla | [El hub](/es/guide/hub) |
 | **Encontrar jugadores** necesita un servidor igualmente | El ancla empareja a los jugadores y los presenta; el juego nunca pasa por ella | [Emparejamiento](/es/recipes/matchmaking) |
-| **NAT y firewalls** bloquean la conexión directa | STUN, y un relé TURN cuando no hay otra forma | [Red](/es/guide/networking) |
+| **NAT y firewalls** bloquean la conexión directa | STUN (servidores públicos gratuitos, que reparte el hub), y un relé TURN cuando no hay otra forma | [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn) |
 | **Todos ven tu IP** | Solo la conocen los jugadores con sesión iniciada de tu propia sala, y atacarla no sirve de nada: el suplente toma el relevo y el ancla encuentra al atacante. Para ocultarla del todo, `privacy: 'relay'` | [Las IP de los jugadores](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | **Lag y desincronizaciones** | Netcode de rollback con predicción, probado con un 80 % de pérdida de paquetes sin ninguna desincronización; se detectan y se reparan | [Online tan fácil como en local](/es/recipes/netplay) |
 | **No escala** más allá de unos pocos jugadores | Sectores, sectores elásticos y fragmentos de multitud: cada sala o zona es su propia malla pequeña | [Sectores en la práctica](/es/guide/sectors) |

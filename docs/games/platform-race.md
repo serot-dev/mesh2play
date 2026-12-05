@@ -6,6 +6,12 @@ This page is its design document: what the game is, how to play it on your compu
 
 > **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits, bots and the colour shop. Next come a hosted hub and rankings ([phases](#phases)).
 
+## Play
+
+<Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Platform Race" :height="560" />
+
+Online races need a hub: the published demo uses the one set in `DEMO_HUB` (see [Put the demo online](#put-the-demo-online)); without one it offers the time trial. Full screen and a new tab are in the bar above the game.
+
 ## Play it on your computer
 
 The game needs two programs running at once, each in its own terminal: the **hub** (accounts and rooms) and the **game** (the page). You need [Node.js](https://nodejs.org) 20 or newer.
@@ -67,6 +73,19 @@ npm run dev
 - **Racing alone:** in a room, the host can add [bots](#bots); the time trial needs no hub at all.
 
 If the game says it cannot reach the hub, terminal 1 is not running. If port 5173 is taken, Vite picks the next one and prints it.
+
+## Put the demo online
+
+So that anyone can race from the documentation without installing anything:
+
+1. **The hub.** Upload `hub-php` to any hosting with PHP 8.3+ (for example `https://api.mygame.com`) and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. As the game's origin give the documentation's address, for example `https://serot-dev.github.io`.
+2. **Its settings for the game**, in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`), and races of eight (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`). STUN is already there (free public servers); add a TURN under `'turn'` if you have one ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+3. **Check it:** `https://api.mygame.com/v1/health` answers `{"ok":true,…}`.
+4. **The demo's hub.** In the repository on GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable** named `DEMO_HUB` with the hub's address (`https://api.mygame.com`). The documentation's workflow builds the demo with it, so its link needs nothing more.
+5. **Publish:** push to `main` (or run the Docs workflow by hand). The game page plays online; `…/demos/platformer.html?hub=<another address>` tries another hub.
+6. **Test it for real:** two players on different networks (a phone on mobile data and a computer at home) in the same private room.
+
+Someone who downloads the game does the same with their own hub, or plays on their own network with `npm run hub` and `npm run dev`; `TURN_URLS` and `TURN_SECRET` give that local hub a TURN.
 
 ## The game
 
@@ -218,7 +237,7 @@ Accounts and runner names (one per account, unique), the remembered session, the
 |---|---|---|
 | [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
 | [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubClock`, `HubError` | The local hub (`scripts/hub.ts`); the vote closing at the same moment on every screen; readable errors (a taken name, a full room) |
-| Hub services | presence and signalling, public rooms (`quickRoom`, `publicRooms`), room limits, leaving a room, guests, characters | Rooms, the quick race, the public room list, eight runners per room, runner names |
+| Hub services | the STUN/TURN servers (`iceServers`), presence and signalling, public rooms (`quickRoom`, `publicRooms`), room limits, leaving a room, guests, characters | Players finding each other across networks, rooms, the quick race, the public room list, eight runners per room, runner names |
 | [`@mesh2play/mesh`](/packages/mesh) | `HubSignaler`, `PeerLinks`, `Netplay` | Direct WebRTC links between the players of a room; the race with rollback |
 | [`@mesh2play/sync`](/packages/sync) | `RollbackSim` | The shape `RaceSim` follows so `Netplay` can save, restore and replay it |
 | [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |

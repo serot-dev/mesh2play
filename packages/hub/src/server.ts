@@ -73,6 +73,23 @@ export interface HubOptions {
   maxRoomPeers?: number;
   /** Limits by room-name prefix, over `maxRoomPeers`; see there. */
   roomLimits?: Record<string, number>;
+  /**
+   * STUN and TURN servers for the players' direct (WebRTC) connections, handed to every signed-in
+   * player by `GET /v1/ice` so the game is configured in one place, the hub. STUN lets a browser learn
+   * its public address (without one, players only connect on the same network); TURN relays the
+   * traffic of the few networks that allow no direct connection. Default: `DEFAULT_ICE_SERVERS`, free
+   * public STUN servers; replace them with your own, or pass `[]` for none. URLs start with `stun:`,
+   * `stuns:`, `turn:` or `turns:`. A TURN entry here with a fixed `username`/`credential` shows them
+   * to every player: prefer `turn`, which is added to these (a plan B), never in their place.
+   */
+  iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
+  /**
+   * Your TURN server with time-limited credentials (coturn's `use-auth-secret` with the same
+   * `static-auth-secret`): each signed-in player gets a username `<expiry>:<account id>` and a
+   * password made from `secret`, valid `ttl` seconds (default 43,200: 12 h). The secret never leaves
+   * the hub, and a password copied out of the page stops working once it expires.
+   */
+  turn?: { urls: string[]; secret: string; ttl?: number };
   /** Google sign-in: your OAuth client id (`POST /v1/auth/google` is off without it). */
   googleClientId?: string;
   /**
@@ -388,6 +405,15 @@ const fail = (status: number, code: HubErrorCode): never => {
 };
 
 const enc = new TextEncoder();
+
+/**
+ * Free public STUN servers, the default `iceServers` of both hubs: enough for most players to connect
+ * to each other over the internet. Replace them with your own whenever you like.
+ */
+export const DEFAULT_ICE_SERVERS: readonly { urls: string[] }[] = [
+  { urls: ['stun:stun.cloudflare.com:3478'] },
+  { urls: ['stun:stun.l.google.com:19302'] },
+];
 const b64url = (b: Uint8Array | string) =>
   btoa(typeof b === 'string' ? b : String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s: string) => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
@@ -1217,6 +1243,20 @@ export function createHub(o: HubOptions) {
     return m;
   };
   const roomPrefixes = Object.entries(o.roomLimits ?? {}).sort((x, y) => y[0].length - x[0].length);
+  // STUN/TURN for the players (GET /v1/ice), checked once here so a typo fails at start-up.
+  const IceUrl = /^(stun|stuns|turn|turns):[^\s]{1,250}$/;
+  const iceList: readonly { urls: string | string[]; username?: string; credential?: string }[] = o.iceServers ?? DEFAULT_ICE_SERVERS;
+  const iceStatic = iceList.map((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    if (!urls.length || !urls.every((u) => IceUrl.test(u))) throw new Error('iceServers: each url must start with stun:, stuns:, turn: or turns:');
+    return { urls, ...(s.username !== undefined ? { username: s.username } : {}), ...(s.credential !== undefined ? { credential: s.credential } : {}) };
+  });
+  if (o.turn && (!o.turn.urls.length || !o.turn.urls.every((u) => /^turns?:/.test(u) && IceUrl.test(u)) || o.turn.secret.length < 16))
+    throw new Error('turn: urls must start with turn: or turns:, and the secret needs at least 16 characters');
+  const turnTtl = Math.max(60, Math.min(7 * 86400, Math.floor(o.turn?.ttl ?? 43_200)));
+  const turnKey = o.turn
+    ? crypto.subtle.importKey('raw', enc.encode(o.turn.secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+    : null;
   /** How many players a room holds at most: the longest `roomLimits` prefix, else `maxRoomPeers`. */
   const roomLimit = (room: string) =>
     Math.max(1, roomPrefixes.find(([prefix]) => room.startsWith(prefix))?.[1] ?? o.maxRoomPeers ?? 64);
@@ -1305,6 +1345,21 @@ export function createHub(o: HubOptions) {
     }
     return out.sort((x, y) => y.players - x.players || (x.room < y.room ? -1 : 1)).slice(0, 50);
   };
+
+  // ---------- STUN/TURN for the players ----------
+  // The servers the game uses for direct connections, so it is configured in one place. A TURN with
+  // `turn` gets coturn's time-limited credentials: user `<expiry>:<account>`, password
+  // base64(HMAC-SHA1(secret, user)).
+  route('GET', '/ice', async (req) => {
+    const a = await signalAuth(req);
+    const iceServers: { urls: string[]; username?: string; credential?: string }[] = [...iceStatic];
+    if (o.turn && turnKey) {
+      const username = `${Math.floor(now() / 1000) + turnTtl}:${a.id}`;
+      const mac = new Uint8Array(await crypto.subtle.sign('HMAC', await turnKey, enc.encode(username)));
+      iceServers.push({ urls: o.turn.urls, username, credential: btoa(String.fromCharCode(...mac)) });
+    }
+    return { iceServers, ttl: o.turn ? turnTtl : 0 };
+  });
 
   route('GET', '/rooms', async (req, url) => {
     await signalAuth(req);

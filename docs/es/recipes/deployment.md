@@ -7,6 +7,7 @@ Empieza pequeño; cada paso mantiene el mismo código de juego y la misma API. L
 - Sube `hub-php/` a `api.mijuego.com`, ejecuta el instalador y usa MySQL.
 - Aloja los ficheros estáticos del juego en la misma cuenta o en cualquier hosting estático.
 - Pon Cloudflare (plan gratuito) delante y configura `trusted_ip_headers => ['CF-Connecting-IP']`.
+- El STUN para los jugadores ya viene en `config.php` (servidores públicos gratuitos). Un TURN necesita UDP, así que va en un VPS pequeño cuando lo quieras ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 
 ## Paso 2: un VPS (hasta ~50.000)
 
@@ -41,5 +42,6 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 
 - El mismo `secret` en el hub principal y en los edges; fuera del repositorio.
 - `allowed_origins` con el dominio de tu juego.
+- Servidores STUN en el hub (`ice_servers`, ya puestos por defecto) y, para jugadores en redes que no permiten conexión directa, un TURN (`turn`). Prueba con dos jugadores en redes distintas: un móvil con datos y un ordenador en casa.
 - Copias de seguridad de la base de datos; el `secret` hace falta para verificar tokens y semillas antiguas.
 - Una prueba de carga escalonada con dispositivos reales.

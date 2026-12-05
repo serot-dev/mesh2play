@@ -61,7 +61,8 @@ const room = `${worlds[0].id}:town`;                     // "eu1:town"
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 
 const signaler = new HubSignaler({ hub: game.hub!, room, peer: me });
-const links = new PeerLinks({ signaler, me, rtc: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } });
+const { iceServers } = await game.hub!.iceServers();    // STUN/TURN del hub, para que jugadores de redes distintas se encuentren
+const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());                // jugadores que ya están; los nuevos entran solos
 
 links.onMessage((from, msg) => console.log(from, msg));
@@ -92,5 +93,5 @@ El oro, los objetos y la experiencia salen de recibos firmados y se reconstruyen
 
 - `secret` real (64 caracteres hex aleatorios), `allowed_origins` configurado y HTTPS en todo.
 - Cloudflare (o similar) delante del hub: mira [DDoS y abusos](/es/guide/security#ddos-y-abusos).
-- Un servidor TURN para jugadores detrás de NAT estrictos.
+- STUN (y, si quieres, TURN) configurados en el hub: por defecto trae servidores STUN públicos y gratuitos; ver [Conectar jugadores por internet](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn).
 - Lee [Buenas prácticas](/es/guide/best-practices).

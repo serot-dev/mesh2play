@@ -89,8 +89,12 @@ const race = await build({
   platform: 'browser',
   alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
 });
+// DEMO_HUB (an https address): the hub the published demo plays on, so its link needs no ?hub=.
+const demoHub = process.env.DEMO_HUB ?? '';
+if (demoHub && !/^https:\/\/[^\s"<>]+$/.test(demoHub)) throw new Error(`DEMO_HUB must be an https address: ${demoHub}`);
 const racePage = fs
   .readFileSync(path.join(root, 'projects/platformer/page.html'), 'utf8')
+  .replace('</head>', () => (demoHub ? `  <meta name="m2p-hub" content="${demoHub}" />\n  </head>` : '</head>'))
   .replace('/*BUNDLE*/', () => race.outputFiles[0].text.replace(/<\/script/g, '<\\/script'));
 fs.writeFileSync(path.join(root, 'docs/public/demos/platformer.html'), racePage);
 // Its music, next to the page (the page asks for music/<piece>.mp3 beside itself).

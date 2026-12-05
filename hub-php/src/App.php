@@ -52,11 +52,78 @@ final class App
             'guests' => null,
             'max_room_peers' => 64,
             'room_limits' => [],
+            // STUN/TURN for the players' direct connections, served by GET /v1/ice (HubOptions.iceServers):
+            // free public STUN by default; [] for none (the game then uses its own default).
+            'ice_servers' => self::DEFAULT_ICE,
+            // Your TURN with time-limited credentials (coturn use-auth-secret; HubOptions.turn):
+            // ['urls' => ['turn:turn.example.com:3478'], 'secret' => '...', 'ttl' => 43200], or null.
+            'turn' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags']],
             'home_url' => '', 'revocation_poll_seconds' => 10, 'signal_wait_max' => 0, 'signal_wait_slots' => 2, 'public_holdings' => 'items', 'public_ledger' => false,
         ];
+        $this->checkIce();
+    }
+
+    private const ICE_URL = '/^(stun|stuns|turn|turns):\S{1,250}$/D';
+
+    /** Free public STUN servers: the default list of both hubs (HubOptions.iceServers). */
+    public const DEFAULT_ICE = [
+        ['urls' => ['stun:stun.cloudflare.com:3478']],
+        ['urls' => ['stun:stun.l.google.com:19302']],
+    ];
+
+    /** STUN/TURN settings checked once, as the Node hub does at start-up: a typo fails loudly, not silently. */
+    private function checkIce(): void
+    {
+        foreach ((array) $this->cfg['ice_servers'] as $s) {
+            $urls = (array) ($s['urls'] ?? []);
+            if (!$urls || array_filter($urls, fn ($u) => !is_string($u) || !preg_match(self::ICE_URL, $u))) {
+                throw new \RuntimeException('ice_servers: each url must start with stun:, stuns:, turn: or turns:');
+            }
+        }
+        $turn = $this->cfg['turn'];
+        if ($turn !== null) {
+            $urls = (array) ($turn['urls'] ?? []);
+            if (!$urls || array_filter($urls, fn ($u) => !is_string($u) || !preg_match('/^turns?:/', $u) || !preg_match(self::ICE_URL, $u))
+                || strlen((string) ($turn['secret'] ?? '')) < 16) {
+                throw new \RuntimeException('turn: urls must start with turn: or turns:, and the secret needs at least 16 characters');
+            }
+        }
+    }
+
+    /**
+     * GET /v1/ice: the STUN/TURN servers for the game's direct connections (HubOptions.iceServers,
+     * turn). A TURN with `turn` gets coturn's time-limited credentials: user `<expiry>:<account>`,
+     * password base64(HMAC-SHA1(secret, user)).
+     */
+    private function ice(array $c): array
+    {
+        $a = $this->signalAuth($c);
+        $out = [];
+        foreach ((array) $this->cfg['ice_servers'] as $s) {
+            $e = ['urls' => array_values((array) $s['urls'])];
+            if (isset($s['username'])) {
+                $e['username'] = (string) $s['username'];
+            }
+            if (isset($s['credential'])) {
+                $e['credential'] = (string) $s['credential'];
+            }
+            $out[] = $e;
+        }
+        $turn = $this->cfg['turn'];
+        $ttl = 0;
+        if ($turn !== null) {
+            $ttl = max(60, min(7 * 86400, (int) ($turn['ttl'] ?? 43200)));
+            $user = (intdiv($this->now(), 1000) + $ttl) . ':' . $a['id'];
+            $out[] = [
+                'urls' => array_values((array) $turn['urls']),
+                'username' => $user,
+                'credential' => base64_encode(hash_hmac('sha1', $user, (string) $turn['secret'], true)),
+            ];
+        }
+        return ['iceServers' => $out, 'ttl' => $ttl];
     }
 
     private function now(): int
@@ -163,6 +230,7 @@ final class App
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
             ['POST', '/signal/leave', fn ($c) => $this->leaveRoom($c)],
             ['GET', '/rooms', fn ($c) => $this->publicRoomList($c)],
+            ['GET', '/ice', fn ($c) => $this->ice($c)],
             ['POST', '/rooms/quick', fn ($c) => $this->quickRoom($c)],
             ['POST', '/signal/send', fn ($c) => $this->signalSend($c)],
             ['POST', '/signal/attacked', fn ($c) => $this->signalAttacked($c)],

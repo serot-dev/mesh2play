@@ -21,9 +21,10 @@ new MeshNode({ id: keys.publicKey, identity: keys, requireSigned: true, transpor
 
 ## PeerLinks
 
-All direct connections of one player in a room: the lower id starts each handshake, newcomers are accepted, dropped links reconnect.
+All direct connections of one player in a room: the lower id starts each handshake, newcomers are accepted, dropped links reconnect. `iceServers` (STUN, and TURN if any) come from the hub: [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn).
 
 ```ts
+const { iceServers } = await hub.iceServers();
 const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); links.open;
