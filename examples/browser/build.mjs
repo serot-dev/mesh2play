@@ -93,4 +93,8 @@ const racePage = fs
   .readFileSync(path.join(root, 'projects/platformer/page.html'), 'utf8')
   .replace('/*BUNDLE*/', () => race.outputFiles[0].text.replace(/<\/script/g, '<\\/script'));
 fs.writeFileSync(path.join(root, 'docs/public/demos/platformer.html'), racePage);
+// Its music, next to the page (the page asks for music/<piece>.mp3 beside itself).
+fs.mkdirSync(path.join(root, 'docs/public/demos/music'), { recursive: true });
+for (const f of fs.readdirSync(path.join(root, 'projects/platformer/public/music')))
+  fs.copyFileSync(path.join(root, 'projects/platformer/public/music', f), path.join(root, 'docs/public/demos/music', f));
 console.log(`docs/public/demos/platformer.html (${(racePage.length / 1024).toFixed(0)} KiB)`);

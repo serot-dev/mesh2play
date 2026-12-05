@@ -211,6 +211,11 @@ export function explain(e: unknown): string {
         'The room is full. Try another one, or a quick race.',
         'La sala está llena. Prueba otra, o una partida rápida.',
       ),
+    guests_disabled: () =>
+      t(
+        'This hub does not take guests. Create an account or sign in.',
+        'Este hub no admite invitados. Crea una cuenta o inicia sesión.',
+      ),
     guests_full: () =>
       t(
         'There is no room for more guests right now. Create an account, or try later.',

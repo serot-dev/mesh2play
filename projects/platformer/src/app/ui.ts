@@ -3,6 +3,8 @@
 // console menu), confirming and going back, and the game's frame that keeps the 16:9 picture whole
 // on any screen.
 
+import { audio } from './audio';
+
 /** The elements a player can move between on a screen. */
 const FOCUSABLE =
   'button:not([disabled]):not([hidden]), input:not([disabled]), select:not([disabled]), [data-nav]';
@@ -61,7 +63,10 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
       const score = ahead + side * 2; // prefer what is straight ahead
       if (score < bestScore) [best, bestScore] = [e, score];
     }
-    best?.focus();
+    if (best) {
+      best.focus();
+      audio.play('move');
+    }
   };
   const keys: Record<string, 'left' | 'right' | 'up' | 'down'> = {
     ArrowLeft: 'left',
@@ -75,6 +80,7 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
     if (e.key === 'Escape' && o.back) {
       e.preventDefault();
+      audio.play('back');
       return o.back();
     }
     if (typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
@@ -102,8 +108,10 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
       for (const k of now) {
         if (held.has(k)) continue;
         if (k === 'ok') (document.activeElement as HTMLElement | null)?.click();
-        else if (k === 'back') o.back?.();
-        else move(k as 'left');
+        else if (k === 'back' && o.back) {
+          audio.play('back');
+          o.back();
+        } else move(k as 'left');
       }
       held = now;
     }

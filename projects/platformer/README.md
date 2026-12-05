@@ -27,8 +27,8 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Quick race**: choose your runner and you go straight into the fullest **public room** with a place (or a new one, if they are all full).
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
-- **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
-- **Profile and settings**: races, wins, coins and best times; the controls and the language.
+- **Profile**: races, wins, coins and best times.
+- **Settings**: the **controls** (every key and every gamepad button can be changed), the **sound** (music and effects, each with its volume and a switch) and the language. All kept on the device.
 
 In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
 
@@ -36,7 +36,7 @@ Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, E
 
 The session is remembered on each device. Your body, colour, races, wins, coins and best times are kept in your account, so they follow you to any device.
 
-A **guest** races online like everyone (quick race, public and private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
+A **guest** races online like everyone (quick race, public and private rooms) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, the game says so: create an account instead. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
 
 ### Bots
 
@@ -61,7 +61,15 @@ Bots need no connection: the race itself drives them, the same way on every scre
 | Action: use your first item | E, Shift or Enter | Left or right button |
 | Pause | Escape | Start |
 
-They can be changed on the **Controls** screen and are saved. On phones and tablets, on-screen buttons appear: a pad to move on the left, jump and action on the right (turn the phone sideways).
+They can be changed in **Settings → Controls** (and from the pause menu): press **Change** next to an action and then the new key or gamepad button; **Default controls** puts them back. A gamepad works as soon as it is connected and one of its buttons is pressed (the standard layout of most gamepads); menus are used with it too (d-pad or stick to move, A / ✕ to choose, B / ○ to go back). Everything is kept on the device.
+
+## Any screen
+
+The game fills the window, whatever its shape: a phone held upright or sideways, a tablet, a computer or a wide monitor, and it is sharp on any display. Menus rearrange themselves for the space. In a race the picture keeps its 16:9 shape (everyone sees the same amount of the circuit), as big as fits; on phones and tablets the on-screen buttons go where they cover nothing: under the picture with the phone upright, at its sides with the phone sideways (over its corners only when there is no room).
+
+## Sound
+
+Each circuit has its own music, and the menus another; changing from one to the other fades across. Sound effects for jumps, coins, boxes, every item, hits, explosions, springs, falls, checkpoints, the countdown and the finish, and for the menus. **Settings → Sound** (also in the pause menu) has a volume and a switch for the music and for the effects, kept on the device. Browsers only let a page play sound after the first touch, click or key, so the music starts then.
 
 ## Items
 
@@ -108,7 +116,7 @@ All five have crates, low tunnels, walkways, a secret passage and a **passage**:
 |---|---|
 | `src/rules/` | The race: bodies, items, circuits, the deterministic step, the room rules (loadouts, the vote), the automatic runner. No browser, no network. |
 | `src/tracks/` | The circuits, built from stretches (`course.ts`). |
-| `src/app/` | The page: the screens (title, account, menu, choose your runner, private room, profile), the room and its races over the network, the time trial, drawing (circuits, scenery, miniatures), controls and menu navigation with keys or a gamepad. |
+| `src/app/` | The page: the screens (title, account, menu, choose your runner, rooms, profile, settings), the room and its races over the network, music and sound effects, the layout for any screen, drawing (circuits, scenery, miniatures), controls and menu navigation with keys or a gamepad. |
 | `scripts/hub.ts` | The hub for your network, saved to `.hub/`. |
 | `test/` | Determinism, physics, items, circuit elements, balance, the room rules, 8 players over a bad network, and a check in real Chrome. |
 

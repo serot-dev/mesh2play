@@ -64,19 +64,19 @@ npm run dev
 
 - **Otro jugador en el mismo ordenador:** abre una ventana privada (u otro navegador) y crea allí una segunda cuenta. Cada ventana es un jugador.
 - **Móviles y otros ordenadores de tu red:** abre `http://<dirección de tu ordenador>:5173` (la terminal del juego la muestra en *Network*). En Windows, deja pasar a Node.js por el cortafuegos la primera vez que lo pida.
-- **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots); la contrarreloj no necesita hub.
+- **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots).
 
 Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si el puerto 5173 está ocupado, Vite usa el siguiente y lo muestra.
 
 ## El juego
 
 - **Para quién:** jugadores que quieren una carrera rápida con amigos en el navegador, en el ordenador o en el móvil; y desarrolladores que quieren ver Mesh2Play en un juego terminado.
-- **Qué demuestra:** salas y partidas rápidas, rollback a 60 ticks por segundo con hasta 8 jugadores, objetos aleatorios que salen iguales en todas las pantallas, bots que no necesitan red, cuentas, invitados, guardado en la nube, y teclado, mando y controles táctiles.
+- **Qué demuestra:** salas y partidas rápidas, rollback a 60 ticks por segundo con hasta 8 jugadores, objetos aleatorios que salen iguales en todas las pantallas, bots que no necesitan red, cuentas, invitados, guardado en la nube, teclado, mando y controles táctiles, cualquier tamaño de pantalla, y música y sonido.
 - **Originalidad:** personajes, gráficos y nombres son propios del proyecto.
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **perfil y ajustes**. Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **perfil** y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
@@ -112,7 +112,15 @@ Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el
 
 ### Controles
 
-Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas (en horizontal); las teclas y los botones se pueden cambiar y se guardan en cada dispositivo.
+Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) se puede cambiar cada tecla y cada botón del mando; el mando funciona en cuanto se conecta (disposición estándar), también en los menús. Se guarda en cada dispositivo.
+
+### Cualquier pantalla
+
+El juego ocupa la ventana de un móvil (en vertical u horizontal), una tableta, un ordenador o un monitor panorámico, nítido en cualquier pantalla; los menús se reorganizan según el espacio. En la carrera la imagen mantiene su forma 16:9, así que todos ven la misma parte del circuito, y en pantallas táctiles los botones van donde no tapan nada: debajo de la imagen en vertical, a los lados en horizontal, encima de las esquinas solo si no hay sitio. Con una imagen pequeña, el marcador se dibuja más grande.
+
+### Sonido
+
+Una música por circuito y otra para los menús, que se funden al cambiar. Los efectos de sonido (saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás, la meta, los menús) se crean al momento con la Web Audio API, así que los únicos archivos de sonido son la música. **Ajustes → Sonido** (también en el menú de pausa): un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página tras el primer toque, clic o tecla; la música empieza entonces.
 
 ### Objetos y monedas
 
@@ -139,10 +147,6 @@ Cinco circuitos de unos dos minutos: una **pista de atletismo** (llana, llena de
 
 Un invitado corre online solo con un nombre de corredor. El hub no guarda nada de su progreso (se queda en el dispositivo) y nunca sale en los rankings globales, hasta que **Guarda tu progreso** le añade un email y una contraseña y convierte al mismo corredor en una cuenta completa. Un invitado sin usar se borra a los 7 días.
 
-### Contrarreloj
-
-Solo contra el reloj en cualquier circuito, con el mejor tiempo guardado en el dispositivo. No necesita hub y no da monedas ni ranking (nadie la comprueba).
-
 ## Arquitectura
 
 Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas**, de jugador a jugador por WebRTC; el hub guarda las cuentas y presenta a los jugadores, y nunca ejecuta una carrera.
@@ -166,7 +170,7 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 |---|---|---|
 | `src/rules/` | La carrera (`RaceSim`): cuerpos, física, objetos, minas y proyectiles, checkpoints, resultados; el corredor automático y los bots; las reglas de la sala (corredores, lista de bots, sorteo de la votación) | Determinista: solo enteros, 60 ticks por segundo, una casilla son 100 unidades; el azar solo sale de la semilla de la carrera. Sin navegador, sin red, sin reloj |
 | `src/tracks/` | Los cinco circuitos, hechos por tramos (`course.ts`), y un circuito corto de pruebas | Datos comprobados por tests (pista de atletismo llana, grupos de monedas, cajas repartidas) |
-| `src/app/` | La página: pantallas, cuentas y perfil, la sala y sus carreras por red, la contrarreloj, el dibujo (circuitos, decorado, miniaturas), los controles | Todo lo que llega de otro jugador se comprueba antes de usarlo |
+| `src/app/` | La página: pantallas, cuentas, perfil y ajustes, la sala y sus carreras por red, la música y los efectos de sonido (`audio.ts`, y `sounds.ts`, que convierte lo que pasa en la carrera en sonidos), la colocación para cualquier pantalla (`layout.ts`), el dibujo (circuitos, decorado, miniaturas), los controles | Todo lo que llega de otro jugador se comprueba antes de usarlo |
 | `scripts/hub.ts` | Un hub para tu red, guardado en `.hub/` | Escucha en 127.0.0.1; el servidor del juego le pasa `/v1` |
 | `test/` | Determinismo, física, objetos, circuitos, equilibrio, bots, reglas de la sala, el perfil, 8 jugadores con mala red y una prueba en Chrome real | Los ejecuta el CI del repositorio |
 
@@ -227,4 +231,5 @@ Seis fases, cada una jugable al terminar.
 - Cada carrera es independiente; el premio son monedas, que se gastan en colores (el color dorado solo se gana).
 - Ocho jugadores con rollback cargan la simulación: se mantiene ligera, con instantáneas pequeñas, y se mide en los tests con 8 jugadores y mala red.
 - Los empujones se ven raros con mucho lag: las correcciones se suavizan en pantalla.
-- La contrarreloj no tiene ranking porque nadie la comprueba; los rankings llegan con los resultados firmados por los jugadores (fase 5).
+- No hay carrera solo contra el reloj: nadie podría comprobar sus tiempos. Los rankings llegan con los resultados firmados por los jugadores (fase 5).
+- El sonido nunca toca la carrera: solo lee lo que ha pasado, así que no puede hacer que las pantallas difieran.

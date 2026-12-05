@@ -1,13 +1,20 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// The game screen shared by a race online and a time trial: the canvas, a sheet drawn over it
+// The game screen of a room: the canvas, a sheet drawn over it
 // (the vote, the results, the pause menu), a layer for full screens (choosing a runner, the room),
 // the player's controls and the on-screen buttons.
+//
+// The stage fills whatever space it has, of any shape. Behind menus the picture covers it all; in a
+// race the picture keeps its 16:9 shape whole (everyone sees the same amount of the circuit), and the
+// on-screen buttons go where they hide nothing: under the picture on a phone held upright, beside it
+// when there is room, over its bottom corners otherwise.
 import type { ActionInput } from '@mesh2play/client';
 import { HZ } from '../rules/race';
 import { Painter, VIEW_H, VIEW_W } from './render';
+import { stageLayout } from './layout';
 import { actionKey, controlsScreen, createControls, touchButtons, type Action } from './controls';
 import { escape, navigable, toast, type NavOptions } from './ui';
 import { t } from './i18n';
+import { soundScreen } from './sound-screen';
 
 /** Ticks of the simulation per millisecond of the page's clock. */
 export const TICK_MS = 1000 / HZ;
@@ -24,6 +31,10 @@ export class Stage {
   private readonly box: HTMLElement;
   private keyLabel = '';
   private alive = true;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly touch: boolean;
+  /** The last layout, to redo it only when the space or the mode changes. */
+  private laid = '';
 
   /**
    * @param pad which gamepad is this player's (several players on one test page), or 'any'.
@@ -36,6 +47,8 @@ export class Stage {
     this.el.innerHTML = `<canvas width="${VIEW_W}" height="${VIEW_H}"></canvas><div class="overlay" hidden><div class="sheet"></div></div><div class="layer"></div>`;
     const canvas = this.el.querySelector('canvas')!;
     canvas.addEventListener('pointerdown', () => this.el.focus());
+    this.canvas = canvas;
+    this.touch = touch;
     this.painter = new Painter(canvas.getContext('2d')!);
     this.overlay = this.el.querySelector('.overlay')!;
     this.box = this.overlay.querySelector('.sheet')!;
@@ -43,6 +56,42 @@ export class Stage {
     this.input = createControls(this.el, pad);
     if (touch) touchButtons(this.el, this.input);
     this.keyLabel = actionKey(this.input);
+    const watch = () => {
+      if (!this.alive) return;
+      this.layout();
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  }
+
+  /** Whether a full screen or a sheet is over the race (then the picture is only a background). */
+  private get menuOpen(): boolean {
+    return this.layer.childElementCount > 0 || !this.overlay.hidden;
+  }
+
+  /** Places the picture and the on-screen buttons for the stage's size and what is showing. */
+  private layout(): void {
+    const W = this.el.clientWidth;
+    const H = this.el.clientHeight;
+    const menu = this.menuOpen;
+    const key = `${W}x${H}:${menu}`;
+    if (key === this.laid || !W || !H) return;
+    this.laid = key;
+    const r = stageLayout(W, H, menu, this.touch);
+    Object.assign(this.canvas.style, {
+      left: `${r.x}px`,
+      top: `${r.y}px`,
+      width: `${r.w}px`,
+      height: `${r.h}px`,
+    });
+    this.el.dataset.touch = r.touch;
+    this.el.classList.toggle('menu', menu);
+    this.el.style.setProperty('--pic-top', `${r.y}px`);
+    this.el.style.setProperty('--pic-bottom', `${r.y + r.h}px`);
+    this.el.style.setProperty('--pic-left', `${r.x}px`);
+    this.el.style.setProperty('--pic-right', `${r.x + r.w}px`);
+    this.el.style.setProperty('--side', `${r.x}px`);
+    this.painter.hudScale = r.hud;
   }
 
   /** The control that uses an item, as shown on the item slots. */
@@ -91,7 +140,7 @@ export class Stage {
   }
 
   /**
-   * The pause menu (Escape, or Start on a gamepad): continue, the controls, or leave. In an online
+   * The pause menu (Escape, or Start on a gamepad): continue, the controls, the sound, or leave. In an online
    * race the others keep running: only this player's runner stops.
    */
   pause(leave: { label: string; run: () => void }): void {
@@ -102,12 +151,17 @@ export class Stage {
     };
     const box = this.sheet(
       `<h3>${t('Paused', 'Pausa')}</h3>
-       <div class="menu"><button class="main" data-go autofocus>${t('Continue', 'Continuar')}</button><button data-controls>${t('Controls', 'Controles')}</button><button data-leave>${leave.label}</button></div>`,
+       <div class="menu"><button class="main" data-go autofocus>${t('Continue', 'Continuar')}</button><button data-controls>${t('Controls', 'Controles')}</button><button data-sound>${t('Sound', 'Sonido')}</button><button data-leave>${leave.label}</button></div>`,
       { back: resume },
     );
     box.querySelector<HTMLButtonElement>('[data-go]')!.onclick = resume;
     box.querySelector<HTMLButtonElement>('[data-controls]')!.onclick = () =>
       this.controls(() => this.pause(leave));
+    box.querySelector<HTMLButtonElement>('[data-sound]')!.onclick = () => {
+      this.sheet('');
+      this.paused = true;
+      soundScreen(this.el, () => this.pause(leave));
+    };
     box.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => {
       this.paused = false;
       leave.run();

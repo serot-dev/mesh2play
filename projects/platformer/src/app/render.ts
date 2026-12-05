@@ -18,10 +18,10 @@ import { ENEMY_H, ENEMY_W, MOVER_H, TILE } from '../rules/track';
 import type { ItemId } from '../rules/items';
 import { REST, Scenery, THEMES, type Theme } from './scenery';
 import { ordinal, seconds, t } from './i18n';
+import { VIEW_H, VIEW_W } from './layout';
 
 /** Canvas size in pixels: 22 tiles across, 12.5 up; the camera follows the runner both ways. */
-export const VIEW_W = 800;
-export const VIEW_H = 450;
+export { VIEW_H, VIEW_W };
 const SIZE = 36; // px per tile
 const PX = SIZE / TILE;
 /** Pixels per world unit of a runner's figure at scale 1 (as in a race). */
@@ -70,6 +70,11 @@ export class Painter {
   private cameraY = -1;
   /** Screen y of the world's y = 0 (the camera, upside down). */
   private oy = 0;
+  /**
+   * How much bigger the HUD (place, time, coins, items) is drawn: 1 on a big screen, more when the
+   * picture is small (a phone held upright), so it stays readable. Set by the stage.
+   */
+  hudScale = 1;
   private scenery: Scenery | null = null;
   /** Per column, the top row of the earth (the solid ground reaching the bottom), for the circuit drawn. */
   private earth: { id: string; top: number[] } | null = null;
@@ -83,7 +88,26 @@ export class Painter {
     this.cameraY = -1;
   }
 
+  /**
+   * Sizes the canvas to the pixels it covers on screen (up to 3× the picture), so the race is sharp
+   * on any display, and draws in the picture's own units (VIEW_W × VIEW_H) from then on.
+   */
+  private fit(): void {
+    const c = this.ctx.canvas;
+    const dpr = globalThis.devicePixelRatio || 1;
+    const k = Math.min(3, Math.max(1, Math.max(c.clientWidth / VIEW_W, c.clientHeight / VIEW_H) * dpr));
+    const step = Math.round(k * 4) / 4; // a few sizes only: resizing a window does not resize every frame
+    const w = Math.round(VIEW_W * step);
+    const h = Math.round(VIEW_H * step);
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    this.ctx.setTransform(w / VIEW_W, 0, 0, h / VIEW_H, 0, 0);
+  }
+
   draw(f: Frame): void {
+    this.fit();
     const s = f.sim.state;
     const track = f.sim.track;
     const theme = THEMES[track.data.id] ?? THEMES.athletics!;
@@ -1004,6 +1028,9 @@ export class Painter {
     const place = standings(s).indexOf(f.me) + 1;
     const time =
       s.phase === 'countdown' ? 0 : (me.finish >= 0 ? me.finish : s.end >= 0 ? s.end : s.tick) - s.start;
+    const k = this.hudScale;
+    ctx.save();
+    ctx.scale(k, k); // from the top left corner
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(10,14,22,.6)';
     ctx.beginPath();
@@ -1022,7 +1049,13 @@ export class Painter {
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.fillText(String(me.coins), 212, 73);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(VIEW_W, 0); // from the top right corner
+    ctx.scale(k, k);
+    ctx.translate(-VIEW_W, 0);
     this.itemSlots(me.items, f.actionKey);
+    ctx.restore();
     // Countdown and start.
     if (s.phase === 'countdown' || (s.phase === 'race' && s.tick - s.start < 40)) {
       const left = Math.ceil((COUNTDOWN - s.tick) / HZ);
@@ -1030,10 +1063,11 @@ export class Painter {
       this.banner(text, VIEW_H / 2, 96, s.phase === 'countdown' ? '#ffffff' : '#ffd84d');
     }
     if (s.comets.some((c) => c.target === f.me) && (s.tick >> 3) % 2)
-      this.banner(t('Comet coming!', '¡Viene un cometa!'), 130, 30, '#ff6060');
-    else if (s.seekers.some((k) => k.target === f.me) && (s.tick >> 3) % 2)
-      this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 130, 30, '#d08bff');
-    if (me.finish >= 0 && s.phase !== 'done') this.banner(t('Finished!', '¡Meta!'), 130, 34, '#ffd84d');
+      this.banner(t('Comet coming!', '¡Viene un cometa!'), 90 + 40 * k, 30 * k, '#ff6060');
+    else if (s.seekers.some((sk) => sk.target === f.me) && (s.tick >> 3) % 2)
+      this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 90 + 40 * k, 30 * k, '#d08bff');
+    if (me.finish >= 0 && s.phase !== 'done')
+      this.banner(t('Finished!', '¡Meta!'), 90 + 40 * k, 34 * k, '#ffd84d');
   }
 
   /**

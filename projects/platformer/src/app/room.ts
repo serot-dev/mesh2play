@@ -34,12 +34,14 @@ import { Stage, TICK_MS } from './stage';
 import { escape, navigable } from './ui';
 import type { RaceOutcome } from './profile';
 import { lang, ordinal, seconds, t } from './i18n';
+import { audio, musicFor } from './audio';
+import { RaceSounds } from './sounds';
 
 /** Input delay never goes above 3 ticks (50 ms): beyond that the game feels slow; rollback covers the rest. */
 const MAX_DELAY = 3;
 /** Everyone has to stay ready this long before the vote opens (a last-moment change of mind fits). */
 const READY_MS = 2000;
-/** Players needed for a race in a room (alone, there is the time trial). */
+/** Runners needed for a race in a room (a person and a bot will do). */
 const MIN_PLAYERS = 2;
 
 /** A bot level's name in the page language. */
@@ -217,6 +219,8 @@ export class RoomView {
   private gone = false;
   private preview: { key: string; sim: RaceSim } | null = null;
   private pings = new Map<string, number[]>();
+  /** The sounds of the race on this screen. */
+  private readonly sounds = new RaceSounds();
   /** Test page only: run automatically, add lag, draw the others as they really were. */
   private readonly lab = { auto: false, real: false, lag: { ms: 0 } };
   private readonly info: HTMLElement | null = null;
@@ -419,6 +423,7 @@ export class RoomView {
   /** The "choose your runner" screen; confirming it makes this player ready. */
   private choose(): void {
     this.ready = false;
+    audio.music('menu');
     this.hello();
     this.stage.sheet('');
     selectScreen(this.stage.layer, {
@@ -451,6 +456,7 @@ export class RoomView {
    */
   private lobby(): void {
     if (this.gone) return;
+    audio.music('menu');
     this.stage.sheet('');
     const code = roomCode(this.o.conn.room);
     this.stage.layer.innerHTML = `<div class="screen lobby">
@@ -751,7 +757,9 @@ export class RoomView {
     }
     this.race?.play.dispose();
     this.stage.painter.reset();
+    this.sounds.reset();
     this.stage.layer.innerHTML = '';
+    audio.music(musicFor(m.track));
     const track: TrackData = trackById(m.track) ?? SPRINT;
     const sim = new RaceSim({
       track,
@@ -844,6 +852,7 @@ export class RoomView {
       play.tick(sim.state.phase === 'done' ? 0 : input);
       race.ticks++;
     }
+    for (const e of this.sounds.update(sim, this.o.conn.me)) audio.play(e.id, e.gain);
     const alpha = Math.min(1, (now - race.startedAt) / TICK_MS - race.ticks + 1);
     const session = play.session;
     const settled =

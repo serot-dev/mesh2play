@@ -27,8 +27,8 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Partida rápida**: eliges corredor y entras directamente en la **sala pública** más llena con sitio (o en una nueva, si todas están llenas).
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
-- **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
-- **Perfil y ajustes**: carreras, victorias, monedas y mejores tiempos; los controles y el idioma.
+- **Perfil**: carreras, victorias, monedas y mejores tiempos.
+- **Ajustes**: los **controles** (se puede cambiar cada tecla y cada botón del mando), el **sonido** (música y efectos, cada uno con su volumen y su interruptor) y el idioma. Todo se guarda en el dispositivo.
 
 En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 
@@ -36,7 +36,7 @@ Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para a
 
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
-Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
+Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, el juego lo dice: crea una cuenta.
 
 ### Bots
 
@@ -61,7 +61,15 @@ Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las
 | Acción: usar tu primer objeto | E, Mayús o Intro | Botón izquierdo o derecho |
 | Pausa | Escape | Start |
 
-Se pueden cambiar en la pantalla **Controles** y se guardan. En móviles y tabletas aparecen botones en pantalla: una cruceta a la izquierda para moverte, y saltar y acción a la derecha (pon el móvil en horizontal).
+Se pueden cambiar en **Ajustes → Controles** (y desde el menú de pausa): pulsa **Cambiar** junto a una acción y después la tecla o el botón del mando nuevo; **Controles por defecto** los deja como al principio. El mando funciona en cuanto está conectado y se pulsa uno de sus botones (la disposición estándar de casi todos los mandos); los menús también se manejan con él (cruceta o stick para moverte, A / ✕ para elegir, B / ○ para volver). Todo se guarda en el dispositivo.
+
+## Cualquier pantalla
+
+El juego ocupa toda la ventana, tenga la forma que tenga: un móvil en vertical o en horizontal, una tableta, un ordenador o un monitor panorámico, y se ve nítido en cualquier pantalla. Los menús se reorganizan según el espacio. En la carrera la imagen mantiene su forma 16:9 (todos ven la misma parte del circuito), tan grande como quepa; en móviles y tabletas los botones en pantalla van donde no tapan nada: debajo de la imagen con el móvil en vertical, a los lados con el móvil en horizontal (encima de las esquinas solo si no hay sitio).
+
+## Sonido
+
+Cada circuito tiene su música y los menús otra; al pasar de una a otra se funden. Efectos de sonido para saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás y la meta, y para los menús. **Ajustes → Sonido** (también en el menú de pausa) tiene un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página después del primer toque, clic o tecla, así que la música empieza entonces.
 
 ## Objetos
 
@@ -108,7 +116,7 @@ Los cinco tienen cajas, túneles bajos, pasarelas, un pasadizo secreto y un **pa
 |---|---|
 | `src/rules/` | La carrera: cuerpos, objetos, circuitos, el paso determinista, las reglas de la sala (equipamiento, la votación), el corredor automático. Sin navegador ni red. |
 | `src/tracks/` | Los circuitos, construidos por tramos (`course.ts`). |
-| `src/app/` | La página: las pantallas (título, cuenta, menú, elegir corredor, sala privada, perfil), la sala y sus carreras por la red, la contrarreloj, el dibujo (circuitos, decorado, miniaturas), los controles y la navegación de menús con teclas o mando. |
+| `src/app/` | La página: las pantallas (título, cuenta, menú, elegir corredor, salas, perfil, ajustes), la sala y sus carreras por la red, la música y los efectos de sonido, la colocación para cualquier pantalla, el dibujo (circuitos, decorado, miniaturas), los controles y la navegación de menús con teclas o mando. |
 | `scripts/hub.ts` | El hub para tu red, guardado en `.hub/`. |
 | `test/` | Determinismo, física, objetos, elementos de los circuitos, equilibrio, reglas de la sala, 8 jugadores con mala red y una comprobación en Chrome real. |
 

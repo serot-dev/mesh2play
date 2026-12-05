@@ -102,7 +102,7 @@ export function touchButtons(host: HTMLElement, input: ActionInput<Action>): voi
 /** The controls screen: what each action is bound to, and buttons to change it. */
 export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, onClose: () => void): void {
   const box = document.createElement('div');
-  box.className = 'sheet';
+  box.className = 'sheet controls';
   const shown: Action[] = ['left', 'right', 'jump', 'action'];
   let capturing = false;
   const close = () => {
@@ -117,7 +117,7 @@ export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, on
     box.innerHTML = `<h3>${t('Controls', 'Controles')}</h3>
       <p class="hint">${input.padConnected ? t('Gamepad connected.', 'Mando conectado.') : t('To use a gamepad, connect it and press any of its buttons.', 'Para usar un mando, conéctalo y pulsa cualquiera de sus botones.')}</p>
       <table><thead><tr><th></th><th>${t('Keyboard', 'Teclado')}</th><th>${t('Gamepad', 'Mando')}</th></tr></thead><tbody>
-      ${shown.map((a) => `<tr><th>${NAMES[a]()}</th><td>${list(b.keys[a])} <button data-a="${a}" data-d="keys">${t('Change', 'Cambiar')}</button></td><td>${list(b.pad[a])} <button data-a="${a}" data-d="pad">${t('Change', 'Cambiar')}</button></td></tr>`).join('')}
+      ${shown.map((a) => `<tr><th>${NAMES[a]()}</th><td data-label="${t('Keyboard', 'Teclado')}">${list(b.keys[a])} <button data-a="${a}" data-d="keys">${t('Change', 'Cambiar')}</button></td><td data-label="${t('Gamepad', 'Mando')}">${list(b.pad[a])} <button data-a="${a}" data-d="pad">${t('Change', 'Cambiar')}</button></td></tr>`).join('')}
       </tbody></table>
       <p class="hint" data-wait hidden></p>
       <div class="row"><button data-reset>${t('Default controls', 'Controles por defecto')}</button><button data-close class="main" autofocus>${t('Done', 'Listo')}</button></div>`;

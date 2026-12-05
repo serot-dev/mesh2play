@@ -54,8 +54,8 @@ export interface RaceOutcome {
 }
 
 /**
- * Adds a race to the profile. Wins count only against someone (a race alone is a time trial), and
- * so does the best time, like the coins.
+ * Adds a race to the profile. Wins count only against someone (a race with at least two runners),
+ * and so does the best time, like the coins.
  */
 export function addRace(p: Profile, r: RaceOutcome): Profile {
   const raced = r.players >= 2;

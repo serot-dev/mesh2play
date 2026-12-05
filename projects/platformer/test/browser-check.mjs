@@ -1,4 +1,4 @@
-/* global document, Event, setTimeout */
+/* global document, Event, setTimeout, localStorage, innerWidth, innerHeight */
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Plays Platform Race (docs/public/demos/platformer.html, built by examples/browser/build.mjs) in real
 // Chrome. The page is served together with a real hub on the same address, as `npm run hub` and
@@ -8,11 +8,14 @@
 //      invite link, a taken runner name refused, and a third player joining with the room's code;
 //      the vote never opening while someone changes runner, then opening by itself once everyone is
 //      ready, and the race that follows having every runner; one player alone adding two bots
-//      (one hard), pressing Ready and racing them;
+//      (one hard), pressing Ready and racing them, with the circuit's music, the pause menu and the
+//      sound settings (kept on the device);
+//   1c. on a phone (touch) held upright and then sideways: the race picture whole, the on-screen
+//      buttons under it and then beside it, and menus that fit the screen;
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
 //      two quick races meeting in the same public room, and the room list counting down at once
 //      when one of them closes the tab;
-//   3. the time trial when there is no hub, and its pause menu;
+//   3. with no hub: the menu says how to start one, and the settings change a key;
 //   4. on the hidden test page (players side by side): the keys move your runner, and races of
 //      automatic runners end with the same results on every screen, with and without lag.
 //   node examples/browser/build.mjs && node projects/platformer/test/browser-check.mjs
@@ -39,6 +42,11 @@ const serve = async (withHub) => {
     const { pathname } = new URL(req.url, 'http://x');
     if (pathname === '/platformer.html')
       return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
+    const music = pathname.match(/^\/music\/([a-z]+\.mp3)$/);
+    if (music && fs.existsSync(path.join(path.dirname(file), 'music', music[1])))
+      return res
+        .writeHead(200, { 'content-type': 'audio/mpeg' })
+        .end(fs.readFileSync(path.join(path.dirname(file), 'music', music[1])));
     if (withHub && pathname.startsWith('/v1/')) return toHub(req, res);
     res.writeHead(404).end();
   });
@@ -126,7 +134,8 @@ async function pressReady(page) {
   const other = await newPage(invite, await browser.createBrowserContext());
   await signUp(other.page, 'Teo');
   await chooseRunner(other.page, 2);
-  await pressReady(other.page);
+  // Teo stays not ready for now: the vote must wait for him (checked below, when he changes runner).
+  await other.page.waitForSelector('[data-ready]', { timeout: 15000 });
   const met = await until(page, () => document.querySelector('.player')?.dataset.players === '2', 20000);
   const metToo = await until(
     other.page,
@@ -235,6 +244,36 @@ async function pressReady(page) {
     failures.push('game: the vote did not open for one person and two bots');
   else if (!(await until(page, () => document.querySelector('.player')?.dataset.runners === '3', 30000)))
     failures.push('game: the race with two bots did not start with three runners');
+  else {
+    // A key in the race lets the page make sound: the circuit's own music plays.
+    await page.focus('.stage');
+    await page.keyboard.down('ArrowRight');
+    await sleep(1500);
+    await page.keyboard.up('ArrowRight');
+    const music = await page.evaluate(() => document.documentElement.dataset.music);
+    if (!['athletics', 'castle', 'jungle', 'mountain', 'caves'].includes(music))
+      failures.push(`game: the race does not play its circuit's music (${music})`);
+    // The pause menu, and the sound settings from it: switching the music off is kept on the device.
+    await page.keyboard.press('Escape');
+    if (
+      !(await until(
+        page,
+        () => /Pausa/.test(document.querySelector('.overlay:not([hidden]) h3')?.textContent ?? ''),
+        3000,
+      ))
+    )
+      failures.push('game: Escape did not open the pause menu');
+    else {
+      await click(page, '[data-sound]');
+      await page.waitForSelector('.sheet.sound');
+      await click(page, 'button[data-do=toggle][data-k=music]');
+      const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('m2p.platformer.sound') ?? '{}'));
+      if (kept.musicOn !== false) failures.push(`game: switching the music off was not kept (${JSON.stringify(kept)})`);
+      await click(page, '.sheet.sound [data-close]');
+      if (!(await until(page, () => !!document.querySelector('.overlay:not([hidden]) [data-sound]'), 3000)))
+        failures.push('game: closing the sound settings did not go back to the pause menu');
+    }
+  }
   await page.close();
   if (errors.length) failures.push(`game (bots): page errors: ${errors.join(' | ')}`);
 }
@@ -256,7 +295,12 @@ async function pressReady(page) {
     tag: !!document.querySelector('[data-guest]'),
     ways: [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go),
   }));
-  if (menu.who !== 'Visitor' || !menu.tag || !menu.ways.includes('quick') || !menu.ways.includes('private'))
+  if (
+    menu.who !== 'Visitor' ||
+    !menu.tag ||
+    ['quick', 'public', 'private', 'profile', 'settings'].some((w) => !menu.ways.includes(w)) ||
+    menu.ways.includes('trial')
+  )
     failures.push(`guest: unexpected menu ${JSON.stringify(menu)}`);
   await click(page, '[data-bottom]'); // "Save your progress"
   await page.waitForSelector('form [name=email]');
@@ -339,31 +383,104 @@ async function pressReady(page) {
   }
 }
 
-// 3. No hub: the time trial, and the pause menu.
+// 1c. A phone held upright, then sideways: menus that fit, and in the race the picture whole with the
+//     on-screen buttons where they hide nothing (under it, then beside it).
+{
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await page.goto(`${online.base}?lang=es`);
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=guest]');
+  await click(page, '[data-choice=guest]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', 'Movil');
+  await click(page, 'form button[type=submit]');
+  await page.waitForSelector('[data-go=private]', { timeout: 10000 });
+  /** Whether every button on screen is inside it (nothing cut off or needing a sideways scroll). */
+  const fits = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('button')]
+        .filter((b) => b.offsetParent && !b.closest('.touch'))
+        .every((b) => {
+          const r = b.getBoundingClientRect();
+          return r.left >= -1 && r.right <= innerWidth + 1;
+        }),
+    );
+  if (!(await fits())) failures.push('phone: the main menu does not fit an upright phone');
+  await click(page, '[data-go=private]');
+  await page.waitForSelector('[data-create]');
+  await click(page, '[data-create]');
+  await chooseRunner(page);
+  await page.waitForSelector('.lobby', { timeout: 10000 });
+  if (!(await fits())) failures.push('phone: the waiting room does not fit an upright phone');
+  await click(page, '[data-add-bot]');
+  await pressReady(page);
+  await page.waitForSelector('.vote', { timeout: 15000 });
+  if (!(await until(page, () => document.querySelector('.player')?.dataset.phase === 'race', 40000)))
+    failures.push('phone: the race did not start');
+  else {
+    /** Where the picture and the on-screen buttons are, in the page. */
+    const where = () =>
+      page.evaluate(() => {
+        const stage = document.querySelector('.stage');
+        const pic = stage.querySelector('canvas').getBoundingClientRect();
+        const buttons = [...stage.querySelectorAll('.touch button')].map((b) => b.getBoundingClientRect());
+        return {
+          mode: stage.dataset.touch,
+          ratio: pic.width / pic.height,
+          inside: pic.left >= -1 && pic.top >= -1 && pic.right <= innerWidth + 1 && pic.bottom <= innerHeight + 1,
+          below: buttons.every((b) => b.top >= pic.bottom - 1 && b.bottom <= innerHeight + 1),
+          beside: buttons.every((b) => b.right <= pic.left + 1 || b.left >= pic.right - 1),
+          shown: buttons.length === 4 && buttons.every((b) => b.width >= 44 && b.height >= 44),
+        };
+      });
+    const up = await where();
+    if (up.mode !== 'below' || !up.inside || !up.below || !up.shown || Math.abs(up.ratio - 16 / 9) > 0.02)
+      failures.push(`phone upright: picture or buttons misplaced (${JSON.stringify(up)})`);
+    await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    if (!(await until(page, () => document.querySelector('.stage')?.dataset.touch === 'sides', 3000)))
+      failures.push('phone sideways: the buttons did not move beside the picture');
+    const side = await where();
+    if (!side.inside || !side.beside || !side.shown || Math.abs(side.ratio - 16 / 9) > 0.02)
+      failures.push(`phone sideways: picture or buttons misplaced (${JSON.stringify(side)})`);
+  }
+  if (errors.length) failures.push(`phone: page errors: ${errors.join(' | ')}`);
+  await context.close();
+}
+
+// 3. No hub: the menu says how to start one and offers the settings, where a key can be changed.
 {
   const { page, errors } = await newPage(`${offline.base}?lang=es`);
   await page.waitForSelector('[data-play]', { timeout: 10000 });
   await click(page, '[data-play]');
-  await page.waitForSelector('[data-go=trial]', { timeout: 10000 });
-  await click(page, '[data-go=trial]');
-  await chooseRunner(page);
-  await page.waitForSelector('[data-track]');
-  await click(page, '[data-track]');
-  await page.focus('.stage');
-  await sleep(3500); // the countdown
-  await page.keyboard.down('ArrowRight');
-  await sleep(1500);
-  await page.keyboard.up('ArrowRight');
-  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-go=settings]', { timeout: 10000 });
+  const ways = await page.evaluate(() => [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go));
+  if (ways.join() !== 'settings') failures.push(`no hub: unexpected menu (${ways})`);
+  if (!/No hay hub/.test(await page.evaluate(() => document.body.innerText)))
+    failures.push('no hub: the menu does not say how to start a hub');
+  await click(page, '[data-go=settings]');
+  await page.waitForSelector('[data-controls]');
+  await click(page, '[data-controls]');
+  await page.waitForSelector('button[data-a=jump][data-d=keys]');
+  await click(page, 'button[data-a=jump][data-d=keys]');
+  await sleep(200);
+  await page.keyboard.press('KeyK');
   if (
     !(await until(
       page,
-      () => /Pausa/.test(document.querySelector('.overlay:not([hidden]) h3')?.textContent ?? ''),
+      () =>
+        [...document.querySelectorAll('.sheet tr')].some(
+          (tr) => /Saltar/.test(tr.textContent) && [...tr.querySelectorAll('kbd')].some((k) => k.textContent === 'K'),
+        ),
       3000,
     ))
   )
-    failures.push('time trial: Escape did not open the pause menu');
-  if (errors.length) failures.push(`time trial: page errors: ${errors.join(' | ')}`);
+    failures.push('no hub: changing the jump key in the settings did not take');
+  if (errors.length) failures.push(`no hub: page errors: ${errors.join(' | ')}`);
   await page.close();
 }
 
@@ -472,5 +589,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots, a quick race meeting in a public room, a guest who then saves the progress, the time trial without a hub and its pause menu, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress, the menu and settings without a hub (changing a key), the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

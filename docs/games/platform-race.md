@@ -64,19 +64,19 @@ npm run dev
 
 - **Another player on the same computer:** open a private window (or another browser) and create a second account there. Each window is one player.
 - **Phones and other computers on your network:** open `http://<your computer's address>:5173` (the game's terminal prints the address under *Network*). On Windows, allow Node.js through the firewall the first time it asks.
-- **Racing alone:** in a room, the host can add [bots](#bots); the time trial needs no hub at all.
+- **Racing alone:** in a room, the host can add [bots](#bots).
 
 If the game says it cannot reach the hub, terminal 1 is not running. If port 5173 is taken, Vite picks the next one and prints it.
 
 ## The game
 
 - **For whom:** players who want a quick race with friends in the browser, on a computer or a phone; and developers who want to see Mesh2Play in a finished game.
-- **What it shows:** rooms and quick matches, rollback at 60 ticks a second with up to 8 players, random items that come out the same on every screen, bots that need no network, accounts, guests, cloud saves, keyboard, gamepad and touch controls.
+- **What it shows:** rooms and quick matches, rollback at 60 ticks a second with up to 8 players, random items that come out the same on every screen, bots that need no network, accounts, guests, cloud saves, keyboard, gamepad and touch controls, any screen size, music and sound.
 - **Originality:** characters, graphics and names are the project's own.
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **profile and settings**. Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **profile** and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
@@ -112,7 +112,15 @@ Every body adds up to 12 and every circuit has a way through for each one. Run b
 
 ### Controls
 
-Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets (held sideways); keys and buttons can be changed and are saved on each device.
+Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and every gamepad button can be changed; a gamepad works as soon as it is connected (standard layout), menus included. Kept on each device.
+
+### Any screen
+
+The game fills the window of a phone (upright or sideways), a tablet, a computer or a wide monitor, sharp on any display; menus rearrange themselves for the space. In a race the picture keeps its 16:9 shape, so everyone sees the same amount of the circuit, and on touch screens the buttons go where they cover nothing: under the picture upright, at its sides sideways, over its corners only when there is no room. On a small picture the HUD is drawn bigger.
+
+### Sound
+
+One piece of music per circuit and one for the menus, faded across when they change. Sound effects (jumps, coins, boxes, each item, hits, explosions, springs, falls, checkpoints, the countdown, the finish, the menus) are made on the spot with the Web Audio API, so the only sound files are the music. **Settings → Sound** (also in the pause menu): a volume and a switch for the music and for the effects, kept on the device. Browsers let a page play sound only after the first touch, click or key; the music starts then.
 
 ### Items and coins
 
@@ -139,10 +147,6 @@ Five circuits of about two minutes: an **athletics track** (flat, full of hurdle
 
 A guest races online with only a runner name. The hub keeps none of its progress (it stays on the device) and it never appears in global rankings, until **Save your progress** adds an email and a password and turns the same runner into a full account. An unused guest is deleted after 7 days.
 
-### Time trial
-
-Alone against the clock on any circuit, with the best time kept on the device. It needs no hub, and gives no coins and no ranking (nobody checks it).
-
 ## Architecture
 
 Every player runs the same race on its own screen. Only **inputs** travel, player to player over WebRTC; the hub keeps the accounts and introduces the players, and never runs a race.
@@ -166,7 +170,7 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 |---|---|---|
 | `src/rules/` | The race (`RaceSim`): bodies, physics, items, mines and projectiles, checkpoints, results; the automatic runner and the bots; the room rules (loadouts, bot lists, the vote draw) | Deterministic: integers only, 60 ticks a second, a tile is 100 units; randomness only from the race's seed. No browser, no network, no clock |
 | `src/tracks/` | The five circuits, built from stretches (`course.ts`), plus a short test circuit | Data checked by tests (a flat athletics track, coin groups, spread boxes) |
-| `src/app/` | The page: screens, accounts and profile, the room and its races over the network, the time trial, drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
+| `src/app/` | The page: screens, accounts, profile and settings, the room and its races over the network, music and sound effects (`audio.ts`, and `sounds.ts`, which turns what happens in the race into sounds), the layout for any screen (`layout.ts`), drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
 | `scripts/hub.ts` | A hub for your network, saved to `.hub/` | Listens on 127.0.0.1; the game's server passes `/v1` on to it |
 | `test/` | Determinism, physics, items, circuits, balance, bots, room rules, the profile, 8 players over a bad network, and a check in real Chrome | Run by the repository's CI |
 
@@ -227,4 +231,5 @@ Six phases, each one playable when it ends.
 - Each race is independent; the prize is coins, spent on colours (the gold colour can only be won).
 - Eight players with rollback load the simulation: it is kept light, with small snapshots, and measured with 8 players over a bad network in the tests.
 - Pushes look odd with a lot of lag: corrections are smoothed on screen.
-- The time trial has no ranking because nobody checks it; rankings come with results signed by the players (phase 5).
+- No race alone against the clock: nobody could check its times. Rankings come with results signed by the players (phase 5).
+- Sound never touches the race: it only reads what happened, so it cannot make screens disagree.

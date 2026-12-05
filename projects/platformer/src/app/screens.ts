@@ -5,12 +5,12 @@
 // gamepad.
 import { HZ } from '../rules/race';
 import { TRACKS } from '../tracks';
-import { HubError } from '@mesh2play/hub';
 import { explain, type Account } from './account';
 import { controlsScreen, createControls } from './controls';
 import { isCode } from './net';
 import { navigable, screen, escape } from './ui';
 import { lang, seconds, setLanguage, t } from './i18n';
+import { soundScreen } from './sound-screen';
 
 /** Runs a form's action with its button disabled, showing the hub's answer as a sentence if it fails. */
 function submit(form: HTMLFormElement, action: () => Promise<void>): void {
@@ -160,13 +160,13 @@ export function registerScreen(
 }
 
 /**
- * Playing as a guest: only the runner name. On a hub without guests, `offline` plays what needs no
- * account (the time trial). `done` gets a message when the guest was made but its name was taken.
+ * Playing as a guest: only the runner name. On a hub without guests, it says so (create an account
+ * instead). `done` gets a message when the guest was made but its name was taken.
  */
 export function guestScreen(
   host: HTMLElement,
   account: Account,
-  go: { done: (note?: string) => void; offline: () => void; register: () => void; back: () => void },
+  go: { done: (note?: string) => void; register: () => void; back: () => void },
 ): void {
   const el = screen(
     host,
@@ -188,7 +188,6 @@ export function guestScreen(
     try {
       await account.playAsGuest(field(form, 'runner'));
     } catch (e) {
-      if (e instanceof HubError && e.code === 'guests_disabled') return go.offline();
       if (!account.signedIn) throw e;
       return go.done(explain(e)); // a guest, but the name was taken: choose another one
     }
@@ -255,13 +254,13 @@ export function nameScreen(host: HTMLElement, account: Account, done: () => void
   navigable(el);
 }
 
-/** What the main menu can start (what is missing is not offered: without a hub, only the time trial). */
+/** What the main menu can start (what is missing is not offered: without a hub, only the settings). */
 export interface MenuActions {
   quick: () => void;
   public: () => void;
   private: () => void;
-  trial: () => void;
   profile: () => void;
+  settings: () => void;
 }
 
 /**
@@ -289,8 +288,8 @@ export function menuScreen(
        ${item('quick', t('Quick race', 'Partida rápida'), t('Into a public room with a place', 'A una sala pública con sitio'), true)}
        ${item('public', t('Public rooms', 'Salas públicas'), t('Choose one, or open a new one', 'Elige una o abre una nueva'))}
        ${item('private', t('Private room', 'Sala privada'), t('Create one or join with a code', 'Crea una o entra con un código'))}
-       ${item('trial', t('Time trial', 'Contrarreloj'), t('You against the clock', 'Tú contra el reloj'), !go.quick)}
-       ${item('profile', t('Profile and settings', 'Perfil y ajustes'), t('Records, controls, language', 'Récords, controles, idioma'))}
+       ${item('profile', t('Profile', 'Perfil'), t('Races, wins, coins, records', 'Carreras, victorias, monedas, récords'))}
+       ${item('settings', t('Settings', 'Ajustes'), t('Keys and gamepad, sound, language', 'Teclas y mando, sonido, idioma'), !go.quick)}
      </div>
      <button data-bottom class="link">${escape(bottom.label)}</button>`,
   );
@@ -401,7 +400,7 @@ export function publicScreen(
   navigable(el, { back: () => leave(go.back) });
 }
 
-/** The profile (the runner's record, best times) and the settings (controls, language). */
+/** The profile: the runner's record and best times (and, for a guest, how to keep them). */
 export function profileScreen(
   host: HTMLElement,
   account: Account | null,
@@ -430,8 +429,6 @@ export function profileScreen(
            : ''
        }
        <div class="row">
-         <button data-controls>${t('Controls', 'Controles')}</button>
-         <button data-lang>${lang === 'es' ? 'English' : 'Español'}</button>
          <button data-back class="main" autofocus>${t('Back', 'Volver')}</button>
        </div>
      </div>`,
@@ -439,14 +436,58 @@ export function profileScreen(
   el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = back;
   const up = el.querySelector<HTMLButtonElement>('[data-upgrade]');
   if (up && upgrade) up.onclick = upgrade;
+  navigable(el, { back });
+}
+
+/**
+ * The settings: the controls (every key and every gamepad button can be changed; a gamepad works as
+ * soon as it is connected), the sound and the language. Kept on this device.
+ */
+export function settingsScreen(host: HTMLElement, back: () => void): void {
+  const el = screen(
+    host,
+    `<div class="panel">
+       <h2>${t('Settings', 'Ajustes')}</h2>
+       <div class="menu">
+         <button data-controls autofocus><b>${t('Controls', 'Controles')}</b><small>${t('Change the keys and the gamepad buttons', 'Cambia las teclas y los botones del mando')}</small></button>
+         <button data-sound><b>${t('Sound', 'Sonido')}</b><small>${t('Music and sound effects', 'Música y efectos de sonido')}</small></button>
+         <button data-lang><b>${t('Language', 'Idioma')}</b><small>${lang === 'es' ? 'Español → English' : 'English → Español'}</small></button>
+       </div>
+       <p class="hint" data-pad></p>
+       <div class="row"><button data-back class="main">${t('Back', 'Volver')}</button></div>
+     </div>`,
+  );
+  el.classList.add('settings');
+  const pad = el.querySelector<HTMLElement>('[data-pad]')!;
+  const showPad = () => {
+    const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g && g.connected);
+    pad.textContent = p
+      ? t('Gamepad connected.', 'Mando conectado.')
+      : t(
+          'To play with a gamepad, connect it and press any of its buttons.',
+          'Para jugar con mando, conéctalo y pulsa cualquiera de sus botones.',
+        );
+  };
+  showPad();
+  window.addEventListener('gamepadconnected', showPad);
+  window.addEventListener('gamepaddisconnected', showPad);
+  const again = (sel: string) => () => {
+    if (el.isConnected) el.querySelector<HTMLButtonElement>(sel)!.focus();
+  };
+  el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => {
+    window.removeEventListener('gamepadconnected', showPad);
+    window.removeEventListener('gamepaddisconnected', showPad);
+    back();
+  };
   el.querySelector<HTMLButtonElement>('[data-lang]')!.onclick = () =>
     setLanguage(lang === 'es' ? 'en' : 'es');
+  el.querySelector<HTMLButtonElement>('[data-sound]')!.onclick = () => soundScreen(el, again('[data-sound]'));
   el.querySelector<HTMLButtonElement>('[data-controls]')!.onclick = () => {
     const input = createControls(window, 'any');
     controlsScreen(el, input, () => {
       input.destroy();
-      el.querySelector<HTMLButtonElement>('[data-controls]')!.focus();
+      again('[data-controls]')();
     });
   };
-  navigable(el, { back });
+  navigable(el, { back: () => el.querySelector<HTMLButtonElement>('[data-back]')!.click() });
 }
