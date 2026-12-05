@@ -23,7 +23,7 @@ import { explain } from './account';
 import { FIGURE, drawFigure, paletteColor, paletteName } from './render';
 import { bodyName } from './select';
 import { navigable, screen } from './ui';
-import { t } from './i18n';
+import { ordinal, t } from './i18n';
 import { audio } from './audio';
 
 const MEDAL_NAMES: Record<Medal, () => string> = {
@@ -31,6 +31,20 @@ const MEDAL_NAMES: Record<Medal, () => string> = {
   silver: () => t('Silver', 'Plata'),
   gold: () => t('Gold', 'Oro'),
 };
+/**
+ * A small medal for a circuit card: the best place this player has reached there with this body
+ * (gold for first, silver for second, bronze for third), or nothing.
+ */
+export function placeBadge(place: number | undefined, body: BodyId): string {
+  if (!place || place > 3) return '';
+  const medal: Medal = place === 1 ? 'gold' : place === 2 ? 'silver' : 'bronze';
+  const label = t(
+    `Your best here with the ${bodyName(body).toLowerCase()} runner: ${ordinal(place)}`,
+    `Tu mejor puesto aquí con el corredor ${bodyName(body).toLowerCase()}: ${ordinal(place)}`,
+  );
+  return `<span class="badge ${medal}" title="${label}" aria-label="${label}">${place}</span>`;
+}
+
 /** A medal colour's name in the page language. */
 export const medalName = (m: Medal): string => MEDAL_NAMES[m]();
 

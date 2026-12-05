@@ -84,7 +84,10 @@ export function selectScreen(host: HTMLElement, o: SelectOptions): void {
       };
   };
   /** A body's colours for this player; changing body keeps the colour if that body has it too. */
-  const pick = (b: BodyId, palette: number): Loadout => ({ body: b, palette: has(b).includes(palette) ? palette : 0 });
+  const pick = (b: BodyId, palette: number): Loadout => ({
+    body: b,
+    palette: has(b).includes(palette) ? palette : 0,
+  });
   const body = (step: number) => {
     const i = (BODY_IDS.indexOf(look.body) + step + BODY_IDS.length) % BODY_IDS.length;
     look = pick(BODY_IDS[i]!, look.palette);

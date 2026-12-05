@@ -14,6 +14,7 @@ import { escape, navigable, screen } from './ui';
 import { lang, seconds, t } from './i18n';
 import { audio, musicFor } from './audio';
 import { RaceSounds } from './sounds';
+import { placeBadge } from './shop';
 
 export interface TrialOptions {
   name: string;
@@ -24,6 +25,8 @@ export interface TrialOptions {
   onLeave: () => void;
   /** The colours this player has for a body (bought and earned ones included). */
   palettes?: (body: BodyId) => number[];
+  /** The best place this player has reached per body and circuit (for the medals on the circuit cards). */
+  podium?: () => Partial<Record<BodyId, Record<string, number>>>;
 }
 
 /** Best times kept on this device (the time trial has no ranking). */
@@ -96,7 +99,7 @@ export class TrialView {
       `<h2>${t('Choose a circuit', 'Elige circuito')}</h2>
        <div class="vote big">${TRACKS.map(
          (tr) =>
-           `<button data-track="${tr.id}"${tr.id === (last ?? TRACKS[0]!.id) ? ' autofocus' : ''}><canvas width="240" height="80"></canvas><b>${escape(tr.name[lang])}</b><small>${this.best[tr.id] ? `${t('Best', 'Récord')}: ${seconds(this.best[tr.id]!, HZ)}` : t('No time yet', 'Sin tiempo aún')}</small></button>`,
+           `<button data-track="${tr.id}"${tr.id === (last ?? TRACKS[0]!.id) ? ' autofocus' : ''}><canvas width="240" height="80"></canvas><b>${escape(tr.name[lang])}</b><small>${this.best[tr.id] ? `${t('Best', 'Récord')}: ${seconds(this.best[tr.id]!, HZ)}` : t('No time yet', 'Sin tiempo aún')}</small>${placeBadge(this.o.podium?.()[this.look.body]?.[tr.id], this.look.body)}</button>`,
        ).join('')}</div>
        <div class="row bottom"><button data-back>${t('Change runner', 'Cambiar corredor')}</button><button data-menu>${t('Menu', 'Menú')}</button></div>`,
     );
@@ -169,6 +172,7 @@ export class TrialView {
       alpha,
       settled: null,
       actionKey: this.stage.actionKey,
+      preview: race.shown, // finished: the picture alone behind the result
     });
     // Alone, the race ends at the finish line: no need to wait for anyone.
     const time = raceTime(sim.state, 'me');

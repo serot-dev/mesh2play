@@ -18,6 +18,9 @@ hero:
       text: How Anchored Mesh works
       link: /guide/anchored-mesh
     - theme: alt
+      text: Play the demo game
+      link: /games/platform-race
+    - theme: alt
       text: Play the rollback demo
       link: /examples/duel
     - theme: alt

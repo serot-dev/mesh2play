@@ -4,23 +4,42 @@ A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https
 
 Every player runs the same deterministic race (integers at 60 ticks a second) and only inputs travel, player to player over WebRTC, with rollback: your own runner answers at once, the others are predicted and corrected. The hub keeps the accounts and introduces the players; it never runs the race.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, and five full circuits. Rankings, the shop and a hosted hub come next.
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five full circuits, bots and the colour shop. Rankings and a hosted hub come next.
+
+**Play it online:** [Platform Race in the documentation](https://serot-dev.github.io/mesh2play/games/platform-race#play) (online races once the demo's hub is up; the time trial always). **On your computer:** [Play it on your computer](#play-it-on-your-computer).
 
 ## Play it on your computer
 
-The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
+You need [Node.js](https://nodejs.org) 20 or newer. The game needs two programs running at once, each in its own terminal: the **hub** (accounts and rooms) and the **game** (the page). On Windows write `npm.cmd`; on macOS and Linux, `npm`.
 
-You need [Node.js](https://nodejs.org) 20 or newer. In this folder (inside the Mesh2Play repository, run `npm.cmd install` once at the repository's root instead):
+1. **Install, once.** In the Mesh2Play repository's root folder (or in this folder, if you downloaded only the game):
+   ```powershell
+   npm.cmd install
+   ```
+2. **Terminal 1, the hub.** Leave it running; it saves the accounts in `.hub/` (delete that folder to start over):
+   ```powershell
+   cd projects\platformer
+   npm.cmd run hub
+   ```
+   It prints `hub on http://127.0.0.1:8080/v1/health (data in .hub/)`.
+3. **Terminal 2, the game:**
+   ```powershell
+   cd projects\platformer
+   npm.cmd run dev
+   ```
+4. **Play:** open `http://localhost:5173`, press **Play**, and create an account or play as a guest.
 
-```powershell
-npm.cmd install
-npm.cmd run hub      # terminal 1: the hub (accounts, rooms), kept in .hub/
-npm.cmd run dev      # terminal 2: the game on http://localhost:5173
-```
+If the game says it cannot reach the hub, terminal 1 is not running.
 
-On macOS and Linux, write `npm` instead of `npm.cmd`. Players on other networks connect through the free public STUN servers the hub hands out; for the few networks that allow no direct connection, start the hub with `TURN_URLS` and `TURN_SECRET` set for your own TURN (coturn). To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). Inside the repository, the two terminals run in `projects/platformer`.
+### What to try
 
-Open `http://localhost:5173`, press **Play**, create an account (runner name, email and password) and play. To race against yourself, open a private window too and create a second account there. Other devices on your network open `http://<your computer's address>:5173` (Vite prints it).
+- **Race against bots:** Private room → Create room → choose a runner → **Add a bot** (choose its level) → **Ready**. The vote opens and the race starts.
+- **Race against yourself:** open a private window (or another browser), create another account, and join the same room with its code.
+- **On your phone:** on the same Wi-Fi, open the address the game's terminal prints under *Network*.
+- **The shop:** win coins racing (against bots, for instance) and buy colours; win on the podium on every circuit for the medal colours.
+- **The time trial:** alone against the clock; it works even without the hub.
+
+Players on other networks connect through the free public STUN servers the hub hands out; for the few networks that allow no direct connection, start the hub with `TURN_URLS` and `TURN_SECRET` set for your own TURN (coturn). To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
 
 The screens: **title** → **how do you want to play?** (three separate choices: **sign in**, **create an account**, or **play as a guest**: only a runner name) → **main menu**, and from there:
 
@@ -42,17 +61,17 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 
 ### Bots
 
-The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they take items, use them and win coins and places in the results like anyone else. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
+The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they use their items and win coins and places in the results like anyone else; Normal and Hard also go for coins and item boxes (jumping for those just above) and hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
 
-Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump. Near holes and obstacles they all run at full speed, so none of them gets stuck.
+Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy is slow, stops often and misses more jumps, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
 
 ## How a race goes
 
 1. Everyone chooses a **runner** (a body) and a **colour** and presses **Ready**. The starting grid is how the last race finished (the winner in front; players new to the room behind). When the whole room is ready, the vote opens by itself. Someone who stops being ready before it closes (to change runner) holds the race back: it never starts without them.
 2. The room **votes** the circuit for 15 seconds. The more votes a circuit gets, the more likely it is; the draw is the same on every screen.
 3. The **starting grid** is drawn by lot for each race. Three, two, one, go.
-4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. Once the **podium** is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have 20 seconds to finish, with the countdown on screen. If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
-5. Results. Everyone presses **Ready for the next one** (or changes runner, or leaves), and when all are ready the next vote opens. Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, or leave the race; the others keep running.
+4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. Once the **podium** is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute to finish, shown small in a corner and in big letters for the last ten seconds. If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
+5. The **results**, on their own over the finished race (the race's on-screen display goes away). **Continue to the room** goes to the **waiting room**: there players arrive and leave, the host adds bots, anyone changes runner or colour, and when everyone has pressed **Ready** the next vote opens (**Results** in the room shows them again). Runners who have crossed the line are drawn see-through and stand in nobody's way. Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, the sound, or leave the race; the others keep running.
 
 ## Controls
 
@@ -80,7 +99,7 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 | Item | What it does |
 |---|---|
 | Coins | +5 coins |
-| Mine | Dropped behind you, onto the ground. When anyone comes close it explodes (you too, once you have moved away from it): everyone in the blast is thrown, stunned and drops coins. Left alone, it goes off after 20 seconds |
+| Mine | Dropped behind you; it falls from where you let it go onto whatever is below: the ground, a platform, or a moving platform, which carries it. It cannot go off while falling. When anyone comes close it explodes (you too, once you have moved away from it): everyone in the blast is thrown, stunned and drops coins. Left alone, it goes off after 20 seconds |
 | Double jump | A second jump in the air, for 10 seconds |
 | Fireball | Rolls ahead and stuns the first runner it meets |
 | Turbo | Faster than your top speed for a moment |
@@ -108,11 +127,11 @@ Each body has **15 colours**, each with its name: **3 free** from the start, **9
 - **Silver**: finish in the top 2 on every circuit with that body.
 - **Gold**: win on every circuit with that body.
 
-The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"). When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
+The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"), and the circuit cards (the vote, the time trial) wear a gold, silver or bronze medal for your best finish there with the runner chosen. When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
 
 ## The circuits
 
-About two minutes each. What sends you back to the last checkpoint is always in sight: a hole (no ground at all, you fall in) or spikes, including the **crushers**, blocks with spikes underneath that go up and down (run under one while it is up; their top is safe to stand on). Coins come in groups of three at most, and each set of item boxes is spread out (one on the track, one a jump up, one high up), so nobody takes them all.
+About two minutes each. What sends you back to the last checkpoint is always in sight: a hole (no ground at all, you fall in) or spikes, including the **crushers**, blocks with spikes underneath that go up and down (run under one while it is up; their top is safe to stand on). Coins come in groups of three at most, and item boxes come in sets of three spread out (one on the track, one a jump up, one high up), at least nine sets per circuit, so nobody takes them all.
 
 - **Athletics track**: flat, like a real track, and full of obstacles: hurdles, the steeplechase (a barrier with a pit right behind it), parkour over the pits, beds of spikes with platforms over them, speed lanes and high-jump mats.
 - **Castle**: up the ramparts and down into the dungeons, with slopes, hills and valleys. Battlements to hop, moats crossed on stepping stones (with lava far below), broken battlements to jump between, spike traps, guards, lifts.
@@ -121,6 +140,8 @@ About two minutes each. What sends you back to the last checkpoint is always in 
 - **Mushroom Caves**: a forest of giant mushrooms over a hill full of caves. Each cave has two passages that cross, one over the other: mushrooms bounce you up into the upper one, which is quicker, and holes in its floor drop you back into the lower one, which is muddy but has coins. Both come out at the far end: there are no dead ends.
 
 All five have crates, low tunnels, walkways, a secret passage and a **passage**: land on top of its way in (a jump is needed) and you come out at its way out further on, skipping the mud between; the way out only lets you out. Each circuit draws it its own way: a trapdoor on the track, a well in the castle, a hollow log in the jungle, an ice chimney on the mountain, a hollow mushroom in the caves. Besides creatures that walk, there are ones that **hop** and ones that **put out spikes** (landing on one then hurts). Each circuit has its own scenery in three layers that stand on the ground.
+
+**Mud** halves your speed, and a jump from it is only a little over half as high. Every circuit also has **speed pads** in several places and **high roads**: platforms three tiles up, over hurdles, spikes or mud, with coins and a set of item boxes. Jump onto them from firm ground (from mud you do not reach); running underneath is the same as ever.
 
 ## Code
 

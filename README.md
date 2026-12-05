@@ -6,7 +6,7 @@
 
 A modular TypeScript library for **developing online multiplayer games and real-time experiences**: action RPGs and MMOs, shooters and battle royales, racing, sports and fighting games, survival and crafting, card, board and quiz games, co-op adventures, and collaborative apps. Built on **[Anchored Mesh](docs/guide/anchored-mesh.md)**: players play together over **Verified P2P**, **Proof-of-Play** makes cheating pointless, and a minimal **anchor hub** keeps what must last (accounts, progress, economy and the anti-cheat verdict). The low cost and speed of P2P, without its classic problems. Deterministic, secure by design, lag-free feel, and it runs on any low-cost web hosting.
 
-**[Documentation](https://serot-dev.github.io/mesh2play/)** · [Español](README.es.md) · [Playable rollback demo](https://serot-dev.github.io/mesh2play/examples/duel) · [Report a bug](https://github.com/serot-dev/mesh2play/issues)
+**[Documentation](https://serot-dev.github.io/mesh2play/)** · [Español](README.es.md) · [Playable rollback demo](https://serot-dev.github.io/mesh2play/examples/duel) · [Demo game: Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race) · [Report a bug](https://github.com/serot-dev/mesh2play/issues)
 
 **Why Mesh2Play, in 30 seconds:** an online game on any low-cost web hosting (players run the game, a small PHP or Node anchor hub keeps what matters) · cheating on value caught without your own servers · accounts, characters, guilds, chat, voice, matchmaking, inventory, trading, auction house and real-money store in the box · any genre, from Kahoot-style quizzes, racing and shooters to building, crafting and MMOs with rooms and thousands around one boss · modular: you write the rules, it does the online · MIT, your hosting, nobody can switch it off. [Compared with classic client-server, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB and Trystero →](docs/guide/why.md)
 
@@ -42,6 +42,22 @@ npm run docs:dev    # bilingual documentation site (EN/ES) with API reference
 ```
 
 The hub for shared hosting is in [`hub-php/`](hub-php/README.md): upload it, open `install.php`, done.
+
+## Demo games
+
+Complete games built with Mesh2Play, to play, read and change. Each one has its own README with how to run it on your computer, and a page in the documentation to play it online.
+
+| Game | What it is | Play online | Code and how to run it |
+|---|---|---|---|
+| **Platform Race** | Platform racing for 1 to 8 players per room: rollback, bots, items, five circuits, a colour shop, any screen | [Play](https://serot-dev.github.io/mesh2play/games/platform-race#play) | [README](projects/platformer/README.md) ([español](projects/platformer/README.es.md)) |
+
+To try one on your computer (Node.js 20+; on Windows write `npm.cmd`):
+
+```bash
+npm install                                   # once, at the repository root
+cd projects/platformer && npm run hub         # terminal 1: the game's hub
+cd projects/platformer && npm run dev         # terminal 2: the game, on http://localhost:5173
+```
 
 ## A taste
 
@@ -105,6 +121,7 @@ See [Contributing → Roadmap](docs/guide/contributing.md#roadmap). Not done yet
 packages/<name>/src     source
 packages/<name>/test    tests (Vitest)
 examples/               runnable examples, recipes, benchmarks and the browser demo
+projects/<game>/        complete demo games, each with its README (Platform Race: projects/platformer)
 hub-php/                the hub for shared hosting (PHP ≥ 8.3, no Composer)
 native/                 Rust core, C header, C# bindings, cross-language vectors
 docs/                   VitePress site (EN at /, ES at /es/) + TypeDoc API

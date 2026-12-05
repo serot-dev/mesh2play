@@ -4,23 +4,42 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh
 
 Todos los jugadores corren la misma carrera determinista (enteros a 60 ticks por segundo) y solo viajan las entradas, de jugador a jugador por WebRTC, con rollback: tu corredor responde al instante y los demás se predicen y se corrigen. El hub guarda las cuentas y presenta a los jugadores; nunca ejecuta la carrera.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, y cinco circuitos completos. Después vienen las clasificaciones, la tienda y un hub alojado.
+> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, cinco circuitos completos, los bots y la tienda de colores. Después vienen las clasificaciones y un hub alojado.
+
+**Juega online:** [Carrera de plataformas en la documentación](https://serot-dev.github.io/mesh2play/es/games/platform-race#jugar) (carreras online cuando el hub de la demo esté en marcha; la contrarreloj siempre). **En tu ordenador:** [Jugar en tu ordenador](#jugar-en-tu-ordenador).
 
 ## Jugar en tu ordenador
 
-El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
+Necesitas [Node.js](https://nodejs.org) 20 o más reciente. El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). En Windows escribe `npm.cmd`; en macOS y Linux, `npm`.
 
-Necesitas [Node.js](https://nodejs.org) 20 o más reciente. En esta carpeta (dentro del repositorio de Mesh2Play, ejecuta `npm.cmd install` una vez en la raíz del repositorio):
+1. **Instalar, una vez.** En la carpeta raíz del repositorio de Mesh2Play (o en esta carpeta, si solo has descargado el juego):
+   ```powershell
+   npm.cmd install
+   ```
+2. **Terminal 1, el hub.** Déjalo funcionando; guarda las cuentas en `.hub/` (borra esa carpeta para empezar de cero):
+   ```powershell
+   cd projects\platformer
+   npm.cmd run hub
+   ```
+   Muestra `hub on http://127.0.0.1:8080/v1/health (data in .hub/)`.
+3. **Terminal 2, el juego:**
+   ```powershell
+   cd projects\platformer
+   npm.cmd run dev
+   ```
+4. **Juega:** abre `http://localhost:5173`, pulsa **Jugar** y crea una cuenta o juega como invitado.
 
-```powershell
-npm.cmd install
-npm.cmd run hub      # terminal 1: el hub (cuentas, salas), guardado en .hub/
-npm.cmd run dev      # terminal 2: el juego en http://localhost:5173
-```
+Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha.
 
-En macOS y Linux, escribe `npm` en lugar de `npm.cmd`. Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; para las pocas redes que no permiten conexión directa, arranca el hub con `TURN_URLS` y `TURN_SECRET` para tu propio TURN (coturn). Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). Dentro del repositorio, las dos terminales se abren en `projects/platformer`.
+### Qué probar
 
-Abre `http://localhost:5173`, pulsa **Jugar**, crea una cuenta (nombre de corredor, email y contraseña) y juega. Para correr contra ti mismo, abre también una ventana privada y crea allí una segunda cuenta. Otros dispositivos de tu red abren `http://<dirección de tu ordenador>:5173` (Vite la muestra).
+- **Correr contra bots:** Sala privada → Crear sala → elige corredor → **Añadir bot** (elige su nivel) → **Listo**. Se abre la votación y empieza la carrera.
+- **Correr contra ti mismo:** abre una ventana privada (u otro navegador), crea otra cuenta y entra en la misma sala con su código.
+- **En el móvil:** en la misma wifi, abre la dirección que muestra la terminal del juego en *Network*.
+- **La tienda:** gana monedas corriendo (contra bots, por ejemplo) y compra colores; queda en el podio en todos los circuitos para los colores de medalla.
+- **La contrarreloj:** solo contra el reloj; funciona incluso sin el hub.
+
+Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; para las pocas redes que no permiten conexión directa, arranca el hub con `TURN_URLS` y `TURN_SECRET` para tu propio TURN (coturn). Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
 
 Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
 
@@ -42,17 +61,17 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 
 ### Bots
 
-El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; cogen objetos, los usan y ganan monedas y puestos en los resultados como cualquiera. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
+El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además van a por monedas y cajas de objetos (saltando a por las que tienen justo encima) y cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
 
-Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
+Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil es lento, se para a menudo y falla más saltos, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
 
 ## Cómo es una carrera
 
 1. Cada uno elige **corredor** (un cuerpo) y **color** y pulsa **Listo**. La parrilla de salida es como acabó la carrera anterior (el ganador delante; los recién llegados a la sala, detrás). Cuando toda la sala está lista, la votación se abre sola. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera espera: nunca empieza sin él.
 2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
 3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
-4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. Cuando el **podio** está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen 20 segundos para llegar, con la cuenta atrás en pantalla. Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
-5. Resultados. Cada uno pulsa **Listo para la siguiente** (o cambia de corredor, o sale), y cuando todos lo están se abre la siguiente votación. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles o abandonar la carrera; los demás siguen corriendo.
+4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. Cuando el **podio** está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto para llegar, en pequeño en una esquina y en grande los diez últimos segundos. Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
+5. Los **resultados**, solos sobre la carrera terminada (desaparecen los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: allí entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color y, cuando todos han pulsado **Listo**, se abre la siguiente votación (**Resultados** en la sala los muestra otra vez). Los corredores que ya han cruzado la meta se ven transparentes y no estorban a nadie. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles, el sonido o abandonar la carrera; los demás siguen corriendo.
 
 ## Controles
 
@@ -80,7 +99,7 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Objeto | Qué hace |
 |---|---|
 | Monedas | +5 monedas |
-| Mina | La sueltas detrás y cae al suelo. Cuando alguien se acerca, explota (tú también, una vez te has alejado de ella): todos los que pilla la explosión salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
+| Mina | La sueltas detrás y cae desde donde la sueltas sobre lo que haya debajo: el suelo, una plataforma o una plataforma móvil, que la lleva consigo. Mientras cae no puede explotar. Cuando alguien se acerca, explota (tú también, una vez te has alejado de ella): todos los que pilla la explosión salen despedidos, quedan aturdidos y sueltan monedas. Si nadie la toca, explota sola a los 20 segundos |
 | Doble salto | Un segundo salto en el aire, durante 10 segundos |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
 | Turbo | Más rápido que tu velocidad máxima durante un momento |
@@ -108,11 +127,11 @@ Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el 
 - **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.
 - **Oro**: ganar en todos los circuitos con ese cuerpo.
 
-Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»). Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
+Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»), y las tarjetas de circuito (la votación, la contrarreloj) llevan una medalla de oro, plata o bronce con tu mejor puesto allí con el corredor elegido. Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
 
 ## Los circuitos
 
-Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos, también los de las **apisonadoras**, bloques con pinchos debajo que suben y bajan (pasa por debajo cuando están arriba; encima de ellas no hay peligro). Las monedas van en grupos de tres como mucho, y cada grupo de cajas está repartido (una en la pista, otra de un salto y otra muy arriba), así que nadie se las lleva todas.
+Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempre se ve: un agujero (no hay suelo y caes) o los pinchos, también los de las **apisonadoras**, bloques con pinchos debajo que suben y bajan (pasa por debajo cuando están arriba; encima de ellas no hay peligro). Las monedas van en grupos de tres como mucho, y las cajas en grupos de tres repartidos (una en la pista, otra de un salto y otra muy arriba), al menos nueve grupos por circuito, así que nadie se las lleva todas.
 
 - **Pista de atletismo**: recta, como una pista de verdad, y llena de obstáculos: vallas, la carrera de obstáculos (una valla con un foso justo detrás), parkour sobre los fosos, camas de pinchos con plataformas por encima, calles de aceleración y colchonetas de salto de altura.
 - **Castillo**: sube a las murallas y baja a las mazmorras, con cuestas, colinas y hondonadas. Almenas que saltar, fosos que se cruzan sobre piedras (con lava muy abajo), almenas rotas entre las que saltar, trampas de pinchos, guardias y elevadores.
@@ -121,6 +140,8 @@ Unos dos minutos cada uno. Lo que te devuelve al último punto de control siempr
 - **Cuevas de setas**: un bosque de setas gigantes sobre una colina llena de cuevas. Cada cueva tiene dos pasillos que se cruzan, uno encima del otro: las setas te lanzan al de arriba, que es más rápido, y los agujeros de su suelo te devuelven al de abajo, con barro pero con monedas. Los dos salen al final: no hay callejones sin salida.
 
 Los cinco tienen cajas, túneles bajos, pasarelas, un pasadizo secreto y un **paso**: cae encima de su entrada (hace falta saltar) y sales por su salida más adelante, saltándote el barro de en medio; la salida solo sirve para salir. Cada circuito lo dibuja a su manera: una trampilla en la pista, un pozo en el castillo, un tronco hueco en la jungla, una chimenea de hielo en la montaña y una seta hueca en las cuevas. Además de criaturas que caminan, hay unas que **saltan** y otras que **sacan pinchos** (si caes encima entonces, te hacen daño). Cada circuito tiene su propio decorado en tres capas apoyadas en el suelo.
+
+El **barro** reduce tu velocidad a la mitad, y el salto desde él llega a poco más de la mitad de altura. Cada circuito tiene además **aceleradores** en varios sitios y **caminos altos**: plataformas tres casillas por encima, sobre vallas, pinchos o barro, con monedas y un grupo de cajas. Se sube saltando desde suelo firme (desde el barro no llegas); ir por debajo es igual que siempre.
 
 ## Código
 

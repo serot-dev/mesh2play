@@ -54,6 +54,7 @@ const c = new Course(1000)
   .run(4)
   .spikes(18)
   .checkpoint()
+  .pad()
   .parkour([1, 0, 1, 2, 1])
   .obstacles(4, 6)
   .walkway(20)
@@ -64,6 +65,8 @@ const c = new Course(1000)
   .steeple(2, 10)
   .coins(3)
   .run(6)
-  .finish();
+  .finish()
+  .routes(4)
+  .moreBoxes(4);
 
 export const ATHLETICS = c.done('athletics', { en: 'Athletics track', es: 'Pista de atletismo' });

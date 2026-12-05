@@ -47,18 +47,20 @@ const JUMP_CUT = -12;
 /** A jump still works this many ticks after running off an edge, and a press this many ticks before landing counts. */
 const COYOTE = 6;
 const BUFFER = 6;
+/** How strong a jump from mud is, in percent of a normal one (a little over half the height). */
+export const MUD_JUMP = 75;
 /** Ticks frozen at the checkpoint after a fall. */
 const RESPAWN = 45;
 /** Countdown before the start: 3 s. */
 export const COUNTDOWN = 3 * HZ;
 /**
  * How a race ends. Once the podium is complete (`PODIUM` runners finished, or all but the last in a
- * race of fewer), the rest have `LAST_CALL` to finish. If the podium is still not complete
+ * race of fewer), the rest have `LAST_CALL` (a minute) to finish. If the podium is still not complete
  * `LAST_CALL_AT` after the first finisher (runners who stopped playing), the last call starts anyway.
  * The race is over when every person has finished (nobody waits for a bot) or the last call runs out.
  */
 export const PODIUM = 3;
-export const LAST_CALL = 20 * HZ;
+export const LAST_CALL = 60 * HZ;
 export const LAST_CALL_AT = 60 * HZ;
 /** Space between runners on the starting grid. */
 const GRID_GAP = 90;
@@ -184,6 +186,12 @@ export interface Mine {
   armed: number;
   /** The owner has been out of its reach since dropping it. */
   away: boolean;
+  /** The moving platform it lies on (-1: the ground or a fixed platform), and where on it. */
+  on: number;
+  dx: number;
+  /** Still falling (it goes off only once it lies somewhere), and how fast. */
+  falling: boolean;
+  vy: number;
 }
 /** A mine going off (drawn for `BLAST_TIME` ticks). */
 export interface Blast {
@@ -482,8 +490,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     const ice = r.ground && this.onIce(r);
     const friction = ice ? (s.tick % ICE_GLIDE === 0 ? 1 : 0) : r.ground ? FRICTION_GROUND : FRICTION_AIR;
     const turbo = s.tick < r.turboUntil ? TURBO_SPEED : 0;
-    const top =
-      r.launch > 0 ? CANNON_VX : (r.ground && this.onSand(r) ? body.maxSpeed >> 1 : body.maxSpeed) + turbo;
+    const mud = r.ground && this.onSand(r);
+    const top = r.launch > 0 ? CANNON_VX : (mud ? body.maxSpeed >> 1 : body.maxSpeed) + turbo;
     if (dir !== 0) {
       r.face = dir;
       // Turning around brakes first, then accelerates. On ice, where nothing slows you back down,
@@ -503,7 +511,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     r.coyote = r.ground ? COYOTE : Math.max(0, r.coyote - 1);
     if (r.ground) r.airJumped = false;
     if (r.buffer > 0 && r.coyote > 0) {
-      this.leap(r, body.jumpSpeed);
+      // From mud the feet sink: a lower jump (a little over half the height).
+      this.leap(r, mud ? Math.round((body.jumpSpeed * MUD_JUMP) / 100) : body.jumpSpeed);
     } else if (r.buffer > 0 && !r.ground && s.tick < r.doubleUntil && !r.airJumped && r.buffer === BUFFER) {
       // The double jump: one more jump in the air while it lasts.
       r.airJumped = true;
@@ -515,9 +524,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     r.vy = Math.min(MAX_FALL, r.vy + GRAVITY);
 
     const action = (input & ACTION) !== 0;
-    if (action && !r.actionHeld && r.items.length > 0 && s.phase === 'race')
+    if (action && !r.actionHeld && r.items.length > 0 && s.phase === 'race') {
       this.use(id, r, r.items.shift()!);
       r.itemSince = s.tick; // the next one in the queue starts waiting now
+    }
     r.actionHeld = action;
 
     this.moveX(r, r.vx);
@@ -810,6 +820,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     // Mines: one goes off when anyone comes close (its owner once it has been away from it), and
     // the blast hits everyone near.
     for (const m of s.mines) {
+      if (m.falling) continue; // it goes off once it lies somewhere
       const d = reach(m, r.x, r.y, w, h);
       if (m.owner === id && !m.away) {
         // Away means along the track (dropped mid-jump, the owner is high above it, not away).
@@ -869,6 +880,37 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     if (s.loose.length > MAX_LOOSE) s.loose.splice(0, s.loose.length - MAX_LOOSE);
   }
 
+  /**
+   * Moves a falling mine down by `dy` and lays it on the first thing it meets on the way: the top of
+   * the ground, of a platform or of a moving platform (which then carries it).
+   */
+  private fallMine(m: Mine, dy: number): void {
+    const from = m.y;
+    const to = m.y + dy;
+    const tx = Math.floor(m.x / TILE);
+    let land: { y: number; on: number; dx: number } | null = null;
+    // Tile tops crossed on the way down (a tile top is a row times TILE).
+    for (let ty = Math.ceil(from / TILE); ty * TILE <= to; ty++)
+      if (this.solidAt(tx, ty) || this.track.oneWay(tx, ty)) {
+        land = { y: ty * TILE, on: -1, dx: 0 };
+        break;
+      } else if (this.track.slope(tx, ty) && ty * TILE + TILE / 2 <= to) {
+        land = { y: ty * TILE + TILE / 2, on: -1, dx: 0 }; // on a slope: about halfway down its tile
+        break;
+      }
+    this.track.movers.forEach((mv, i) => {
+      const at = this.moverNow(i);
+      if (m.x < at.x || m.x > at.x + mv.w * TILE || at.y < from - 4 || at.y > to) return;
+      if (!land || at.y < land.y) land = { y: at.y, on: i, dx: m.x - at.x };
+    });
+    const spot = land as { y: number; on: number; dx: number } | null;
+    if (!spot) {
+      m.y = to;
+      return;
+    }
+    Object.assign(m, { y: spot.y, on: spot.on, dx: spot.dx, falling: false, vy: 0 });
+  }
+
   /** Uses an item. */
   private use(id: string, r: Runner, item: ItemId): void {
     const s = this.state;
@@ -878,13 +920,22 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         r.coins += COINS_ITEM;
         break;
       case 'mine': {
-        // Dropped behind, it falls to the ground below (into a hole, it is lost).
+        // Let go behind the runner at its feet, it falls from there (see `fallMines`) onto whatever
+        // it meets: the ground, a platform, or a moving platform, which then carries it.
         const x = r.x + w / 2 - r.face * (w / 2 + 40);
-        const tx = Math.floor(x / TILE);
-        let ty = Math.floor((r.y + h - 1) / TILE);
-        const bottom = this.track.map.height;
-        while (ty < bottom && !this.solidAt(tx, ty)) ty++;
-        if (ty < bottom) s.mines.push({ x, y: ty * TILE, owner: id, armed: s.tick + MINE_ARM, away: false });
+        const m: Mine = {
+          x,
+          y: r.y + h,
+          owner: id,
+          armed: s.tick + MINE_ARM,
+          away: false,
+          on: -1,
+          dx: 0,
+          falling: true,
+          vy: Math.max(0, r.vy),
+        };
+        s.mines.push(m);
+        this.fallMine(m, 0); // already lying on something (dropped standing): it lies there at once
         break;
       }
       case 'double':
@@ -936,6 +987,16 @@ export class RaceSim implements RollbackSim<RaceState, number> {
    */
   private projectiles(): void {
     const s = this.state;
+    // Mines falling fall; one that falls out of the circuit is lost.
+    for (const m of [...s.mines]) if (m.falling) this.fallMine(m, Math.min(MAX_FALL, (m.vy += GRAVITY)));
+    s.mines = s.mines.filter((m) => m.y <= this.track.height);
+    // A mine on a moving platform goes where the platform goes.
+    for (const m of s.mines)
+      if (m.on >= 0) {
+        const at = this.moverNow(m.on);
+        m.x = at.x + m.dx;
+        m.y = at.y;
+      }
     for (const m of [...s.mines]) if (s.tick - m.armed >= MINE_LIFE) this.explode(m);
     s.blasts = s.blasts.filter((b) => s.tick - b.at < BLAST_TIME);
     s.seekers = s.seekers.filter((k) => {
@@ -1023,8 +1084,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       for (let j = i + 1; j < order.length; j++) {
         const a = runners[order[i]!]!;
         const b = runners[order[j]!]!;
-        // A runner coming back after a fall or inside a pipe is not solid.
-        if (a.respawn > 0 || b.respawn > 0 || a.pipe > 0 || b.pipe > 0) continue;
+        // A runner coming back after a fall, inside a pipe, or past the finish is not solid (one that
+        // has finished never stands in the way of those still racing).
+        if (a.respawn > 0 || b.respawn > 0 || a.pipe > 0 || b.pipe > 0 || a.finish >= 0 || b.finish >= 0)
+          continue;
         const A = BODIES[a.body];
         const B = BODIES[b.body];
         const ox = Math.min(a.x + A.w, b.x + B.w) - Math.max(a.x, b.x);

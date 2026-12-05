@@ -12,7 +12,9 @@ const FOCUSABLE =
 /** Screens that answer the keys, newest last: only the newest one still on the page does. */
 const stack: HTMLElement[] = [];
 const onTop = (root: HTMLElement): boolean => {
-  while (stack.length && !stack.at(-1)!.isConnected) stack.pop();
+  // A screen gone from the page, or hidden (a sheet closed over the room), no longer takes the keys.
+  const gone = (e: HTMLElement) => !e.isConnected || !!e.closest('[hidden]');
+  while (stack.length && gone(stack.at(-1)!)) stack.pop();
   return stack.at(-1) === root;
 };
 

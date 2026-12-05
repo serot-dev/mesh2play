@@ -102,20 +102,21 @@ Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invita
 1. Cada uno elige **corredor** (cuerpo y color). Nadie entra listo: cada jugador pulsa **Listo**.
 2. Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), el anfitrión abre una **votación** de 15 segundos del circuito con el reloj del hub. Más votos hacen un circuito más probable, no seguro; el sorteo sale igual en todas las pantallas. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera le espera.
 3. La **parrilla de salida** es como acabó la carrera anterior: el ganador delante y los recién llegados a la sala detrás.
-4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen 20 segundos, con la cuenta atrás en pantalla (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
-5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1). Cada uno pulsa **Listo para la siguiente** y, cuando todos lo están, se abre la siguiente votación.
+4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto, en pequeño en una esquina y en grande los diez últimos segundos (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
+5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
 
 Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** es la persona con el id más bajo de la sala, la misma respuesta en todas las pantallas; si se va, le sustituye el siguiente.
 
 ### Bots
 
-El anfitrión (en salas privadas y públicas) añade bots en la sala de espera con tres niveles: **Fácil**, **Normal** y **Difícil**; puede cambiar el nivel de un bot o quitarlo. Los bots siempre están listos, cogen y usan objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
+El anfitrión (en salas privadas y públicas) añade bots en la sala de espera con cuatro niveles: **Muy fácil**, **Fácil**, **Normal** y **Difícil**; puede cambiar el nivel de un bot o quitarlo. Los bots siempre están listos, usan sus objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
 
 | Nivel | Cómo corre | Tiempo, comparado con Difícil |
 |---|---|---|
-| Difícil | A tope, usa cada objeto en cuanto lo tiene | — |
-| Normal | Algo más despacio en terreno despejado; guarda los objetos un momento | un 5 % más lento, aprox. |
-| Fácil | Más despacio aún, se para a veces, alguna vez falla un salto y usa los objetos tarde | un 20 % más lento, aprox. |
+| Difícil | A tope, usa cada objeto en cuanto lo tiene; salta a por las monedas y cajas que tiene justo encima (si el aterrizaje es seguro); cruza el barro a saltos | — |
+| Normal | Algo más despacio en terreno despejado; guarda los objetos un momento; va a por monedas y cajas; cruza el barro a saltos | un 10 % más lento, aprox. |
+| Fácil | Más despacio aún, se para a veces, alguna vez falla un salto, usa los objetos tarde y no se desvía a por nada | un 40 % más lento, aprox. |
+| Muy fácil | Lento, se para a menudo, falla más saltos y usa los objetos muy tarde | un 70 % más lento, aprox. |
 
 Cerca de agujeros y obstáculos todos los niveles corren a tope, así que todos terminan todos los circuitos con todos los cuerpos (lo comprueba un test).
 
@@ -148,7 +149,7 @@ Las cajas vuelven 3 segundos después de cogerlas. Cada corredor lleva dos objet
 | Objeto | Qué hace |
 |---|---|
 | Monedas | +5 monedas |
-| Mina | Cae al suelo detrás; explota cuando alguien se acerca (su dueño, cuando ya se ha alejado), o sola a los 20 s |
+| Mina | Se suelta detrás; cae desde donde se suelta hasta quedar en el suelo, una plataforma o una plataforma móvil (que la lleva), y solo entonces puede explotar; explota cuando alguien se acerca (su dueño, cuando ya se ha alejado), o sola a los 20 s |
 | Doble salto | Un segundo salto en el aire durante 10 s |
 | Bola de fuego | Rueda hacia delante y aturde al primer corredor que encuentra |
 | Turbo | Más rápido que la velocidad máxima durante un momento |
@@ -166,11 +167,11 @@ Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el 
 - **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.
 - **Oro**: ganar en todos los circuitos con ese cuerpo.
 
-Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»). Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
+Para las medallas da igual el color que se lleve, solo cuenta el cuerpo; la tienda muestra cuántos circuitos llevas («3/5»), y las tarjetas de circuito (la votación, la contrarreloj) llevan una medalla de oro, plata o bronce con tu mejor puesto allí con el corredor elegido. Cuando una carrera desbloquea un color de medalla, los resultados lo dicen, una línea por color (una carrera puede desbloquear dos o tres a la vez). Un color comprado es del jugador para siempre, para ese cuerpo; comprar pide una segunda pulsación para confirmar y comprueba las monedas con el guardado de la cuenta leído de nuevo, así que dos dispositivos nunca gastan las mismas monedas. Al elegir corredor solo se ofrecen los colores que tienes. Los colores solo cambian el aspecto. Un invitado compra con las monedas guardadas en su dispositivo y conserva lo comprado al guardar su progreso.
 
 ### Circuitos
 
-Cinco circuitos de unos dos minutos: una **pista de atletismo** (llana, llena de vallas y fosos), un **castillo**, una **jungla**, una **montaña nevada** (hielo y puentes de cuerda) y unas **cuevas de setas** (dos pasadizos que se cruzan). Lo que manda atrás siempre se ve: un agujero o pinchos. Comparten sus elementos: muelles, aceleradores, plataformas móviles, aplastadores (por arriba son seguros), criaturas que andan, saltan o sacan pinchos, cajas que solo rompe el pesado, túneles bajos para el bajo, pasarelas para el alto, un pasadizo secreto y un pasaje en el que se entra cayendo encima. Las monedas van en grupos de tres como mucho y las cajas están repartidas en distancia y altura para que nadie las coja todas.
+Cinco circuitos de unos dos minutos: una **pista de atletismo** (llana, llena de vallas y fosos), un **castillo**, una **jungla**, una **montaña nevada** (hielo y puentes de cuerda) y unas **cuevas de setas** (dos pasadizos que se cruzan). Lo que manda atrás siempre se ve: un agujero o pinchos. Comparten sus elementos: muelles, aceleradores, plataformas móviles, aplastadores (por arriba son seguros), criaturas que andan, saltan o sacan pinchos, cajas que solo rompe el pesado, túneles bajos para el bajo, pasarelas para el alto, un pasadizo secreto y un pasaje en el que se entra cayendo encima. El barro reduce la velocidad a la mitad y el salto desde él llega a poco más de la mitad de altura. Cada circuito tiene aceleradores en varios sitios y caminos altos: plataformas tres casillas por encima, sobre vallas, pinchos o barro, con monedas y un grupo de cajas, a las que se sube saltando desde suelo firme (no desde el barro); ir por debajo nunca es más lento que antes. Las monedas van en grupos de tres como mucho y las cajas en grupos de tres repartidas en distancia y altura (al menos nueve grupos por circuito) para que nadie las coja todas.
 
 ### Invitados
 

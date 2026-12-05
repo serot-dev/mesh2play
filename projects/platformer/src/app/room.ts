@@ -36,6 +36,7 @@ import type { RaceOutcome } from './profile';
 import { lang, ordinal, seconds, t } from './i18n';
 import { audio, musicFor } from './audio';
 import { RaceSounds } from './sounds';
+import { placeBadge } from './shop';
 
 /** Input delay never goes above 3 ticks (50 ms): beyond that the game feels slow; rollback covers the rest. */
 const MAX_DELAY = 3;
@@ -46,7 +47,12 @@ const MIN_PLAYERS = 2;
 
 /** A bot level's name in the page language. */
 const levelName = (l: BotLevel): string =>
-  ({ easy: t('Easy', 'Fácil'), normal: t('Normal', 'Normal'), hard: t('Hard', 'Difícil') })[l];
+  ({
+    beginner: t('Very easy', 'Muy fácil'),
+    easy: t('Easy', 'Fácil'),
+    normal: t('Normal', 'Normal'),
+    hard: t('Hard', 'Difícil'),
+  })[l];
 
 /** A bot's name. */
 const botName = (b: Bot): string => `Bot ${b.n}`;
@@ -176,6 +182,8 @@ export interface RoomOptions {
   onLeave: () => void;
   /** The colours this player has for a body (bought and earned ones included). */
   palettes?: (body: BodyId) => number[];
+  /** The best place this player has reached per body and circuit (for the medals on the circuit cards). */
+  podium?: () => Partial<Record<BodyId, Record<string, number>>>;
   /** The runner is already chosen (a quick race, the test page): straight to the waiting room, ready. */
   chosen?: boolean;
   /** The test page: test options under the screen. */
@@ -382,7 +390,8 @@ export class RoomView {
 
   /** Names and colours of the bots, for the waiting room, the race and the results. */
   private lookBots(): void {
-    for (const b of this.bots) this.looks.set(b.id, { name: botName(b), color: paletteColor(b.body, b.palette) });
+    for (const b of this.bots)
+      this.looks.set(b.id, { name: botName(b), color: paletteColor(b.body, b.palette) });
   }
 
   /** The host changes the bots: keeps the new list and sends it to everyone. */
@@ -468,7 +477,7 @@ export class RoomView {
     this.stage.layer.innerHTML = `<div class="screen lobby">
       <header class="top">
         <h2>${code ? `${t('Private room', 'Sala privada')} <span class="code">${code}</span>` : t('Public room', 'Sala pública')}</h2>
-        <button data-invite>${t('Copy invite link', 'Copiar enlace')}</button>
+        <span class="row">${this.race?.sim.state.phase === 'done' ? `<button data-results>${t('Results', 'Resultados')}</button>` : ''}<button data-invite>${t('Copy invite link', 'Copiar enlace')}</button></span>
       </header>
       <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small><span class="bot-tools"></span></div>').join('')}</div>
       <div class="row bots" data-bots>
@@ -492,6 +501,11 @@ export class RoomView {
       );
     el.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
     el.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
+    const again = el.querySelector<HTMLButtonElement>('[data-results]');
+    if (again && this.race) {
+      const race = this.race;
+      again.onclick = () => this.showResults(race);
+    }
     el.querySelector<HTMLButtonElement>('[data-ready]')!.onclick = () => this.setReady(!this.ready);
     el.querySelector<HTMLButtonElement>('[data-add-bot]')!.onclick = () => {
       if (this.field().length < MAX_PLAYERS) this.setBots([...this.bots, newBot(this.bots, this.botLevel)]);
@@ -509,7 +523,9 @@ export class RoomView {
       else
         this.setBots(
           this.bots.map((x) =>
-            x.id === id ? { ...x, level: BOT_LEVELS[(BOT_LEVELS.indexOf(x.level) + 1) % BOT_LEVELS.length]! } : x,
+            x.id === id
+              ? { ...x, level: BOT_LEVELS[(BOT_LEVELS.indexOf(x.level) + 1) % BOT_LEVELS.length]! }
+              : x,
           ),
         );
     };
@@ -572,10 +588,10 @@ export class RoomView {
       slot.querySelector('small')!.textContent = bot
         ? `🤖 ${levelName(bot.level)}`
         : racing
-        ? t('Racing', 'Corriendo')
-        : this.isReady(id)
-          ? `✓ ${t('Ready', 'Listo')}`
-          : t('Choosing…', 'Eligiendo…');
+          ? t('Racing', 'Corriendo')
+          : this.isReady(id)
+            ? `✓ ${t('Ready', 'Listo')}`
+            : t('Choosing…', 'Eligiendo…');
     });
     const everyone = people.every((id) => this.isReady(id));
     // Only the host adds bots, while there is room for one.
@@ -664,7 +680,7 @@ export class RoomView {
       `<h3>${t('Vote for the circuit', 'Vota el circuito')} <small class="hint" data-left></small></h3>
        <div class="vote">${TRACKS.map(
          (tr) =>
-           `<button data-track="${tr.id}"><canvas width="220" height="70"></canvas><b>${escape(tr.name[lang])}</b><small data-votes></small></button>`,
+           `<button data-track="${tr.id}"><canvas width="220" height="70"></canvas><b>${escape(tr.name[lang])}</b><small data-votes></small>${placeBadge(this.o.podium?.()[this.look.body]?.[tr.id], this.look.body)}</button>`,
        ).join('')}</div>
        <p class="hint">${t('The more votes a circuit has, the more likely it is.', 'Cuantos más votos tenga un circuito, más probable es.')}</p>`,
       {},
@@ -873,6 +889,7 @@ export class RoomView {
       alpha,
       settled: settled as typeof sim.state | null,
       actionKey: this.stage.actionKey,
+      preview: sim.state.phase === 'done', // over: the picture alone behind the results and the room
     });
     // What the browser check reads: this runner's position, the race phase and how many run.
     const mine = sim.state.runners[this.o.conn.me];
@@ -909,19 +926,27 @@ export class RoomView {
     void Promise.resolve(news).then((lines) => lines && this.news(race, lines));
     this.ready = !!this.o.test; // the test page races again at once
     this.hello();
+    // The results on their own, over the race picture (without its HUD); from them, the waiting room,
+    // where players arrive and leave, the host adds bots, anyone changes runner or colour, and
+    // everyone presses Ready for the next race.
+    this.showResults(race);
+  }
+
+  /** The results of a race on their own (the room's "Results" opens them again); closing goes to the room. */
+  private showResults(race: Race): void {
+    this.stage.layer.innerHTML = '';
     const box = this.stage.sheet(
       `${this.results(race)}
-       <div class="row"><button data-leave>${t('Leave the room', 'Salir de la sala')}</button><button data-change>${t('Change runner', 'Cambiar corredor')}</button><button data-again class="main" autofocus>${t('Ready for the next one', 'Listo para la siguiente')}</button></div>
-       <p class="hint">${t('The vote for the next circuit opens when everyone is ready.', 'La votación del siguiente circuito se abre cuando todos estén listos.')}</p>`,
-      {}, // no "back" here: Escape must not take anyone out of the room by accident
+       <p class="hint">${t('Press Ready in the room when you want the next race: the vote opens when everyone is.', 'Pulsa Listo en la sala cuando quieras la siguiente carrera: la votación se abre cuando todos lo estén.')}</p>
+       <div class="row center"><button data-close class="main" autofocus>${t('Continue to the room', 'Continuar a la sala')}</button></div>`,
+      { back: () => this.closeResults() },
     );
-    box.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
-    box.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
-    box.querySelector<HTMLButtonElement>('[data-again]')!.onclick = () => {
-      this.ready = true;
-      this.hello();
-      this.lobby();
-    };
+    box.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => this.closeResults();
+  }
+
+  private closeResults(): void {
+    this.stage.sheet('');
+    this.lobby();
   }
 
   /**

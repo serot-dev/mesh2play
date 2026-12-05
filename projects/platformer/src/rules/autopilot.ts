@@ -11,6 +11,13 @@ import { ENEMY_W, MOVER_H, TILE, moverAt } from './track';
 export interface AutopilotOptions {
   /** Use items as soon as it has them (default true). Off for timing bodies without luck in the way. */
   items?: boolean;
+  /**
+   * Jump for a coin or an item box just above and ahead, when the landing is safe (the bots do; off
+   * by default, so the timings of the bodies stay the same).
+   */
+  collect?: boolean;
+  /** Hop across mud instead of wading through it (the bots above easy; off by default). */
+  hop?: boolean;
 }
 
 /** The input this runner's autopilot presses on this tick. */
@@ -96,7 +103,35 @@ export function autopilot(sim: RaceSim, id: string, o: AutopilotOptions = {}): n
     const now = moverAt(m, s.tick);
     return now.x < front + TILE && r.x - TILE < now.x + m.w * TILE && now.y + MOVER_H + SPIKE_H > r.y - reach;
   });
-  const want = !overhead && (blockedWithin(look) || gap || platform || enemy);
+  // Something worth a jump just above: a coin not yet taken, or a box with an item ready (with a slot
+  // free), up to what this body reaches, a little ahead; only with floor to land on.
+  // Floor all along a jump from here (it carries this runner about five tiles at full speed).
+  const safeJump = () => [1, 2, 3, 4, 5].every((k) => floorAt(front + TILE * k)) && !blockedWithin(TILE * 5);
+  let treasure = false;
+  if (o.collect && r.ground && !gap && safeJump()) {
+    const feet = r.y + body.h;
+    const worth = (x: number, y: number) => {
+      const ahead = x - (r.x + body.w / 2);
+      const up = feet - y;
+      return ahead > TILE * 0.3 && ahead < TILE * 2.2 && up > body.h * 0.6 && up < reach + body.h - 40;
+    };
+    // (Never over a box at running height just ahead: that one is taken by running into it.)
+    const boxOnTheWay =
+      r.items.length < 2 &&
+      t.boxes.some((b, i) => {
+        const ahead = b.x - (r.x + body.w / 2);
+        return s.boxes[i]! <= s.tick && ahead > 0 && ahead < TILE * 4 && b.y > r.y && b.y < feet;
+      });
+    treasure =
+      !boxOnTheWay &&
+      (t.coins.some((c, i) => !r.taken.includes(i) && worth(c.x, c.y)) ||
+        (r.items.length < 2 && t.boxes.some((b, i) => s.boxes[i]! <= s.tick && worth(b.x, b.y))));
+  }
+  // Mud slows only the feet: a runner that knows hops across it (the bots that are not easy), as long
+  // as the next hop lands on floor and nothing above is in the way.
+  const onMud = r.ground && t.slow(col(r.x + body.w / 2), feetRow);
+  const hop = !!o.hop && onMud && safeJump();
+  const want = !overhead && (blockedWithin(look) || gap || platform || enemy || treasure || hop);
   let input = RIGHT;
   if (r.ground) {
     // A jump is a new press: let go for one tick after landing, then press.

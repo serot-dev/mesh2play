@@ -43,7 +43,8 @@ export function readProfile(data: unknown): Profile {
   p.podium = readPodium(d.podium);
   // The colour last chosen, if this player may wear it (else the body's first colour).
   const look = checkLoadout(d);
-  if (look) Object.assign(p, { body: look.body, palette: canWear(p, look.body, look.palette) ? look.palette : 0 });
+  if (look)
+    Object.assign(p, { body: look.body, palette: canWear(p, look.body, look.palette) ? look.palette : 0 });
   const best = (d.best && typeof d.best === 'object' ? d.best : {}) as Record<string, unknown>;
   for (const [id, ticks] of Object.entries(best))
     if (isTrackId(id) && count(ticks) > 0) p.best[id] = ticks as number;

@@ -45,6 +45,11 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .screen .top { position: absolute; top: 3cqh; left: 4cqw; right: 4cqw; display: flex; align-items: center; justify-content: space-between; gap: 1em; }
 .panel { width: min(100%, 30em); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 3cqh 3cqw; display: grid; gap: 1.4cqh; max-height: 100%; overflow: auto; }
 .panel.wide { width: min(100%, 40em); }
+/* Titles, notes and buttons of a panel or a sheet are centred; form fields and their notes stay left. */
+.panel > h2, .sheet > h3 { text-align: center; }
+.panel > .hint, .sheet > .hint, .panel > .error { text-align: center; }
+.panel > .row, .sheet > .row { justify-content: center; }
+.sheet > .menu { justify-items: stretch; min-width: min(100%, 16em); margin: 0 auto; }
 .rooms { display: grid; gap: .8cqh; max-height: 45cqh; overflow: auto; }
 .rooms > button { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 1.5cqw; text-align: left; }
 .rooms .count { font-variant-numeric: tabular-nums; font-weight: 700; }
@@ -72,6 +77,7 @@ button:focus-visible, button:focus, [data-nav]:focus { box-shadow: 0 0 0 3px var
 button:hover:not(:disabled) { filter: brightness(1.15); }
 .row { display: flex; gap: .7em; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .row.bottom { width: 100%; justify-content: space-between; }
+.row.center { justify-content: center; }
 .menu { display: grid; gap: 1.2cqh; }
 .menu.narrow { width: 14em; margin: 2cqh auto 0; }
 .tabs { display: flex; gap: .4em; }
@@ -94,8 +100,8 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .tile b { font-size: 1.2em; }
 .tile small { color: #9aa6b8; }
 .tile.main small { color: #dfe7ff; }
-.tiles > .tile.main:first-child { grid-column: 1 / -1; }
-.tiles > .tile:last-child:nth-child(even) { grid-column: 1 / -1; }
+.menu-tiles > .tile.main:first-child { grid-column: 1 / -1; }
+.menu-tiles > .tile:last-child:nth-child(even) { grid-column: 1 / -1; }
 .settings .menu { min-width: min(100%, 22em); }
 .settings .menu button { display: grid; gap: .1em; text-align: left; padding: .7em 1em; }
 .settings .menu small { color: #9aa6b8; }
@@ -139,6 +145,12 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .vote canvas { width: 100%; border-radius: 6px; }
 .vote small { color: var(--gold); }
 .vote.big { width: min(100%, 50em); }
+/* A medal on a circuit card: the best place reached there with the runner chosen. */
+.vote button { position: relative; }
+.badge { position: absolute; top: .35em; right: .35em; width: 1.7em; height: 1.7em; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: .85em; color: #2a1d05; box-shadow: 0 0 0 2px rgba(0,0,0,.35), inset 0 0 0 2px rgba(255,255,255,.35); }
+.badge.gold { background: linear-gradient(135deg, #8a6410, #fff1a8 40%, #ffcf3a 60%, #b98a12); }
+.badge.silver { background: linear-gradient(135deg, #66707d, #ffffff 40%, #c7d0dc 60%, #8a94a1); }
+.badge.bronze { background: linear-gradient(135deg, #6e3d16, #f3bd88 40%, #c98a4b 60%, #8a5228); }
 
 /* The shop: a card per colour of the body shown. */
 .shop .top h2 { margin: 0; }

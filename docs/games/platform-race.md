@@ -102,20 +102,21 @@ Title → **how do you want to play?** (sign in, create an account, or play as a
 1. Everyone chooses a **runner** (body and colour). Nobody comes in ready: each player presses **Ready**.
 2. When everyone in the room is ready (two runners at least, bots included), the host opens a 15-second **vote** for the circuit on the hub's clock. More votes make a circuit more likely, not certain; the draw comes out the same on every screen. If someone stops being ready before it closes (to change runner), the race waits for them.
 3. The **starting grid** is how the last race finished: the winner in front, players new to the room behind.
-4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have 20 seconds, counted down on screen (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
-5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1). Everyone presses **Ready for the next one**, and the next vote opens when all are.
+4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute, shown small in a corner, and in big letters for the last ten seconds (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
+5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
 
 Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** is the person with the lowest id in the room, the same answer on every screen; when it leaves, the next one takes over.
 
 ### Bots
 
-The host (in private and public rooms) adds bots in the waiting room at three levels: **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, take and use items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
+The host (in private and public rooms) adds bots in the waiting room at four levels: **Very easy**, **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, use their items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
 
 | Level | How it runs | Time, compared with Hard |
 |---|---|---|
-| Hard | Flat out, using every item at once | — |
-| Normal | A little slower on open ground; keeps items a moment | about 5 % slower |
-| Easy | Slower still, stops now and then, sometimes misses a jump, uses items late | about 20 % slower |
+| Hard | Flat out, using every item at once; goes for coins and boxes just above (when the landing is safe); hops across mud | — |
+| Normal | A little slower on open ground; keeps items a moment; goes for coins and boxes; hops across mud | about 10 % slower |
+| Easy | Slower still, stops now and then, sometimes misses a jump, uses items late, does not go out of its way | about 40 % slower |
+| Very easy | Slow, stops often, misses jumps more, uses items very late | about 70 % slower |
 
 Near holes and obstacles every level runs at full speed, so all of them finish every circuit with every body (a test checks it).
 
@@ -148,7 +149,7 @@ Item boxes come back 3 seconds after being taken. A runner carries two items in 
 | Item | What it does |
 |---|---|
 | Coins | +5 coins |
-| Mine | Dropped onto the ground behind; explodes when anyone comes near (its owner once it has moved away), or by itself after 20 s |
+| Mine | Dropped behind; it falls from where it is let go until it lies on the ground, a platform or a moving platform (which carries it), and only then can it go off; explodes when anyone comes near (its owner once it has moved away), or by itself after 20 s |
 | Double jump | A second jump in the air for 10 s |
 | Fireball | Rolls ahead and stuns the first runner it meets |
 | Turbo | Faster than top speed for a moment |
@@ -166,11 +167,11 @@ Each body has **15 colours**, each with its name: **3 free** from the start, **9
 - **Silver**: finish in the top 2 on every circuit with that body.
 - **Gold**: win on every circuit with that body.
 
-The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"). When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
+The colour worn does not matter for the medals, only the body; the shop shows how many circuits are done ("3/5"), and the circuit cards (the vote, the time trial) wear a gold, silver or bronze medal for your best finish there with the runner chosen. When a race unlocks a medal colour, the results say so, one line per colour (a race can unlock two or three at once). A colour bought is the player's for good, for that body; buying takes a second press to confirm, and checks the coins against the account's save read again, so two devices can never spend the same coins. When choosing a runner, only the colours the player has are offered. Colours only change the look. A guest buys with the coins kept on its device, and keeps what it bought when it saves its progress.
 
 ### Circuits
 
-Five circuits of about two minutes: an **athletics track** (flat, full of hurdles and pits), a **castle**, a **jungle**, a **snowy mountain** (ice and rope bridges) and **mushroom caves** (two crossing passages). What sends a runner back is always in sight: a hole or spikes. They share their elements: springs, speed pads, moving platforms, crushers (their top is safe), creatures that walk, hop or put out spikes, crates only the heavy body breaks, low tunnels for the short one, walkways for the tall one, a secret passage, and a passage entered by landing on top of it. Coins come in groups of three at most, and item boxes are spread in distance and height so nobody takes them all.
+Five circuits of about two minutes: an **athletics track** (flat, full of hurdles and pits), a **castle**, a **jungle**, a **snowy mountain** (ice and rope bridges) and **mushroom caves** (two crossing passages). What sends a runner back is always in sight: a hole or spikes. They share their elements: springs, speed pads, moving platforms, crushers (their top is safe), creatures that walk, hop or put out spikes, crates only the heavy body breaks, low tunnels for the short one, walkways for the tall one, a secret passage, and a passage entered by landing on top of it. Mud halves the speed and the jump from it is a little over half as high. Every circuit has speed pads in several places and high roads: platforms three tiles up, over hurdles, spikes or mud, with coins and a set of item boxes, that you reach with a jump from firm ground (not from mud); running underneath is never slower than before. Coins come in groups of three at most, and item boxes come in sets of three spread in distance and height (at least nine sets per circuit) so nobody takes them all.
 
 ### Guests
 

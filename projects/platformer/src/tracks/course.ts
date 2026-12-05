@@ -21,6 +21,8 @@ const LOWEST = 16;
 const COIN_GROUP = 3;
 /** A column with no ground at all: a hole. */
 const HOLE = HEIGHT;
+/** How long a high road is, in tiles. */
+const ROAD = 10;
 
 export class Course {
   readonly s: TrackSketch;
@@ -413,6 +415,155 @@ export class Course {
       period: m.period,
     });
     return this;
+  }
+
+  /**
+   * `n` more groups of three item boxes spread along the whole circuit, laid once it is complete over
+   * stretches that are already there, so the circuit is no longer and the bodies stay as balanced:
+   * each group where its three spots (on the track, two up, four up, five tiles apart) are free air
+   * over solid ground, away from the other boxes. Call it just before `done`.
+   */
+  moreBoxes(n: number): this {
+    const width = this.x;
+    const isAir = (x: number, y: number) => this.s.at(x, y) === '.';
+    // The top of the ground under column x (the first tile that is not air), or -1 over a hole.
+    const groundTop = (x: number) => {
+      for (let y = 0; y < HEIGHT; y++) if (!isAir(x, y)) return '#=sj'.includes(this.s.at(x, y)) ? y : -1;
+      return -1;
+    };
+    const boxesNear = (x: number) => {
+      for (let dx = -14; dx <= 24; dx++)
+        for (let y = 0; y < HEIGHT; y++) if (this.s.at(x + dx, y) === '?') return true;
+      return false;
+    };
+    for (let k = 1; k <= n; k++) {
+      const from = Math.floor((width * k) / (n + 1));
+      for (let x = from; x < from + 60 && x + 10 < width - 16; x++) {
+        const g = groundTop(x);
+        if (g < 0 || boxesNear(x)) continue;
+        const spots: [number, number][] = [
+          [x, g - 1],
+          [x + 5, g - 3],
+          [x + 10, g - 5],
+        ];
+        // Free air, with ground (not a hole) under each spot.
+        if (!spots.every(([sx, sy]) => isAir(sx, sy) && groundTop(sx) > sy)) continue;
+        for (const [sx, sy] of spots) this.s.put(sx, sy, '?');
+        break;
+      }
+    }
+    return this;
+  }
+
+  /**
+   * `n` high routes along the whole circuit, laid once it is complete over flat stretches that are
+   * already there, so the circuit is no longer: a platform three tiles up (any body jumps onto it
+   * from firm ground, not from mud) over what is on the track there, with coins along it and a group
+   * of item boxes (one before it on the track, one on it, one up from it). Running under it stays exactly as it was, so it is a choice and never the only way. Call it before `moreBoxes`.
+   */
+  routes(n: number): this {
+    const LEN = ROAD;
+    return this.spread(n, 50, (x) => {
+      const g = this.groundAt(x);
+      if (g < 0) return false;
+      const end = x + LEN + 3;
+      for (let c = x; c <= end; c++) {
+        // Firm ground to jump from and to land on; under the platform anything on the track
+        // (hurdles, spikes, mud, a pit): the high road is the way past it.
+        const edge = c < x + 3 || c > end - 3;
+        if (
+          edge
+            ? this.groundAt(c) !== g || !this.firm(c, g, c > x + 2) || !this.clear(c, g - 1, g - 1)
+            : this.groundAt(c) >= 0 && this.groundAt(c) < g
+        )
+          return false;
+        if (!this.clear(c, g - 6, g - 2) || !this.clear(c, g - 4, g - 3, false)) return false;
+      }
+      // Room to land after it: plain firm ground, with nothing to jump for a few tiles.
+      for (let c = end + 1; c <= end + 8; c++)
+        if (this.groundAt(c) !== g || !this.firm(c, g) || !this.clear(c, g - 6, g - 1)) return false;
+      // Before the finish line, and its coins a group of their own.
+      if (end + 8 >= this.x - 12 || this.near(x - 6, x + LEN + 6, 'o')) return false;
+      if (this.near(x - 6, x + LEN + 10, '?') || this.near(x - 4, x + LEN + 6, '>') || this.crossed(x, end))
+        return false;
+      this.road(x, g);
+      return true;
+    });
+  }
+
+  /** A high road on plain ground here (see `routes`), with room to land after it. */
+  highRoad(): this {
+    this.road(this.x, this.g);
+    return this.run(ROAD + 8);
+  }
+
+  /** The platform of a high road from column x, over ground row g: coins along it, a group of boxes. */
+  private road(x: number, g: number): void {
+    this.s.fill(x + 2, g - 3, x + ROAD + 1, g - 3, '=');
+    for (let i = 0; i < COIN_GROUP; i++) this.s.put(x + 3 + i * 2, g - 4, 'o');
+    // Its three item boxes, each at a different height: before it on the track, on it and up from it.
+    this.s.put(x, g - 1, '?');
+    this.s.put(x + ROAD - 1, g - 4, '?');
+    this.s.put(x + ROAD + 1, g - 6, '?');
+  }
+
+  /**
+   * Lays `n` things spread along the circuit: for each, tries the columns nearest to its share of the
+   * way (closest first, never within `apart` tiles of the start or the end), until `lay` lays one.
+   */
+  private spread(n: number, apart: number, lay: (x: number) => boolean): this {
+    const last = this.x - 20;
+    for (let k = 1; k <= n; k++) {
+      const aim = Math.floor((this.x * k) / (n + 1));
+      for (let d = 0; d < this.x; d++) {
+        const tries = d === 0 ? [aim] : [aim + d, aim - d];
+        if (tries.some((x) => x > apart && x < last && lay(x))) break;
+      }
+    }
+    return this;
+  }
+
+  /** The ground row of column x as laid so far (the earth is filled in by `done`), or -1 over a hole. */
+  private groundAt(x: number): number {
+    for (let c = x; c >= 0; c--) {
+      const f = this.floor[c];
+      if (f === undefined) return -1;
+      if (f === HOLE) return -1;
+      if (f >= 0) return f;
+    }
+    return START_GROUND;
+  }
+
+  /** Firm ground (`.` is earth still to be filled in) or, with `mud`, mud too. */
+  private firm(x: number, g: number, mud = false): boolean {
+    const ch = this.s.at(x, g);
+    return ch === '.' || ch === '#' || (mud && ch === 's');
+  }
+
+  /** Only air (coins too, with `coins`) in column x from row `top` to row `bottom`. */
+  private clear(x: number, top: number, bottom: number, coins = true): boolean {
+    for (let y = Math.max(0, top); y <= bottom; y++) {
+      const ch = this.s.at(x, y);
+      if (ch !== '.' && !(coins && ch === 'o')) return false;
+    }
+    return true;
+  }
+
+  /** A tile `ch` anywhere in the columns from `a` to `b`. */
+  private near(a: number, b: number, ch: string): boolean {
+    for (let x = a; x <= b; x++) for (let y = 0; y < HEIGHT; y++) if (this.s.at(x, y) === ch) return true;
+    return false;
+  }
+
+  /**
+   * A moving platform or a passage anywhere over the columns from `a` to `b` (an enemy is fine: a
+   * route over it, or a pad over it, is a way past it).
+   */
+  private crossed(a: number, b: number): boolean {
+    return (
+      this.movers.some((m) => m.x + m.w + Math.max(0, m.dx) >= a && m.x + Math.min(0, m.dx) <= b) ||
+      this.pipes.some((p) => Math.max(p.from[0], p.to[0]) + 1 >= a && Math.min(p.from[0], p.to[0]) - 1 <= b)
+    );
   }
 
   done(id: string, name: { en: string; es: string }): TrackData {

@@ -238,11 +238,9 @@ describe('the race', () => {
     const racing = (id: string) => ['a', 'b', 'c'].includes(id);
     const finished = () => ids.filter((id) => sim.state.runners[id]!.finish >= 0).length;
     let t = 0;
-    while (finished() < 1 && t++ < 200 * HZ)
-      run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
+    while (finished() < 1 && t++ < 200 * HZ) run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
     expect(sim.state.closeAt).toBe(-1); // one on the podium is not enough
-    while (finished() < 3 && t++ < 200 * HZ)
-      run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
+    while (finished() < 3 && t++ < 200 * HZ) run(sim, 1, (id) => (racing(id) ? autopilot(sim, id) : 0));
     expect(finished()).toBe(3);
     const third = Math.max(...['a', 'b', 'c'].map((id) => sim.state.runners[id]!.finish));
     expect(sim.state.closeAt).toBe(third + LAST_CALL);
@@ -270,6 +268,42 @@ describe('the race', () => {
     run(sim, LAST_CALL, () => 0);
     expect(sim.state.phase).toBe('done');
   }, 30_000);
+
+  it('mud: a jump from it is a little over half as high as one from firm ground', () => {
+    const mud = () => strip((s) => s.fill(20, 10, 44, 10, 's'));
+    for (const body of BODY_IDS) {
+      const ground = 10 * TILE - BODIES[body].h;
+      const height = (x: number) => {
+        const sim = race(mud(), [{ id: 'p', body }]);
+        place(sim, 'p', x);
+        let top = Infinity;
+        for (let i = 0; i < 60; i++) {
+          run(sim, 1, () => (i === 0 || sim.state.runners.p!.vy < 0 ? JUMP : 0));
+          top = Math.min(top, sim.state.runners.p!.y);
+        }
+        return ground - top;
+      };
+      const [fromMud, fromFirm] = [height(30), height(10)];
+      expect(fromMud, body).toBeLessThan(fromFirm * 0.65);
+      expect(fromMud, body).toBeGreaterThan(fromFirm * 0.45);
+    }
+  });
+
+  it('a runner who has finished stands in nobody’s way: those still racing run through it', () => {
+    const sim = race(strip(), [
+      { id: 'a', body: 'heavy' },
+      { id: 'b', body: 'short' },
+    ]);
+    const [a, b] = [sim.state.runners.a!, sim.state.runners.b!];
+    // a has finished and stands still; b runs into it from behind.
+    a.finish = sim.state.tick;
+    a.x = 40 * TILE;
+    b.x = a.x - BODIES.short.w - 30;
+    b.vx = 0;
+    run(sim, 60, (id) => (id === 'b' ? RIGHT : 0));
+    expect(b.x).toBeGreaterThan(a.x + BODIES.heavy.w); // through and past it
+    expect(a.x).toBe(40 * TILE); // and a was not pushed either
+  });
 
   it('honest case: two runners crossing the line in the same tick both finish, ordered by who was further past it', () => {
     const sim = race(strip(), [
@@ -679,15 +713,29 @@ describe('circuit elements', () => {
     expect(sim.state.runners.p!.falls).toBe(1);
   });
 
-  it('a mine dropped in the air falls to the ground; its owner sets it off too once it has been away', () => {
+  it('a mine dropped in the air falls (it goes off only once it lies somewhere); its owner sets it off too once it has been away', () => {
     for (const body of BODY_IDS) {
-      // Dropped mid-jump: it lies on the ground, not in the air.
+      // Dropped mid-jump: it falls from the runner's feet and lies on the ground.
       const sim = race(strip(), [{ id: 'a', body }]);
       place(sim, 'a', 30);
       sim.state.runners.a!.items = ['mine'];
       Object.assign(sim.state.runners.a!, { y: 5 * TILE, ground: false, vy: 0 });
       use(sim, 'a');
+      const m = sim.state.mines[0]!;
+      expect(m.falling, body).toBe(true);
+      expect(m.y, body).toBeLessThan(10 * TILE); // on its way down, not there at once
+      const path: number[] = [];
+      for (let i = 0; i < 40 && sim.state.mines[0]!.falling; i++) {
+        run(sim, 1, () => 0);
+        path.push(sim.state.mines[0]!.y);
+      }
+      expect(path.length, body).toBeGreaterThan(3); // a visible fall, several frames long
+      expect(
+        [...path].sort((a, b) => a - b),
+        body,
+      ).toEqual(path); // always downwards
       expect(sim.state.mines[0]!.y, body).toBe(10 * TILE);
+      expect(sim.state.mines[0]!.falling, body).toBe(false);
       // The owner lands next to it: nothing. It walks away, then back over it: it goes off.
       run(sim, 60, () => 0);
       expect(sim.state.mines, body).toHaveLength(1);
@@ -706,7 +754,53 @@ describe('circuit elements', () => {
     Object.assign(sim.state.runners.a!, { y: 5 * TILE, ground: false, vy: 0, face: 1 });
     sim.state.runners.a!.items = ['mine'];
     use(sim, 'a');
-    expect(sim.state.mines).toHaveLength(0);
+    expect(sim.state.mines).toHaveLength(1); // falling…
+    run(sim, 120, () => 0);
+    expect(sim.state.mines).toHaveLength(0); // …into the hole, and lost
+  });
+
+  it('a mine dropped on a platform stays on it, and one dropped on a moving platform rides it', () => {
+    for (const body of BODY_IDS) {
+      // A platform (one-way) at row 7 from tile 25 to 40: dropped there, the mine lies on it.
+      const sim = race(
+        strip((s) => s.fill(25, 7, 40, 7, '=')),
+        [{ id: 'a', body }],
+      );
+      place(sim, 'a', 32);
+      Object.assign(sim.state.runners.a!, { y: 7 * TILE - BODIES[body].h, ground: true, vy: 0, face: 1 });
+      sim.state.runners.a!.items = ['mine'];
+      use(sim, 'a');
+      expect(sim.state.mines[0]!.y, body).toBe(7 * TILE);
+      expect(sim.state.mines[0]!.on, body).toBe(-1);
+    }
+    // A moving platform at row 7, 6 tiles wide, going right and back: the mine moves with it.
+    const mover = { x: 26, y: 7, w: 6, dx: 6, dy: 0, period: 240 };
+    const sim = race(
+      strip(() => {}, { movers: [mover] }),
+      [{ id: 'a', body: 'short' }],
+    );
+    const at = sim.moverNow(0);
+    Object.assign(sim.state.runners.a!, {
+      x: at.x + 3 * TILE,
+      y: at.y - BODIES.short.h,
+      ground: false,
+      vy: 0,
+      face: 1,
+    });
+    sim.state.runners.a!.items = ['mine'];
+    use(sim, 'a');
+    const m = sim.state.mines[0]!;
+    expect(m.on).toBe(0);
+    expect(m.y).toBe(sim.moverNow(0).y);
+    const offset = m.x - sim.moverNow(0).x;
+    expect(offset).toBeGreaterThan(0);
+    expect(offset).toBeLessThan(mover.w * TILE);
+    Object.assign(sim.state.runners.a!, { x: 2 * TILE, y: 10 * TILE - BODIES.short.h }); // out of the way
+    run(sim, 60, () => 0);
+    const later = sim.moverNow(0);
+    expect(later.x).not.toBe(at.x); // the platform moved…
+    expect(sim.state.mines[0]!.x).toBe(later.x + offset); // …and the mine with it
+    expect(sim.state.mines[0]!.y).toBe(later.y);
   });
 
   it("the seeker goes after the runner just ahead, through anything, and hits it; the leader's flies straight on", () => {
@@ -954,10 +1048,28 @@ describe('the circuits', () => {
       coins.sort((a, b) => a[0] - b[0]);
       for (let i = 0; i + 3 < coins.length; i++)
         expect(coins[i + 3]![0] - coins[i]![0], `${track.id} coins at ${coins[i]![0]}`).toBeGreaterThan(7);
-      // Boxes come in threes, each a different height.
+      // Plenty of boxes (nine groups or more), in threes, each a different height.
+      expect(boxes.length, track.id).toBeGreaterThanOrEqual(27);
       boxes.sort((a, b) => a[0] - b[0]);
       for (let i = 0; i + 2 < boxes.length; i += 3)
         expect(new Set([boxes[i]![1], boxes[i + 1]![1], boxes[i + 2]![1]]).size, track.id).toBe(3);
+    }
+  });
+
+  it('every circuit has speed pads in several places and high roads with coins and boxes', () => {
+    for (const track of TRACKS) {
+      const rows = track.rows;
+      const pads = rows.join('').split('>').length - 1;
+      expect(pads, track.id).toBeGreaterThanOrEqual(2);
+      // A high road: a platform ten tiles long or more with coins and a box on it.
+      let roads = 0;
+      rows.forEach((row, y) => {
+        for (const m of row.matchAll(/={10,}/g)) {
+          const above = rows[y - 1]!.slice(m.index, m.index + m[0].length);
+          if (above.includes('o') && above.includes('?')) roads++;
+        }
+      });
+      expect(roads, track.id).toBeGreaterThanOrEqual(2);
     }
   });
 
@@ -1014,15 +1126,23 @@ describe('bots', () => {
       for (const level of BOT_LEVELS) {
         let sum = 0;
         for (const body of BODY_IDS) {
-          const sim = new RaceSim({ track, players: [{ id: 'bot-1', body }], seed: 2, bots: [{ id: 'bot-1', level }] });
+          const sim = new RaceSim({
+            track,
+            players: [{ id: 'bot-1', body }],
+            seed: 2,
+            bots: [{ id: 'bot-1', level }],
+          });
           for (let i = 0; i < 300 * HZ && sim.state.phase !== 'done'; i++) sim.step({});
           expect(raceTime(sim.state, 'bot-1'), `${track.id} ${level} ${body}`).toBeGreaterThan(0);
           sum += raceTime(sim.state, 'bot-1');
         }
         avg[level] = sum / BODY_IDS.length;
       }
-      expect(avg.easy!, track.id).toBeGreaterThan(avg.normal!);
-      expect(avg.normal!, track.id).toBeGreaterThan(avg.hard!);
+      for (let i = 1; i < BOT_LEVELS.length; i++)
+        expect(
+          avg[BOT_LEVELS[i - 1]!]!,
+          `${track.id}: ${BOT_LEVELS[i - 1]} slower than ${BOT_LEVELS[i]} (${JSON.stringify(avg)})`,
+        ).toBeGreaterThan(avg[BOT_LEVELS[i]!]!);
     }
   }, 120_000);
 
@@ -1035,6 +1155,29 @@ describe('bots', () => {
     while (sim.state.phase !== 'done' && sim.state.tick < 300 * HZ) sim.step({ p: autopilot(sim, 'p') });
     expect(sim.state.phase).toBe('done');
     expect(sim.state.runners.p!.finish).toBeGreaterThanOrEqual(0);
+  }, 60_000);
+
+  it('bots of every level use their items (after their wait), so they keep picking up boxes', () => {
+    for (const track of TRACKS) {
+      const bots = BOT_LEVELS.map((level, i) => ({ id: `bot-${i + 1}`, level }));
+      const sim = new RaceSim({
+        track,
+        players: bots.map((b, i) => ({ id: b.id, body: BODY_IDS[i % 3]! })),
+        seed: 3,
+        bots,
+      });
+      const used: Record<string, number> = {};
+      const before: Record<string, number> = {};
+      for (let i = 0; i < 260 * HZ && sim.state.phase !== 'done'; i++) {
+        sim.step({});
+        for (const b of bots) {
+          const n = sim.state.runners[b.id]!.items.length;
+          if (n < (before[b.id] ?? 0)) used[b.id] = (used[b.id] ?? 0) + 1;
+          before[b.id] = n;
+        }
+      }
+      for (const b of bots) expect(used[b.id] ?? 0, `${track.id} ${b.level}`).toBeGreaterThan(0);
+    }
   }, 60_000);
 
   it('a bot presses nothing before the start, after its finish, or when it is not in the race', () => {

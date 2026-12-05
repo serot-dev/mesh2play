@@ -50,17 +50,102 @@ export const paletteCss = (body: BodyId, palette: number): string => {
   return m ? `linear-gradient(135deg, ${m[0]} 0%, ${m[1]} 35%, ${m[2]} 55%, ${m[3]} 100%)` : c;
 };
 const PALETTE_COLORS: Record<BodyId, readonly string[]> = {
-  short: ['#5ed6f0', '#f06a7a', '#f0e05e', '#ff9f43', '#7bed9f', '#a29bfe', '#ff4d8d', '#2bd1a6', '#3d7bff', '#b8e994', '#e17055', '#fd79a8', ...MEDAL_COLORS],
-  tall: ['#9be07a', '#d98cf0', '#f0a35e', '#5ed6f0', '#ffd166', '#ef476f', '#06d6a0', '#8d6bff', '#ff8fab', '#00cec9', '#e84393', '#fab1a0', ...MEDAL_COLORS],
-  heavy: ['#7a8cf0', '#5ef0b4', '#e8e8e8', '#ff7b54', '#c56cf0', '#3ae374', '#f9ca24', '#ff5e8a', '#48dbfb', '#a3cb38', '#ff9ff3', '#9c88ff', ...MEDAL_COLORS],
+  short: [
+    '#5ed6f0',
+    '#f06a7a',
+    '#f0e05e',
+    '#ff9f43',
+    '#7bed9f',
+    '#a29bfe',
+    '#ff4d8d',
+    '#2bd1a6',
+    '#3d7bff',
+    '#b8e994',
+    '#e17055',
+    '#fd79a8',
+    ...MEDAL_COLORS,
+  ],
+  tall: [
+    '#9be07a',
+    '#d98cf0',
+    '#f0a35e',
+    '#5ed6f0',
+    '#ffd166',
+    '#ef476f',
+    '#06d6a0',
+    '#8d6bff',
+    '#ff8fab',
+    '#00cec9',
+    '#e84393',
+    '#fab1a0',
+    ...MEDAL_COLORS,
+  ],
+  heavy: [
+    '#7a8cf0',
+    '#5ef0b4',
+    '#e8e8e8',
+    '#ff7b54',
+    '#c56cf0',
+    '#3ae374',
+    '#f9ca24',
+    '#ff5e8a',
+    '#48dbfb',
+    '#a3cb38',
+    '#ff9ff3',
+    '#9c88ff',
+    ...MEDAL_COLORS,
+  ],
 };
 /** The names of the colours, in English and Spanish, in the same order (the medals come from the shop). */
 const PALETTE_NAMES: Record<BodyId, readonly (readonly [string, string])[]> = {
-  short: [['Cyan', 'Cian'], ['Coral', 'Coral'], ['Lemon', 'Limón'], ['Orange', 'Naranja'], ['Mint', 'Menta'], ['Lavender', 'Lavanda'], ['Fuchsia', 'Fucsia'], ['Turquoise', 'Turquesa'], ['Blue', 'Azul'], ['Pistachio', 'Pistacho'], ['Terracotta', 'Teja'], ['Rose', 'Rosa']],
-  tall: [['Grass', 'Hierba'], ['Orchid', 'Orquídea'], ['Apricot', 'Albaricoque'], ['Sky', 'Cielo'], ['Mango', 'Mango'], ['Raspberry', 'Frambuesa'], ['Emerald', 'Esmeralda'], ['Indigo', 'Índigo'], ['Bubblegum', 'Chicle'], ['Aquamarine', 'Aguamarina'], ['Berry', 'Mora'], ['Peach', 'Melocotón']],
-  heavy: [['Periwinkle', 'Pervinca'], ['Jade', 'Jade'], ['Snow', 'Nieve'], ['Pumpkin', 'Calabaza'], ['Grape', 'Uva'], ['Lime', 'Lima'], ['Sunflower', 'Girasol'], ['Watermelon', 'Sandía'], ['Ice', 'Hielo'], ['Olive', 'Oliva'], ['Candy', 'Algodón'], ['Lilac', 'Lila']],
+  short: [
+    ['Cyan', 'Cian'],
+    ['Coral', 'Coral'],
+    ['Lemon', 'Limón'],
+    ['Orange', 'Naranja'],
+    ['Mint', 'Menta'],
+    ['Lavender', 'Lavanda'],
+    ['Fuchsia', 'Fucsia'],
+    ['Turquoise', 'Turquesa'],
+    ['Blue', 'Azul'],
+    ['Pistachio', 'Pistacho'],
+    ['Terracotta', 'Teja'],
+    ['Rose', 'Rosa'],
+  ],
+  tall: [
+    ['Grass', 'Hierba'],
+    ['Orchid', 'Orquídea'],
+    ['Apricot', 'Albaricoque'],
+    ['Sky', 'Cielo'],
+    ['Mango', 'Mango'],
+    ['Raspberry', 'Frambuesa'],
+    ['Emerald', 'Esmeralda'],
+    ['Indigo', 'Índigo'],
+    ['Bubblegum', 'Chicle'],
+    ['Aquamarine', 'Aguamarina'],
+    ['Berry', 'Mora'],
+    ['Peach', 'Melocotón'],
+  ],
+  heavy: [
+    ['Periwinkle', 'Pervinca'],
+    ['Jade', 'Jade'],
+    ['Snow', 'Nieve'],
+    ['Pumpkin', 'Calabaza'],
+    ['Grape', 'Uva'],
+    ['Lime', 'Lima'],
+    ['Sunflower', 'Girasol'],
+    ['Watermelon', 'Sandía'],
+    ['Ice', 'Hielo'],
+    ['Olive', 'Oliva'],
+    ['Candy', 'Algodón'],
+    ['Lilac', 'Lila'],
+  ],
 };
-const METAL_NAMES: readonly (readonly [string, string])[] = [['Bronze', 'Bronce'], ['Silver', 'Plata'], ['Gold', 'Oro']];
+const METAL_NAMES: readonly (readonly [string, string])[] = [
+  ['Bronze', 'Bronce'],
+  ['Silver', 'Plata'],
+  ['Gold', 'Oro'],
+];
 /** A colour's name in the page language (the medal ones by their metal). */
 export const paletteName = (body: BodyId, palette: number): string | null => {
   const n = PALETTE_NAMES[body][palette] ?? METAL_NAMES[palette - PALETTE_NAMES[body].length];
@@ -965,6 +1050,7 @@ export class Painter {
     if (x < -w - 80 || x > VIEW_W + 80) return;
     ctx.save();
     if (r.respawn > 0 && tick % 8 < 4) ctx.globalAlpha = 0.35;
+    else if (r.finish >= 0) ctx.globalAlpha = 0.5; // past the finish: a ghost, nobody's obstacle
     if (tick < r.turboUntil) {
       // Speed lines behind.
       ctx.strokeStyle = 'rgba(255,255,255,.7)';
@@ -1102,18 +1188,33 @@ export class Painter {
       this.banner(t('A seeker is after you!', '¡Te persigue un buscador!'), 90 + 40 * k, 30 * k, '#d08bff');
     if (me.finish >= 0 && s.phase !== 'done')
       this.banner(t('Finished!', '¡Meta!'), 90 + 40 * k, 34 * k, '#ffd84d');
-    // The last call: the podium is complete, the rest have a few seconds to finish.
+    // The last call: the podium is complete and the rest have a minute. Small under the place, out of
+    // the way; big in the middle for its last ten seconds.
     if (s.closeAt >= 0 && s.phase === 'race') {
       const left = Math.max(0, Math.ceil((s.closeAt - s.tick) / HZ));
-      const urgent = left <= 5 && me.finish < 0;
-      this.banner(
-        me.finish >= 0
-          ? t(`Race ends in ${left} s`, `La carrera acaba en ${left} s`)
-          : t(`Finish in ${left} s!`, `¡Llega en ${left} s!`),
-        me.finish >= 0 ? 90 + 80 * k : 90 + 40 * k,
-        (urgent ? 40 : 26) * k,
-        urgent ? '#ff6060' : '#ffffff',
-      );
+      if (left > 10) {
+        const text = `${t('Ends in', 'Fin en')} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        ctx.save();
+        ctx.scale(k, k);
+        ctx.font = '700 13px system-ui, sans-serif';
+        const w = ctx.measureText(text).width + 22;
+        ctx.fillStyle = 'rgba(10,14,22,.6)';
+        ctx.beginPath();
+        ctx.roundRect(14, 92, w, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#ffd84d';
+        ctx.textAlign = 'left';
+        ctx.fillText(text, 25, 109);
+        ctx.restore();
+      } else
+        this.banner(
+          me.finish >= 0
+            ? t(`Race ends in ${left} s`, `La carrera acaba en ${left} s`)
+            : t(`Finish in ${left} s!`, `¡Llega en ${left} s!`),
+          me.finish >= 0 ? 90 + 80 * k : 90 + 40 * k,
+          (left <= 5 && me.finish < 0 ? 44 : 34) * k,
+          left <= 5 && me.finish < 0 ? '#ff6060' : '#ffffff',
+        );
     }
   }
 

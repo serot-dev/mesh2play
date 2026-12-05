@@ -271,8 +271,11 @@ async function pressReady(page) {
       await click(page, '[data-sound]');
       await page.waitForSelector('.sheet.sound');
       await click(page, 'button[data-do=toggle][data-k=music]');
-      const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('m2p.platformer.sound') ?? '{}'));
-      if (kept.musicOn !== false) failures.push(`game: switching the music off was not kept (${JSON.stringify(kept)})`);
+      const kept = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('m2p.platformer.sound') ?? '{}'),
+      );
+      if (kept.musicOn !== false)
+        failures.push(`game: switching the music off was not kept (${JSON.stringify(kept)})`);
       await click(page, '.sheet.sound [data-close]');
       if (!(await until(page, () => !!document.querySelector('.overlay:not([hidden]) [data-sound]'), 3000)))
         failures.push('game: closing the sound settings did not go back to the pause menu');
@@ -337,7 +340,10 @@ async function pressReady(page) {
   await click(page, 'form button[type=submit]');
   await page.waitForSelector('[data-go=shop]', { timeout: 10000 });
   await page.evaluate(() =>
-    localStorage.setItem(`platformer.guest.${localStorage.getItem('m2p.account')}`, JSON.stringify({ coins: 260 })),
+    localStorage.setItem(
+      `platformer.guest.${localStorage.getItem('m2p.account')}`,
+      JSON.stringify({ coins: 260 }),
+    ),
   );
   await page.reload();
   await page.waitForSelector('[data-play]');
@@ -362,8 +368,13 @@ async function pressReady(page) {
   await page.waitForSelector('[data-create]');
   await click(page, '[data-create]');
   await page.waitForSelector('.palette-row');
-  const swatches = await page.evaluate(() => [...document.querySelectorAll('.palette-row .swatch')].map((s) => s.dataset.p));
-  if (swatches.join() !== '0,1,2,4') failures.push(`shop: choosing a runner offers ${swatches} instead of the free colours and the one bought`);
+  const swatches = await page.evaluate(() =>
+    [...document.querySelectorAll('.palette-row .swatch')].map((s) => s.dataset.p),
+  );
+  if (swatches.join() !== '0,1,2,4')
+    failures.push(
+      `shop: choosing a runner offers ${swatches} instead of the free colours and the one bought`,
+    );
   if (errors.length) failures.push(`shop: page errors: ${errors.join(' | ')}`);
   await page.close();
 }
@@ -479,7 +490,8 @@ async function pressReady(page) {
         return {
           mode: stage.dataset.touch,
           ratio: pic.width / pic.height,
-          inside: pic.left >= -1 && pic.top >= -1 && pic.right <= innerWidth + 1 && pic.bottom <= innerHeight + 1,
+          inside:
+            pic.left >= -1 && pic.top >= -1 && pic.right <= innerWidth + 1 && pic.bottom <= innerHeight + 1,
           below: buttons.every((b) => b.top >= pic.bottom - 1 && b.bottom <= innerHeight + 1),
           beside: buttons.every((b) => b.right <= pic.left + 1 || b.left >= pic.right - 1),
           shown: buttons.length === 4 && buttons.every((b) => b.width >= 44 && b.height >= 44),
@@ -505,7 +517,9 @@ async function pressReady(page) {
   await page.waitForSelector('[data-play]', { timeout: 10000 });
   await click(page, '[data-play]');
   await page.waitForSelector('[data-go=trial]', { timeout: 10000 });
-  const ways = await page.evaluate(() => [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go));
+  const ways = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go),
+  );
   if (ways.join() !== 'trial,settings') failures.push(`no hub: unexpected menu (${ways})`);
   if (!/No hay hub/.test(await page.evaluate(() => document.body.innerText)))
     failures.push('no hub: the menu does not say how to start a hub');
@@ -521,7 +535,9 @@ async function pressReady(page) {
       page,
       () =>
         [...document.querySelectorAll('.sheet tr')].some(
-          (tr) => /Saltar/.test(tr.textContent) && [...tr.querySelectorAll('kbd')].some((k) => k.textContent === 'K'),
+          (tr) =>
+            /Saltar/.test(tr.textContent) &&
+            [...tr.querySelectorAll('kbd')].some((k) => k.textContent === 'K'),
         ),
       3000,
     ))
@@ -635,6 +651,12 @@ for (const lag of [0, 100]) {
     120000,
   );
   if (!done) failures.push(`race (lag ${lag}): not every screen reached the results`);
+  else if (
+    await page.evaluate(() =>
+      [...document.querySelectorAll('.player')].some((p) => p.querySelector('.lobby')),
+    )
+  )
+    failures.push(`race (lag ${lag}): the results show with the waiting room behind them`);
   else {
     const all = await results(page);
     if (all.some((r) => JSON.stringify(r) !== JSON.stringify(all[0])))

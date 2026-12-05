@@ -288,7 +288,7 @@ export function menuScreen(
        <span class="who"><span class="runner-name">${escape(who.name)}</span>${who.account?.guest ? ` <span class="tag" data-guest>${t('Guest', 'Invitado')}</span>` : ''}</span>
        ${p ? `<span class="coins">● ${p.coins}</span>` : ''}
      </header>
-     <div class="tiles">
+     <div class="tiles menu-tiles">
        ${item('quick', t('Quick race', 'Partida rápida'), t('Into a public room with a place', 'A una sala pública con sitio'), true)}
        ${item('public', t('Public rooms', 'Salas públicas'), t('Choose one, or open a new one', 'Elige una o abre una nueva'))}
        ${item('private', t('Private room', 'Sala privada'), t('Create one or join with a code', 'Crea una o entra con un código'))}

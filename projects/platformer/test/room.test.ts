@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PLAYERS, checkBots, checkLoadout, drawTrack, isBotId, newBot, type Bot } from '../src/rules/room';
+import {
+  MAX_PLAYERS,
+  checkBots,
+  checkLoadout,
+  drawTrack,
+  isBotId,
+  newBot,
+  type Bot,
+} from '../src/rules/room';
 import { addRace, newProfile, readProfile } from '../src/app/profile';
 import { TRACKS } from '../src/tracks';
 
@@ -62,7 +70,8 @@ describe('bots in the room', () => {
 
   it("only bot-N ids are bots: a person's id never is", () => {
     for (const id of ['bot-1', 'bot-7', 'bot-42']) expect(isBotId(id)).toBe(true);
-    for (const id of ['bot-0', 'bot-', 'bot-123', 'Bot-1', 'bot-1x', 'b0t-1', '3f2a-bot-1', 1, null]) expect(isBotId(id)).toBe(false);
+    for (const id of ['bot-0', 'bot-', 'bot-123', 'Bot-1', 'bot-1x', 'b0t-1', '3f2a-bot-1', 1, null])
+      expect(isBotId(id)).toBe(false);
   });
 });
 
@@ -94,7 +103,14 @@ describe('the profile', () => {
   });
 
   it('races alone add their coins (none) but not races, wins or best times; races against others add everything', () => {
-    let p = addRace(newProfile(), { track: 'castle', body: 'short', place: 1, players: 1, time: 7000, coins: 0 });
+    let p = addRace(newProfile(), {
+      track: 'castle',
+      body: 'short',
+      place: 1,
+      players: 1,
+      time: 7000,
+      coins: 0,
+    });
     expect(p).toEqual(newProfile());
     p = addRace(p, { track: 'castle', body: 'short', place: 1, players: 3, time: 7200, coins: 17 });
     p = addRace(p, { track: 'castle', body: 'short', place: 2, players: 3, time: 7100, coins: 9 });

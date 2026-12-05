@@ -149,7 +149,7 @@ describe('the race over the network', () => {
       latency: 3,
       jitter: 2,
       loss: 0,
-      frames: 60 * HZ,
+      frames: 140 * HZ, // the one who left never finishes: the race ends with the last call
       leaveAt: 10 * HZ,
     });
     expect(desyncs()).toBe(0);

@@ -6,7 +6,7 @@
 
 Librería modular en TypeScript para **desarrollar juegos multijugador y experiencias online en tiempo real**: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas. Construida sobre **[Anchored Mesh](docs/es/guide/anchored-mesh.md)**: los jugadores juegan juntos mediante **P2P verificado**, **Proof-of-Play** hace inútil hacer trampas y un **hub ancla** mínimo guarda lo que debe perdurar (cuentas, progreso, economía y el veredicto anti-trampas). El bajo coste y la velocidad del P2P, sin sus problemas clásicos. Determinista, segura por diseño, sin lag perceptible y funciona en cualquier hosting web de bajo coste.
 
-**[Documentación](https://serot-dev.github.io/mesh2play/es/)** · [English](README.md) · [Demo jugable de rollback](https://serot-dev.github.io/mesh2play/es/examples/duel) · [Informar de un error](https://github.com/serot-dev/mesh2play/issues)
+**[Documentación](https://serot-dev.github.io/mesh2play/es/)** · [English](README.md) · [Demo jugable de rollback](https://serot-dev.github.io/mesh2play/es/examples/duel) · [Juego de demostración: Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race) · [Informar de un error](https://github.com/serot-dev/mesh2play/issues)
 
 **Por qué Mesh2Play, en 30 segundos:** un juego online en cualquier hosting web de bajo coste (los jugadores ejecutan el juego, un hub ancla pequeño en PHP o Node guarda lo importante) · trampas con el valor detectadas sin servidores propios · cuentas, personajes, gremios, chat, voz, emparejamiento, inventario, intercambios, casa de subastas y tienda con dinero real incluidos · cualquier género, desde concursos tipo Kahoot, carreras y shooters hasta construcción, crafteo y MMO con salas y miles alrededor de un jefe · modular: tú escribes las reglas, ella pone el online · MIT, tu hosting, nadie te lo puede apagar. [Comparado con el cliente-servidor clásico, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB y Trystero →](docs/es/guide/why.md)
 
@@ -42,6 +42,22 @@ npm run docs:dev    # web de documentación bilingüe (EN/ES) con referencia API
 ```
 
 El hub para hosting compartido está en [`hub-php/`](hub-php/README.md): súbelo, abre `install.php` y listo.
+
+## Juegos de demostración
+
+Juegos completos hechos con Mesh2Play, para jugar, leer y cambiar. Cada uno tiene su propio README con cómo ejecutarlo en tu ordenador, y una página en la documentación para jugarlo online.
+
+| Juego | Qué es | Jugar online | Código y cómo ejecutarlo |
+|---|---|---|---|
+| **Carrera de plataformas** | Carreras de plataformas de 1 a 8 jugadores por sala: rollback, bots, objetos, cinco circuitos, tienda de colores, cualquier pantalla | [Jugar](https://serot-dev.github.io/mesh2play/es/games/platform-race#jugar) | [README](projects/platformer/README.es.md) ([English](projects/platformer/README.md)) |
+
+Para probar uno en tu ordenador (Node.js 20+; en Windows escribe `npm.cmd`):
+
+```bash
+npm install                                   # una vez, en la raíz del repositorio
+cd projects/platformer && npm run hub         # terminal 1: el hub del juego
+cd projects/platformer && npm run dev         # terminal 2: el juego, en http://localhost:5173
+```
 
 ## Una muestra
 
@@ -104,6 +120,7 @@ El código, los comentarios y la API están en inglés para facilitar la adopci�
 packages/<nombre>/src   código fuente
 packages/<nombre>/test  tests (Vitest)
 examples/               ejemplos ejecutables, recetas, pruebas de carga y la demo para navegador
+projects/<juego>/       juegos de demostración completos, cada uno con su README (Carrera de plataformas: projects/platformer)
 hub-php/                el hub para hosting compartido (PHP ≥ 8.3, sin Composer)
 native/                 núcleo Rust, cabecera C, bindings de C#, vectores entre lenguajes
 docs/                   web VitePress (EN en /, ES en /es/) + API con TypeDoc

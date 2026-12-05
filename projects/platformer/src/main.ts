@@ -99,14 +99,11 @@ async function play(): Promise<void> {
     : { body: BODY_IDS[0], palette: 0 };
   /** The colours this player has for a body: what its profile owns and earned, or the free ones. */
   const palettes = (b: BodyId): number[] =>
-    account?.signedIn
-      ? wearable(account.profile, b)
-      : Array.from({ length: FREE_PALETTES }, (_, i) => i);
+    account?.signedIn ? wearable(account.profile, b) : Array.from({ length: FREE_PALETTES }, (_, i) => i);
   const keepLook = (l: Loadout) => {
     look = l;
     if (account?.signedIn) void account.update((p) => ({ ...p, ...l })).catch(() => {});
   };
-
 
   const title = () => {
     playing(false);
@@ -272,6 +269,7 @@ async function play(): Promise<void> {
         touch,
         onLook: keepLook,
         palettes,
+        podium: () => account?.profile.podium ?? {},
         onRace: async (r) => {
           // Medal colours this race unlocked: one line each (several can come at once).
           const before = account!.profile;
@@ -320,6 +318,7 @@ async function play(): Promise<void> {
       touch,
       onLook: keepLook,
       palettes,
+      podium: () => (account?.signedIn ? account.profile.podium : {}),
       onLeave: () => {
         live.delete(view);
         menu();
