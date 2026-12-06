@@ -33,7 +33,7 @@ Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha.
 
 ### Qué probar
 
-- **Correr contra bots:** Sala privada → Crear sala → elige corredor → **Añadir bot** (elige su nivel) → **Listo**. Se abre la votación y empieza la carrera.
+- **Correr contra bots:** Sala privada → Crear sala → elige corredor → elige el nivel y **Añadir bot** → **Listo**. Se abre la votación y empieza la carrera.
 - **Correr contra ti mismo:** abre una ventana privada (u otro navegador), crea otra cuenta y entra en la misma sala con su código.
 - **En el móvil:** en la misma wifi, abre la dirección que muestra la terminal del juego en *Network*.
 - **La tienda:** gana monedas corriendo (contra bots, por ejemplo) y compra colores; queda en el podio en todos los circuitos para los colores de medalla.
@@ -61,7 +61,7 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 
 ### Bots
 
-El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido al lado (**Principiante**, **Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; todos van a por monedas y cajas de objetos (saltando a por las que tienen justo encima), usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
+El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido justo antes (**Principiante**, **Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; todos van a por monedas y cajas de objetos (saltando a por las que tienen justo encima), usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
 
 Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil y Principiante son más lentos y torpes aún, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
 
@@ -71,7 +71,7 @@ Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las
 2. La sala **vota** el circuito durante 15 segundos. Cuantos más votos tiene un circuito, más probable es; el sorteo sale igual en todas las pantallas.
 3. El **orden de salida** se sortea en cada carrera. Tres, dos, uno, ¡ya!
 4. Recoge **monedas** por el camino y abre **cajas de objetos**. En la meta, cada puesto suma monedas: 10, 8, 6, 5, 4, 3, 2 y 1. Cuando el **podio** está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto para llegar, en pequeño en una esquina y en grande los diez últimos segundos. Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
-5. Los **resultados**, solos sobre la carrera terminada (desaparecen los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: allí entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color y, cuando todos han pulsado **Listo**, se abre la siguiente votación (**Resultados** en la sala los muestra otra vez). Los corredores que ya han cruzado la meta se ven transparentes y no estorban a nadie. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles, el sonido o abandonar la carrera; los demás siguen corriendo.
+5. Los **resultados**, solos sobre la carrera terminada (desaparecen los indicadores de la carrera). Las monedas de cada corredor salen en dos partes: las del puesto y luego las recogidas por el camino («5 +12»). **Continuar a la sala** lleva a la **sala de espera**: allí entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color y, cuando todos han pulsado **Listo**, se abre la siguiente votación (**Resultados** en la sala los muestra otra vez). Los corredores que ya han cruzado la meta se ven transparentes y no estorban a nadie. Cada carrera es independiente. Durante la carrera, **Escape** (o **Start** en el mando) abre el menú de pausa: continuar, los controles, el sonido o abandonar la carrera; los demás siguen corriendo.
 
 ## Controles
 
@@ -82,7 +82,7 @@ Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las
 | Acción: usar tu primer objeto | E, Mayús o Intro | Botón izquierdo o derecho |
 | Pausa | Escape | Start |
 
-Se pueden cambiar en **Ajustes → Controles** (y desde el menú de pausa): pulsa **Cambiar** junto a una acción y después la tecla o el botón del mando nuevo; **Controles por defecto** los deja como al principio. El mando funciona en cuanto está conectado y se pulsa uno de sus botones (la disposición estándar de casi todos los mandos); los menús también se manejan con él (cruceta o stick para moverte, A / ✕ para elegir, B / ○ para volver). Todo se guarda en el dispositivo.
+Se pueden cambiar en **Ajustes → Controles** (y desde el menú de pausa): cada tecla o botón del mando de una acción es un botón propio: púlsalo y después la tecla o el botón nuevo, y solo cambia ese; **+** añade otro (hasta tres por acción); **Controles por defecto** los deja como al principio. El mando funciona en cuanto está conectado y se pulsa uno de sus botones (la disposición estándar de casi todos los mandos); los menús también se manejan con él (cruceta o stick para moverte, A / ✕ para elegir, B / ○ para volver). Todo se guarda en el dispositivo.
 
 ## Cualquier pantalla
 
@@ -126,7 +126,7 @@ Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corre
 
 ## La tienda y los colores
 
-Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
+Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú y en la sala de espera) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
 
 - **Bronce**: quedar entre los 3 primeros en todos los circuitos con ese cuerpo.
 - **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.

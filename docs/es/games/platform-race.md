@@ -103,7 +103,7 @@ Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invita
 2. Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), el anfitrión abre una **votación** de 15 segundos del circuito con el reloj del hub. Más votos hacen un circuito más probable, no seguro; el sorteo sale igual en todas las pantallas. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera le espera.
 3. La **parrilla de salida** es como acabó la carrera anterior: el ganador delante y los recién llegados a la sala detrás.
 4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto, en pequeño en una esquina y en grande los diez últimos segundos (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
-5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
+5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1) separadas de las recogidas («5 +12»), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
 
 Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** es la persona con el id más bajo de la sala, la misma respuesta en todas las pantallas; si se va, le sustituye el siguiente.
 
@@ -133,7 +133,7 @@ Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el
 
 ### Controles
 
-Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) se puede cambiar cada tecla y cada botón del mando; el mando funciona en cuanto se conecta (disposición estándar), también en los menús. Se guarda en cada dispositivo.
+Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) cada tecla y cada botón del mando de una acción se cambia por separado, y se puede añadir otro (hasta tres); el mando funciona en cuanto se conecta (disposición estándar), también en los menús. Se guarda en cada dispositivo.
 
 ### Cualquier pantalla
 
@@ -167,7 +167,7 @@ Un golpe aturde al corredor y le hace soltar de 2 a 4 monedas, que rebotan en el
 
 ### La tienda y los colores
 
-Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
+Cada cuerpo tiene **15 colores**, cada uno con su nombre: **3 gratis** desde el principio, **9 a la venta en la tienda** (**Tienda** en el menú y en la sala de espera) con las monedas ganadas corriendo (100, 150, 200, 250, 300, 400, 500, 600 y 800), y **3 colores de medalla** que nunca se venden, dibujados como metal brillante:
 
 - **Bronce**: quedar entre los 3 primeros en todos los circuitos con ese cuerpo.
 - **Plata**: quedar entre los 2 primeros en todos los circuitos con ese cuerpo.

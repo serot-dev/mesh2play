@@ -93,12 +93,14 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
     }
   };
   window.addEventListener('keydown', onKey);
-  // The gamepad: a press is the moment a button goes down (holding it does not repeat).
-  let held = new Set<string>();
+  // The gamepad: a press is the moment a button goes down (holding it does not repeat). What is
+  // already down when the screen opens, or while another screen is over it, is not a press here: the
+  // A that opened this screen (or closed the one over it) must not also press its first button.
+  let held: Set<string> | null = null;
   const poll = () => {
     if (!root.isConnected) return;
     const pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p && p.connected);
-    if (pad && onTop(root)) {
+    if (pad) {
       const now = new Set<string>();
       const b = (i: number) => pad.buttons[i]?.pressed;
       if (b(14) || (pad.axes[0] ?? 0) < -0.6) now.add('left');
@@ -107,8 +109,8 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
       if (b(13) || (pad.axes[1] ?? 0) > 0.6) now.add('down');
       if (b(0)) now.add('ok');
       if (b(1)) now.add('back');
-      for (const k of now) {
-        if (held.has(k)) continue;
+      for (const k of held && onTop(root) ? now : []) {
+        if (held!.has(k)) continue;
         if (k === 'ok') (document.activeElement as HTMLElement | null)?.click();
         else if (k === 'back' && o.back) {
           audio.play('back');

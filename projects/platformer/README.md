@@ -33,7 +33,7 @@ If the game says it cannot reach the hub, terminal 1 is not running.
 
 ### What to try
 
-- **Race against bots:** Private room → Create room → choose a runner → **Add a bot** (choose its level) → **Ready**. The vote opens and the race starts.
+- **Race against bots:** Private room → Create room → choose a runner → choose the level and **Add a bot** → **Ready**. The vote opens and the race starts.
 - **Race against yourself:** open a private window (or another browser), create another account, and join the same room with its code.
 - **On your phone:** on the same Wi-Fi, open the address the game's terminal prints under *Network*.
 - **The shop:** win coins racing (against bots, for instance) and buy colours; win on the podium on every circuit for the medal colours.
@@ -61,7 +61,7 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 
 ### Bots
 
-The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen next to it (**Beginner**, **Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they all go for coins and item boxes (jumping for those just above), use their items and win coins and places in the results like anyone else; Normal and Hard also hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
+The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen just before it (**Beginner**, **Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they all go for coins and item boxes (jumping for those just above), use their items and win coins and places in the results like anyone else; Normal and Hard also hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
 
 Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy and Beginner are slower and clumsier still, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
 
@@ -71,7 +71,7 @@ Bots need no connection: the race itself drives them, the same way on every scre
 2. The room **votes** the circuit for 15 seconds. The more votes a circuit gets, the more likely it is; the draw is the same on every screen.
 3. The **starting grid** is drawn by lot for each race. Three, two, one, go.
 4. Pick up **coins** along the way and open **item boxes**. At the finish, each place adds coins: 10, 8, 6, 5, 4, 3, 2 and 1. Once the **podium** is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute to finish, shown small in a corner and in big letters for the last ten seconds. If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
-5. The **results**, on their own over the finished race (the race's on-screen display goes away). **Continue to the room** goes to the **waiting room**: there players arrive and leave, the host adds bots, anyone changes runner or colour, and when everyone has pressed **Ready** the next vote opens (**Results** in the room shows them again). Runners who have crossed the line are drawn see-through and stand in nobody's way. Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, the sound, or leave the race; the others keep running.
+5. The **results**, on their own over the finished race (the race's on-screen display goes away). Each runner's coins come in two parts: those for the place, then those picked up on the way ("5 +12"). **Continue to the room** goes to the **waiting room**: there players arrive and leave, the host adds bots, anyone changes runner or colour, and when everyone has pressed **Ready** the next vote opens (**Results** in the room shows them again). Runners who have crossed the line are drawn see-through and stand in nobody's way. Each race is independent. During a race, **Escape** (or **Start** on a gamepad) opens the pause menu: continue, the controls, the sound, or leave the race; the others keep running.
 
 ## Controls
 
@@ -82,7 +82,7 @@ Bots need no connection: the race itself drives them, the same way on every scre
 | Action: use your first item | E, Shift or Enter | Left or right button |
 | Pause | Escape | Start |
 
-They can be changed in **Settings → Controls** (and from the pause menu): press **Change** next to an action and then the new key or gamepad button; **Default controls** puts them back. A gamepad works as soon as it is connected and one of its buttons is pressed (the standard layout of most gamepads); menus are used with it too (d-pad or stick to move, A / ✕ to choose, B / ○ to go back). Everything is kept on the device.
+They can be changed in **Settings → Controls** (and from the pause menu): each key or gamepad button bound to an action is a button of its own: press it and then the new key or button, and only that one changes; **+** adds one more (up to three per action). **Default controls** puts them back. A gamepad works as soon as it is connected and one of its buttons is pressed (the standard layout of most gamepads); menus are used with it too (d-pad or stick to move, A / ✕ to choose, B / ○ to go back). Everything is kept on the device.
 
 ## Any screen
 
@@ -126,7 +126,7 @@ Every body adds up to 12, and every circuit has a way through for each one. Run 
 
 ## The shop and the colours
 
-Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
+Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu and in the waiting room) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
 
 - **Bronze**: finish in the top 3 on every circuit with that body.
 - **Silver**: finish in the top 2 on every circuit with that body.

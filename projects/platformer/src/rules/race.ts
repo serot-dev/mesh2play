@@ -1278,10 +1278,19 @@ export const raceTime = (state: RaceState, id: string): number => {
  * Racing alone wins nothing (nobody to check it against).
  */
 export function coinsWon(state: RaceState, id: string): number {
+  const c = coinsOf(state, id);
+  return c.place + c.picked;
+}
+
+/**
+ * The coins a race gives a runner, in two parts: for its place at the finish (none without finishing)
+ * and those it picked up on the way (items and dropped ones included). A race alone gives none.
+ */
+export function coinsOf(state: RaceState, id: string): { place: number; picked: number } {
   const r = state.runners[id];
-  if (!r || state.order.length < 2) return 0;
+  if (!r || state.order.length < 2) return { place: 0, picked: 0 };
   const place = standings(state).indexOf(id);
-  return r.coins + (r.finish >= 0 ? (PLACE_COINS[place] ?? 0) : 0);
+  return { place: r.finish >= 0 ? (PLACE_COINS[place] ?? 0) : 0, picked: r.coins };
 }
 
 /** The race's seed from a match id (the host's random id), the same on every screen. */

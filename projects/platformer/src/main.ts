@@ -269,6 +269,10 @@ async function play(): Promise<void> {
         touch,
         onLook: keepLook,
         palettes,
+        shop: (host, back) =>
+          shopScreen(host, account!, () =>
+            back({ body: account!.profile.body, palette: account!.profile.palette }),
+          ),
         podium: () => account?.profile.podium ?? {},
         onRace: async (r) => {
           // Medal colours this race unlocked: one line each (several can come at once).

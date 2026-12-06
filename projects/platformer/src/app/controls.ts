@@ -99,7 +99,13 @@ export function touchButtons(host: HTMLElement, input: ActionInput<Action>): voi
   host.appendChild(pad);
 }
 
-/** The controls screen: what each action is bound to, and buttons to change it. */
+/** At most this many keys (and as many gamepad controls) for one action. */
+const MAX_BOUND = 3;
+
+/**
+ * The controls screen: what each action is bound to, every key and gamepad control on its own button
+ * to change just that one, and "+" to add one more.
+ */
 export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, onClose: () => void): void {
   const box = document.createElement('div');
   box.className = 'sheet controls';
@@ -110,20 +116,33 @@ export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, on
     box.remove();
     onClose();
   };
-  const render = () => {
+  const render = (focus?: string) => {
     const b = input.bindings;
-    const list = (codes: string[]) =>
-      codes.length ? codes.map((c) => `<kbd>${keyName(input, c)}</kbd>`).join(' ') : '—';
+    // Every key or button bound is its own button: pressing it changes that one only. "+" adds one
+    // more (up to three per action and device).
+    const list = (a: Action, d: 'keys' | 'pad') => {
+      const codes = b[d][a];
+      const one = (c: string, i: number) =>
+        `<button class="bound" data-a="${a}" data-d="${d}" data-i="${i}" title="${t('Change', 'Cambiar')}"><kbd>${keyName(input, c)}</kbd></button>`;
+      const more =
+        codes.length < MAX_BOUND
+          ? `<button class="more" data-a="${a}" data-d="${d}" data-i="${codes.length}" aria-label="${t('Add another', 'Añadir otra')}" title="${t('Add another', 'Añadir otra')}">+</button>`
+          : '';
+      return codes.map(one).join('') + more;
+    };
     box.innerHTML = `<h3>${t('Controls', 'Controles')}</h3>
       <p class="hint">${input.padConnected ? t('Gamepad connected.', 'Mando conectado.') : t('To use a gamepad, connect it and press any of its buttons.', 'Para usar un mando, conéctalo y pulsa cualquiera de sus botones.')}</p>
+      <p class="hint">${t('Press a key or a button to change it; + adds another.', 'Pulsa una tecla o un botón para cambiarlo; + añade otro.')}</p>
       <table><thead><tr><th></th><th>${t('Keyboard', 'Teclado')}</th><th>${t('Gamepad', 'Mando')}</th></tr></thead><tbody>
-      ${shown.map((a) => `<tr><th>${NAMES[a]()}</th><td data-label="${t('Keyboard', 'Teclado')}">${list(b.keys[a])} <button data-a="${a}" data-d="keys">${t('Change', 'Cambiar')}</button></td><td data-label="${t('Gamepad', 'Mando')}">${list(b.pad[a])} <button data-a="${a}" data-d="pad">${t('Change', 'Cambiar')}</button></td></tr>`).join('')}
+      ${shown.map((a) => `<tr><th>${NAMES[a]()}</th><td data-label="${t('Keyboard', 'Teclado')}">${list(a, 'keys')}</td><td data-label="${t('Gamepad', 'Mando')}">${list(a, 'pad')}</td></tr>`).join('')}
       </tbody></table>
       <p class="hint" data-wait hidden></p>
-      <div class="row"><button data-reset>${t('Default controls', 'Controles por defecto')}</button><button data-close class="main" autofocus>${t('Done', 'Listo')}</button></div>`;
+      <div class="row"><button data-reset>${t('Default controls', 'Controles por defecto')}</button><button data-close class="main"${focus ? '' : ' autofocus'}>${t('Done', 'Listo')}</button></div>`;
     for (const btn of box.querySelectorAll<HTMLButtonElement>('button[data-a]')) {
       btn.onclick = async () => {
+        const action = btn.dataset.a as Action;
         const device = btn.dataset.d as 'keys' | 'pad';
+        const index = Number(btn.dataset.i);
         const wait = box.querySelector<HTMLElement>('[data-wait]')!;
         wait.hidden = false;
         wait.textContent =
@@ -133,11 +152,21 @@ export function controlsScreen(host: HTMLElement, input: ActionInput<Action>, on
         capturing = true;
         const code = await input.capture(device);
         setTimeout(() => (capturing = false));
-        if (code) input.bind(btn.dataset.a as Action, device, [code]);
-        render();
-        box
-          .querySelector<HTMLButtonElement>(`button[data-a="${btn.dataset.a}"][data-d="${device}"]`)
-          ?.focus();
+        if (code) {
+          // That one replaced (or one more added), the others kept, none twice.
+          const codes = [...input.bindings[device][action]];
+          codes[index] = code;
+          input.bind(
+            action,
+            device,
+            codes.filter((c, i) => codes.indexOf(c) === i),
+          );
+        }
+        render(`${action}:${device}`);
+        const again = box.querySelector<HTMLButtonElement>(
+          `button[data-a="${action}"][data-d="${device}"][data-i="${Math.min(index, input.bindings[device][action].length - 1)}"]`,
+        );
+        again?.focus();
       };
     }
     box.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => {

@@ -7,7 +7,7 @@
 import { Netplay } from '@mesh2play/mesh';
 import type { HubClock } from '@mesh2play/hub';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
-import { HZ, RaceSim, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
+import { HZ, RaceSim, coinsOf, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../rules/bots';
 import {
   MAX_PLAYERS,
@@ -183,6 +183,11 @@ export interface RoomOptions {
   onLeave: () => void;
   /** The colours this player has for a body (bought and earned ones included). */
   palettes?: (body: BodyId) => number[];
+  /**
+   * The shop, shown in `host` from the waiting room; `back` returns to the room with the runner the
+   * player wears now (it may have put on another colour there).
+   */
+  shop?: (host: HTMLElement, back: (worn: Loadout) => void) => void;
   /** The best place this player has reached per body and circuit (for the medals on the circuit cards). */
   podium?: () => Partial<Record<BodyId, Record<string, number>>>;
   /** The runner is already chosen (a quick race, the test page): straight to the waiting room, ready. */
@@ -435,6 +440,28 @@ export class RoomView {
 
   // ---- Choosing a runner and the waiting room
 
+  /**
+   * The shop from the waiting room. The player is not ready while in it; back in the room, it wears
+   * whatever it put on there.
+   */
+  private openShop(): void {
+    const shop = this.o.shop;
+    if (!shop) return;
+    this.ready = false;
+    this.hello();
+    this.stage.sheet('');
+    shop(this.stage.layer, (worn) => {
+      if (this.gone) return;
+      if (worn.body !== this.look.body || worn.palette !== this.look.palette) {
+        this.look = worn;
+        this.looks.set(this.o.conn.me, { name: this.o.name, color: paletteColor(worn.body, worn.palette) });
+        this.o.onLook(worn);
+        this.hello();
+      }
+      this.lobby();
+    });
+  }
+
   /** The "choose your runner" screen; confirming it makes this player ready. */
   private choose(): void {
     this.ready = false;
@@ -482,13 +509,14 @@ export class RoomView {
       </header>
       <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small><span class="bot-tools"></span></div>').join('')}</div>
       <div class="row bots" data-bots>
-        <button data-add-bot>${t('Add a bot', 'Añadir bot')}</button>
         <label>${t('Level', 'Nivel')} <select data-bot-level>${BOT_LEVELS.map((l) => `<option value="${l}"${l === this.botLevel ? ' selected' : ''}>${levelName(l)}</option>`).join('')}</select></label>
+        <button data-add-bot>${t('Add a bot', 'Añadir bot')}</button>
       </div>
       <p class="hint" data-hint></p>
       <div class="row bottom">
         <button data-leave>${t('Leave the room', 'Salir de la sala')}</button>
         <button data-change>${t('Change runner', 'Cambiar corredor')}</button>
+        ${this.o.shop ? `<button data-shop>${t('Shop', 'Tienda')}</button>` : ''}
         <button data-ready class="main" autofocus></button>
         ${this.o.test ? `<button data-start class="start">${t('Start', 'Empezar')}</button>` : ''}
       </div>
@@ -502,6 +530,8 @@ export class RoomView {
       );
     el.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
     el.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
+    const shop = el.querySelector<HTMLButtonElement>('[data-shop]');
+    if (shop) shop.onclick = () => this.openShop();
     const again = el.querySelector<HTMLButtonElement>('[data-results]');
     if (again && this.race) {
       const race = this.race;
@@ -978,10 +1008,12 @@ export class RoomView {
       .map((id, i) => {
         const look = this.looks.get(id) ?? { name: '?', color: '#aaa' };
         const time = raceTime(s, id);
-        return `<tr${id === this.o.conn.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins">+${coinsWon(s, id)}</td></tr>`;
+        // Coins: those for the place, then those picked up on the way ("5 +12").
+        const c = coinsOf(s, id);
+        return `<tr${id === this.o.conn.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
       })
       .join('');
-    return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table><tbody>${rows}</tbody></table>`;
+    return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table class="results"><thead><tr><th></th><th>${t('Runner', 'Corredor')}</th><th></th><th>${t('Time', 'Tiempo')}</th><th class="coins">${t('Coins: place +picked up', 'Monedas: puesto +recogidas')}</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   /** No race on this screen: the runners in the room on the starting grid, behind the screens. */

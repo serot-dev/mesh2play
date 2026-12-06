@@ -34,7 +34,10 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .sheet table { border-collapse: collapse; width: 100%; }
 .sheet th, .sheet td { padding: .35em .6em; text-align: left; border-bottom: 1px solid #1f2633; white-space: nowrap; }
 .sheet tr.me td { color: var(--gold); font-weight: 600; }
-.sheet td.coins { color: var(--gold); }
+.sheet td.coins { color: var(--gold); white-space: nowrap; }
+.sheet td.coins .picked { opacity: .8; font-size: .9em; }
+.sheet table.results th { font-size: .75em; font-weight: 600; opacity: .7; padding-bottom: 4px; }
+.sheet table.results th.coins { color: var(--gold); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; color: #a9b4c4; }
 .bar .info { width: 100%; font-size: 12px; }
 
@@ -193,6 +196,11 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .stage > .sheet table, .screen > .sheet table { font-size: .9em; }
 .screen > .sheet { position: absolute; inset: 5%; z-index: 3; }
 .screen > .sheet, .stage > .sheet { background: #0c111b; box-shadow: 0 0 0 100vmax rgba(5,7,12,.55); }
+.stage > .sheet.controls, .screen > .sheet.controls { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(94%, 46em); max-height: 92%; }
+.sheet.controls td { white-space: normal; }
+.sheet.controls td button.bound { padding: .25em .6em; margin: .15em .2em .15em 0; font: inherit; }
+.sheet.controls td button.bound kbd { font: inherit; }
+.sheet.controls td button.more { padding: .25em .55em; margin: .15em 0; opacity: .8; }
 @container (max-width: 640px) {
   .sheet.controls table, .sheet.controls tbody, .sheet.controls tr, .sheet.controls th, .sheet.controls td { display: block; }
   .sheet.controls thead { display: none; }

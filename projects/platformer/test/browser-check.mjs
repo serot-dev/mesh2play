@@ -239,6 +239,58 @@ async function pressReady(page) {
   );
   if (slots.length !== 2 || !slots[0].includes('Normal') || !slots[1].includes('Difícil'))
     failures.push(`game: the bots are not in the waiting room as added (${slots.join(' / ')})`);
+  // The "Add a bot" button comes after the level it adds.
+  if (
+    !(await page.evaluate(() => {
+      const row = document.querySelector('[data-bots]');
+      return row.querySelector('select').compareDocumentPosition(row.querySelector('[data-add-bot]')) & 4;
+    }))
+  )
+    failures.push('game: "Add a bot" is not to the right of the level');
+  // The shop from the room: and back to the room, not ready.
+  await click(page, '[data-shop]');
+  if (
+    !(await until(page, () => !!document.querySelector('.skin') && !document.querySelector('.lobby'), 5000))
+  )
+    failures.push('game: the shop does not open from the waiting room');
+  else {
+    await click(page, '[data-back]');
+    if (!(await until(page, () => !!document.querySelector('.lobby'), 5000)))
+      failures.push('game: leaving the shop does not go back to the waiting room');
+  }
+  // A gamepad's A held down while the waiting room opens (the press that chose the runner, or that
+  // closed the results) is not a press of its Ready button.
+  await page.evaluate(() => {
+    const pad = {
+      connected: true,
+      index: 0,
+      id: 'test pad',
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    globalThis.testPad = pad;
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+  });
+  await sleep(100);
+  // A held down from here on: it opens the next screen…
+  await page.evaluate(() => (globalThis.testPad.buttons[0] = { pressed: true, value: 1 }));
+  await click(page, '[data-change]');
+  await page.waitForSelector('.runner-card');
+  await sleep(300);
+  if (await page.evaluate(() => !!document.querySelector('.lobby')))
+    failures.push(
+      'game: a gamepad button already held pressed a button of the new screen (choose your runner)',
+    );
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.lobby', { timeout: 10000 });
+  await sleep(500);
+  if (await page.evaluate(() => document.querySelector('[data-ready]').classList.contains('on')))
+    failures.push('game: a gamepad button held while the waiting room opened made the player ready');
+  await page.evaluate(() => {
+    globalThis.testPad.buttons[0] = { pressed: false, value: 0 };
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [] });
+  });
   // No vote before the person is ready, bots or not.
   await sleep(3000);
   if (await page.evaluate(() => !!document.querySelector('.vote')))
@@ -543,6 +595,30 @@ async function pressReady(page) {
     ))
   )
     failures.push('no hub: changing the jump key in the settings did not take');
+  // The second key of the same action, on its own: the first one stays.
+  await click(page, 'button[data-a=jump][data-d=keys][data-i="1"]');
+  await sleep(200);
+  await page.keyboard.press('KeyL');
+  if (
+    !(await until(
+      page,
+      () => {
+        const tr = [...document.querySelectorAll('.sheet tr')].find((x) => /Saltar/.test(x.textContent));
+        return (
+          [...(tr?.querySelectorAll('td:first-of-type kbd') ?? [])].map((k) => k.textContent).join() ===
+          'K,L,W'
+        );
+      },
+      3000,
+    ))
+  )
+    failures.push('no hub: changing the second jump key did not keep the first and the third');
+  // The controls sheet sits in the middle of the screen.
+  const off = await page.evaluate(() => {
+    const b = document.querySelector('.sheet.controls').getBoundingClientRect();
+    return Math.abs(b.left + b.width / 2 - innerWidth / 2) + Math.abs(b.top + b.height / 2 - innerHeight / 2);
+  });
+  if (off > 8) failures.push(`no hub: the controls are not centred (${Math.round(off)} px off)`);
   await click(page, '.sheet [data-reset]'); // back to the default keys for the race below
   await click(page, '.sheet [data-close]');
   await click(page, '[data-back]');
@@ -588,7 +664,7 @@ const start = (page) =>
 const results = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('.overlay')].map((o) =>
-      [...o.querySelectorAll('tr')].map((r) => r.cells[1].textContent.trim() + r.cells[3].textContent),
+      [...o.querySelectorAll('tbody tr')].map((r) => r.cells[1].textContent.trim() + r.cells[3].textContent),
     ),
   );
 
@@ -667,6 +743,21 @@ for (const lag of [0, 100]) {
       !(await page.evaluate(() => document.querySelector('.overlay h3').textContent.startsWith('Resultados')))
     )
       failures.push(`race (lag ${lag}): the results are not in Spanish`);
+    // Each row's coins in two parts: for the place, then those picked up ("5 +12").
+    const coins = await page.evaluate(() =>
+      [...document.querySelector('.overlay:not([hidden]) table.results').querySelectorAll('td.coins')].map(
+        (td) => [
+          td.querySelector('[data-place-coins]')?.textContent,
+          td.querySelector('[data-picked-coins]')?.textContent,
+        ],
+      ),
+    );
+    if (!coins.length || coins.some(([a, b]) => !/^\d+$/.test(a ?? '') || !/^\+\d+$/.test(b ?? '')))
+      failures.push(
+        `race (lag ${lag}): the results do not show the coins for the place and those picked up (${JSON.stringify(coins)})`,
+      );
+    else if (coins[0][0] !== '10')
+      failures.push(`race (lag ${lag}): the winner's place coins are not 10 (${coins[0][0]})`);
   }
   if (errors.length) failures.push(`race (lag ${lag}): page errors: ${errors.join(' | ')}`);
   await page.close();

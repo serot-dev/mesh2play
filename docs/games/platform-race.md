@@ -103,7 +103,7 @@ Title → **how do you want to play?** (sign in, create an account, or play as a
 2. When everyone in the room is ready (two runners at least, bots included), the host opens a 15-second **vote** for the circuit on the hub's clock. More votes make a circuit more likely, not certain; the draw comes out the same on every screen. If someone stops being ready before it closes (to change runner), the race waits for them.
 3. The **starting grid** is how the last race finished: the winner in front, players new to the room behind.
 4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute, shown small in a corner, and in big letters for the last ten seconds (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
-5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
+5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1) shown apart from those picked up ("5 +12"), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
 
 Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** is the person with the lowest id in the room, the same answer on every screen; when it leaves, the next one takes over.
 
@@ -133,7 +133,7 @@ Every body adds up to 12 and every circuit has a way through for each one. Run b
 
 ### Controls
 
-Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and every gamepad button can be changed; a gamepad works as soon as it is connected (standard layout), menus included. Kept on each device.
+Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and gamepad button bound to an action can be changed on its own, and one more added (up to three); a gamepad works as soon as it is connected (standard layout), menus included. Kept on each device.
 
 ### Any screen
 
@@ -167,7 +167,7 @@ A hit stuns the runner and makes it drop 2 to 4 coins, which bounce on the groun
 
 ### The shop and the colours
 
-Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
+Each body has **15 colours**, each with its name: **3 free** from the start, **9 sold in the shop** (**Shop** in the menu and in the waiting room) for the coins won racing (100, 150, 200, 250, 300, 400, 500, 600 and 800), and **3 medal colours** that are never sold, drawn as shining metal:
 
 - **Bronze**: finish in the top 3 on every circuit with that body.
 - **Silver**: finish in the top 2 on every circuit with that body.
