@@ -8,7 +8,7 @@ import type { HubAccess } from './account';
 
 /**
  * Which hub the game uses: `?hub=<url>` if the link names one, else the one the page was built for
- * (`<meta name="m2p-hub">`, set by the documentation's demo build from `DEMO_HUB`), else the hub on
+ * (`<meta name="m2p-hub">`, set when building from `PLATFORMER_HUB`), else the hub on
  * this same address (`npm run hub` behind `npm run dev`, or a hub serving the game), else none: the
  * game still offers the time trial, which needs no hub.
  */

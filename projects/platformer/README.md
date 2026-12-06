@@ -48,7 +48,7 @@ The screens: **title** → **how do you want to play?** (three separate choices:
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
 - **Shop**: colours for your runners, bought with the coins won racing (see [The shop](#the-shop-and-the-colours)).
-- **Profile**: races, wins, coins and best times.
+- **Profile**: races, wins, coins and best times, and **Delete account**: after "are you sure?" (with the password, for a full account) the account is deleted on the hub for good, the game says so and goes back to the title screen.
 - **Settings**: the **controls** (every key and every gamepad button can be changed), the **sound** (music and effects, each with its volume and a switch) and the language. All kept on the device.
 
 In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
@@ -64,6 +64,15 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen just before it (**Beginner**, **Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they all go for coins and item boxes (jumping for those just above), use their items and win coins and places in the results like anyone else; Normal and Hard also hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
 
 Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy and Beginner are slower and clumsier still, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
+
+## Put it online
+
+To publish it yourself (your address, your hub) and see how it really plays:
+
+- **All on one server** (Node.js 20+): `npm install`, then `npm start`. It builds the game and serves the page and the hub on `http://127.0.0.1:8080`; put HTTPS in front (for example `caddy reverse-proxy --from game.example.com --to 127.0.0.1:8080`).
+- **The page on GitHub Pages or any static hosting:** `PLATFORMER_HUB=https://<your hub> npm run build` and upload `dist/`. On GitHub, set the repository variable `PLATFORMER_HUB` and `.github/workflows/pages.yml` publishes it on every push. The hub must allow the page's address (`HUB_ORIGINS` for `npm run hub`, or the origin the PHP hub's installer asks for).
+
+The step-by-step guide, and what to look for in a free host, is in [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online).
 
 ## How a race goes
 
@@ -82,7 +91,7 @@ Bots need no connection: the race itself drives them, the same way on every scre
 | Action: use your first item | E, Shift or Enter | Left or right button |
 | Pause | Escape | Start |
 
-They can be changed in **Settings → Controls** (and from the pause menu): each key or gamepad button bound to an action is a button of its own: press it and then the new key or button, and only that one changes; **+** adds one more (up to three per action). **Default controls** puts them back. A gamepad works as soon as it is connected and one of its buttons is pressed (the standard layout of most gamepads); menus are used with it too (d-pad or stick to move, A / ✕ to choose, B / ○ to go back). Everything is kept on the device.
+They can be changed in **Settings → Controls** (and from the pause menu): each key or gamepad button bound to an action is a button of its own: press it and then the new key or button, and only that one changes; **+** adds one more (up to three per action). **Default controls** puts them back. A gamepad works as soon as it is connected and one of its buttons is pressed (the standard layout of most gamepads); menus are used with it too (d-pad or stick to move, A / ✕ to choose, B / ○ to go back; on a list, such as the bots' level, A goes to its next option). Everything is kept on the device.
 
 ## Any screen
 

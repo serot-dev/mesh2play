@@ -1,0 +1,50 @@
+# Mesh2Play — developed by Serot.Dev — MIT License
+# Publishes the game on GitHub Pages when this folder is the root of its own repository (a copy of
+# projects/platformer). Inside the Mesh2Play repository it does nothing: there the documentation's
+# workflow publishes the game with the docs.
+#
+# Before the first run: Settings → Pages → Source: GitHub Actions; and, for online races, the hub's
+# https address in Settings → Secrets and variables → Actions → Variables → PLATFORMER_HUB (that hub
+# must allow this page's address: HUB_ORIGINS, or the origin asked by the PHP hub's installer).
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PLATFORMER_HUB: ${{ vars.PLATFORMER_HUB }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -10,7 +10,7 @@ This page is its design document: what the game is, how to play it on your compu
 
 <Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Platform Race" :height="560" />
 
-Online races need a hub: the published demo uses the one set in `DEMO_HUB` (see [Put the demo online](#put-the-demo-online)); without one it offers the time trial. Full screen and a new tab are in the bar above the game.
+Online races need a hub: the published demo uses the one set in `PLATFORMER_HUB` (see [Put the demo online](#put-the-demo-online)); without one it offers the time trial. Full screen and a new tab are in the bar above the game.
 
 ## Play it on your computer
 
@@ -76,16 +76,50 @@ If the game says it cannot reach the hub, terminal 1 is not running. If port 517
 
 ## Put the demo online
 
-So that anyone can race from the documentation without installing anything:
+This is for developers who want to publish the game themselves and see for real how it plays: on your own address, with your own hub, for anyone with the link. Everything below works with a fork or a copy of this repository; nothing points to ours.
 
-1. **The hub.** Upload `hub-php` to any hosting with PHP 8.3+ (for example `https://api.mygame.com`) and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. As the game's origin give the documentation's address, for example `https://serot-dev.github.io`.
-2. **Its settings for the game**, in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`), and races of eight (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`). STUN is already there (free public servers); add a TURN under `'turn'` if you have one ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
-3. **Check it:** `https://api.mygame.com/v1/health` answers `{"ok":true,…}`.
-4. **The demo's hub.** In the repository on GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable** named `DEMO_HUB` with the hub's address (`https://api.mygame.com`). The documentation's workflow builds the demo with it, so its link needs nothing more.
-5. **Publish:** push to `main` (or run the Docs workflow by hand). The game page plays online; `…/demos/platformer.html?hub=<another address>` tries another hub.
-6. **Test it for real:** two players on different networks (a phone on mobile data and a computer at home) in the same private room.
+**What it takes.** Two parts:
 
-Someone who downloads the game does the same with their own hub, or plays on their own network with `npm run hub` and `npm run dev`; `TURN_URLS` and `TURN_SECRET` give that local hub a TURN.
+- **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
+- **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
+- **STUN is already free:** the hub hands out free public STUN servers by default, enough for most players. A **TURN** is only for the few networks that allow no direct connection; add one later if your players need it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+
+### Option A: everything on one server (the simplest)
+
+One machine serves the page and the hub on the same address, so there is nothing to configure between them. Any server with Node.js 20 or newer will do: a small VPS, or a free always-on virtual machine.
+
+1. On the server: `git clone` your fork, then `cd projects/platformer` and `npm install`.
+2. `npm start`: it builds the game into `dist/` and serves the page and the hub on `http://127.0.0.1:8080`. Accounts are kept in `.hub/` (set `HUB_DIR` to keep them elsewhere).
+3. HTTPS in front of it, for example with [Caddy](https://caddyserver.com) and a domain pointing to the server: `caddy reverse-proxy --from game.example.com --to 127.0.0.1:8080` (Caddy gets and renews the certificate by itself).
+4. Keep it running after you log out and after a restart (a systemd service, or `pm2 start npm -- start`).
+5. Open `https://game.example.com`: accounts, rooms and races work.
+
+### Option B: the page on GitHub Pages, the hub somewhere else
+
+1. **The hub**, on an address of its own (for example `https://api.example.com`):
+   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and races of eight (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`).
+   - **Node** (any server, as in option A): `npm run hub` with `HOST=127.0.0.1` behind an HTTPS proxy, and `HUB_ORIGINS=https://you.github.io` so the page may use it.
+2. **Check it:** `https://api.example.com/v1/health` answers `{"ok":true,…}`.
+3. **Tell the page where its hub is.** In your repository on GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, named **`PLATFORMER_HUB`**, with the hub's address. There is one variable per game (`<GAME>_HUB`), so each game can play on its own hub or several can share one.
+4. **Publish:** Settings → Pages → Source: **GitHub Actions**, then push to `main`. In a fork of this repository the documentation's workflow publishes the docs with the game in them; in a repository that holds only the game (a copy of `projects/platformer`), its own `.github/workflows/pages.yml` publishes the game alone.
+5. Any other static hosting works the same way: `PLATFORMER_HUB=https://api.example.com npm run build` in `projects/platformer`, and upload the `dist/` folder.
+
+Without `PLATFORMER_HUB`, the page looks for a hub on its own address (option A), and a link can name one: `…/platformer.html?hub=https://api.example.com`.
+
+### Where to host the hub for free
+
+Free plans change often; check the conditions before you rely on one. What the hub needs rules out several kinds:
+
+- **Free always-on virtual machines** fit: a whole machine that never sleeps and keeps its disk, for option A or for the hub of option B. They usually ask for a card to verify you, and their limits can change.
+- **Free app platforms that sleep** when nobody uses them (often after about 15 minutes) make the first player wait while the hub wakes up, and many have no disk that survives a restart: accounts would be lost. Fine for a quick try, not for a demo that stays up.
+- **Free PHP hostings** with a browser check in front of every request block calls from a page on another address, so the hub of option B does not work there.
+- **The surest:** a cheap PHP hosting (a few euros a month) with the installer, or a small VPS with option A.
+
+### Check it for real
+
+Two players on different networks (a phone on mobile data and a computer at home) in the same private room: they see each other, race, and the results agree. If they cannot connect, their networks need a TURN.
+
+Someone who only wants to try it at home does not need any of this: `npm run hub` and `npm run dev` (see [Play it on your computer](#play-it-on-your-computer)).
 
 ## The game
 
@@ -95,7 +129,7 @@ Someone who downloads the game does the same with their own hub, or plays on the
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
@@ -133,7 +167,7 @@ Every body adds up to 12 and every circuit has a way through for each one. Run b
 
 ### Controls
 
-Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and gamepad button bound to an action can be changed on its own, and one more added (up to three); a gamepad works as soon as it is connected (standard layout), menus included. Kept on each device.
+Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and gamepad button bound to an action can be changed on its own, and one more added (up to three); a gamepad works as soon as it is connected (standard layout), menus included (on a list, such as the bots' level, A goes to its next option). Kept on each device.
 
 ### Any screen
 

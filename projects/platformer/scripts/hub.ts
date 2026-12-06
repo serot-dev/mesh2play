@@ -1,18 +1,42 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// A hub for playing on your own network. Run it next to `npm run dev`: the Vite server passes /v1 on
-// to it, so the game and the hub share one address and no cross-origin setup is needed. Then open
-// http://<this computer's address>:5173 on every device.
+// The game's hub. Two ways to run it:
+//
+// - `npm run hub`, next to `npm run dev`, for playing on your own network: the Vite server passes /v1
+//   on to it, so the game and the hub share one address. Open http://<this computer's address>:5173
+//   on every device.
+// - `npm start` on a server: it builds the game and serves it and the hub on one address
+//   (http://127.0.0.1:8080; put an HTTPS proxy such as Caddy in front of it). See the game's README,
+//   "Put it online".
+//
+// Settings (environment variables): PORT (8080), HOST (127.0.0.1; 0.0.0.0 to answer other machines
+// directly), HUB_DIR (.hub), HUB_SECRET (else one made and kept in HUB_DIR), HUB_ORIGINS (addresses of
+// pages on another address allowed to use this hub, comma-separated, e.g. https://you.github.io),
+// TRUST_PROXY (1 behind a proxy that sets X-Forwarded-For: on by default on 127.0.0.1, where only a
+// proxy can reach it), TURN_URLS and TURN_SECRET (a TURN of your own).
 //
 // Accounts, runner names and profiles are kept in `.hub/state.json` (saved every 10 s and when the hub
 // stops), with the hub's secret in `.hub/secret`: restarting the hub keeps every account and every
 // remembered session. Both files are readable only by you (they hold password hashes and the key
 // that signs sessions). Delete the folder to start over.
-import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createHub, toNodeHandler } from '@mesh2play/hub';
 
 const dir = process.env.HUB_DIR ?? '.hub';
+/** `--serve`: also serve the built game (`dist/`, from `npm run build`) on the same address. */
+const serve = process.argv.includes('--serve') ? resolve('dist') : null;
+if (serve && !existsSync(join(serve, 'index.html')))
+  throw new Error('No dist/index.html: run `npm run build` first.');
+const host = process.env.HOST ?? '127.0.0.1';
+const loopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+const origins = (process.env.HUB_ORIGINS ?? '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+for (const o of origins)
+  if (!/^https?:\/\/[^/\s]+$/.test(o)) throw new Error(`HUB_ORIGINS: not an origin: ${o}`);
 const stateFile = `${dir}/state.json`;
 const secretFile = `${dir}/secret`;
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -33,11 +57,19 @@ const hub = createHub({
   // network and for most players over the internet; TURN_URLS and TURN_SECRET add your own TURN
   // (coturn with use-auth-secret) for the few networks that allow no direct connection.
   ...(process.env.TURN_SECRET
-    ? { turn: { urls: (process.env.TURN_URLS ?? '').split(',').filter(Boolean), secret: process.env.TURN_SECRET } }
+    ? {
+        turn: {
+          urls: (process.env.TURN_URLS ?? '').split(',').filter(Boolean),
+          secret: process.env.TURN_SECRET,
+        },
+      }
     : {}),
-  // Only the Vite server reaches this hub (it listens on 127.0.0.1), and it passes on each player's
-  // address: the limits apply per player.
-  trustProxyHeaders: true,
+  // Pages on other addresses that may use this hub (the game on GitHub Pages, for example).
+  ...(origins.length ? { allowedOrigins: origins } : {}),
+  // On 127.0.0.1 only a proxy reaches this hub (the Vite server, or Caddy on a server), and it passes
+  // on each player's address: the limits apply per player. Answering other machines directly, the
+  // header could be made up, so it is ignored unless TRUST_PROXY says otherwise.
+  trustProxyHeaders: process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : loopback,
   // Requests a minute per address: enough for several windows of one computer (a test with a
   // private window) and for a player joining rooms.
   ratePerMinute: 1000,
@@ -57,11 +89,56 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     process.exit(0);
   });
 
+/** The built game's files (with `--serve`): everything that is not the hub's /v1. */
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.mp3': 'audio/mpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+function game(root: string, req: IncomingMessage, res: ServerResponse): void {
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  } catch {
+    path = ''; // a malformed address: not found
+  }
+  // Only files inside dist/: a path that climbs out of it is not found.
+  let file = path ? normalize(join(root, path)) : '';
+  if (file !== root && !file.startsWith(root + sep)) file = '';
+  if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+  if (!file || !existsSync(file) || !(req.method === 'GET' || req.method === 'HEAD')) {
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+    return;
+  }
+  const body = readFileSync(file);
+  res.writeHead(200, {
+    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    'content-length': body.length,
+    // The built files have their content's hash in their names; the page itself is checked each time.
+    'cache-control': file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 const port = Number(process.env.PORT ?? 8080);
-const server = createServer(toNodeHandler(hub.fetch));
+const toHub = toNodeHandler(hub.fetch);
+const server = createServer((req, res) => {
+  if (!serve || (req.url ?? '').startsWith('/v1/')) return toHub(req, res);
+  game(serve, req, res);
+});
 // A request has 30 s to arrive whole: a client sending one byte at a time cannot hold memory for long.
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
-server.listen(port, '127.0.0.1', () =>
-  console.log(`hub on http://127.0.0.1:${port}/v1/health (data in ${dir}/)`),
+server.listen(port, host, () =>
+  console.log(
+    serve
+      ? `game and hub on http://${host}:${port}/ (data in ${dir}/)`
+      : `hub on http://${host}:${port}/v1/health (data in ${dir}/)`,
+  ),
 );

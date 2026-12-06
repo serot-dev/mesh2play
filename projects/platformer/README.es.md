@@ -48,12 +48,12 @@ Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separad
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
 - **Tienda**: colores para tus corredores, comprados con las monedas ganadas corriendo (ver [La tienda](#la-tienda-y-los-colores)).
-- **Perfil**: carreras, victorias, monedas y mejores tiempos.
+- **Perfil**: carreras, victorias, monedas y mejores tiempos, y **Borrar cuenta**: tras «¿seguro?» (con la contraseña, en una cuenta completa) la cuenta se borra del hub para siempre, el juego lo dice y vuelve a la pantalla de título.
 - **Ajustes**: los **controles** (se puede cambiar cada tecla y cada botón del mando), el **sonido** (música y efectos, cada uno con su volumen y su interruptor) y el idioma. Todo se guarda en el dispositivo.
 
 En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
 
-Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para aceptar, Escape para volver) o un mando (A / ✕ para aceptar, B / ○ para volver).
+Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para aceptar, Escape para volver) o un mando (A / ✕ para aceptar, B / ○ para volver; en una lista, como el nivel de los bots, A pasa a su siguiente opción).
 
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
@@ -64,6 +64,15 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido justo antes (**Principiante**, **Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; todos van a por monedas y cajas de objetos (saltando a por las que tienen justo encima), usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
 
 Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil y Principiante son más lentos y torpes aún, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
+
+## Publicarlo
+
+Para publicarlo tú (tu dirección, tu hub) y ver cómo va de verdad:
+
+- **Todo en un servidor** (Node.js 20+): `npm install` y luego `npm start`. Construye el juego y sirve la página y el hub en `http://127.0.0.1:8080`; pon HTTPS delante (por ejemplo `caddy reverse-proxy --from juego.ejemplo.com --to 127.0.0.1:8080`).
+- **La página en GitHub Pages o en cualquier hosting estático:** `PLATFORMER_HUB=https://<tu hub> npm run build` y sube `dist/`. En GitHub, crea la variable del repositorio `PLATFORMER_HUB` y `.github/workflows/pages.yml` lo publica en cada push. El hub tiene que admitir la dirección de la página (`HUB_ORIGINS` con `npm run hub`, o el origen que pide el instalador del hub PHP).
+
+La guía paso a paso, y qué mirar en un hosting gratuito, está en [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo).
 
 ## Cómo es una carrera
 

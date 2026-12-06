@@ -111,6 +111,13 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
       if (b(1)) now.add('back');
       for (const k of held && onTop(root) ? now : []) {
         if (held!.has(k)) continue;
+        // A list to choose from (a bot's level): the browser cannot open it from a gamepad, so each
+        // A goes to its next option (after the last, the first again). The d-pad still moves away.
+        const focused = document.activeElement;
+        if (k === 'ok' && focused instanceof HTMLSelectElement) {
+          stepSelect(focused, 1, true);
+          continue;
+        }
         if (k === 'ok') (document.activeElement as HTMLElement | null)?.click();
         else if (k === 'back' && o.back) {
           audio.play('back');
@@ -122,6 +129,22 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
     requestAnimationFrame(poll);
   };
   requestAnimationFrame(poll);
+}
+
+/**
+ * Moves a list to its next (`by` 1) or previous (-1) option, as if chosen with the mouse; `wrap` goes
+ * from the last one back to the first.
+ */
+export function stepSelect(select: HTMLSelectElement, by: number, wrap = false): void {
+  const n = select.options.length;
+  if (!n) return;
+  let i = select.selectedIndex + by;
+  if (wrap) i = (i + n) % n;
+  else i = Math.max(0, Math.min(n - 1, i));
+  if (i === select.selectedIndex) return;
+  select.selectedIndex = i;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  audio.play('move');
 }
 
 /** Shows `html` as the whole screen inside `host` and returns it. */

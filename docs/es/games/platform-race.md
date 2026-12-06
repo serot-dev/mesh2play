@@ -10,7 +10,7 @@ Esta página es su documento de diseño: qué es el juego, cómo jugarlo en tu o
 
 <Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Carrera de plataformas" :height="560" />
 
-Las carreras online necesitan un hub: la demo publicada usa el de `DEMO_HUB` (ver [Publicar la demo](#publicar-la-demo)); sin él ofrece la contrarreloj. La pantalla completa y abrir en otra pestaña están en la barra de encima del juego.
+Las carreras online necesitan un hub: la demo publicada usa el de `PLATFORMER_HUB` (ver [Publicar la demo](#publicar-la-demo)); sin él ofrece la contrarreloj. La pantalla completa y abrir en otra pestaña están en la barra de encima del juego.
 
 ## Jugar en tu ordenador
 
@@ -76,16 +76,50 @@ Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si e
 
 ## Publicar la demo
 
-Para que cualquiera pueda correr desde la documentación sin instalar nada:
+Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de verdad cómo va: en su propia dirección, con su propio hub, para cualquiera que tenga el enlace. Todo lo que sigue funciona con un fork o una copia de este repositorio; nada apunta al nuestro.
 
-1. **El hub.** Sube `hub-php` a cualquier hosting con PHP 8.3+ (por ejemplo `https://api.mijuego.com`) y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Como origen del juego pon la dirección de la documentación, por ejemplo `https://serot-dev.github.io`.
-2. **Sus ajustes para el juego**, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y carreras de ocho (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`). El STUN ya está (servidores públicos gratuitos); añade un TURN en `'turn'` si tienes uno ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
-3. **Compruébalo:** `https://api.mijuego.com/v1/health` responde `{"ok":true,…}`.
-4. **El hub de la demo.** En el repositorio de GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable** llamada `DEMO_HUB` con la dirección del hub (`https://api.mijuego.com`). El workflow de la documentación compila la demo con ella, así que su enlace no necesita nada más.
-5. **Publica:** sube a `main` (o lanza a mano el workflow Docs). La página del juego juega online; `…/demos/platformer.html?hub=<otra dirección>` prueba otro hub.
-6. **Pruébalo de verdad:** dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada.
+**Qué hace falta.** Dos partes:
 
-Quien se descargue el juego hace lo mismo con su propio hub, o juega en su red con `npm run hub` y `npm run dev`; `TURN_URLS` y `TURN_SECRET` le dan un TURN a ese hub local.
+- **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
+- **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, suficientes para la mayoría. Un **TURN** solo hace falta para las pocas redes que no permiten conexión directa; añádelo más adelante si tus jugadores lo necesitan ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+
+### Opción A: todo en un servidor (lo más sencillo)
+
+Una sola máquina sirve la página y el hub en la misma dirección, así que no hay nada que configurar entre ellos. Vale cualquier servidor con Node.js 20 o más reciente: un VPS pequeño o una máquina virtual gratuita siempre encendida.
+
+1. En el servidor: `git clone` de tu fork, luego `cd projects/platformer` y `npm install`.
+2. `npm start`: construye el juego en `dist/` y sirve la página y el hub en `http://127.0.0.1:8080`. Las cuentas se guardan en `.hub/` (con `HUB_DIR` en otra carpeta).
+3. HTTPS delante, por ejemplo con [Caddy](https://caddyserver.com) y un dominio que apunte al servidor: `caddy reverse-proxy --from juego.ejemplo.com --to 127.0.0.1:8080` (Caddy consigue y renueva el certificado solo).
+4. Que siga funcionando al cerrar la sesión y tras un reinicio (un servicio de systemd, o `pm2 start npm -- start`).
+5. Abre `https://juego.ejemplo.com`: cuentas, salas y carreras funcionan.
+
+### Opción B: la página en GitHub Pages y el hub en otro sitio
+
+1. **El hub**, en una dirección propia (por ejemplo `https://api.ejemplo.com`):
+   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y carreras de ocho (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`).
+   - **Node** (cualquier servidor, como en la opción A): `npm run hub` con `HOST=127.0.0.1` detrás de un proxy HTTPS, y `HUB_ORIGINS=https://tu-usuario.github.io` para que la página pueda usarlo.
+2. **Compruébalo:** `https://api.ejemplo.com/v1/health` responde `{"ok":true,…}`.
+3. **Dile a la página dónde está su hub.** En tu repositorio de GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, llamada **`PLATFORMER_HUB`**, con la dirección del hub. Hay una variable por juego (`<JUEGO>_HUB`), así cada juego puede usar su propio hub o compartir uno.
+4. **Publica:** Settings → Pages → Source: **GitHub Actions**, y sube a `main`. En un fork de este repositorio, el workflow de la documentación publica la documentación con el juego dentro; en un repositorio que solo tiene el juego (una copia de `projects/platformer`), su propio `.github/workflows/pages.yml` publica solo el juego.
+5. Cualquier otro hosting estático funciona igual: `PLATFORMER_HUB=https://api.ejemplo.com npm run build` en `projects/platformer`, y sube la carpeta `dist/`.
+
+Sin `PLATFORMER_HUB`, la página busca un hub en su propia dirección (opción A), y un enlace puede indicar uno: `…/platformer.html?hub=https://api.ejemplo.com`.
+
+### Dónde alojar el hub gratis
+
+Los planes gratuitos cambian a menudo; revisa las condiciones antes de contar con uno. Lo que necesita el hub descarta varios tipos:
+
+- **Las máquinas virtuales gratuitas siempre encendidas** sirven: una máquina entera que nunca se duerme y conserva su disco, para la opción A o para el hub de la opción B. Suelen pedir una tarjeta para verificarte, y sus límites pueden cambiar.
+- **Las plataformas de apps gratuitas que se duermen** cuando nadie las usa (a menudo tras unos 15 minutos) hacen esperar al primer jugador mientras el hub despierta, y muchas no tienen un disco que sobreviva a un reinicio: se perderían las cuentas. Valen para probar un rato, no para una demo que se quede publicada.
+- **Los hostings PHP gratuitos** con una comprobación de navegador delante de cada petición bloquean las llamadas desde una página en otra dirección, así que el hub de la opción B no funciona allí.
+- **Lo más seguro:** un hosting PHP barato (unos pocos euros al mes) con el instalador, o un VPS pequeño con la opción A.
+
+### Compruébalo de verdad
+
+Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada: se ven, corren y los resultados coinciden. Si no conectan, sus redes necesitan un TURN.
+
+Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `npm run dev` (ver [Jugar en tu ordenador](#jugar-en-tu-ordenador)).
 
 ## El juego
 
@@ -95,7 +129,7 @@ Quien se descargue el juego hace lo mismo con su propio hub, o juega en su red c
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
@@ -133,7 +167,7 @@ Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el
 
 ### Controles
 
-Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) cada tecla y cada botón del mando de una acción se cambia por separado, y se puede añadir otro (hasta tres); el mando funciona en cuanto se conecta (disposición estándar), también en los menús. Se guarda en cada dispositivo.
+Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) cada tecla y cada botón del mando de una acción se cambia por separado, y se puede añadir otro (hasta tres); el mando funciona en cuanto se conecta (disposición estándar), también en los menús (en una lista, como el nivel de los bots, A pasa a su siguiente opción). Se guarda en cada dispositivo.
 
 ### Cualquier pantalla
 

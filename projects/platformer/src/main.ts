@@ -183,7 +183,7 @@ async function play(): Promise<void> {
             }),
           trial: () => trial(),
           shop: () => shopScreen(app, online, menu),
-          profile: () => profileScreen(app, online, menu, () => upgrade(menu)),
+          profile: () => profileScreen(app, online, menu, () => upgrade(menu), title),
           settings: () => settingsScreen(app, menu),
         },
         online.guest

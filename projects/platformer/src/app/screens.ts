@@ -412,6 +412,7 @@ export function profileScreen(
   account: Account | null,
   back: () => void,
   upgrade?: () => void,
+  deleted?: () => void,
 ): void {
   const p = account?.profile;
   const rows = TRACKS.map(
@@ -435,6 +436,7 @@ export function profileScreen(
            : ''
        }
        <div class="row">
+         ${account?.signedIn && deleted ? `<button data-delete class="danger">${t('Delete account', 'Borrar cuenta')}</button>` : ''}
          <button data-back class="main" autofocus>${t('Back', 'Volver')}</button>
        </div>
      </div>`,
@@ -442,6 +444,69 @@ export function profileScreen(
   el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = back;
   const up = el.querySelector<HTMLButtonElement>('[data-upgrade]');
   if (up && upgrade) up.onclick = upgrade;
+  const del = el.querySelector<HTMLButtonElement>('[data-delete]');
+  if (del && account && deleted)
+    del.onclick = () =>
+      deleteAccountScreen(host, account, () => profileScreen(host, account, back, upgrade, deleted), deleted);
+  navigable(el, { back });
+}
+
+/**
+ * Deleting the account: are you sure? (a full account confirms with its password). Yes deletes it on
+ * the hub, says so, and leaves the game for the title screen (`deleted`); No goes `back`.
+ */
+function deleteAccountScreen(
+  host: HTMLElement,
+  account: Account,
+  back: () => void,
+  deleted: () => void,
+): void {
+  const guest = account.guest;
+  const el = screen(
+    host,
+    `<form class="panel" data-confirm>
+       <h2>${t('Delete your account?', '¿Borrar tu cuenta?')}</h2>
+       <p class="hint">${t(
+         `Your runner ${escape(account.runnerName ?? '')}, your coins, colours and records are deleted for good. This cannot be undone.`,
+         `Tu corredor ${escape(account.runnerName ?? '')}, tus monedas, colores y récords se borran para siempre. No se puede deshacer.`,
+       )}</p>
+       ${guest ? '' : `<label>${t('Your password, to confirm', 'Tu contraseña, para confirmar')} <input name="password" type="password" required autocomplete="current-password"></label>`}
+       <p class="error" role="alert"></p>
+       <div class="row">
+         <button type="button" data-no class="main" autofocus>${t('No, keep it', 'No, mantenerla')}</button>
+         <button type="submit" data-yes class="danger">${t('Yes, delete it', 'Sí, borrarla')}</button>
+       </div>
+     </form>`,
+  );
+  const form = el.querySelector<HTMLFormElement>('form')!;
+  el.querySelector<HTMLButtonElement>('[data-no]')!.onclick = back;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const yes = el.querySelector<HTMLButtonElement>('[data-yes]')!;
+    yes.disabled = true;
+    const password = guest ? undefined : (form.elements.namedItem('password') as HTMLInputElement).value;
+    account.deleteAccount(password).then(
+      () => {
+        const done = screen(
+          host,
+          `<div class="panel" data-deleted>
+             <h2>${t('Account deleted', 'Cuenta borrada')}</h2>
+             <p class="hint">${t('Your account was deleted successfully.', 'Tu cuenta se ha borrado con éxito.')}</p>
+             <div class="row"><button data-ok class="main" autofocus>${t('OK', 'Aceptar')}</button></div>
+           </div>`,
+        );
+        done.querySelector<HTMLButtonElement>('[data-ok]')!.onclick = deleted;
+        navigable(done, { back: deleted });
+      },
+      (err: unknown) => {
+        yes.disabled = false;
+        el.querySelector('.error')!.textContent =
+          err instanceof HubError && err.code === 'invalid_credentials'
+            ? t('Wrong password.', 'Contraseña incorrecta.')
+            : explain(err);
+      },
+    );
+  };
   navigable(el, { back });
 }
 

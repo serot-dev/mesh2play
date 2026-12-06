@@ -61,6 +61,8 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .panel label { display: grid; gap: .3em; color: #a9b4c4; }
 input { font: inherit; color: inherit; background: #0a0d14; border: 1px solid #2c3648; border-radius: 8px; padding: .5em .7em; }
 input:focus { outline: 2px solid var(--gold); }
+button.danger { background: #3a1820; border-color: #7a2b3a; color: #ffd0d6; }
+button.danger:hover, button.danger:focus-visible { background: #5a1f2c; }
 .title { text-align: center; }
 .title .hint { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.8); font-size: 1em; }
 .title h1 { margin: 0 0 .2em; font-size: 3.4em; font-weight: 900; letter-spacing: .01em; color: #fff; text-shadow: 0 .08em 0 #1b2a52, 0 .18em .4em rgba(0,0,0,.5); }

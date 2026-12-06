@@ -287,6 +287,25 @@ async function pressReady(page) {
   await sleep(500);
   if (await page.evaluate(() => document.querySelector('[data-ready]').classList.contains('on')))
     failures.push('game: a gamepad button held while the waiting room opened made the player ready');
+  // A on the bots' level list goes to its next level (the browser cannot open a list from a gamepad).
+  await page.evaluate(() => (globalThis.testPad.buttons[0] = { pressed: false, value: 0 }));
+  await page.focus('[data-bot-level]');
+  const levelBefore = await page.evaluate(() => document.querySelector('[data-bot-level]').selectedIndex);
+  await sleep(100);
+  await page.evaluate(() => (globalThis.testPad.buttons[0] = { pressed: true, value: 1 }));
+  await sleep(200);
+  await page.evaluate(() => (globalThis.testPad.buttons[0] = { pressed: false, value: 0 }));
+  const levelAfter = await page.evaluate(() => {
+    const s = document.querySelector('[data-bot-level]');
+    return s.selectedIndex;
+  });
+  const levels = await page.evaluate(() => document.querySelector('[data-bot-level]').options.length);
+  if (levelAfter !== (levelBefore + 1) % levels)
+    failures.push(
+      `game: A on the bots' level did not move to the next level (${levelBefore} → ${levelAfter})`,
+    );
+  if (await page.evaluate(() => document.querySelector('[data-ready]').classList.contains('on')))
+    failures.push("game: A on the bots' level pressed something else");
   await page.evaluate(() => {
     globalThis.testPad.buttons[0] = { pressed: false, value: 0 };
     Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [] });
@@ -362,7 +381,8 @@ async function pressReady(page) {
     failures.push(`guest: unexpected menu ${JSON.stringify(menu)}`);
   await click(page, '[data-bottom]'); // "Save your progress"
   await page.waitForSelector('form [name=email]');
-  await page.type('form [name=email]', `visitor-${Date.now()}@test.invalid`);
+  const email = `visitor-${Date.now()}@test.invalid`;
+  await page.type('form [name=email]', email);
   await page.type('form [name=password]', 'a-good-password');
   await click(page, 'form button[type=submit]');
   if (
@@ -375,6 +395,57 @@ async function pressReady(page) {
     ))
   )
     failures.push(`guest: not a full account after saving the progress (${await text(page, '.error')})`);
+  // Deleting the account from the profile: are you sure (with the password), done, and out to the
+  // title screen; the account is gone from the hub.
+  await click(page, '[data-go=profile]');
+  await page.waitForSelector('[data-delete]', { timeout: 5000 }).catch(() => {});
+  if (!(await page.$('[data-delete]')))
+    failures.push('account: the profile has no way to delete the account');
+  else {
+    await click(page, '[data-delete]');
+    await page.waitForSelector('[data-confirm] [name=password]');
+    await click(page, '[data-no]'); // "No": back to the profile, nothing deleted
+    await page.waitForSelector('[data-delete]');
+    await click(page, '[data-delete]');
+    await page.waitForSelector('[data-confirm] [name=password]');
+    await page.type('[data-confirm] [name=password]', 'not-the-password');
+    await click(page, '[data-yes]');
+    if (
+      !(await until(
+        page,
+        () => /Wrong password/.test(document.querySelector('[data-confirm] .error')?.textContent ?? ''),
+        5000,
+      ))
+    )
+      failures.push('account: a wrong password did not stop the deletion');
+    await page.evaluate(() => (document.querySelector('[data-confirm] [name=password]').value = ''));
+    await page.type('[data-confirm] [name=password]', 'a-good-password');
+    await click(page, '[data-yes]');
+    if (!(await until(page, () => !!document.querySelector('[data-deleted]'), 5000)))
+      failures.push('account: deleting did not say the account was deleted');
+    else {
+      await click(page, '[data-ok]');
+      if (!(await until(page, () => !!document.querySelector('[data-play]'), 5000)))
+        failures.push('account: after deleting the account the game did not go back to the title screen');
+      else {
+        await click(page, '[data-play]');
+        await page.waitForSelector('[data-choice=login]');
+        await click(page, '[data-choice=login]');
+        await page.waitForSelector('form [name=email]');
+        await page.type('form [name=email]', email);
+        await page.type('form [name=password]', 'a-good-password');
+        await click(page, 'form button[type=submit]');
+        if (
+          !(await until(
+            page,
+            () => /Wrong email or password/.test(document.querySelector('.error')?.textContent ?? ''),
+            5000,
+          ))
+        )
+          failures.push('account: the deleted account can still sign in');
+      }
+    }
+  }
   if (errors.length) failures.push(`guest: page errors: ${errors.join(' | ')}`);
   await page.close();
 }
@@ -771,5 +842,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key, the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

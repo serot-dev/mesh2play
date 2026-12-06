@@ -97,6 +97,15 @@ export class Account {
     this.profile = readProfile(null);
   }
 
+  /**
+   * Deletes this account on the hub for good (its runner name, coins, colours and records; a full
+   * account confirms with its password), then signs out and forgets it on this device.
+   */
+  async deleteAccount(password?: string): Promise<void> {
+    await this.game.hub!.deleteMe(password);
+    await this.logout();
+  }
+
   /** Gives the account its runner name (names are unique on the hub, whatever the case). */
   async chooseName(name: string): Promise<void> {
     const made = await this.game.hub!.createCharacter(name.trim());

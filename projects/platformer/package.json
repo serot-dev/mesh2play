@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "hub": "tsx scripts/hub.ts",
+    "start": "vite build && tsx scripts/hub.ts --serve",
     "test": "vitest run"
   },
   "dependencies": {
