@@ -78,7 +78,7 @@ Every screen needs every player's inputs, so a player who stops sending pauses t
 const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => toast(`${playerName(p)} left`) });
 ```
 
-A player cut off from everyone (a phone that went to sleep, a tunnel) drops the others too, on its own. When it hears from them again, it knows it was the one who left: `onLeftBehind()` fires once and that `Netplay` stops, so the game can say "you were disconnected" and rejoin, instead of playing on alone. In a two-player match nobody can tell who left, so both get it.
+A player cut off from everyone (a phone that went to sleep, a tunnel) drops the others too, on its own. When it hears from them again, it knows it was the one who left: `onLeftBehind()` fires once and that `Netplay` stops, so the game can say "you were disconnected" and rejoin, instead of playing on alone. In a two-player match nobody can tell who left: the player with the lower id plays on and only the other one gets it (before, both did, and both stopped).
 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => showRejoin('You were disconnected') });

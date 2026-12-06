@@ -78,7 +78,7 @@ Cada pantalla necesita las entradas de todos los jugadores, así que un jugador 
 const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => aviso(`${nombre(p)} se ha ido`) });
 ```
 
-Un jugador aislado de todos (un móvil que se ha dormido, un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. En una partida de dos nadie puede saber quién se fue, así que les salta a los dos.
+Un jugador aislado de todos (un móvil que se ha dormido, un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. En una partida de dos nadie puede saber quién se fue: sigue el jugador con el id más bajo y solo le salta al otro (antes les saltaba a los dos, y los dos paraban).
 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => mostrarVolver('Te has desconectado') });

@@ -834,6 +834,9 @@ export class RoomView {
       // While another runner's input is on its way: keep pressing what it pressed for a few ticks
       // (0.13 s), then assume it let go. A runner never runs on for the whole lag.
       predict: (_p, last, ahead) => (ahead <= 8 ? last : 0),
+      // A runner heard from nobody for 5 s is dropped (the default, 3 s, dropped players on phones
+      // and relayed connections after a short hiccup).
+      dropAfter: 300,
       onDrop: (p) =>
         this.note(`${this.looks.get(p)?.name ?? '?'} ${t('left the race.', 'ha salido de la carrera.')}`),
       onLeftBehind: () => {

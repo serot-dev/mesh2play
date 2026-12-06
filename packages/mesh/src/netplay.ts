@@ -140,7 +140,11 @@ export class Netplay<I> {
       if (p?.t !== 'm2p.np' || p.m !== this.match || from === o.me || !o.players.includes(from)) return;
       if (this.dropped.has(from)) {
         // Everyone else dropped here, and one of them is still playing: we are the ones who left.
-        if (!this.leftBehind && o.players.every((q) => q === o.me || this.dropped.has(q))) {
+        // With two players each one drops the other, and both would think they were left behind
+        // and stop: the lower id goes on, the other rejoins.
+        const alone = o.players.every((q) => q === o.me || this.dropped.has(q));
+        const twoAndLower = o.players.length === 2 && o.me < from;
+        if (!this.leftBehind && alone && !twoAndLower) {
           this.leftBehind = true;
           o.onLeftBehind?.();
         }

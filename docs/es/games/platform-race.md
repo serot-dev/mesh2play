@@ -253,7 +253,7 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 - **Rollback.** `Netplay` ejecuta `RaceSim` con un retardo de entrada que elige el anfitrión según la ida y vuelta medida (como mucho 3 ticks, 50 ms). El corredor propio responde al instante; los demás se predicen (se mantiene su última entrada unos ticks y luego se suelta) y se corrigen al llegar la entrada real, volviendo atrás y repitiendo.
 - **El mismo estado en todas partes.** La carrera usa solo enteros y la semilla de la partida; los objetos, el sorteo de la parrilla y los «errores» de los bots salen de `Rng` con esa semilla. Los tests comparan el hash del estado de cada pantalla tick a tick, con lag, variaciones y pérdidas.
 - **Los bots** se calculan dentro de `RaceSim.step()` a partir del estado y la semilla, así que no necesitan red y se repiten igual en un rollback.
-- **Salir.** Si se corta la conexión de un jugador, desaparece en todas las pantallas en el mismo tick y la carrera sigue.
+- **Salir.** Un jugador del que no llega nada en 5 segundos desaparece en todas las pantallas en el mismo tick y la carrera sigue. Si su conexión vuelve después, se le avisa de que se perdió y corre en la siguiente; con dos jugadores, el anfitrión sigue y el otro vuelve a la sala.
 
 ### El protocolo de la sala
 

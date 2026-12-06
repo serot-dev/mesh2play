@@ -40,6 +40,31 @@ describe('Netplay when a player goes away', () => {
   });
 });
 
+describe('Netplay with two players', () => {
+  it('after a long outage only one of the two stops: the other plays on (it used to be both)', async () => {
+    // Found on the published demo: with two players each one drops the other, alone, and when the
+    // connection came back each thought the match had gone on without it. Both went back to the
+    // room, each seeing the other still racing.
+    const { Netplay } = await import('@mesh2play/mesh');
+    const { network } = await import('../../../examples/party/party');
+    const ids = ['a', 'b'];
+    const net = network(ids, { a: 2, b: 3 }, 0);
+    const leftBehind: string[] = [];
+    const dropped: string[] = [];
+    const plays = ids.map((id) => new Netplay<In>({ links: net.links(id), me: id, players: ids, sim: new PartySim(ids), emptyInput: { dx: 0, dy: 0 }, onDrop: (p) => dropped.push(`${id}:${p}`), onLeftBehind: () => leftBehind.push(id) }));
+    for (let f = 0; f < 1000; f++) {
+      net.deliver(f);
+      if (f === 200) net.cut('b');
+      if (f === 600) net.restore('b');
+      for (const p of plays) p.tick({ dx: 1, dy: 0 });
+    }
+    expect(dropped.sort()).toEqual(['a:b', 'b:a']); // each dropped the other
+    expect(leftBehind).toEqual(['b']); // but only one stops
+    expect(plays[0]!.leftBehind).toBe(false);
+    expect(plays[0]!.currentTick).toBeGreaterThan(800); // and the other plays on (after the wait before a drop)
+  });
+});
+
 describe('Netplay drop votes', () => {
   it('one peer cannot kick a player that the others still hear', async () => {
     const { Netplay } = await import('@mesh2play/mesh');

@@ -253,7 +253,7 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 - **Rollback.** `Netplay` runs `RaceSim` with an input delay the host picks from the measured round trip (at most 3 ticks, 50 ms). A player's own runner answers at once; the others are predicted (the last input held for a few ticks, then released) and corrected when the real input arrives, by going back and replaying.
 - **The same state everywhere.** The race uses only integers and the seed of the match; items, the grid draw and the bots' "mistakes" come from `Rng` seeded with it. Tests compare the state hash of every screen tick by tick, with lag, jitter and loss.
 - **Bots** are computed inside `RaceSim.step()` from the state and the seed, so they need no network and replay identically in a rollback.
-- **Leaving.** A player whose connection dies is dropped on every screen at the same tick, and the race goes on.
+- **Leaving.** A player not heard from for 5 seconds is dropped on every screen at the same tick, and the race goes on. A player whose connection came back after that is told it was lost and runs in the next race; with two players, the host goes on and the other one goes back to the room.
 
 ### The room protocol
 
