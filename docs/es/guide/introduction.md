@@ -3,7 +3,7 @@ description: "Qué es Mesh2Play: una librería modular en TypeScript para desarr
 ---
 # Introducción
 
-**Mesh2Play** es una librería para desarrollar juegos y experiencias online donde mucha gente interactúa en tiempo real: RPG de acción y MMO, shooters, juegos de carreras y deportes, arenas competitivas y también apps que no son juegos, como pizarras colaborativas o simulaciones en directo. Funciona en el navegador, en móviles, en servidores Node y en entornos edge, y está construida sobre [Anchored Mesh](/es/guide/anchored-mesh): los jugadores juegan mediante P2P verificado, Proof-of-Play hace inútil hacer trampas y un hub ancla mínimo guarda lo que debe perdurar.
+**Mesh2Play** es una librería para desarrollar juegos y experiencias online donde mucha gente interactúa en tiempo real: RPG de acción y MMO, shooters, juegos de carreras y deportes, arenas competitivas y también apps que no son juegos, como pizarras colaborativas o simulaciones en directo. Funciona en el navegador, en móviles, en servidores Node y en entornos edge, y está construida sobre [Anchored Mesh](/es/guide/anchored-mesh): los jugadores juegan mediante P2P verificado, Proof-of-Play hace inútil hacer trampas, [Weave Relays](/es/guide/weave) hace que los jugadores lleven a los que no pueden conectarse directamente (en construcción) y un hub ancla mínimo guarda lo que debe perdurar.
 
 Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e invisibles (simulación, reglas, red, latencia, seguridad, cuentas y verificación) y deja el dibujado a lo que prefieras (Phaser, PixiJS, Three.js, Canvas, una interfaz DOM…). `@mesh2play/client` te da las piezas que todo cliente necesita, sin atarte a un motor.
 

@@ -4,7 +4,7 @@ A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https
 
 Every player runs the same deterministic race (integers at 60 ticks a second) and only inputs travel, player to player over WebRTC, with rollback: your own runner answers at once, the others are predicted and corrected. The hub keeps the accounts and introduces the players; it never runs the race.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five full circuits, bots and the colour shop. Rankings and a hosted hub come next.
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five full circuits, bots and the colour shop. Phase 5 has begun: the documentation's demo plays on a hub on the internet. Rankings come next.
 
 **Play it online:** [Platform Race in the documentation](https://serot-dev.github.io/mesh2play/games/platform-race#play) (online races once the demo's hub is up; the time trial always). **On your computer:** [Play it on your computer](#play-it-on-your-computer).
 
@@ -39,7 +39,7 @@ If the game says it cannot reach the hub, terminal 1 is not running.
 - **The shop:** win coins racing (against bots, for instance) and buy colours; win on the podium on every circuit for the medal colours.
 - **The time trial:** alone against the clock; it works even without the hub.
 
-Players on other networks connect through the free public STUN servers the hub hands out; for the few networks that allow no direct connection, start the hub with `TURN_URLS` and `TURN_SECRET` set for your own TURN (coturn). To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
+Players on other networks connect through the free public STUN servers the hub hands out; for networks that allow no direct connection (some mobile operators and home routers), start the hub with a TURN: `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN` for Cloudflare's, or `TURN_URLS` and `TURN_SECRET` for your own (coturn). [Weave Relays](https://serot-dev.github.io/mesh2play/guide/weave), being built, will carry those players through other players. To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
 
 The screens: **title** → **how do you want to play?** (three separate choices: **sign in**, **create an account**, or **play as a guest**: only a runner name) → **main menu**, and from there:
 

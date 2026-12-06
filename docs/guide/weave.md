@@ -1,10 +1,10 @@
-# Weave: the players carry the game
+# Weave Relays: the players carry the game
 
 > **Status: design, being built in stages** (see [Stages](#stages)). This page is the plan the code is written against; each part is marked done as it ships.
 
 Two players who cannot reach each other directly are the hardest case of any peer-to-peer game. A home router that blocks incoming connections, a phone on mobile data behind its operator's shared address: the direct connection fails, and the usual answer is a TURN server that relays the traffic, paid for by whoever runs the game.
 
-**Weave** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them. TURN stays available as a last resort, but a game does not need it to work.
+**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them. TURN stays available as a last resort, but a game does not need it to work.
 
 ## How a connection is made
 
@@ -19,7 +19,7 @@ Every link between two players tries these in order, and moves to the next only 
 | 5 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one |
 | 6 | **A clear message** | — | Nothing above was possible |
 
-STUN is not a relay: it only tells a player its public address, costs nothing and stays part of step 1. What Weave makes optional is TURN.
+STUN is not a relay: it only tells a player its public address, costs nothing and stays part of step 1. What Weave Relays make optional is TURN.
 
 The **room's state** (who is in it, ready, runner, votes, chat) always also travels through the hub, so two players who cannot connect still see each other in the room and are told why they cannot race, instead of each one seeming to be in a room of its own.
 
@@ -51,7 +51,7 @@ Even if every bridge disappears at once, matches carry on one step lower and bri
 
 Early Skype ran on "supernodes", users' computers that kept the network working. In December 2010 a bug in one client version made many of them crash together, the remaining ones took their load and fell too, and the service was down for about a day until the company started thousands of supernodes of its own. Later most users moved to phones, which cannot be supernodes, and in 2012 the supernodes moved to the company's servers. libp2p, the network stack of IPFS, keeps its relays on a short leash for a different reason: a relay carries other people's traffic, so its connections are limited and meant only as a step towards a direct one.
 
-| Risk | How Weave avoids it |
+| Risk | How Weave Relays avoid it |
 |---|---|
 | A buggy version takes the nodes down together | A bridge only forwards bytes, so nothing inside a message can crash it. A new version starts as a bridge for a small share of players; if its failures go up, the hub stops using it, with no new release needed |
 | Overload spreads from node to node | Every bridge declares its capacity and **refuses** beyond it instead of falling over; the hub never assigns beyond it; pairs that find no room move one step down. Worse service, never a collapse |

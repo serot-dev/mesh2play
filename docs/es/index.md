@@ -9,7 +9,7 @@ hero:
     dark: /logo-dark.png
     alt: Mesh2Play
   text: Juegos online y apps en tiempo real, bien hechos
-  tagline: Librería modular en TypeScript para desarrollar juegos multijugador y experiencias online en tiempo real, construida sobre Anchored Mesh. Los jugadores juegan juntos mediante P2P verificado, Proof-of-Play hace inútil hacer trampas y un hub ancla mínimo guarda lo que debe perdurar. El bajo coste y la velocidad del P2P, sin sus problemas clásicos.
+  tagline: Librería modular en TypeScript para desarrollar juegos multijugador y experiencias online en tiempo real, construida sobre Anchored Mesh. Los jugadores juegan juntos mediante P2P verificado, Proof-of-Play hace inútil hacer trampas, Weave Relays hace que los jugadores lleven a los que no pueden conectarse directamente y un hub ancla mínimo guarda lo que debe perdurar. El bajo coste y la velocidad del P2P, sin sus problemas clásicos.
   actions:
     - theme: brand
       text: Empezar
@@ -30,6 +30,9 @@ features:
   - title: Anchored Mesh y Proof-of-Play
     details: Los jugadores alojan el juego mediante P2P verificado; Proof-of-Play hace inútil hacer trampas (tribunales aleatorios, recibos firmados, checkpoints Merkle, auditorías); un hub ancla mínimo guarda cuentas y economía, en cualquier hosting web de bajo coste.
     link: /es/guide/anchored-mesh
+  - title: Weave Relays (en construcción)
+    details: A los jugadores que no pueden conectarse directamente los llevan otros jugadores, mediante puentes que se reemplazan solos; el hub solo los presenta y TURN pasa a ser opcional.
+    link: /es/guide/weave
   - title: Crea cualquier juego online
     details: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas.
     link: /es/guide/game-types

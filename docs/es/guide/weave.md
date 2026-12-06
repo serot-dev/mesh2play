@@ -1,10 +1,10 @@
-# Weave (trama): los jugadores llevan el juego
+# Weave Relays: los jugadores llevan el juego
 
 > **Estado: diseño, en construcción por etapas** (ver [Etapas](#etapas)). Esta página es el plan contra el que se escribe el código; cada parte se marca como hecha cuando sale.
 
 Dos jugadores que no pueden llegar el uno al otro directamente son el caso más difícil de cualquier juego entre jugadores. Un router de casa que bloquea las conexiones entrantes, un móvil con datos detrás de la dirección compartida de su operadora: la conexión directa falla, y la respuesta habitual es un servidor TURN que pasa el tráfico, pagado por quien mantiene el juego.
 
-**Weave** es la respuesta de Mesh2Play: los propios jugadores llevan el tráfico de los pocos que no pueden conectarse, mediante **puentes** pequeños y de vida corta que aparecen, desaparecen y se reemplazan solos mientras la gente juega. El hub solo los presenta. TURN sigue disponible como último recurso, pero un juego no lo necesita para funcionar.
+**Weave Relays** es la respuesta de Mesh2Play: los propios jugadores llevan el tráfico de los pocos que no pueden conectarse, mediante **puentes** pequeños y de vida corta que aparecen, desaparecen y se reemplazan solos mientras la gente juega. El hub solo los presenta. TURN sigue disponible como último recurso, pero un juego no lo necesita para funcionar.
 
 ## Cómo se abre una conexión
 
@@ -19,7 +19,7 @@ Cada enlace entre dos jugadores prueba estas vías en orden, y pasa a la siguien
 | 5 | **TURN** (opcional, de un proveedor o propio) | Lo que cobre el proveedor, solo por esas parejas | Si lo has configurado |
 | 6 | **Un aviso claro** | — | No fue posible nada de lo anterior |
 
-STUN no es un relay: solo le dice a un jugador su dirección pública, no cuesta nada y sigue siendo parte del paso 1. Lo que Weave hace opcional es TURN.
+STUN no es un relay: solo le dice a un jugador su dirección pública, no cuesta nada y sigue siendo parte del paso 1. Lo que Weave Relays hace opcional es TURN.
 
 El **estado de la sala** (quién está, quién está listo, corredor, votos, chat) viaja siempre también por el hub, así que dos jugadores que no pueden conectarse se siguen viendo en la sala y el juego les dice por qué no pueden correr, en vez de parecer que cada uno está en una sala distinta.
 
@@ -51,7 +51,7 @@ Aunque desaparezcan todos los puentes a la vez, las partidas siguen un paso más
 
 El primer Skype funcionaba con «supernodos», ordenadores de usuarios que mantenían la red en marcha. En diciembre de 2010, un fallo en una versión del cliente hizo que muchos se cayeran a la vez; los que quedaban recibieron su carga y cayeron también, y el servicio estuvo parado cerca de un día, hasta que la empresa levantó miles de supernodos propios. Después la mayoría de usuarios pasó al móvil, que no puede ser supernodo, y en 2012 los supernodos pasaron a los servidores de la empresa. libp2p, la pila de red de IPFS, limita mucho a sus relays por otro motivo: un relay lleva tráfico ajeno, así que sus conexiones tienen límites y son solo un paso hacia una conexión directa.
 
-| Riesgo | Cómo lo evita Weave |
+| Riesgo | Cómo lo evita Weave Relays |
 |---|---|
 | Una versión con un fallo tumba los nodos a la vez | Un puente solo reenvía bytes, así que nada de lo que lleve un mensaje puede tumbarlo. Una versión nueva empieza haciendo de puente para una parte pequeña de los jugadores; si sus fallos suben, el hub deja de usarla, sin publicar nada nuevo |
 | La sobrecarga pasa de un nodo a otro | Cada puente declara su capacidad y **rechaza** lo que pase de ella en vez de caerse; el hub nunca asigna por encima; las parejas que no encuentran sitio bajan un paso. Peor servicio, nunca un derrumbe |

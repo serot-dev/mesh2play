@@ -4,7 +4,7 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh
 
 Todos los jugadores corren la misma carrera determinista (enteros a 60 ticks por segundo) y solo viajan las entradas, de jugador a jugador por WebRTC, con rollback: tu corredor responde al instante y los demás se predicen y se corrigen. El hub guarda las cuentas y presenta a los jugadores; nunca ejecuta la carrera.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, cinco circuitos completos, los bots y la tienda de colores. Después vienen las clasificaciones y un hub alojado.
+> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, cinco circuitos completos, los bots y la tienda de colores. La fase 5 ha empezado: la demo de la documentación juega en un hub en internet. Después vienen las clasificaciones.
 
 **Juega online:** [Carrera de plataformas en la documentación](https://serot-dev.github.io/mesh2play/es/games/platform-race#jugar) (carreras online cuando el hub de la demo esté en marcha; la contrarreloj siempre). **En tu ordenador:** [Jugar en tu ordenador](#jugar-en-tu-ordenador).
 
@@ -39,7 +39,7 @@ Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha.
 - **La tienda:** gana monedas corriendo (contra bots, por ejemplo) y compra colores; queda en el podio en todos los circuitos para los colores de medalla.
 - **La contrarreloj:** solo contra el reloj; funciona incluso sin el hub.
 
-Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; para las pocas redes que no permiten conexión directa, arranca el hub con `TURN_URLS` y `TURN_SECRET` para tu propio TURN (coturn). Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
+Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; para las redes que no permiten conexión directa (algunas operadoras móviles y routers de casa), arranca el hub con un TURN: `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN` para el de Cloudflare, o `TURN_URLS` y `TURN_SECRET` para uno propio (coturn). [Weave Relays](https://serot-dev.github.io/mesh2play/es/guide/weave), en construcción, llevará a esos jugadores a través de otros jugadores. Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
 
 Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
 

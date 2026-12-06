@@ -41,7 +41,7 @@ showCode(sig.export());
 // Both: plug the channel into a rollback session (see the playable duel example)
 ```
 
-Tested with real WebRTC in CI. Behind strict NATs a TURN server is needed; on the same Wi-Fi it always works.
+Tested with real WebRTC in CI. Behind strict NATs a TURN server is needed. On the same Wi-Fi it usually works, but not always: some routers do not let two devices on them connect to each other.
 
 ## 3. Online with a tiny hub
 

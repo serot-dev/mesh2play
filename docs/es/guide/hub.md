@@ -105,8 +105,8 @@ Los jugadores se conectan entre ellos directamente (WebRTC): el hub los presenta
 
 | Pieza | Qué hace | ¿Hace falta? | Coste |
 |---|---|---|---|
-| **STUN** | Le dice a cada navegador su dirección pública («así es como te veo»), para que dos jugadores de redes distintas se encuentren. No ve nada de la partida. | **Sí**, para jugar por internet. Sin él los jugadores solo se conectan en la misma red (una wifi de casa). | Gratis: servidores STUN públicos |
-| **TURN** | Reenvía el tráfico de las pocas redes que no permiten ninguna conexión directa (algunas operadoras móviles, empresas, universidades). | Opcional: un plan B para esos jugadores, o para ocultar la dirección de todos | El ancho de banda del relé: tu propio coturn o un servicio de pago |
+| **STUN** | Le dice a cada navegador su dirección pública («así es como te veo»), para que dos jugadores de redes distintas se encuentren. No ve nada de la partida. | **Sí**, para jugar por internet. Sin él los jugadores solo se conectan en la misma red (una wifi de casa), y ni siquiera ahí con algunos routers. | Gratis: servidores STUN públicos |
+| **TURN** | Reenvía el tráfico de las redes que no permiten ninguna conexión directa (algunas operadoras móviles, empresas, universidades y algunos routers de casa). | Opcional: un plan B para esos jugadores, o para ocultar la dirección de todos. [Weave Relays](/es/guide/weave), en construcción, los llevará a través de otros jugadores | El ancho de banda del relé: tu propio coturn o un servicio (hay planes gratuitos, con límites) |
 
 **El hub se los entrega al juego.** Cada jugador con sesión recibe la lista de `GET /v1/ice`, así que se configuran en un solo sitio, donde se configura el hub, y el juego no cambia:
 
@@ -149,7 +149,7 @@ const hub = createHub({
 
 **Tres formas de añadir TURN, de la más sencilla a la más segura:** un usuario y una contraseña fijos en `iceServers` (cualquier proveedor; todos los jugadores los ven, así que cualquiera podría gastarte la cuota); tu propio coturn con `turn` (contraseñas que caducan, hechas por el hub); la API de un proveedor con `turnProvider` (contraseñas que caducan, hechas por el proveedor; sin servidor propio). Otro proveedor con API es un adaptador pequeño: en Node, cualquier objeto con `name`, `ttl` y `credentials(account)` es un `TurnProvider` (pasa lo que responda su API por `turnOnly`, que se queda solo con los servidores TURN con usuario y contraseña, comprobados); en PHP, un caso más en `TurnProvider.php`.
 
-**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): ahí un jugador que no puede conectar con otro necesita TURN.
+**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): ahí, de momento, un jugador que no puede conectar con otro necesita TURN; [Weave Relays](/es/guide/weave) (en construcción) los llevará a través de otros jugadores.
 
 **Direcciones.** La dirección de un jugador la ven el servidor STUN y los jugadores con los que se conecta (su sala, su sector), como en cualquier conexión directa; [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) explica cómo ocultarla con TURN y `privacy: 'relay'`.
 

@@ -40,7 +40,7 @@ mostrarCodigo(sig.export());
 // Los dos: conecta el canal a una sesión de rollback (mira el ejemplo jugable del duelo)
 ```
 
-Probado con WebRTC real en CI. Detrás de NAT estrictos hace falta un servidor TURN; en la misma Wi-Fi funciona siempre.
+Probado con WebRTC real en CI. Detrás de NAT estrictos hace falta un servidor TURN. En la misma Wi-Fi suele funcionar, pero no siempre: algunos routers no dejan que dos aparatos conectados a ellos se conecten entre sí.
 
 ## 3. Online con un hub mínimo
 

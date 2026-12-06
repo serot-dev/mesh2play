@@ -4,7 +4,7 @@ A platform racing game for 1 to 8 players per room, and the first complete proje
 
 This page is its design document: what the game is, how to play it on your computer, how it is built and which parts of Mesh2Play it uses.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits, bots and the colour shop. Next come a hosted hub and rankings ([phases](#phases)).
+> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits, bots and the colour shop. Phase 5 has begun: the documentation's demo now plays on a hub on the internet. Next come rankings ([phases](#phases)).
 
 ## Play
 
@@ -82,7 +82,27 @@ This is for developers who want to publish the game themselves and see for real 
 
 - **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
 - **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
-- **STUN is already free:** the hub hands out free public STUN servers by default, enough for most players. A **TURN** relays the few players whose networks allow no direct connection (some mobile operators, some routers, offices and schools). The easiest is Cloudflare's, through the hub: in `config.php`, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (with `npm run hub` or `npm start`, the variables `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`). Each player gets its own password that expires; players do nothing, and the key stays on the hub ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. Those players need a relay. [Weave Relays](/guide/weave) will let other players carry them; until then, add a **TURN** (see [TURN for the demo](#turn-for-the-demo)).
+
+### TURN for the demo
+
+The hub hands the TURN to signed-in players with the STUN servers; players do nothing. A TURN is only used by the pairs that cannot connect directly, and a race sends a few KB per second, so a free plan goes a long way. Two ways:
+
+- **Fixed username and password, from any provider.** For example Metered: sign up, open **TURN Server → TURN Credentials → Add Credential**, and copy the addresses (`turn:…` and `turns:…`), the username and the credential it shows into `ice_servers` in `config.php`, after the STUN servers already there:
+
+  ```php
+  'ice_servers' => [
+    ['urls' => ['stun:stun.cloudflare.com:3478']],
+    ['urls' => ['stun:stun.l.google.com:19302']],
+    ['urls' => ['turn:…:80', 'turn:…:80?transport=tcp', 'turn:…:443', 'turns:…:443?transport=tcp'],
+     'username' => '…', 'credential' => '…'],
+  ],
+  ```
+
+  The simplest. Every signed-in player sees that username and password, so someone could use your quota: pick a plan that cannot charge you by surprise.
+- **Passwords that expire, made by the hub.** With Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (with `npm run hub` or `npm start`, the variables `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`): each player gets its own short-lived password and the key never leaves the hub. Cloudflare asks for a card, and at the time of writing it has a free monthly allowance, charges per GB beyond it and offers usage alerts, not a spending cap.
+
+Free plans and prices change; check them before you rely on one. Never leave example values (`…`, `YOUR-TOKEN`) in `config.php`: a TURN that looks wrong stops the hub at start-up ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 
 ### Option A: everything on one server (the simplest)
 
@@ -117,7 +137,18 @@ Free plans change often; check the conditions before you rely on one. What the h
 
 ### Check it for real
 
-Two players on different networks (a phone on mobile data and a computer at home) in the same private room: they see each other, race, and the results agree. If they cannot connect, open `chrome://webrtc-internals` on the computer: if candidates from the other side arrive (`remote-candidate`) and the connection still fails, their networks need a TURN; if none arrive, the hub is not passing the signals on (check its limits, `rate_per_minute`, and its logs).
+Two players on different networks (a phone on mobile data and a computer at home) in the same private room: they see each other, race, and the results agree.
+
+### Common problems
+
+| What you see | Why | What to do |
+|---|---|---|
+| The hub answers nothing, or 500, right after editing `config.php` | A value it refuses (often an example left in, such as a TURN with `…`): it stops at start-up | Read the hosting's PHP error log; fix or remove that line |
+| "Too many requests" when playing as a guest | Guests per address and hour (`guests` → `per_ip_per_hour`, 5 by default); players at the same place share an address | Raise it, for example to 50 |
+| Requests refused (429) while playing | `rate_per_minute` (120 by default) per address; a waiting room polls every 2 s and a handshake faster | Raise it, for example to 1000, for a demo |
+| The page says it cannot reach the hub | The page's address is not among the hub's allowed origins | Add it (`allowed_origins` in `config.php`, `HUB_ORIGINS` for the local hub) |
+| Two players in a room never see each other | Different rooms, or the connection failed | Check the code is the same. Then open `chrome://webrtc-internals` **on the computer**: no `remote-candidate` from the other side means the hub is not passing the signals (its limits and logs); candidates that arrive but a connection that ends in `failed` mean their networks need a relay (TURN) |
+| It worked, but the phone drops out | On a phone, switching to another app or tab freezes the game | Keep the game on screen. To look inside the phone's connection, plug it into a computer and open `chrome://inspect` there, rather than switching tabs on the phone |
 
 Someone who only wants to try it at home does not need any of this: `npm run hub` and `npm run dev` (see [Play it on your computer](#play-it-on-your-computer)).
 
@@ -296,7 +327,7 @@ Six phases, each one playable when it ends.
 2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
 3. **Boxes, items and coins** *(done)*: the thirteen items, coins on the track and for the places, hits that drop coins.
 4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, bots, and the colour shop with its medal colours.
-5. **Hosted hub and progression** *(next)*: a hub on the internet (the documentation's demo uses it), sign in with Google, best-time and win rankings, results signed by the players (and coins from them, see below).
+5. **Hosted hub and progression** *(in progress)*: a hub on the internet (done: the documentation's demo plays on it), sign in with Google, best-time and win rankings, results signed by the players (and coins from them, see below).
 6. **Release**: a page here with a full-screen **Play** button, a downloadable zip, and the next library version.
 
 ## Decisions and risks

@@ -50,7 +50,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Determinism', 'Determinismo'), link: `${p}/guide/determinism` },
         { text: t('Architecture & scaling', 'Arquitectura y escalado'), link: `${p}/guide/architecture` },
         { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },
-        { text: t('Weave: players carry the game', 'Weave: los jugadores llevan el juego'), link: `${p}/guide/weave` },
+        { text: t('Weave Relays', 'Weave Relays'), link: `${p}/guide/weave` },
         { text: t('Hiding latency', 'Ocultar la latencia'), link: `${p}/guide/latency` },
         { text: t('Mesh mode & Proof-of-Play', 'Modo Mesh y Proof-of-Play'), link: `${p}/guide/mesh-mode` },
         { text: t('The player mesh', 'La red de jugadores'), link: `${p}/guide/mesh-network` },

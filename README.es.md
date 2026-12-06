@@ -4,7 +4,7 @@
 
 **Versión 0.4.0** · desarrollada por **Serot.Dev** · licencia MIT
 
-Librería modular en TypeScript para **desarrollar juegos multijugador y experiencias online en tiempo real**: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas. Construida sobre **[Anchored Mesh](docs/es/guide/anchored-mesh.md)**: los jugadores juegan juntos mediante **P2P verificado**, **Proof-of-Play** hace inútil hacer trampas y un **hub ancla** mínimo guarda lo que debe perdurar (cuentas, progreso, economía y el veredicto anti-trampas). El bajo coste y la velocidad del P2P, sin sus problemas clásicos. Determinista, segura por diseño, sin lag perceptible y funciona en cualquier hosting web de bajo coste.
+Librería modular en TypeScript para **desarrollar juegos multijugador y experiencias online en tiempo real**: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas. Construida sobre **[Anchored Mesh](docs/es/guide/anchored-mesh.md)**: los jugadores juegan juntos mediante **P2P verificado**, **Proof-of-Play** hace inútil hacer trampas, **[Weave Relays](docs/es/guide/weave.md)** hace que los propios jugadores lleven a los pocos que no pueden conectarse directamente (en construcción) y un **hub ancla** mínimo guarda lo que debe perdurar (cuentas, progreso, economía y el veredicto anti-trampas). El bajo coste y la velocidad del P2P, sin sus problemas clásicos. Determinista, segura por diseño, sin lag perceptible y funciona en cualquier hosting web de bajo coste.
 
 **[Documentación](https://serot-dev.github.io/mesh2play/es/)** · [English](README.md) · [Demo jugable de rollback](https://serot-dev.github.io/mesh2play/es/examples/duel) · [Juego de demostración: Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race) · [Informar de un error](https://github.com/serot-dev/mesh2play/issues)
 
@@ -33,7 +33,7 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 ```bash
 npm install
-npm run check       # tipos + lint + más de 350 tests + build + ejemplos
+npm run check       # tipos + lint + más de 500 tests + build + ejemplos
 npm run examples    # duelo con rollback, mazmorra MMO, pizarra, Mesh mode, recetas
 npm run bench       # prueba de carga: 250 / 1000 / 2000 jugadores en un proceso
 npm run native:test # núcleo Rust contra los vectores de TypeScript, ABI de C, bindings de C#
@@ -78,6 +78,7 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 
 - **Sensación de cero lag**: sesiones de predicción/rollback que convergen bit a bit con 150–300 ms de latencia.
 - **UDP en el navegador**: datagramas WebTransport y canales WebRTC no fiables, con vuelta automática a WebSocket.
+- **Weave Relays** (en construcción): a los jugadores que no pueden conectarse directamente los llevan otros jugadores (un puente en la sala, o uno que el hub elige en otra parte del juego), con un puente de reserva, permisos firmados por el hub y cifrado de extremo a extremo; los puentes se reemplazan solos cuando se van, así que un juego no necesita un relay de pago. TURN queda como opción.
 - **Proof-of-Play**: sorteo VRF validado con los vectores del RFC 9381, checkpoints Merkle, disputas por bisección, recibos con finalidad según su valor, auditorías con trampas, fianzas y reputación.
 - **Medido**: ~2000 jugadores por proceso en 50 ms por tick; el gossip llega a 50.000 nodos simulados en 10 saltos; ~9.000 recibos agregados/s en un servidor PHP pequeño.
 - **Hub mínimo**: una API HTTP y dos implementaciones (PHP para cualquier hosting con cPanel, TypeScript para Node/edge) con una sola suite de conformidad, probada en MariaDB, PostgreSQL y SQLite.

@@ -55,7 +55,7 @@ The heavy, fast part (the game itself) runs on the players' devices; the small, 
 | **The host leaves** and the game ends for everyone | A standby takes over in about 0.5 s, with the same state | [The player mesh](/guide/mesh-network) |
 | **Lost progress**: nothing survives the match | Accounts, saves, inventories and the economy live on the anchor hub | [The hub](/guide/hub) |
 | **Finding players** needs a server anyway | The anchor matches players and introduces them; the game itself never goes through it | [Matchmaking](/recipes/matchmaking) |
-| **NAT and firewalls** block direct connections | STUN (free public servers, handed out by the hub), and a TURN relay when there is no other way | [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn) |
+| **NAT and firewalls** block direct connections | STUN (free public servers, handed out by the hub); other players as bridges ([Weave Relays](/guide/weave), being built); a TURN relay as the last option | [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn) |
 | **Everyone sees your IP** | Only signed-in players of your own room learn it, and attacking it achieves nothing: the standby takes over and the anchor finds the attacker. To hide it completely, `privacy: 'relay'` | [Players' IP addresses](/guide/security#players-ip-addresses-at-no-cost) |
 | **Lag and desyncs** | Rollback netcode with prediction, tested at 80% packet loss with no desync; desyncs detected and repaired | [Online as easy as local](/recipes/netplay) |
 | **It does not scale** past a handful of players | Sectors, elastic sectors and crowd shards: each room or zone is its own small mesh | [Sectors in practice](/guide/sectors) |

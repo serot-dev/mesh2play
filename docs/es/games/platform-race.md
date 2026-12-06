@@ -4,7 +4,7 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, y el primer pro
 
 Esta página es su documento de diseño: qué es el juego, cómo jugarlo en tu ordenador, cómo está hecho y qué partes de Mesh2Play usa.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots y la tienda de colores. Faltan un hub publicado y los rankings ([fases](#fases)).
+> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots y la tienda de colores. La fase 5 ha empezado: la demo de la documentación ya juega en un hub en internet. Faltan los rankings ([fases](#fases)).
 
 ## Jugar
 
@@ -82,7 +82,27 @@ Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de
 
 - **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
 - **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
-- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, suficientes para la mayoría. Un **TURN** hace de puente para los pocos jugadores cuya red no permite conexión directa (algunas operadoras móviles, algunos routers, oficinas e institutos). Lo más fácil es el de Cloudflare, a través del hub: en `config.php`, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (con `npm run hub` o `npm start`, las variables `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN`). Cada jugador recibe su propia contraseña, que caduca; los jugadores no hacen nada y la clave se queda en el hub ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. Esos jugadores necesitan un relay. [Weave Relays](/es/guide/weave) hará que los lleven otros jugadores; mientras tanto, añade un **TURN** (ver [TURN para la demo](#turn-para-la-demo)).
+
+### TURN para la demo
+
+El hub reparte el TURN a los jugadores con sesión iniciada junto con los servidores STUN; los jugadores no hacen nada. Un TURN solo lo usan las parejas que no pueden conectarse directamente, y una carrera envía unos pocos KB por segundo, así que un plan gratuito da para mucho. Dos formas:
+
+- **Usuario y contraseña fijos, de cualquier proveedor.** Por ejemplo Metered: regístrate, abre **TURN Server → TURN Credentials → Add Credential** y copia las direcciones (`turn:…` y `turns:…`), el usuario y la credencial que muestra en `ice_servers` de `config.php`, después de los servidores STUN que ya hay:
+
+  ```php
+  'ice_servers' => [
+    ['urls' => ['stun:stun.cloudflare.com:3478']],
+    ['urls' => ['stun:stun.l.google.com:19302']],
+    ['urls' => ['turn:…:80', 'turn:…:80?transport=tcp', 'turn:…:443', 'turns:…:443?transport=tcp'],
+     'username' => '…', 'credential' => '…'],
+  ],
+  ```
+
+  Es lo más sencillo. Todos los jugadores con sesión iniciada ven ese usuario y esa contraseña, así que alguien podría gastar tu cuota: elige un plan que no pueda cobrarte por sorpresa.
+- **Contraseñas que caducan, generadas por el hub.** Con Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (con `npm run hub` o `npm start`, las variables `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN`): cada jugador recibe su propia contraseña de vida corta y la clave no sale del hub. Cloudflare pide tarjeta y, en el momento de escribir esto, tiene una cantidad gratuita al mes, cobra por GB a partir de ahí y ofrece avisos de consumo, no un tope de gasto.
+
+Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. No dejes nunca valores de ejemplo (`…`, `TU-TOKEN`) en `config.php`: un TURN que parece incorrecto para el hub al arrancar ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 
 ### Opción A: todo en un servidor (lo más sencillo)
 
@@ -117,7 +137,18 @@ Los planes gratuitos cambian a menudo; revisa las condiciones antes de contar co
 
 ### Compruébalo de verdad
 
-Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada: se ven, corren y los resultados coinciden. Si no conectan, abre `chrome://webrtc-internals` en el ordenador: si llegan candidatos del otro lado (`remote-candidate`) y aun así la conexión falla, sus redes necesitan un TURN; si no llega ninguno, el hub no está pasando las señales (revisa sus límites, `rate_per_minute`, y sus registros).
+Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada: se ven, corren y los resultados coinciden.
+
+### Problemas frecuentes
+
+| Qué ves | Por qué | Qué hacer |
+|---|---|---|
+| El hub no responde, o da 500, justo después de editar `config.php` | Un valor que rechaza (a menudo un ejemplo que se quedó, como un TURN con `…`): se para al arrancar | Lee el registro de errores de PHP del hosting; corrige o quita esa línea |
+| «Too many requests» al jugar como invitado | Invitados por dirección y hora (`guests` → `per_ip_per_hour`, 5 por defecto); los jugadores de un mismo sitio comparten dirección | Súbelo, por ejemplo a 50 |
+| Peticiones rechazadas (429) mientras se juega | `rate_per_minute` (120 por defecto) por dirección; una sala de espera consulta cada 2 s y un saludo, más deprisa | Súbelo, por ejemplo a 1000, para una demo |
+| La página dice que no llega al hub | La dirección de la página no está entre los orígenes permitidos del hub | Añádela (`allowed_origins` en `config.php`, `HUB_ORIGINS` en el hub local) |
+| Dos jugadores en una sala nunca se ven | Salas distintas, o la conexión falló | Comprueba que el código es el mismo. Luego abre `chrome://webrtc-internals` **en el ordenador**: si no llega ningún `remote-candidate` del otro lado, el hub no está pasando las señales (sus límites y registros); si llegan candidatos pero la conexión acaba en `failed`, sus redes necesitan un relay (TURN) |
+| Funcionaba, pero el móvil se cae | En un móvil, cambiar a otra app o pestaña congela el juego | Deja el juego en pantalla. Para mirar la conexión del móvil, conéctalo a un ordenador y abre allí `chrome://inspect`, en vez de cambiar de pestaña en el móvil |
 
 Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `npm run dev` (ver [Jugar en tu ordenador](#jugar-en-tu-ordenador)).
 
@@ -296,7 +327,7 @@ Seis fases, cada una jugable al terminar.
 2. **El juego de verdad** *(hecha)*: cuentas e invitados, el perfil en la nube, salas públicas y privadas, la sala de espera, la votación, jugadores que entran y salen.
 3. **Cajas, objetos y monedas** *(hecha)*: los trece objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
 4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos, los bots y la tienda de colores con sus colores de medalla.
-5. **Hub publicado y progresión** *(la siguiente)*: un hub en internet (la demo de la documentación lo usará), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores (y de ahí las monedas, ver abajo).
+5. **Hub publicado y progresión** *(en curso)*: un hub en internet (hecho: la demo de la documentación juega en él), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores (y de ahí las monedas, ver abajo).
 6. **Entrega**: una página aquí con el botón **Jugar** a pantalla completa, un zip descargable y la siguiente versión de la librería.
 
 ## Decisiones y riesgos
