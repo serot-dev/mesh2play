@@ -35,6 +35,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Two concept examples, with pages in English and Spanish and checks in Chrome: **trading between players** (a starting purse judged by the other players, a direct trade with escrow, a market where two buyers at once get one sale, an auction, and the cheats the hub refuses) and **friends, parties and guilds** (requests, blocking, a party with its own room and chat, a guild, messages kept for offline friends).
 
 ### Fixed
+- Weave Relays: the player choosing bridges for a pair could pick the other player's own bridge, which it cannot reach either (that is why they need one); it now skips it, and its own (AUDIT #405).
 - Edge hubs answer `publicRooms` and `quickRoom` (Node and PHP), and `pickEdge` puts every room of a public queue on the queue's edge: quick races, public room lists and Weave Relays' network bridges did not work with edge hubs. The CI now also runs the conformance suite against a PHP edge (AUDIT #402).
 - PHP hub: a wrong `ice_servers`, `turn` or `turn_provider` in `config.php` is left out and written once to the error log instead of failing every request (AUDIT #403).
 - Rate limit: signed in, each account gets three times `rate_per_minute` (360 a minute by default), since a player in a room, with handshakes and bridges, reached 120; requests without a session keep the rate itself (AUDIT #404).

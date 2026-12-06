@@ -252,10 +252,11 @@ describe('Weave', () => {
   it('a pair with no way in the room asks the network for bridges, and both use the same ones', async () => {
     const clock = { t: 0 };
     const used = new Map<string, string[]>();
+    const asked: string[] = [];
     const carrier = (id: string): WeaveCarrier => ({
       has: () => false,
       send: () => false,
-      pick: async () => ['bridge1', 'bridge2'],
+      pick: async (_n, avoid) => (asked.push(`${id}:${(avoid ?? []).join()}`), ['bridge1', 'bridge2']),
       use: (peer, b) => used.set(`${id}>${peer}`, b),
       drop: () => {},
       onMessage: () => () => {},
@@ -269,6 +270,7 @@ describe('Weave', () => {
     await settle();
     expect(used.get('a>b')).toEqual(['bridge1', 'bridge2']); // the lower id chose
     expect(used.get('b>a')).toEqual(['bridge1', 'bridge2']); // and told the other through the hub
+    expect(asked).toEqual(['a:b']); // never b's own bridge: a cannot reach b, so not its bridge either
   });
 
   it('players who leave the room and have no live way are forgotten', async () => {
@@ -282,5 +284,18 @@ describe('Weave', () => {
     r.at('a').connectAll([]); // b is no longer in the room
     expect(statuses).toEqual(['b:open', 'b:closed']);
     expect(r.at('a').open).toEqual([]);
+  });
+});
+
+describe('WeaveNetwork.pick', () => {
+  it('offers the least loaded bridges with room, never this player’s own nor the other player’s', async () => {
+    const { WeaveNetwork, WEAVE_QUEUE } = await import('@mesh2play/mesh');
+    const key = (c: string) => c.repeat(64);
+    const room = (c: string) => `pub:${WEAVE_QUEUE}:${key(c).slice(0, 56)}`;
+    const hub = {
+      publicRooms: async () => ({ rooms: [{ room: room('a'), players: 1 }, { room: room('b'), players: 1 }, { room: room('c'), players: 9 }, { room: room('d'), players: 3 }, { room: room('e'), players: 33 }] }),
+    };
+    const net = new WeaveNetwork({ hub: hub as never, me: key('a') });
+    expect(await net.pick(3, [key('b')])).toEqual([key('d').slice(0, 56), key('c').slice(0, 56)]); // e is full
   });
 });

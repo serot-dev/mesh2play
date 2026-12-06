@@ -175,13 +175,13 @@ export class WeaveNetwork implements WeaveCarrier {
     return !!s && s.links.send(s.key!, { ...envelope, to: peer }, opts);
   }
 
-  async pick(n: number): Promise<string[]> {
+  async pick(n: number, avoid: readonly string[] = []): Promise<string[]> {
     const size = this.o.bridgeRoomSize ?? 33;
-    const mine = roomOf(this.o.me);
+    const skip = new Set([this.o.me, ...avoid].map(roomOf));
     try {
       const { rooms } = await this.o.hub.publicRooms(WEAVE_QUEUE);
       return rooms
-        .filter((r) => r.room !== mine && r.players >= 1 && r.players < size)
+        .filter((r) => !skip.has(r.room) && r.players >= 1 && r.players < size)
         .sort((a, b) => a.players - b.players)
         .slice(0, n)
         .map((r) => r.room.slice(`pub:${WEAVE_QUEUE}:`.length));

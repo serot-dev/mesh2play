@@ -28,8 +28,12 @@ export interface WeaveCarrier {
   has(peer: string): boolean;
   /** Hands an envelope to the bridge serving `peer`; false if there is none. */
   send(peer: string, envelope: WeaveEnvelope, opts?: SendOptions): boolean;
-  /** Up to `n` bridges with room to spare, best first (this player chooses for the pair). */
-  pick(n: number): Promise<string[]>;
+  /**
+   * Up to `n` bridges with room to spare, best first (this player chooses for the pair), never the
+   * bridges run by the players in `avoid`: the other player of the pair cannot be reached directly,
+   * so neither can its bridge.
+   */
+  pick(n: number, avoid?: readonly string[]): Promise<string[]>;
   /** Uses these bridges for `peer` (the first one answering carries, the next ones stand by). */
   use(peer: string, bridges: string[]): void;
   /** Stops using bridges for `peer`. */
@@ -411,7 +415,7 @@ export class Weave {
       if (this.o.me > peer || LIVE.has(this.route(peer)) || !this.keys.has(peer)) continue; // (the hub lane is not a bridge)
       if (this.now() - since < (this.o.networkAfterMs ?? 6000) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
       this.asked.set(peer, this.now());
-      void net.pick(2).then((bridges) => {
+      void net.pick(2, [peer]).then((bridges) => {
         if (!bridges.length || this.closed) return;
         net.use(peer, bridges);
         this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'via', b: bridges }) });
