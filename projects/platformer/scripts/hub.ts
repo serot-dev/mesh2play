@@ -12,7 +12,9 @@
 // directly), HUB_DIR (.hub), HUB_SECRET (else one made and kept in HUB_DIR), HUB_ORIGINS (addresses of
 // pages on another address allowed to use this hub, comma-separated, e.g. https://you.github.io),
 // TRUST_PROXY (1 behind a proxy that sets X-Forwarded-For: on by default on 127.0.0.1, where only a
-// proxy can reach it), TURN_URLS and TURN_SECRET (a TURN of your own).
+// proxy can reach it), TURN_URLS and TURN_SECRET (a TURN of your own), CF_TURN_KEY_ID and
+// CF_TURN_API_TOKEN (Cloudflare's TURN: each player gets its own short-lived password; the token
+// stays here).
 //
 // Accounts, runner names and profiles are kept in `.hub/state.json` (saved every 10 s and when the hub
 // stops), with the hub's secret in `.hub/secret`: restarting the hub keeps every account and every
@@ -22,7 +24,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { cloudflareTurn, createHub, toNodeHandler } from '@mesh2play/hub';
 
 const dir = process.env.HUB_DIR ?? '.hub';
 /** `--serve`: also serve the built game (`dist/`, from `npm run build`) on the same address. */
@@ -62,6 +64,14 @@ const hub = createHub({
           urls: (process.env.TURN_URLS ?? '').split(',').filter(Boolean),
           secret: process.env.TURN_SECRET,
         },
+      }
+    : {}),
+  ...(process.env.CF_TURN_KEY_ID && process.env.CF_TURN_API_TOKEN
+    ? {
+        turnProvider: cloudflareTurn({
+          keyId: process.env.CF_TURN_KEY_ID,
+          apiToken: process.env.CF_TURN_API_TOKEN,
+        }),
       }
     : {}),
   // Pages on other addresses that may use this hub (the game on GitHub Pages, for example).

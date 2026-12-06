@@ -58,6 +58,9 @@ final class App
             // Your TURN with time-limited credentials (coturn use-auth-secret; HubOptions.turn):
             // ['urls' => ['turn:turn.example.com:3478'], 'secret' => '...', 'ttl' => 43200], or null.
             'turn' => null,
+            // TURN from a provider's API, per player and short-lived (HubOptions.turnProvider):
+            // ['provider' => 'cloudflare', 'key_id' => '...', 'api_token' => '...', 'ttl' => 14400], or null.
+            'turn_provider' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags']],
@@ -91,12 +94,16 @@ final class App
                 throw new \RuntimeException('turn: urls must start with turn: or turns:, and the secret needs at least 16 characters');
             }
         }
+        if ($this->cfg['turn_provider'] !== null) {
+            TurnProvider::check((array) $this->cfg['turn_provider']);
+        }
     }
 
     /**
      * GET /v1/ice: the STUN/TURN servers for the game's direct connections (HubOptions.iceServers,
-     * turn). A TURN with `turn` gets coturn's time-limited credentials: user `<expiry>:<account>`,
-     * password base64(HMAC-SHA1(secret, user)).
+     * turn, turnProvider). A TURN with `turn` gets coturn's time-limited credentials: user
+     * `<expiry>:<account>`, password base64(HMAC-SHA1(secret, user)); `turn_provider` adds the
+     * provider's, per account (see TurnProvider).
      */
     private function ice(array $c): array
     {
@@ -123,6 +130,15 @@ final class App
                 'credential' => base64_encode(hash_hmac('sha1', $user, (string) $turn['secret'], true)),
             ];
         }
+        if ($this->cfg['turn_provider'] !== null) {
+            $p = new TurnProvider((array) $this->cfg['turn_provider'], (string) $this->cfg['data_dir'], (string) $this->cfg['secret']);
+            $got = $p->credentials((string) $a['id'], $this->now());
+            if ($got !== null) {
+                array_push($out, ...$got[0]);
+                $ttl = $ttl > 0 ? min($ttl, $got[1]) : $got[1];
+            }
+        }
+        // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
         return ['iceServers' => $out, 'ttl' => $ttl];
     }
 

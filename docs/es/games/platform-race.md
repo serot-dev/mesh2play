@@ -82,7 +82,7 @@ Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de
 
 - **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
 - **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
-- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, suficientes para la mayoría. Un **TURN** solo hace falta para las pocas redes que no permiten conexión directa; añádelo más adelante si tus jugadores lo necesitan ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, suficientes para la mayoría. Un **TURN** hace de puente para los pocos jugadores cuya red no permite conexión directa (algunas operadoras móviles, algunos routers, oficinas e institutos). Lo más fácil es el de Cloudflare, a través del hub: en `config.php`, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (con `npm run hub` o `npm start`, las variables `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN`). Cada jugador recibe su propia contraseña, que caduca; los jugadores no hacen nada y la clave se queda en el hub ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 
 ### Opción A: todo en un servidor (lo más sencillo)
 
@@ -117,7 +117,7 @@ Los planes gratuitos cambian a menudo; revisa las condiciones antes de contar co
 
 ### Compruébalo de verdad
 
-Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada: se ven, corren y los resultados coinciden. Si no conectan, sus redes necesitan un TURN.
+Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en la misma sala privada: se ven, corren y los resultados coinciden. Si no conectan, abre `chrome://webrtc-internals` en el ordenador: si llegan candidatos del otro lado (`remote-candidate`) y aun así la conexión falla, sus redes necesitan un TURN; si no llega ninguno, el hub no está pasando las señales (revisa sus límites, `rate_per_minute`, y sus registros).
 
 Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `npm run dev` (ver [Jugar en tu ordenador](#jugar-en-tu-ordenador)).
 

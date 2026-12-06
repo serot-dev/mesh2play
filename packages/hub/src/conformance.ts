@@ -58,11 +58,13 @@ export interface ConformanceOptions {
    */
   roomCap?: { prefix: string; queue: string; max: number };
   /**
-   * The hub's STUN/TURN settings, to check `GET /v1/ice` exactly: these STUN urls (`iceServers`), and a
-   * TURN with time-limited credentials made from `secret`, valid `ttl` seconds (`turn`). Without it,
-   * only the answer's shape is checked.
+   * The hub's STUN/TURN settings, to check `GET /v1/ice` exactly: these STUN urls (`iceServers`), a
+   * TURN with time-limited credentials made from `secret`, valid `ttl` seconds (`turn`), and a TURN
+   * provider whose servers have these `urls` and whose API key is `secret` (`turnProvider`; the
+   * provider makes new credentials on every call, like `cloudflareTurnMock`). Without it, only the
+   * answer's shape is checked.
    */
-  ice?: { stun: string[]; turn?: { urls: string[]; secret: string; ttl: number } };
+  ice?: { stun: string[]; turn?: { urls: string[]; secret: string; ttl: number }; provider?: { urls: string[]; secret: string } };
   /** The hub's staff roles are the defaults plus `lead: ['roles', 'mute', 'kick']`. */
   leadRole?: boolean;
   /**
@@ -1457,10 +1459,24 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     if (!o.ice) return;
     const stun = got.iceServers.filter((s) => s.urls.every((u) => u.startsWith('stun')));
     assert(JSON.stringify(stun.map((s) => s.urls).flat()) === JSON.stringify(o.ice.stun), `STUN as configured: ${JSON.stringify(stun)}`);
-    const turn = got.iceServers.find((s) => s.urls.some((u) => u.startsWith('turn')));
-    if (!o.ice.turn) return assert(!turn && got.ttl === 0, 'no TURN when none is configured');
+    if (o.ice.provider) {
+      // TURN from a provider: per account, the same ones while they are fresh (one call to the
+      // provider per player, not per request), and the provider's key never in the answer.
+      const p = o.ice.provider;
+      const mine = got.iceServers.find((s) => JSON.stringify(s.urls) === JSON.stringify(p.urls));
+      assert(!!mine && !!mine.username && !!mine.credential, `provider TURN with credentials: ${JSON.stringify(got)}`);
+      assert(got.ttl > 0, `a ttl with provider credentials: ${got.ttl}`);
+      const again = (await a.c.iceServers()).iceServers.find((s) => JSON.stringify(s.urls) === JSON.stringify(p.urls));
+      assert(again?.username === mine!.username && again?.credential === mine!.credential, 'cached per account');
+      const b = await user();
+      const theirs = (await b.c.iceServers()).iceServers.find((s) => JSON.stringify(s.urls) === JSON.stringify(p.urls));
+      assert(!!theirs && theirs.credential !== mine!.credential, 'per account');
+      assert(!JSON.stringify(got).includes(p.secret), 'the provider key never leaves the hub');
+    }
+    const turn = got.iceServers.find((s) => s.urls.some((u) => u.startsWith('turn')) && !(o.ice!.provider && JSON.stringify(s.urls) === JSON.stringify(o.ice!.provider.urls)));
+    if (!o.ice.turn) return assert(!turn && (o.ice.provider || got.ttl === 0), 'no TURN when none is configured');
     assert(!!turn && JSON.stringify(turn.urls) === JSON.stringify(o.ice.turn.urls), `TURN as configured: ${JSON.stringify(turn)}`);
-    assert(got.ttl === o.ice.turn.ttl, `ttl ${got.ttl}`);
+    assert(o.ice.provider ? got.ttl <= o.ice.turn.ttl && got.ttl > 0 : got.ttl === o.ice.turn.ttl, `ttl ${got.ttl}`);
     const [expiry, account] = (turn!.username ?? '').split(':');
     assert(account === a.id, `the username names the account: ${turn!.username}`);
     const left = Number(expiry) - Date.now() / 1000;
@@ -1471,7 +1487,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(turn!.credential === btoa(String.fromCharCode(...mac)), 'the password matches the secret');
     // Another player gets its own username and password.
     const b = await user();
-    const other = (await b.c.iceServers()).iceServers.find((s) => s.urls.some((u) => u.startsWith('turn')));
+    const other = (await b.c.iceServers()).iceServers.find((s) => JSON.stringify(s.urls) === JSON.stringify(o.ice!.turn!.urls));
     assert(other!.username!.endsWith(`:${b.id}`) && other!.credential !== turn!.credential, 'per account');
   });
 

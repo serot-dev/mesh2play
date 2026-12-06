@@ -9,6 +9,7 @@ import { ECONOMY_RULES, Economy, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
 import { GooglePlay, verifyAppleJws, verifyAppleTransaction, type VerifiedPurchase } from './iap';
 import { hmacHex, safeEqual, stripeCheckout, verifyStripeSignature, type StoreOptions } from './payments';
+import type { IceServer, TurnProvider } from './turn';
 
 /** Receipt kinds that change holdings (subject to judge rules and value floors). */
 const ECONOMY_KINDS = new Set(['grant', 'consume', 'modify', 'transact']);
@@ -90,6 +91,13 @@ export interface HubOptions {
    * the hub, and a password copied out of the page stops working once it expires.
    */
   turn?: { urls: string[]; secret: string; ttl?: number };
+  /**
+   * TURN whose credentials come from a provider's API, for example `cloudflareTurn({ keyId, apiToken })`:
+   * each signed-in player gets its own, short-lived ones (cached per account for half their life),
+   * and the provider's key never leaves the hub. If the provider fails, players still get the STUN
+   * servers (and `turn`), and the hub tries it again 30 s later. Added to `iceServers` and `turn`.
+   */
+  turnProvider?: TurnProvider;
   /** Google sign-in: your OAuth client id (`POST /v1/auth/google` is off without it). */
   googleClientId?: string;
   /**
@@ -1257,6 +1265,38 @@ export function createHub(o: HubOptions) {
   const turnKey = o.turn
     ? crypto.subtle.importKey('raw', enc.encode(o.turn.secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
     : null;
+  // TURN from a provider (`turnProvider`): asked once per account and half-life, never twice at once
+  // for the same account, and left alone for 30 s after it fails.
+  const turnCache = new Map<string, { servers: IceServer[]; at: number; expires: number }>();
+  const turnPending = new Map<string, Promise<IceServer[] | null>>();
+  let providerDownUntil = 0;
+  const providerTurn = async (account: string): Promise<{ servers: IceServer[]; left: number } | null> => {
+    const p = o.turnProvider;
+    if (!p) return null;
+    const t = now();
+    const hit = turnCache.get(account);
+    if (hit && t < hit.at + (p.ttl * 1000) / 2) return { servers: hit.servers, left: Math.floor((hit.expires - t) / 1000) };
+    if (t < providerDownUntil) return null;
+    let ask = turnPending.get(account);
+    if (!ask) {
+      ask = p
+        .credentials(account)
+        .then((servers) => {
+          if (turnCache.size >= 10_000) for (const [k, v] of turnCache) if (v.expires < now()) turnCache.delete(k);
+          if (turnCache.size < 10_000) turnCache.set(account, { servers, at: now(), expires: now() + p.ttl * 1000 });
+          return servers;
+        })
+        .catch((e: unknown) => {
+          providerDownUntil = now() + 30_000;
+          console.warn(`mesh2play hub: TURN provider ${p.name} failed (${e instanceof Error ? e.message : String(e)}); players get STUN only for 30 s`);
+          return null;
+        })
+        .finally(() => turnPending.delete(account));
+      turnPending.set(account, ask);
+    }
+    const servers = await ask;
+    return servers ? { servers, left: p.ttl } : null;
+  };
   /** How many players a room holds at most: the longest `roomLimits` prefix, else `maxRoomPeers`. */
   const roomLimit = (room: string) =>
     Math.max(1, roomPrefixes.find(([prefix]) => room.startsWith(prefix))?.[1] ?? o.maxRoomPeers ?? 64);
@@ -1353,12 +1393,20 @@ export function createHub(o: HubOptions) {
   route('GET', '/ice', async (req) => {
     const a = await signalAuth(req);
     const iceServers: { urls: string[]; username?: string; credential?: string }[] = [...iceStatic];
+    const ttls: number[] = [];
     if (o.turn && turnKey) {
       const username = `${Math.floor(now() / 1000) + turnTtl}:${a.id}`;
       const mac = new Uint8Array(await crypto.subtle.sign('HMAC', await turnKey, enc.encode(username)));
       iceServers.push({ urls: o.turn.urls, username, credential: btoa(String.fromCharCode(...mac)) });
+      ttls.push(turnTtl);
     }
-    return { iceServers, ttl: o.turn ? turnTtl : 0 };
+    const provided = await providerTurn(a.id);
+    if (provided) {
+      iceServers.push(...provided.servers);
+      ttls.push(provided.left);
+    }
+    // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
+    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0 };
   });
 
   route('GET', '/rooms', async (req, url) => {

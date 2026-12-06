@@ -126,6 +126,29 @@ const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 
 **Your own TURN with coturn** (a small VPS; it needs UDP, so not shared web hosting): install `coturn` and in `/etc/turnserver.conf` set `use-auth-secret`, `static-auth-secret=` the same secret as the hub, `realm=turn.mygame.com`, `listening-port=3478` and, for `turns:`, `tls-listening-port=5349` with a certificate (`cert=`, `pkey=`). Open those ports and the relay range (`min-port`/`max-port`) in the firewall.
 
+**TURN from a provider, without a server of your own** (`turnProvider`; `turn_provider` in PHP). Services such as Cloudflare Realtime TURN hand out short-lived passwords through an API. The hub asks for them, for each signed-in player, and hands them out in `GET /v1/ice` with the rest: **players do nothing and see nothing**, and the game does not change. The provider's key never leaves the hub, each player's passwords stop working when they expire, so nobody can copy them out of a page and spend your quota. The hub asks the provider once per player and half-life (it keeps them in memory in Node, in `data_dir` in PHP, readable only by the hub), and if the provider fails, players still get STUN and the hub tries it again 30 s later.
+
+1. In the Cloudflare dashboard: **Realtime → TURN Server → Create**. Keep the **key id** and the **API token** it shows (the token only once).
+2. Give them to the hub:
+
+```ts
+import { cloudflareTurn, createHub } from '@mesh2play/hub';
+
+const hub = createHub({
+  secret: process.env.HUB_SECRET!,
+  turnProvider: cloudflareTurn({ keyId: process.env.CF_TURN_KEY_ID!, apiToken: process.env.CF_TURN_API_TOKEN!, ttl: 14400 }),
+});
+```
+
+```php
+// config.php
+'turn_provider' => ['provider' => 'cloudflare', 'key_id' => 'your-key-id', 'api_token' => 'your-api-token', 'ttl' => 14400],
+```
+
+`ttl` is how long each player's passwords last, in seconds (4 h by default; 10 min to 48 h). Cloudflare's TURN listens on ports 3478, 5349, 80 and 443 (`turns:` on 443 and 5349), so it also gets through networks that only let the web through. At the time of writing its first 1,000 GB a month are free; a race sends only the players' inputs (a few bytes a message), so that is a great many races. Check the current terms before you rely on them.
+
+**Three ways to add TURN, from simplest to safest:** a fixed username and password in `iceServers` (any provider; every player sees them, so anyone could spend your quota); your own coturn with `turn` (passwords that expire, made by the hub); a provider's API with `turnProvider` (passwords that expire, made by the provider; no server of your own). Another provider with an API is one small adapter: in Node, any object with `name`, `ttl` and `credentials(account)` is a `TurnProvider` (pass what its API answers through `turnOnly`, which keeps only TURN servers with a username and password, checked); in PHP, one more case in `TurnProvider.php`.
+
 **Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`): there a player who cannot connect to another needs TURN.
 
 **Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, its sector), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
@@ -240,7 +263,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
-| `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) | `ice_servers` · `turn` | free public STUN (Cloudflare, Google) · none (12 h when set) |
+| `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN from a provider's API, per player) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | free public STUN (Cloudflare, Google) · none (12 h when set) · none (4 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
 | `maxItems` (items one account may hold; buying and trading past it fail, earned and paid items never do; `0` = no limit) | `max_items` | `100000` |

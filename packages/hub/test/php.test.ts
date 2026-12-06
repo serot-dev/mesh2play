@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient, runConformance } from '@mesh2play/hub';
 import { appleTx, googleToken } from './iap-fixture';
+import { CF_TOKEN, CF_TURN_URLS } from './cloudflare-turn-mock.mjs';
 
 /** Runs the same suite against the PHP hub when M2P_PHP_HUB points at it. */
 const url = process.env.M2P_PHP_HUB;
@@ -24,6 +25,8 @@ describe.skipIf(!url)('PHP hub', () => {
         ? {
             stun: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'],
             turn: { urls: ['turn:turn.test:3478'], secret: process.env.M2P_PHP_TURN, ttl: 3600 },
+            // turn_provider pointing at the Cloudflare stand-in of stripe-mock.mjs (see the CI workflow).
+            provider: process.env.M2P_PHP_TURN_PROVIDER === '1' ? { urls: CF_TURN_URLS, secret: CF_TOKEN } : undefined,
           }
         : undefined,
       worlds: process.env.M2P_PHP_WORLDS?.split(','),

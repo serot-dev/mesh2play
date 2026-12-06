@@ -82,7 +82,7 @@ This is for developers who want to publish the game themselves and see for real 
 
 - **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
 - **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
-- **STUN is already free:** the hub hands out free public STUN servers by default, enough for most players. A **TURN** is only for the few networks that allow no direct connection; add one later if your players need it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- **STUN is already free:** the hub hands out free public STUN servers by default, enough for most players. A **TURN** relays the few players whose networks allow no direct connection (some mobile operators, some routers, offices and schools). The easiest is Cloudflare's, through the hub: in `config.php`, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (with `npm run hub` or `npm start`, the variables `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`). Each player gets its own password that expires; players do nothing, and the key stays on the hub ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 
 ### Option A: everything on one server (the simplest)
 
@@ -117,7 +117,7 @@ Free plans change often; check the conditions before you rely on one. What the h
 
 ### Check it for real
 
-Two players on different networks (a phone on mobile data and a computer at home) in the same private room: they see each other, race, and the results agree. If they cannot connect, their networks need a TURN.
+Two players on different networks (a phone on mobile data and a computer at home) in the same private room: they see each other, race, and the results agree. If they cannot connect, open `chrome://webrtc-internals` on the computer: if candidates from the other side arrive (`remote-candidate`) and the connection still fails, their networks need a TURN; if none arrive, the hub is not passing the signals on (check its limits, `rate_per_minute`, and its logs).
 
 Someone who only wants to try it at home does not need any of this: `npm run hub` and `npm run dev` (see [Play it on your computer](#play-it-on-your-computer)).
 
