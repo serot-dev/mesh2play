@@ -30,7 +30,7 @@ features:
   - title: Anchored Mesh y Proof-of-Play
     details: Los jugadores alojan el juego mediante P2P verificado; Proof-of-Play hace inútil hacer trampas (tribunales aleatorios, recibos firmados, checkpoints Merkle, auditorías); un hub ancla mínimo guarda cuentas y economía, en cualquier hosting web de bajo coste.
     link: /es/guide/anchored-mesh
-  - title: Weave Relays (en construcción)
+  - title: Weave Relays
     details: A los jugadores que no pueden conectarse directamente los llevan otros jugadores, mediante puentes que se reemplazan solos; el hub solo los presenta y TURN pasa a ser opcional.
     link: /es/guide/weave
   - title: Crea cualquier juego online

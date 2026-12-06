@@ -30,6 +30,16 @@ links.connectAll(await signaler.start());
 links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); links.open;
 ```
 
+## Weave Relays
+
+`Weave` wraps a room's `PeerLinks` with the same surface, so every player reaches every other one: directly, through a third player of the room, through a bridge elsewhere in the game (`WeaveNetwork`, with bridges run by `WeaveBridge` on computers that allow it, `weaveCanBridge()`), and through the hub for room messages. Messages through anyone else are sealed end to end (`SealKeys`). Bridges wait in public rooms of the queue `WEAVE_QUEUE`. See [Weave Relays](/guide/weave).
+
+```ts
+const weave = new Weave({ links: new PeerLinks({ signaler, me, rtc }), signaler, me, network: new WeaveNetwork({ hub, me, rtc }) });
+weave.connectAll(await signaler.start());
+weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
+```
+
 ## Netplay
 
 Rollback netcode over `PeerLinks`: online play that feels local. See [Online as easy as local](/recipes/netplay).

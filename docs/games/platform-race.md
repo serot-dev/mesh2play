@@ -82,7 +82,7 @@ This is for developers who want to publish the game themselves and see for real 
 
 - **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
 - **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
-- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. Those players need a relay. [Weave Relays](/guide/weave) will let other players carry them; until then, add a **TURN** (see [TURN for the demo](#turn-for-the-demo)).
+- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. The game uses [Weave Relays](/guide/weave): those players play through another player of the room or a bridge elsewhere in the game, and the room's messages go through the hub when nothing else works. For the networks no player can reach (those that block UDP), and in case no bridge is online, add a **TURN** over TLS on port 443 (see [TURN for the demo](#turn-for-the-demo)).
 
 ### TURN for the demo
 
@@ -147,7 +147,7 @@ Two players on different networks (a phone on mobile data and a computer at home
 | "Too many requests" when playing as a guest | Guests per address and hour (`guests` → `per_ip_per_hour`, 5 by default); players at the same place share an address | Raise it, for example to 50 |
 | Requests refused (429) while playing | `rate_per_minute` (120 by default) per address; a waiting room polls every 2 s and a handshake faster | Raise it, for example to 1000, for a demo |
 | The page says it cannot reach the hub | The page's address is not among the hub's allowed origins | Add it (`allowed_origins` in `config.php`, `HUB_ORIGINS` for the local hub) |
-| Two players in a room never see each other | Different rooms, or the connection failed | Check the code is the same. Then open `chrome://webrtc-internals` **on the computer**: no `remote-candidate` from the other side means the hub is not passing the signals (its limits and logs); candidates that arrive but a connection that ends in `failed` mean their networks need a relay (TURN) |
+| A player in the room shows **Cannot connect** | Their networks do not let them meet, and no player could carry them (no bridge online, or a network that blocks UDP) | Add a TURN over TLS on port 443 ([TURN for the demo](#turn-for-the-demo)). To see why, open `chrome://webrtc-internals` **on the computer**: candidates from the other side (`remote-candidate`) that arrive but a connection that ends in `failed` mean the networks; none arriving means the hub is not passing the signals (its limits and logs) |
 | It worked, but the phone drops out | On a phone, switching to another app or tab freezes the game | Keep the game on screen. To look inside the phone's connection, plug it into a computer and open `chrome://inspect` there, rather than switching tabs on the phone |
 
 Someone who only wants to try it at home does not need any of this: `npm run hub` and `npm run dev` (see [Play it on your computer](#play-it-on-your-computer)).
@@ -160,7 +160,7 @@ Someone who only wants to try it at home does not need any of this: `npm run hub
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, language). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, language and, on a computer, **Help others connect**: whether players who cannot connect to each other may play through it). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
@@ -310,7 +310,7 @@ Accounts and runner names (one per account, unique), the remembered session, the
 | [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
 | [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubClock`, `HubError` | The local hub (`scripts/hub.ts`); the vote closing at the same moment on every screen; readable errors (a taken name, a full room) |
 | Hub services | the STUN/TURN servers (`iceServers`), presence and signalling, public rooms (`quickRoom`, `publicRooms`), room limits, leaving a room, guests, characters | Players finding each other across networks, rooms, the quick race, the public room list, eight runners per room, runner names |
-| [`@mesh2play/mesh`](/packages/mesh) | `HubSignaler`, `PeerLinks`, `Netplay` | Direct WebRTC links between the players of a room; the race with rollback |
+| [`@mesh2play/mesh`](/packages/mesh) | `HubSignaler`, `PeerLinks`, `Weave`, `WeaveNetwork`, `WeaveBridge`, `Netplay` | The links between the players of a room, with [Weave Relays](/guide/weave) for those who cannot connect directly (and this computer as a bridge, unless the settings say no); the race with rollback |
 | [`@mesh2play/sync`](/packages/sync) | `RollbackSim` | The shape `RaceSim` follows so `Netplay` can save, restore and replay it |
 | [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |
 | [`@mesh2play/rules`](/packages/rules) | `rollDrops`, `DropTableSchema` | The item tables by place |

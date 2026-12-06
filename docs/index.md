@@ -30,7 +30,7 @@ features:
   - title: Anchored Mesh & Proof-of-Play
     details: Players host the game over Verified P2P; Proof-of-Play makes cheating pointless (random tribunals, signed receipts, Merkle checkpoints, audits); a minimal anchor hub keeps accounts and the economy, on any low-cost web hosting.
     link: /guide/anchored-mesh
-  - title: Weave Relays (being built)
+  - title: Weave Relays
     details: Players who cannot connect directly are carried by other players, through bridges that replace themselves; the hub only introduces them, and TURN becomes optional.
     link: /guide/weave
   - title: Build any online game

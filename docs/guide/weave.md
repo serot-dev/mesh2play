@@ -1,10 +1,8 @@
 # Weave Relays: the players carry the game
 
-> **Status: design, being built in stages** (see [Stages](#stages)). This page is the plan the code is written against; each part is marked done as it ships.
-
 Two players who cannot reach each other directly are the hardest case of any peer-to-peer game. A home router that blocks incoming connections, a phone on mobile data behind its operator's shared address: the direct connection fails, and the usual answer is a TURN server that relays the traffic, paid for by whoever runs the game.
 
-**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them. TURN stays available as a last resort, but a game does not need it to work.
+**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small **bridges** that come and go while people play and replace one another. The hub only introduces them, and TURN becomes a last resort instead of a requirement.
 
 ## How a connection is made
 
@@ -14,47 +12,82 @@ Every link between two players tries these in order, and moves to the next only 
 |---|---|---|---|
 | 1 | **Direct** (WebRTC, with free public STUN servers to learn each player's public address) | Nothing | Almost always |
 | 2 | **Bridge in the room**: a third player already connected to both passes their messages | Nothing; the third player sends a few KB/s more | Rooms of three or more |
-| 3 | **Bridge from the network**: a player elsewhere in the game, picked by the hub | Nothing; the bridge sends a few KB/s more | Enough players online on computers |
-| 4 | **The hub as an emergency relay** (Node hub only, capped) | The hub's bandwidth, for a few pairs | Few players online, nothing else worked |
+| 3 | **Bridge from the network**: a player elsewhere in the game, introduced by the hub | Nothing; the bridge sends a few KB/s more | Computers online offering to bridge |
+| 4 | **The hub**: room messages always; live play too as an emergency relay, on a Node hub that can take it | The hub's requests | Nothing above worked |
 | 5 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one |
 | 6 | **A clear message** | — | Nothing above was possible |
 
 Some things to keep in mind about the order:
 
 - **Each step is used only when the one before failed**, so most players never go past step 1 or 2.
-- **Step 3 needs a Node hub, and one is enough**: the same Node hub signs players in and relays. With a PHP hub (shared hosting) step 3 is skipped, unless you add a small Node service next to it that only relays.
-- **Steps 3 and 4 do the same job**: to connect every player on every network, one of the two is enough. A game on a Node hub can do without TURN; a game on a PHP hub keeps a TURN over TLS on port 443.
-- **Nothing comes after TURN** but the message: the hub does not come back in.
+- **Room messages** (who is in the room, ready, runner, votes, chat) **always get through**, by the hub if nothing else, so two players who cannot connect still see each other in the room and are told why they cannot play together, instead of each one seeming to be in a room of its own.
+- **Live play through the hub needs a Node hub, and one is enough**: the same hub signs players in and relays. With a PHP hub (shared hosting) the hub carries room messages only.
+- **Steps 4 (live) and 5 do the same job**: to connect every player on every network, one of the two is enough. A game on a Node hub can do without TURN; a game on a PHP hub keeps a TURN over TLS on port 443.
+- **Nothing comes after TURN** but the message.
 
 STUN is not a relay: it only tells a player its public address, costs nothing and stays part of step 1. What Weave Relays make optional is TURN.
 
-**To connect everyone.** Steps 1 to 3 connect the great majority. For the rest, step 4 **or** step 5 is enough, not both. Step 4 needs a Node hub: one hub does both jobs, so no second hub is needed; with a PHP hub, step 4 takes a small Node service of its own beside it, or it is skipped. A TURN for step 5 should also listen with TLS on port 443 (`turns:…:443`): some networks (some offices, schools and public Wi-Fi) let out only web traffic, and there no player can be a bridge. Nothing comes after TURN but the message.
+**What no bridge can do.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Connections between browsers need UDP, so there no player can be a bridge: only a relay reached on port 443 works, the hub (players always reach it: it is where the game loads from) or a TURN over TLS on 443 (`turns:…:443`). The same goes when no bridge is online.
 
-The **room's state** (who is in it, ready, runner, votes, chat) always also travels through the hub, so two players who cannot connect still see each other in the room and are told why they cannot race, instead of each one seeming to be in a room of its own.
+| Set-up | Who connects for live play |
+|---|---|
+| Direct + bridges | The great majority |
+| + a Node hub as live relay | Practically everyone |
+| + a TURN over TLS on 443 | Practically everyone, with a PHP hub too |
+| PHP hub, no TURN | Everyone but networks that block UDP and pairs with no bridge online, who still share the room and are told why they cannot race |
 
-A race sends about 15 KB/s per pair of players (inputs, not video), so a bridge carries dozens of pairs without its player noticing.
+A race sends about 15 KB/s per pair of players (inputs, not video), so a bridge carries a dozen pairs without its player noticing.
+
+## Use it
+
+`Weave` takes a room's `PeerLinks` and offers the same `send`, `broadcast`, `onMessage`, `onStatus` and `open`, so `Netplay`, `Chat` and your own messages work over it unchanged:
+
+```ts
+import { HubSignaler, PeerLinks, Weave, WeaveBridge, WeaveNetwork, weaveCanBridge, Netplay } from '@mesh2play/mesh';
+
+const { iceServers } = await game.hub!.iceServers();
+const rtc = { iceServers };
+const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, greeter: true, greeterPoll: 2000 });
+const weave = new Weave({
+  links: new PeerLinks({ signaler, me, rtc }),
+  signaler,
+  me,
+  network: new WeaveNetwork({ hub: game.hub!, me, rtc }), // step 3; leave it out to use only steps 1, 2 and 4
+});
+weave.connectAll(await signaler.start());
+weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge', 'network', 'hub', 'none'
+
+const play = new Netplay({ links: weave, me, players: weave.live, sim, emptyInput: 0 });
+
+// On a computer whose player allows it, offer to carry others while playing:
+if (weaveCanBridge()) void new WeaveBridge({ hub: game.hub!, me, rtc }).start();
+```
+
+- `weave.route(peer)` says how messages reach a player now: `connecting` (still trying), `direct`, `bridge` (through a player of the room), `network` (through a bridge elsewhere), `hub` (room messages only) or `none`.
+- `weave.open` lists every player reachable by any way; `weave.live`, those reachable for live play: race with those.
+- `onStatus` says `open` when a player becomes reachable and `closed` only when it no longer is by any way: a direct link that fails while a bridge carries on is not a departure.
+- Options: `bridge: false` (this player does not carry for others in its room), `bridgeBytesPerSecond` (64,000 by default per pair carried), `hubLane: false` (no hub lane) or `hubLane: { live: true }` (live play through the hub: only on a Node hub with long-poll and a rate limit that allows about 20 signals a second per player), `failAfterMs` (20 s: how long a pair tries before it counts as `hub` or `none`), `networkAfterMs` (6 s: when to ask the network for a bridge), `rank` (which room bridge to prefer, for example a player who is not racing).
+
+[Platform Race](/games/platform-race) uses all of it, with a setting to stop its computer being a bridge.
 
 ## The bridges
 
-**Who can be one.** Nobody declares itself a bridge; it has to show it. A browser becomes eligible when it has opened direct connections with enough different players and has been online steadily for a while. Only computers (phones sleep, move between networks and pay for data), and only if the player allows it.
+**Who is one.** A computer whose player allows it: `weaveCanBridge()` is false on phones and tablets (they sleep, move between networks and pay for data), and the game decides whether to ask. A `WeaveBridge` waits in a public room of its own, `pub:w1:` followed by the start of its key, so the hub lists bridges with how full each one is and needs nothing new.
 
-**How one is chosen.** The hub keeps a short list of eligible bridges, which lapses on its own like room presence. A pair that cannot connect asks the hub; the hub offers three bridges with spare capacity and a compatible version; the pair measures the round trip through each and keeps the fastest, plus a second one on standby. In a room, a player who is not racing is preferred to one who is, since a rival could slow the others' messages down.
+**How one is chosen.** When a pair finds no way in its room within `networkAfterMs`, the player with the lower id asks the hub for bridges, takes the two least loaded and tells the other player through the hub, so both use the same ones. Both connect to the two: the first that answers carries their messages and the other stands by.
 
-**What a bridge does.** It forwards bytes. It does not read them or interpret them: messages are encrypted and signed end to end between the two players, with keys derived from the ones they already have. Each bridged session carries a permit signed by the hub (which two players, until when, how much traffic); a bridge refuses anything else, and anything beyond its declared capacity.
+**What a bridge does.** It forwards bytes between two players only when **both** asked it for each other, so nobody can make a bridge send traffic to someone who did not ask for it. It never reads them: messages through anyone else are sealed end to end (`SealKeys`: ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a bridge can neither read, change, replay nor forge them). The public keys travel through the hub, which already introduces the players and vouches for who sent each signal. Each bridge carries at most 64,000 bytes a second per pair, at most eight pairs for one player, and as many players as its room holds (33 by default: itself and 16 pairs; the hub turns newcomers away beyond that).
 
-**What the hub does.** Introduces. Not one message of a match goes through it (except in step 4).
+**What the hub does.** Introduces. Not one message of a match goes through it, except in step 4.
 
 ## Healing on its own
 
-Bridges are small and replaceable on purpose. The cycle:
+1. **They appear**: a computer offering to bridge waits in its room, and the hub lists it.
+2. **They work**: each bridged pair uses one bridge and keeps another one connected on standby.
+3. **They go**: when the bridge carrying a pair closes, the standby carries at once, with no new handshake.
+4. **They are replaced**: while a pair has no live way, the lower id asks the hub for bridges again, at most every 15 s. With none online, the pair uses the hub (and TURN, if there is one) and moves back to a bridge when one appears.
 
-1. **They appear**: a computer that has been connecting well tells the hub it can carry traffic.
-2. **They work**: each bridged pair has an active bridge and a standby one, and keeps measuring both.
-3. **They go**: a bridge that closes or gets slow is replaced by the standby at once, and the pair asks for a new standby.
-4. **They are replaced**: the hub picks the new one among those still there. If there are none, the pair moves down a step (the hub, TURN, the message) and back up as soon as bridges appear again.
-5. **They are watched**: when many bridges fail at once, the hub suspects a version or an area, stops handing those out and writes it down.
-
-Even if every bridge disappears at once, matches carry on one step lower and bridges come back as soon as computers are playing again. Nobody has to restart anything.
+Even if every bridge disappears at once, matches carry on one step lower and bridges come back as soon as computers are playing again. Nobody has to restart anything: the hub keeps no list of bridges of its own, only the rooms they wait in, which lapse like any room.
 
 ## Lessons from earlier peer-to-peer networks
 
@@ -62,28 +95,17 @@ Early Skype ran on "supernodes", users' computers that kept the network working.
 
 | Risk | How Weave Relays avoid it |
 |---|---|
-| A buggy version takes the nodes down together | A bridge only forwards bytes, so nothing inside a message can crash it. A new version starts as a bridge for a small share of players; if its failures go up, the hub stops using it, with no new release needed |
-| Overload spreads from node to node | Every bridge declares its capacity and **refuses** beyond it instead of falling over; the hub never assigns beyond it; pairs that find no room move one step down. Worse service, never a collapse |
-| Everyone reconnects at once after a failure | Retries wait longer each time, with jitter; the hub hands out bridges at a capped rate |
+| A buggy version takes the nodes down together | A bridge only forwards sealed bytes between two players who asked for each other, so nothing inside a message can crash it. The protocol has a version in its rooms' names (`w1`): a new one starts with new rooms, never mixed with the old ones |
+| Overload spreads from node to node | A bridge's room has a fixed size (the hub turns newcomers away), each pair has a byte budget, and what goes over it is dropped instead of piling up. Pairs that find no room move one step down. Worse service, never a collapse |
+| Everyone reconnects at once after a failure | Polls back off with jitter after errors; a pair asks for new bridges at most every 15 s |
 | The network cannot work without them | Bridges are an extra layer: direct connections, the hub and TURN work without them |
-| Recovering needs people to intervene | Running matches go on without the hub (tested), bridges in a room are arranged between its players, and the hub's list of bridges lapses on its own, so a restarted hub fills it again from the players still online |
-| Phones cannot be nodes | They are not bridges. With few computers online, steps 4 and 5 cover the gap, and the record shows how many bridges there are before it becomes a problem |
-| A node used as a free proxy | Only sessions with a permit signed by the hub, only this protocol, with a speed cap |
-| A node that reads, forges or delays | End-to-end encryption and signatures; a bridge that delays is noticed in the round trip, the pair moves to the standby, and the record keeps it |
+| Recovering needs people to intervene | Running matches go on without the hub (tested), bridges in a room work between its players alone, and the hub's only trace of bridges is their rooms, which fill again with the computers still online |
+| Phones cannot be nodes | They are not bridges. With few computers online, steps 4 and 5 cover the gap |
+| A node used as a free proxy | A bridge carries only between two players who both asked for it, only this protocol, within a byte budget |
+| A node that reads, forges or delays | Sealed end to end, so it can neither read nor forge; one that goes away is replaced by the standby. A bridge that only delays is not measured yet |
 
-## The record
+## The record and the switches
 
-The hub keeps, for a few days, how every link was made (direct, bridge in the room, bridge from the network, hub, TURN, failed) and every bridged session (who helped whom, how long, how much traffic, why it ended). It is there to investigate problems, to spot bridges that fail or cheat, and to know how much TURN a game really needs. A game can also show a player how much it has bridged; rewarding it is up to the game.
+`onRoute` reports every change of the way to each player: send it to your logs to see how links are made (direct, bridge, network, hub, failed). A `WeaveBridge` counts the pairs it joined and the bytes it carried (`bridge.stats`), and the hub's request log shows who joined which bridge's room (`pub:w1:…`) and when. A game can show a player how much it has bridged; rewarding it is up to the game.
 
-## Switches
-
-The hub's configuration can turn bridges off, turn the hub's emergency relay off or cap it, and require a minimum client version for bridges, all without publishing a new version of the game.
-
-## Stages
-
-1. **Measure, record, and the room through the hub**: how each link was made, the record, and the room's state over the hub with a "could not connect to X" message.
-2. **Bridges in a room.**
-3. **Bridges from the network**, picked by the hub, with permits, standby bridges and self-healing.
-4. **The hub as an emergency relay** (Node hub).
-
-Until a stage ships, the step it adds is skipped.
+To turn network bridges off on a hub, without publishing anything, limit their rooms to one player: `roomLimits: { 'pub:w1:': 1 }` in Node, `'room_limits' => ['pub:w1:' => 1]` in PHP. A bridge alone in its room carries nobody, and pairs fall back to the other steps. `WEAVE_QUEUE` is the queue these rooms belong to.

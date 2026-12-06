@@ -82,7 +82,7 @@ Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de
 
 - **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
 - **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
-- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. Esos jugadores necesitan un relay. [Weave Relays](/es/guide/weave) hará que los lleven otros jugadores; mientras tanto, añade un **TURN** (ver [TURN para la demo](#turn-para-la-demo)).
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. El juego usa [Weave Relays](/es/guide/weave): esos jugadores juegan a través de otro jugador de la sala o de un puente de otra parte del juego, y los mensajes de la sala van por el hub cuando no funciona nada más. Para las redes a las que no llega ningún jugador (las que bloquean UDP), y por si no hay ningún puente conectado, añade un **TURN** con TLS en el puerto 443 (ver [TURN para la demo](#turn-para-la-demo)).
 
 ### TURN para la demo
 
@@ -147,7 +147,7 @@ Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en
 | «Too many requests» al jugar como invitado | Invitados por dirección y hora (`guests` → `per_ip_per_hour`, 5 por defecto); los jugadores de un mismo sitio comparten dirección | Súbelo, por ejemplo a 50 |
 | Peticiones rechazadas (429) mientras se juega | `rate_per_minute` (120 por defecto) por dirección; una sala de espera consulta cada 2 s y un saludo, más deprisa | Súbelo, por ejemplo a 1000, para una demo |
 | La página dice que no llega al hub | La dirección de la página no está entre los orígenes permitidos del hub | Añádela (`allowed_origins` en `config.php`, `HUB_ORIGINS` en el hub local) |
-| Dos jugadores en una sala nunca se ven | Salas distintas, o la conexión falló | Comprueba que el código es el mismo. Luego abre `chrome://webrtc-internals` **en el ordenador**: si no llega ningún `remote-candidate` del otro lado, el hub no está pasando las señales (sus límites y registros); si llegan candidatos pero la conexión acaba en `failed`, sus redes necesitan un relay (TURN) |
+| Un jugador de la sala aparece como **No se puede conectar** | Sus redes no les dejan encontrarse y ningún jugador ha podido llevarlos (no hay puentes conectados, o una red bloquea UDP) | Añade un TURN con TLS en el puerto 443 ([TURN para la demo](#turn-para-la-demo)). Para ver por qué, abre `chrome://webrtc-internals` **en el ordenador**: si llegan candidatos del otro lado (`remote-candidate`) pero la conexión acaba en `failed`, son las redes; si no llega ninguno, el hub no está pasando las señales (sus límites y registros) |
 | Funcionaba, pero el móvil se cae | En un móvil, cambiar a otra app o pestaña congela el juego | Deja el juego en pantalla. Para mirar la conexión del móvil, conéctalo a un ordenador y abre allí `chrome://inspect`, en vez de cambiar de pestaña en el móvil |
 
 Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `npm run dev` (ver [Jugar en tu ordenador](#jugar-en-tu-ordenador)).
@@ -160,7 +160,7 @@ Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `np
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, idioma). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, idioma y, en un ordenador, **Ayudar a otros a conectarse**: si los jugadores que no pueden conectarse entre sí pueden jugar a través de él). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
@@ -310,7 +310,7 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 | [`@mesh2play/sdk`](/es/packages/sdk) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
 | [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubClock`, `HubError` | El hub local (`scripts/hub.ts`); que la votación se cierre a la vez en todas las pantallas; errores legibles (nombre ocupado, sala llena) |
 | Servicios del hub | los servidores STUN/TURN (`iceServers`), presencia y señalización, salas públicas (`quickRoom`, `publicRooms`), límites de sala, salir de una sala, invitados, personajes | Que los jugadores se encuentren entre redes distintas, las salas, la partida rápida, la lista de salas públicas, ocho corredores por sala, los nombres de corredor |
-| [`@mesh2play/mesh`](/es/packages/mesh) | `HubSignaler`, `PeerLinks`, `Netplay` | Conexiones WebRTC directas entre los jugadores de una sala; la carrera con rollback |
+| [`@mesh2play/mesh`](/es/packages/mesh) | `HubSignaler`, `PeerLinks`, `Weave`, `WeaveNetwork`, `WeaveBridge`, `Netplay` | Los enlaces entre los jugadores de una sala, con [Weave Relays](/es/guide/weave) para los que no pueden conectarse directamente (y este ordenador como puente, salvo que los ajustes digan que no); la carrera con rollback |
 | [`@mesh2play/sync`](/es/packages/sync) | `RollbackSim` | La forma que sigue `RaceSim` para que `Netplay` pueda guardarla, restaurarla y repetirla |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |
 | [`@mesh2play/rules`](/es/packages/rules) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |

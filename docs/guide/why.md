@@ -127,7 +127,7 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 **Notice:** the green line never crosses the dashed one: no player's connection is overloaded, even at the peak.
 
 </Shot>
-- **Every player connects, always.** Players connecting to each other need a STUN server (free, handed out by the hub) and, on networks that allow no direct connection (some home routers and mobile operators among them), a relay: a neighbour in the player mesh, other players through [Weave Relays](/guide/weave) (being built), or a TURN (its bandwidth costs money). With a server, everyone just connects to it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- **Every player connects, always.** Players connecting to each other need a STUN server (free, handed out by the hub) and, on networks that allow no direct connection (some home routers and mobile operators among them), a relay: a neighbour in the player mesh, other players through [Weave Relays](/guide/weave), or a TURN (its bandwidth costs money). With a server, everyone just connects to it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 - **Competitive anti-cheat.** In a ranked shooter, a server that decides every shot is harder to fool than peers checking each other.
 - **A world that lives with nobody online.** NPCs or an economy that keep running with no player connected need something always on.
 - **Proven at scale.** Big games have years in production, operations teams and DDoS protection. Mesh2Play's numbers beyond one machine are estimates, and the protocol has not had an independent security audit yet ([what stays hard](/guide/scaling#what-stays-hard)).

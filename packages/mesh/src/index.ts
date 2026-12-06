@@ -16,6 +16,7 @@ export { TimeDilation, type TimeDilationOptions } from './dilation';
 export { buildSimMesh, type SimMesh, type SimMeshOptions } from './bootstrap';
 export { ReceiptBatcher, type ReceiptBatcherOptions, type PendingBatch } from './batcher';
 export { PeerLinks, type PeerLinksOptions } from './links';
+export { Weave, WeaveBridge, WeaveNetwork, weaveCanBridge, WEAVE_QUEUE, SealKeys, type WeaveOptions, type WeaveRoute, type WeaveEnvelope, type WeaveCarrier, type WeaveBridgeOptions, type WeaveNetworkOptions, type WeaveHub, type WeaveRtc, type Sealed } from './weave';
 export { Netplay, type NetplayOptions, type NetplayLinks } from './netplay';
 export { Chat, type ChatOptions, type ChatLinks, type ChatLine } from './chat';
 export { ChatInbox, type ChatInboxOptions } from './chat-inbox';

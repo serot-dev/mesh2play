@@ -300,6 +300,14 @@ export class RoomView {
       if (status === 'closed') this.peers.delete(peer);
       this.refresh();
     });
+    // A player reachable only through the hub is in the room, but cannot race with this one.
+    links.onRoute((peer, route) => {
+      if ((route === 'hub' || route === 'none') && this.peers.has(peer))
+        this.note(
+          `${this.looks.get(peer)?.name ?? '?'}: ${t('cannot connect to you for races (your networks do not let you meet, and nobody could carry it).', 'no puede conectarse contigo para correr (vuestras redes no os dejan, y nadie ha podido hacer de puente).')}`,
+        );
+      this.refresh();
+    });
     // The simulated lag (a test option) applies to these messages too, so the host measures it.
     links.onMessage((from, raw) =>
       this.lab.lag.ms > 0
@@ -372,8 +380,14 @@ export class RoomView {
     else this.o.conn.links.broadcast(msg);
   }
 
-  /** Everyone in the room this screen knows (this player included), sorted. */
+  /** Everyone this screen can race with (this player included), sorted: reachable for live play. */
   private roster(): string[] {
+    const { me, links } = this.o.conn;
+    return [me, ...links.live.filter((p) => this.peers.has(p))].sort();
+  }
+
+  /** Everyone in the room this screen knows (this player included), sorted, those it cannot race with too. */
+  private members(): string[] {
     const { me, links } = this.o.conn;
     return [me, ...links.open.filter((p) => this.peers.has(p))].sort();
   }
@@ -574,7 +588,7 @@ export class RoomView {
   private updateLobby(): void {
     const el = this.stage.layer.querySelector<HTMLElement>('.lobby');
     if (!el) return;
-    const ids = this.field();
+    const ids = [...this.members(), ...this.bots.map((b) => b.id)].slice(0, MAX_PLAYERS);
     const people = this.roster();
     const me = this.o.conn.me;
     const host = this.isHost(me);
@@ -616,9 +630,12 @@ export class RoomView {
       slot.querySelector('b')!.textContent =
         `${this.isHost(id) ? '♛ ' : ''}${this.looks.get(id)?.name ?? '?'}`;
       const racing = id !== me && this.peers.get(id)?.racing;
+      const unreachable = id !== me && !bot && !people.includes(id);
       slot.querySelector('small')!.textContent = bot
         ? `🤖 ${levelName(bot.level)}`
-        : racing
+        : unreachable
+          ? t('Cannot connect', 'No se puede conectar')
+          : racing
           ? t('Racing', 'Corriendo')
           : this.isReady(id)
             ? `✓ ${t('Ready', 'Listo')}`

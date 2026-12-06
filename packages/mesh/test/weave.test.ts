@@ -1,0 +1,286 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { describe, expect, it } from 'vitest';
+import type { ClientStatus, SendOptions } from '@mesh2play/net';
+import { SealKeys, Weave, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
+
+/**
+ * A small world where we decide which pairs of players can connect directly. Messages and signals
+ * arrive on the next turn of the event loop, like real ones.
+ */
+class World {
+  readonly blocked = new Set<string>();
+  readonly links = new Map<string, FakeLinks>();
+  readonly signals = new Map<string, Set<(m: unknown) => void>>();
+  /** Every message a player's links received, to check what a bridge could see. */
+  readonly seen = new Map<string, unknown[]>();
+  block(a: string, b: string) {
+    this.blocked.add([a, b].sort().join('|'));
+  }
+  canLink(a: string, b: string) {
+    return !this.blocked.has([a, b].sort().join('|')) && this.links.has(a) && this.links.has(b);
+  }
+}
+
+class FakeLinks {
+  private readonly peers = new Set<string>();
+  private readonly msgFns = new Set<(from: string, m: unknown) => void>();
+  private readonly statusFns = new Set<(p: string, s: ClientStatus) => void>();
+  constructor(private readonly w: World, private readonly me: string) {
+    w.links.set(me, this);
+  }
+  get open() {
+    return [...this.peers].sort();
+  }
+  connectAll(peers: Iterable<string>) {
+    for (const p of peers) if (p !== this.me && !this.peers.has(p) && this.w.canLink(this.me, p)) this.link(p, true);
+  }
+  connect(p: string) {
+    this.connectAll([p]);
+  }
+  link(p: string, first: boolean) {
+    this.peers.add(p);
+    if (first) this.w.links.get(p)!.link(this.me, false);
+    setTimeout(() => this.statusFns.forEach((fn) => fn(p, 'open')));
+  }
+  send(p: string, m: unknown, _o?: SendOptions) {
+    if (!this.peers.has(p)) return false;
+    const copy = structuredClone(m);
+    setTimeout(() => this.w.links.get(p)?.receive(this.me, copy));
+    return true;
+  }
+  receive(from: string, m: unknown) {
+    this.w.seen.set(this.me, [...(this.w.seen.get(this.me) ?? []), m]);
+    this.msgFns.forEach((fn) => fn(from, m));
+  }
+  broadcast(m: unknown, o?: SendOptions) {
+    let n = 0;
+    for (const p of this.peers) if (this.send(p, m, o)) n++;
+    return n;
+  }
+  onMessage(fn: (from: string, m: unknown) => void) {
+    this.msgFns.add(fn);
+    return () => this.msgFns.delete(fn);
+  }
+  onStatus(fn: (p: string, s: ClientStatus) => void) {
+    this.statusFns.add(fn);
+    return () => this.statusFns.delete(fn);
+  }
+  close() {}
+}
+
+function signaler(w: World, me: string) {
+  return {
+    send: (m: { to: string }) => {
+      const copy = { ...structuredClone(m), from: me }; // the hub vouches for the sender
+      setTimeout(() => w.signals.get(m.to)?.forEach((fn) => fn(copy)));
+    },
+    onMessage: (fn: (m: unknown) => void) => {
+      const set = w.signals.get(me) ?? new Set();
+      set.add(fn);
+      w.signals.set(me, set);
+      return () => set.delete(fn);
+    },
+  };
+}
+
+const settle = async (ms = 30) => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, ms / 6));
+};
+
+/** Players in a world, each with a Weave; the intervals are run by hand (`pump`). */
+function room(ids: string[], o: { block?: [string, string][]; clock?: { t: number }; network?: (id: string) => WeaveCarrier; bridge?: boolean } = {}) {
+  const w = new World();
+  for (const [a, b] of o.block ?? []) w.block(a, b);
+  const clock = o.clock ?? { t: 0 };
+  const intervals: (() => void)[] = [];
+  const got = new Map<string, [string, unknown][]>();
+  const routes = new Map<string, WeaveRoute>();
+  const weaves = new Map<string, Weave>();
+  for (const id of ids) new FakeLinks(w, id);
+  for (const id of ids) {
+    const weave = new Weave({
+      links: w.links.get(id) as unknown as PeerLinks,
+      signaler: signaler(w, id),
+      me: id,
+      now: () => clock.t,
+      failAfterMs: 20_000,
+      setInterval: (fn) => (intervals.push(fn), intervals.length),
+      clearInterval: () => {},
+      ...(o.network ? { network: o.network(id) } : {}),
+      ...(o.bridge === false ? { bridge: false } : {}),
+    });
+    weave.onMessage((from, m) => got.set(id, [...(got.get(id) ?? []), [from, m]]));
+    weave.onRoute((peer, r) => routes.set(`${id}>${peer}`, r));
+    weaves.set(id, weave);
+  }
+  for (const id of ids) weaves.get(id)!.connectAll(ids);
+  const pump = async () => {
+    intervals.forEach((fn) => fn());
+    await settle();
+  };
+  return { w, weaves, got, routes, pump, clock, at: (id: string) => weaves.get(id)! };
+}
+
+describe('SealKeys', () => {
+  it('only the two players open what they seal; a copy, a change or a reflection is refused', async () => {
+    const a = new SealKeys('a'), b = new SealKeys('b'), c = new SealKeys('c');
+    a.setPeerKey('b', await b.publicKey);
+    b.setPeerKey('a', await a.publicKey);
+    c.setPeerKey('a', await a.publicKey);
+    const s = (await a.seal('b', 'secret'))!;
+    expect(s.c).not.toContain('secret');
+    expect(await c.open('a', s)).toBeNull(); // a third player cannot read it
+    expect(await a.open('b', s)).toBeNull(); // sent back to its author, as if from b: refused
+    expect(await b.open('a', s)).toBe('secret');
+    expect(await b.open('a', s)).toBeNull(); // the same message again: refused
+    const s2 = (await a.seal('b', 'again'))!;
+    const flipped = { n: s2.n, c: s2.c.slice(0, -4) + (s2.c.endsWith('AAAA') ? 'BBBB' : 'AAAA') };
+    expect(await b.open('a', flipped)).toBeNull(); // altered: refused
+  });
+});
+
+describe('Weave', () => {
+  it('two players who can connect go direct, and messages arrive as they would over PeerLinks', async () => {
+    const r = room(['a', 'b']);
+    await settle();
+    expect(r.at('a').route('b')).toBe('direct');
+    r.at('a').send('b', { hi: 1 });
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { hi: 1 }]]);
+  });
+
+  it('a pair that cannot connect goes through the third player, sealed, and the bridge cannot read it', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump(); // each one tells its neighbours whom it reaches
+    expect(r.at('a').route('b')).toBe('bridge');
+    expect(r.at('b').route('a')).toBe('bridge');
+    expect(r.routes.get('a>b')).toBe('bridge');
+    r.at('a').send('b', { secret: 'left-left-up' });
+    r.at('a').send('b', { tick: 2 }, { reliable: false });
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { secret: 'left-left-up' }], ['a', { tick: 2 }]]);
+    expect(JSON.stringify(r.w.seen.get('c'))).not.toContain('left-left-up'); // c carried it blind
+    expect(r.got.get('c') ?? []).toEqual([]); // and c's game was never handed it
+    // A broadcast reaches everyone, by whichever way.
+    r.at('a').broadcast({ all: true });
+    await settle();
+    expect(r.got.get('b')!.at(-1)).toEqual(['a', { all: true }]);
+    expect(r.got.get('c')!.at(-1)).toEqual(['a', { all: true }]);
+    expect(r.at('a').live).toEqual(['b', 'c']);
+  });
+
+  it('a bridge cannot pass off its own messages as another player’s', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    // c forges a message "from a" to b, with a made-up seal, and one it sealed itself for b.
+    const cLinks = r.w.links.get('c')!;
+    cLinks.send('b', { t: 'm2p.w', from: 'a', n: 'AAAAAAAAAAAAAAAA', c: 'AAAAAAAAAAAAAAAAAAAAAAAA', r: 1 });
+    const cKeys = new SealKeys('c');
+    const forged = (await cKeys.seal('b', '{"x":1}')) ?? { n: 'x', c: 'y' };
+    cLinks.send('b', { t: 'm2p.w', from: 'a', ...forged, r: 1 });
+    await settle();
+    expect(r.got.get('b') ?? []).toEqual([]);
+  });
+
+  it('a player who does not bridge carries nothing', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']], bridge: false });
+    await settle();
+    await r.pump();
+    expect(r.at('a').route('b')).toBe('connecting');
+  });
+
+  it('with no way at all, room messages go through the hub and live play is not offered', async () => {
+    const clock = { t: 0 };
+    const r = room(['a', 'b'], { block: [['a', 'b']], clock });
+    await settle();
+    expect(r.at('a').route('b')).toBe('connecting');
+    r.at('a').send('b', { ready: true }); // reliable: through the hub, even while connecting
+    expect(r.at('a').send('b', { input: 1 }, { reliable: false })).toBe(false); // live play: not through the hub
+    await settle(); // sealed
+    await r.pump(); // the lane is flushed
+    expect(r.got.get('b')).toEqual([['a', { ready: true }]]);
+    clock.t = 21_000;
+    await r.pump();
+    expect(r.at('a').route('b')).toBe('hub');
+    expect(r.routes.get('a>b')).toBe('hub');
+    expect(r.at('a').open).toEqual(['b']); // in the room
+    expect(r.at('a').live).toEqual([]); // but not for a race
+  });
+
+  it('on a hub that can take it, the hub lane carries live play too (the emergency relay)', async () => {
+    const clock = { t: 0 };
+    const w = new World();
+    w.block('a', 'b');
+    const intervals: (() => void)[] = [];
+    const got: unknown[] = [];
+    const make = (id: string) => {
+      new FakeLinks(w, id);
+      return new Weave({ links: w.links.get(id) as unknown as PeerLinks, signaler: signaler(w, id), me: id, hubLane: { live: true }, now: () => clock.t, setInterval: (fn) => (intervals.push(fn), 0), clearInterval: () => {} });
+    };
+    const [a, b] = [make('a'), make('b')];
+    b.onMessage((_f, m) => got.push(m));
+    a.connectAll(['b']);
+    b.connectAll(['a']);
+    await settle();
+    clock.t = 21_000;
+    intervals.forEach((fn) => fn());
+    expect(a.route('b')).toBe('hub');
+    expect(a.live).toEqual(['b']);
+    expect(a.send('b', { input: 7 }, { reliable: false })).toBe(true);
+    await settle();
+    intervals.forEach((fn) => fn());
+    await settle();
+    expect(got).toEqual([{ input: 7 }]);
+  });
+
+  it('the hub lane can be turned off: then a pair with no way is told so', async () => {
+    const clock = { t: 0 };
+    const w = new World();
+    w.block('a', 'b');
+    for (const id of ['a', 'b']) new FakeLinks(w, id);
+    const routes: WeaveRoute[] = [];
+    const weave = new Weave({ links: w.links.get('a') as unknown as PeerLinks, signaler: signaler(w, 'a'), me: 'a', hubLane: false, now: () => clock.t, setInterval: () => 0, clearInterval: () => {} });
+    weave.onRoute((_p, r) => routes.push(r));
+    weave.connectAll(['b']);
+    clock.t = 21_000;
+    weave.connectAll(['b']);
+    expect(routes).toEqual(['connecting', 'none']);
+  });
+
+  it('a pair with no way in the room asks the network for bridges, and both use the same ones', async () => {
+    const clock = { t: 0 };
+    const used = new Map<string, string[]>();
+    const carrier = (id: string): WeaveCarrier => ({
+      has: () => false,
+      send: () => false,
+      pick: async () => ['bridge1', 'bridge2'],
+      use: (peer, b) => used.set(`${id}>${peer}`, b),
+      drop: () => {},
+      onMessage: () => () => {},
+      onChange: () => () => {},
+      close: () => {},
+    });
+    const r = room(['a', 'b'], { block: [['a', 'b']], clock, network: carrier });
+    await settle();
+    clock.t = 7000;
+    await r.pump();
+    await settle();
+    expect(used.get('a>b')).toEqual(['bridge1', 'bridge2']); // the lower id chose
+    expect(used.get('b>a')).toEqual(['bridge1', 'bridge2']); // and told the other through the hub
+  });
+
+  it('players who leave the room and have no live way are forgotten', async () => {
+    const r = room(['a', 'b'], { block: [['a', 'b']] });
+    await settle();
+    const statuses: string[] = [];
+    r.at('a').onStatus((p, s) => statuses.push(`${p}:${s}`));
+    r.clock.t = 21_000;
+    await r.pump();
+    expect(statuses).toEqual(['b:open']); // reachable through the hub
+    r.at('a').connectAll([]); // b is no longer in the room
+    expect(statuses).toEqual(['b:open', 'b:closed']);
+    expect(r.at('a').open).toEqual([]);
+  });
+});

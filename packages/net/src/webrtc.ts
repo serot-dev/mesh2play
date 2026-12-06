@@ -15,6 +15,8 @@ export interface RtcSignal {
   ch?: string;
   /** "I am ready for your offer" (voice: the side that answers says it when it joins). */
   hello?: boolean;
+  /** What a channel other than WebRTC's own carries through the signaller (`Weave`'s hub lane). */
+  data?: string;
 }
 
 /** Anything that can carry signalling messages (e.g. a WebSocketClient). */

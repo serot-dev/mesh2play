@@ -356,7 +356,7 @@ async function testPage(count: number): Promise<void> {
     const clock = new HubClock(account.game.hub!);
     await clock.sync();
     const view = new RoomView({
-      conn: await joinRoom(account.game, room),
+      conn: await joinRoom(account.game, room, { bridge: false }),
       clock,
       name: names[i]!,
       look: { body: BODY_IDS[i % BODY_IDS.length]!, palette: Math.floor(i / BODY_IDS.length) % 3 },

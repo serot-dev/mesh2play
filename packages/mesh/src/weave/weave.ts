@@ -1,0 +1,436 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import type { ClientStatus, SendOptions, Signaler } from '@mesh2play/net';
+import type { PeerLinks } from '../links';
+import { SealKeys, type Sealed } from './seal';
+
+/**
+ * How messages reach a player:
+ * - `connecting`: no way yet (a direct link or a bridge may still open);
+ * - `direct`: a direct WebRTC link;
+ * - `bridge`: through another player of the room, connected to both;
+ * - `network`: through a bridge elsewhere in the game (`WeaveNetwork`);
+ * - `hub`: only through the hub, for room messages (no live play);
+ * - `none`: no way at all.
+ */
+export type WeaveRoute = 'connecting' | 'direct' | 'bridge' | 'network' | 'hub' | 'none';
+
+/** A sealed message on its way through someone else. `r` = it was sent reliably. */
+export interface WeaveEnvelope extends Sealed {
+  t: 'm2p.w';
+  to?: string;
+  from?: string;
+  r?: 1;
+}
+
+/** Bridges elsewhere in the game (`WeaveNetwork`), as `Weave` uses them. */
+export interface WeaveCarrier {
+  /** Whether a bridge carries messages to `peer` now. */
+  has(peer: string): boolean;
+  /** Hands an envelope to the bridge serving `peer`; false if there is none. */
+  send(peer: string, envelope: WeaveEnvelope, opts?: SendOptions): boolean;
+  /** Up to `n` bridges with room to spare, best first (this player chooses for the pair). */
+  pick(n: number): Promise<string[]>;
+  /** Uses these bridges for `peer` (the first one answering carries, the next ones stand by). */
+  use(peer: string, bridges: string[]): void;
+  /** Stops using bridges for `peer`. */
+  drop(peer: string): void;
+  /** Envelopes arriving from bridges, with the player they come from. */
+  onMessage(fn: (from: string, envelope: WeaveEnvelope) => void): () => void;
+  /** Called when a bridge opens or goes. */
+  onChange(fn: () => void): () => void;
+  close(): void;
+}
+
+/** Options for `Weave`. */
+export interface WeaveOptions {
+  /** The room's direct links. `Weave` takes them over: use the `Weave` instead from now on. */
+  links: PeerLinks;
+  /** The room's signaller: it carries the sealing keys and the hub lane. */
+  signaler: Signaler;
+  /** This player's id (its device public key). */
+  me: string;
+  /**
+   * Carry messages between two other players of the room who cannot connect to each other (default
+   * true). Costs only their traffic, a few KB/s for a race.
+   */
+  bridge?: boolean;
+  /** Most bytes a second carried for one pair of other players (default 64,000). */
+  bridgeBytesPerSecond?: number;
+  /**
+   * The hub lane: messages to a player with no other way go through the hub, sealed, in batches
+   * (default on, every 250 ms, reliable messages only: room state, not live play). `false` turns it off.
+   * `live: true` makes it the emergency relay for live play too (every 50 ms by default, unreliable
+   * messages included): only on a Node hub with long-poll and a rate limit that allows about 20
+   * signals a second per player, never on shared PHP hosting.
+   */
+  hubLane?: false | { everyMs?: number; live?: boolean };
+  /** Bridges elsewhere in the game, for pairs that find no way in the room (`WeaveNetwork`). */
+  network?: WeaveCarrier;
+  /** A player with no live way after this long is `hub` or `none` (default 20,000 ms, as a link's own timeout). */
+  failAfterMs?: number;
+  /** How long to wait for a direct link or a room bridge before asking the network for one (default 6,000 ms). */
+  networkAfterMs?: number;
+  /** Order of preference among possible room bridges (lower first; default: by id). E.g. not racing first. */
+  rank?: (peer: string) => number;
+  now?: () => number;
+  setInterval?: (fn: () => void, ms: number) => unknown;
+  clearInterval?: (h: unknown) => void;
+}
+
+/** JSON, or undefined when it is not. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+const LIVE: ReadonlySet<WeaveRoute> = new Set(['direct', 'bridge', 'network']);
+/** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
+const LANE = 'm2p.weave';
+
+/**
+ * **Weave Relays** for a room: every player reaches every other one, directly when it can, through
+ * another player when it cannot (a player of the room connected to both, or a bridge elsewhere in the
+ * game), and through the hub for room messages as a last resort. Messages through anyone else are
+ * sealed end to end (`SealKeys`). A drop-in for `PeerLinks`: same `send`, `broadcast`, `onMessage`,
+ * `onStatus` and `open`, so `Netplay` and `Chat` work over it unchanged.
+ *
+ * @example
+ * ```ts
+ * const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+ * const weave = new Weave({ links, signaler, me });
+ * weave.connectAll(await signaler.start());
+ * weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge', 'hub'…
+ * const play = new Netplay({ links: weave, me, players, sim, emptyInput: 0 });
+ * ```
+ */
+export class Weave {
+  private readonly keys: SealKeys;
+  /** Players of the room, with when they were first known. */
+  private readonly known = new Map<string, number>();
+  private readonly routes = new Map<string, WeaveRoute>();
+  /** Which players each neighbour has a direct link to (it tells us). */
+  private readonly haves = new Map<string, Set<string>>();
+  private readonly keySent = new Set<string>();
+  /** Per player: outgoing messages are sealed in order. */
+  private readonly outbox = new Map<string, Promise<void>>();
+  /** Per player: incoming sealed messages are opened in order. */
+  private readonly inbox = new Map<string, Promise<void>>();
+  private readonly lane = new Map<string, WeaveEnvelope[]>();
+  /** Bytes carried this second for each pair of other players. */
+  private readonly carried = new Map<string, number>();
+  /** When this player last asked the network for a bridge to each player. */
+  private readonly asked = new Map<string, number>();
+  private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
+  private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
+  private readonly routeFns = new Set<(peer: string, route: WeaveRoute) => void>();
+  private readonly offs: (() => void)[] = [];
+  private readonly timers: unknown[] = [];
+  private readonly now: () => number;
+  private closed = false;
+
+  constructor(private readonly o: WeaveOptions) {
+    this.keys = new SealKeys(o.me);
+    this.now = o.now ?? (() => Date.now());
+    const every = o.setInterval ?? ((fn, ms) => setInterval(fn, ms));
+    this.offs.push(
+      o.links.onMessage((from, raw) => this.fromLink(from, raw)),
+      o.links.onStatus((peer) => {
+        this.learn(peer);
+        this.tellHaves();
+        this.update();
+      }),
+      o.signaler.onMessage((m) => this.fromSignaler(m)),
+    );
+    if (o.network) {
+      this.offs.push(
+        o.network.onMessage((from, env) => this.unseal(from, env)),
+        o.network.onChange(() => this.update()),
+      );
+    }
+    this.timers.push(
+      every(() => this.tick(), 1000),
+      every(() => this.flushLane(), o.hubLane === false ? 60_000 : (o.hubLane?.everyMs ?? (o.hubLane?.live ? 50 : 250))),
+    );
+    for (const h of this.timers) (h as { unref?: () => void })?.unref?.();
+  }
+
+  // ---- The PeerLinks surface
+
+  /** Connects to these players (the room's presence list), and forgets those no longer in it with no live way. */
+  connectAll(peers: Iterable<string>): void {
+    const present = new Set(peers);
+    present.delete(this.o.me);
+    this.o.links.connectAll(present);
+    for (const p of present) this.learn(p);
+    for (const p of [...this.known.keys()]) if (!present.has(p) && !LIVE.has(this.route(p))) this.forget(p);
+    this.update();
+  }
+
+  /** Players that can be reached now, by any way (the hub lane too). */
+  get open(): string[] {
+    return [...this.known.keys()].filter((p) => this.reachable(p)).sort();
+  }
+
+  /** Players reachable for live play: directly, through a bridge, or through the hub if its lane is `live`. */
+  get live(): string[] {
+    return [...this.known.keys()].filter((p) => this.isLive(this.route(p))).sort();
+  }
+
+  /** How messages reach `peer` now. */
+  route(peer: string): WeaveRoute {
+    if (this.o.links.open.includes(peer)) return 'direct';
+    if (this.roomBridge(peer)) return 'bridge';
+    if (this.o.network?.has(peer)) return 'network';
+    const since = this.known.get(peer);
+    if (since !== undefined && this.now() - since < (this.o.failAfterMs ?? 20_000)) return 'connecting';
+    return this.o.hubLane !== false && this.keys.has(peer) ? 'hub' : 'none';
+  }
+
+  send(peer: string, msg: unknown, opts?: SendOptions): boolean {
+    if (this.closed || peer === this.o.me) return false;
+    const route = this.route(peer);
+    if (route === 'direct') return this.o.links.send(peer, msg, opts);
+    const reliable = opts?.reliable !== false;
+    if (route === 'bridge' || route === 'network') {
+      this.sealAndSend(peer, msg, reliable, (env) => {
+        if (route === 'network') return void this.o.network!.send(peer, env, opts);
+        const via = this.roomBridge(peer);
+        if (via) this.o.links.send(via, { ...env, to: peer }, opts);
+      });
+      return true;
+    }
+    // Only through the hub: room messages, and live play only if the lane is `live`.
+    const lane = this.o.hubLane;
+    if (lane === false || (!reliable && !lane?.live) || !this.keys.has(peer)) return false;
+    this.sealAndSend(peer, msg, reliable, (env) => {
+      const q = this.lane.get(peer) ?? [];
+      if (q.length < 64) q.push(env); // a burst beyond that is not queued
+      this.lane.set(peer, q);
+    });
+    return true;
+  }
+
+  broadcast(msg: unknown, opts?: SendOptions): number {
+    let n = 0;
+    for (const p of this.known.keys()) if (this.send(p, msg, opts)) n++;
+    return n;
+  }
+
+  onMessage(fn: (from: string, msg: unknown) => void): () => void {
+    this.msgFns.add(fn);
+    return () => this.msgFns.delete(fn);
+  }
+
+  /** `open` when a player becomes reachable by any way, `closed` when it no longer is. */
+  onStatus(fn: (peer: string, status: ClientStatus) => void): () => void {
+    this.statusFns.add(fn);
+    return () => this.statusFns.delete(fn);
+  }
+
+  /** Every change of the way to a player (for the game's messages and for the record). */
+  onRoute(fn: (peer: string, route: WeaveRoute) => void): () => void {
+    this.routeFns.add(fn);
+    return () => this.routeFns.delete(fn);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const stop = this.o.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
+    for (const h of this.timers) stop(h);
+    for (const off of this.offs) off();
+    this.o.network?.close();
+    this.o.links.close();
+  }
+
+  // ---- Inside
+
+  private reachable(peer: string): boolean {
+    const r = this.route(peer);
+    return LIVE.has(r) || r === 'hub';
+  }
+
+  private isLive(route: WeaveRoute): boolean {
+    return LIVE.has(route) || (route === 'hub' && this.o.hubLane !== false && !!this.o.hubLane?.live);
+  }
+
+  /** A player of the room with a direct link to us and one to `peer`, best first. */
+  private roomBridge(peer: string): string | undefined {
+    const rank = this.o.rank ?? (() => 0);
+    return this.o.links.open
+      .filter((c) => c !== peer && this.haves.get(c)?.has(peer))
+      .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))[0];
+  }
+
+  private learn(peer: string): void {
+    if (peer === this.o.me || this.known.has(peer)) return;
+    this.known.set(peer, this.now());
+    void this.sendKey(peer);
+  }
+
+  private forget(peer: string): void {
+    this.known.delete(peer);
+    this.haves.delete(peer);
+    this.lane.delete(peer);
+    this.keySent.delete(peer);
+    this.o.network?.drop(peer);
+    if (this.routes.get(peer) !== undefined) {
+      const was = this.routes.get(peer)!;
+      this.routes.delete(peer);
+      if (LIVE.has(was) || was === 'hub') this.statusFns.forEach((fn) => fn(peer, 'closed'));
+    }
+  }
+
+  private async sendKey(peer: string): Promise<void> {
+    this.keySent.add(peer);
+    const pub = await this.keys.publicKey;
+    if (!this.closed) this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'key', pub }) });
+  }
+
+  /** Tells the neighbours which players this one reaches directly, so they can use it as a bridge. */
+  private tellHaves(): void {
+    if (this.o.bridge === false) return;
+    const msg = { t: 'm2p.w.links', open: this.o.links.open };
+    for (const p of this.o.links.open) this.o.links.send(p, msg);
+  }
+
+  private sealAndSend(peer: string, msg: unknown, reliable: boolean, out: (env: WeaveEnvelope) => void): void {
+    const text = JSON.stringify(msg);
+    const prev = this.outbox.get(peer) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      const s = await this.keys.seal(peer, text);
+      if (s && !this.closed) out({ t: 'm2p.w', n: s.n, c: s.c, ...(reliable ? { r: 1 as const } : {}) });
+    });
+    this.outbox.set(peer, next.catch(() => {}));
+  }
+
+  private unseal(from: string, env: WeaveEnvelope): void {
+    const prev = this.inbox.get(from) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      const text = await this.keys.open(from, env);
+      if (text === null || this.closed) return;
+      const msg = parse(text);
+      if (msg !== undefined) this.deliver(from, msg);
+    });
+    this.inbox.set(from, next.catch(() => {}));
+  }
+
+  private deliver(from: string, msg: unknown): void {
+    this.learn(from);
+    this.msgFns.forEach((fn) => fn(from, msg));
+  }
+
+  private fromLink(from: string, raw: unknown): void {
+    const m = raw as { t?: unknown; to?: unknown; from?: unknown; open?: unknown } | null;
+    if (m?.t === 'm2p.w.links') {
+      if (Array.isArray(m.open)) this.haves.set(from, new Set(m.open.filter((p): p is string => typeof p === 'string').slice(0, 64)));
+      return this.update();
+    }
+    if (m?.t === 'm2p.w') {
+      const env = raw as WeaveEnvelope;
+      if (typeof m.to === 'string' && m.to !== this.o.me) return this.carry(from, m.to, env);
+      if (typeof m.from === 'string') return this.unseal(m.from, env); // a bridge brought it: only its author's key opens it
+      return;
+    }
+    this.deliver(from, raw);
+  }
+
+  /** As a bridge in the room: passes a sealed message on, within the budget for that pair. */
+  private carry(from: string, to: string, env: WeaveEnvelope): void {
+    if (this.o.bridge === false || !this.o.links.open.includes(to)) return;
+    const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
+    const size = (env.c?.length ?? 0) + 64;
+    const used = (this.carried.get(pair) ?? 0) + size;
+    if (used > (this.o.bridgeBytesPerSecond ?? 64_000)) return; // over budget this second: dropped
+    this.carried.set(pair, used);
+    this.o.links.send(to, { t: 'm2p.w', from, n: env.n, c: env.c, ...(env.r ? { r: 1 } : {}) }, { reliable: !!env.r });
+  }
+
+  private fromSignaler(raw: unknown): void {
+    const m = raw as { t?: string; ch?: string; from?: string; data?: unknown } | null;
+    if (m?.t !== 'rtc' || m.ch !== LANE || typeof m.from !== 'string' || typeof m.data !== 'string' || m.from === this.o.me) return;
+    const d = parse(m.data) as { k?: unknown; pub?: unknown; b?: unknown } | null;
+    const from = m.from; // the hub vouches for it
+    if (d?.k === 'key' && typeof d.pub === 'string') {
+      const changed = this.keys.keyOf(from) !== undefined && this.keys.keyOf(from) !== d.pub;
+      this.keys.setPeerKey(from, d.pub);
+      this.learn(from);
+      if (changed || !this.keySent.has(from)) void this.sendKey(from); // a new page of that player needs ours again
+      return this.update();
+    }
+    if (d?.k === 'lane' && Array.isArray(d.b)) {
+      for (const env of d.b.slice(0, 64)) this.unseal(from, env as WeaveEnvelope);
+      return;
+    }
+    if (d?.k === 'via' && Array.isArray(d.b) && this.o.network) {
+      this.o.network.use(from, d.b.filter((x): x is string => typeof x === 'string').slice(0, 3));
+    }
+  }
+
+  private flushLane(): void {
+    for (const [peer, q] of this.lane) {
+      if (!q.length) continue;
+      this.lane.set(peer, []);
+      // A signal holds at most 16 KB: send in parts.
+      let part: WeaveEnvelope[] = [];
+      let size = 0;
+      const out = () => {
+        if (part.length) this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'lane', b: part }) });
+        part = [];
+        size = 0;
+      };
+      for (const env of q) {
+        const s = env.c.length + env.n.length + 32;
+        if (size + s > 15_000) out();
+        part.push(env);
+        size += s;
+      }
+      out();
+    }
+  }
+
+  private tick(): void {
+    this.carried.clear();
+    this.tellHaves();
+    this.askNetwork();
+    this.update();
+  }
+
+  /**
+   * A pair with no live way after `networkAfterMs` asks for bridges elsewhere in the game. The lower
+   * id chooses (so both use the same ones) and tells the other through the hub; it asks again, at
+   * most every 15 s, while there is still no way.
+   */
+  private askNetwork(): void {
+    const net = this.o.network;
+    if (!net) return;
+    for (const [peer, since] of this.known) {
+      if (this.o.me > peer || LIVE.has(this.route(peer)) || !this.keys.has(peer)) continue; // (the hub lane is not a bridge)
+      if (this.now() - since < (this.o.networkAfterMs ?? 6000) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
+      this.asked.set(peer, this.now());
+      void net.pick(2).then((bridges) => {
+        if (!bridges.length || this.closed) return;
+        net.use(peer, bridges);
+        this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'via', b: bridges }) });
+      });
+    }
+  }
+
+  /** Emits route and status changes. */
+  private update(): void {
+    if (this.closed) return;
+    for (const peer of this.known.keys()) {
+      const route = this.route(peer);
+      const was = this.routes.get(peer);
+      if (route === was) continue;
+      this.routes.set(peer, route);
+      this.routeFns.forEach((fn) => fn(peer, route));
+      const isUp = LIVE.has(route) || route === 'hub';
+      const wasUp = was !== undefined && (LIVE.has(was) || was === 'hub');
+      if (isUp !== wasUp) this.statusFns.forEach((fn) => fn(peer, isUp ? 'open' : 'closed'));
+    }
+  }
+}

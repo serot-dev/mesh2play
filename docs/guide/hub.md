@@ -106,7 +106,7 @@ Players connect to each other directly (WebRTC): the hub introduces them, and fr
 | Piece | What it does | Needed? | Cost |
 |---|---|---|---|
 | **STUN** | Tells each browser its public address ("this is how I see you"), so two players on different networks can find each other. It sees nothing of the game. | **Yes**, for playing over the internet. Without it players only connect on the same network (a home Wi-Fi), and not even there on some routers. | Free: public STUN servers |
-| **TURN** | Relays the traffic of networks that allow no direct connection at all (some mobile operators, companies, universities, and some home routers). | Optional: a plan B for those players, or to hide every player's address. [Weave Relays](/guide/weave), being built, will carry them through other players instead | The relay's bandwidth: your own coturn, or a service (free plans exist, with limits) |
+| **TURN** | Relays the traffic of networks that allow no direct connection at all (some mobile operators, companies, universities, and some home routers). | Optional: a plan B for those players, or to hide every player's address. Rooms using [Weave Relays](/guide/weave) need it only as a last resort: other players carry them first | The relay's bandwidth: your own coturn, or a service (free plans exist, with limits) |
 
 **The hub hands them to the game.** Every signed-in player gets the list from `GET /v1/ice`, so they are set up in one place, where the hub is set up, and the game never changes:
 
@@ -149,7 +149,7 @@ const hub = createHub({
 
 **Three ways to add TURN, from simplest to safest:** a fixed username and password in `iceServers` (any provider; every player sees them, so anyone could spend your quota); your own coturn with `turn` (passwords that expire, made by the hub); a provider's API with `turnProvider` (passwords that expire, made by the provider; no server of your own). Another provider with an API is one small adapter: in Node, any object with `name`, `ttl` and `credentials(account)` is a `TurnProvider` (pass what its API answers through `turnOnly`, which keeps only TURN servers with a username and password, checked); in PHP, one more case in `TurnProvider.php`.
 
-**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`): there, for now, a player who cannot connect to another needs TURN; [Weave Relays](/guide/weave) (being built) will carry them through other players.
+**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`); with [Weave Relays](/guide/weave) (`Weave`), a player who cannot connect to another goes through a third player of the room, a bridge elsewhere in the game, or the hub, and TURN is the last resort.
 
 **Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, its sector), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
 

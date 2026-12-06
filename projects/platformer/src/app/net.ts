@@ -3,7 +3,8 @@
 // introduces the players; the race itself goes player to player.
 import type { Mesh2Play } from '@mesh2play/sdk';
 import { DEFAULT_ICE_SERVERS, createHub } from '@mesh2play/hub';
-import { HubSignaler, PeerLinks, type NetplayLinks } from '@mesh2play/mesh';
+import { HubSignaler, PeerLinks, Weave, WeaveBridge, WeaveNetwork, type NetplayLinks } from '@mesh2play/mesh';
+import { bridgeAllowed } from './bridge';
 import type { HubAccess } from './account';
 
 /**
@@ -49,7 +50,8 @@ export interface Connection {
   room: string;
   /** This player's id in the room: its device public key. */
   me: string;
-  links: PeerLinks;
+  /** Every other player of the room, by whichever way reaches it (`Weave`). */
+  links: Weave;
   /** Leaves the room and closes every link. */
   close: () => void;
 }
@@ -64,18 +66,30 @@ export interface Connection {
  * a hub without long-poll) the offer often waited longer than that and the players never met. A
  * waiting player costs the hub 30 polls a minute, within the default rate limit (120).
  *
- * The STUN/TURN servers come from the hub (`GET /v1/ice`, set up where the hub is set up): STUN lets
- * players on different networks find each other, TURN (if the hub has one) relays the few that
- * cannot connect directly. A hub too old to answer gets the free public STUN servers.
+ * The links are **Weave Relays** (`Weave`): two players who cannot connect directly reach each
+ * other through a third player of the room, or through a bridge elsewhere in the game that the hub
+ * introduces (`WeaveNetwork`), and room messages also go through the hub when nothing else does. On
+ * a computer whose player allows it (`bridgeAllowed`), the game also offers itself as a bridge
+ * (`WeaveBridge`) while it is in a room. The STUN/TURN servers come from the hub (`GET /v1/ice`):
+ * STUN lets players on different networks find each other, TURN (if the hub has one) is the last
+ * resort. A hub too old to answer gets the free public STUN servers.
+ *
+ * `bridge: false` (the test page, where every player of the page would be one) never offers a bridge.
  */
-export async function joinRoom(game: Mesh2Play, room: string): Promise<Connection> {
+export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: boolean } = {}): Promise<Connection> {
   const me = (await game.deviceKey()).publicKey;
   const iceServers = await game.hub!.iceServers().then(
     (r) => r.iceServers,
     () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
   );
   const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
-  const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
+  const rtc = { iceServers };
+  const links = new Weave({
+    links: new PeerLinks({ signaler, me, rtc }),
+    signaler,
+    me,
+    network: new WeaveNetwork({ hub: game.hub!, me, rtc }),
+  });
   links.connectAll(await signaler.start());
   const timer = setInterval(
     () =>
@@ -85,8 +99,13 @@ export async function joinRoom(game: Mesh2Play, room: string): Promise<Connectio
       ),
     15_000,
   );
+  const bridge = opts.bridge !== false && bridgeAllowed() ? new WeaveBridge({ hub: game.hub!, me, rtc }) : null;
+  void bridge?.start().catch(() => {}); // the hub may have bridges turned off: the game goes on
   // Closing the tab leaves the room too, so its place is free and the room lists are right at once.
-  const hide = () => signaler.stop();
+  const hide = () => {
+    signaler.stop();
+    bridge?.stop();
+  };
   addEventListener('pagehide', hide);
   return {
     room,
@@ -96,6 +115,7 @@ export async function joinRoom(game: Mesh2Play, room: string): Promise<Connectio
       clearInterval(timer);
       removeEventListener('pagehide', hide);
       links.close();
+      bridge?.stop();
       signaler.stop();
     },
   };

@@ -19,7 +19,7 @@ const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 ```
 
-Friends who join run the same lines with the same `room` (without `greeter`). `signaler.start()` returns who is already there, and `links` connects to each of them.
+Friends who join run the same lines with the same `room` (without `greeter`). `signaler.start()` returns who is already there, and `links` connects to each of them. So that players whose networks do not let them connect directly still play together, wrap the links in [Weave Relays](/guide/weave): `const weave = new Weave({ links, signaler, me })`, and use `weave` from then on.
 
 ## 2. Invite friends
 
