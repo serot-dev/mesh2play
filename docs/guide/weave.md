@@ -4,7 +4,7 @@
 
 Two players who cannot reach each other directly are the hardest case of any peer-to-peer game. A home router that blocks incoming connections, a phone on mobile data behind its operator's shared address: the direct connection fails, and the usual answer is a TURN server that relays the traffic, paid for by whoever runs the game.
 
-**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them, and TURN becomes a last resort instead of a requirement.
+**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them. TURN stays available as a last resort, but a game does not need it to work.
 
 ## How a connection is made
 
@@ -19,18 +19,18 @@ Every link between two players tries these in order, and moves to the next only 
 | 5 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one |
 | 6 | **A clear message** | — | Nothing above was possible |
 
+Some things to keep in mind about the order:
+
+- **Each step is used only when the one before failed**, so most players never go past step 1 or 2.
+- **Step 3 needs a Node hub, and one is enough**: the same Node hub signs players in and relays. With a PHP hub (shared hosting) step 3 is skipped, unless you add a small Node service next to it that only relays.
+- **Steps 3 and 4 do the same job**: to connect every player on every network, one of the two is enough. A game on a Node hub can do without TURN; a game on a PHP hub keeps a TURN over TLS on port 443.
+- **Nothing comes after TURN** but the message: the hub does not come back in.
+
 STUN is not a relay: it only tells a player its public address, costs nothing and stays part of step 1. What Weave Relays make optional is TURN.
 
+**To connect everyone.** Steps 1 to 3 connect the great majority. For the rest, step 4 **or** step 5 is enough, not both. Step 4 needs a Node hub: one hub does both jobs, so no second hub is needed; with a PHP hub, step 4 takes a small Node service of its own beside it, or it is skipped. A TURN for step 5 should also listen with TLS on port 443 (`turns:…:443`): some networks (some offices, schools and public Wi-Fi) let out only web traffic, and there no player can be a bridge. Nothing comes after TURN but the message.
+
 The **room's state** (who is in it, ready, runner, votes, chat) always also travels through the hub, so two players who cannot connect still see each other in the room and are told why they cannot race, instead of each one seeming to be in a room of its own.
-
-**What no bridge can do.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Connections between browsers need UDP, so there no player can be a bridge: only a relay reached on port 443 works, the Node hub's emergency relay (players always reach the hub: it is where the game loads from) or a TURN over TLS on 443 (`turns:…:443`). The same goes when no bridge is online. So, to connect **every** player on **every** network, keep one of those two; without them, those players get a clear message.
-
-| Set-up | Who connects |
-|---|---|
-| Direct + bridges | The great majority |
-| + the Node hub as relay | Practically everyone |
-| + a TURN over TLS on 443 | Practically everyone, with a PHP hub too |
-| PHP hub, no TURN | Everyone but networks that block UDP and pairs with no bridge online, who are told so |
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a bridge carries dozens of pairs without its player noticing.
 
