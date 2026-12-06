@@ -4,7 +4,7 @@
 
 Dos jugadores que no pueden llegar el uno al otro directamente son el caso más difícil de cualquier juego entre jugadores. Un router de casa que bloquea las conexiones entrantes, un móvil con datos detrás de la dirección compartida de su operadora: la conexión directa falla, y la respuesta habitual es un servidor TURN que pasa el tráfico, pagado por quien mantiene el juego.
 
-**Weave Relays** es la respuesta de Mesh2Play: los propios jugadores llevan el tráfico de los pocos que no pueden conectarse, mediante **puentes** pequeños y de vida corta que aparecen, desaparecen y se reemplazan solos mientras la gente juega. El hub solo los presenta. TURN sigue disponible como último recurso, pero un juego no lo necesita para funcionar.
+**Weave Relays** es la respuesta de Mesh2Play: los propios jugadores llevan el tráfico de los pocos que no pueden conectarse, mediante **puentes** pequeños y de vida corta que aparecen, desaparecen y se reemplazan solos mientras la gente juega. El hub solo los presenta, y TURN pasa a ser un último recurso en vez de un requisito.
 
 ## Cómo se abre una conexión
 
@@ -22,6 +22,15 @@ Cada enlace entre dos jugadores prueba estas vías en orden, y pasa a la siguien
 STUN no es un relay: solo le dice a un jugador su dirección pública, no cuesta nada y sigue siendo parte del paso 1. Lo que Weave Relays hace opcional es TURN.
 
 El **estado de la sala** (quién está, quién está listo, corredor, votos, chat) viaja siempre también por el hub, así que dos jugadores que no pueden conectarse se siguen viendo en la sala y el juego les dice por qué no pueden correr, en vez de parecer que cada uno está en una sala distinta.
+
+**Lo que ningún puente puede hacer.** Algunas redes (algunas oficinas, institutos y wifis públicas) solo dejan salir tráfico web, por el puerto TCP 443. Las conexiones entre navegadores necesitan UDP, así que ahí ningún jugador puede hacer de puente: solo funciona un relay al que se llegue por el puerto 443, el relay de emergencia del hub de Node (al hub siempre se llega: es de donde se carga el juego) o un TURN con TLS en el 443 (`turns:…:443`). Lo mismo cuando no hay ningún puente conectado. Así que, para conectar a **todos** los jugadores en **cualquier** red, mantén uno de esos dos; sin ellos, esos jugadores reciben un aviso claro.
+
+| Configuración | Quién se conecta |
+|---|---|
+| Directo + puentes | La gran mayoría |
+| + el hub de Node como relay | Prácticamente todos |
+| + un TURN con TLS en el 443 | Prácticamente todos, también con un hub PHP |
+| Hub PHP, sin TURN | Todos menos las redes que bloquean UDP y las parejas sin ningún puente conectado, a las que se les avisa |
 
 Una carrera envía unos 15 KB/s por pareja de jugadores (los mandos, no vídeo), así que un puente lleva decenas de parejas sin que su jugador lo note.
 

@@ -4,7 +4,7 @@
 
 Two players who cannot reach each other directly are the hardest case of any peer-to-peer game. A home router that blocks incoming connections, a phone on mobile data behind its operator's shared address: the direct connection fails, and the usual answer is a TURN server that relays the traffic, paid for by whoever runs the game.
 
-**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them. TURN stays available as a last resort, but a game does not need it to work.
+**Weave Relays** is Mesh2Play's answer: the players themselves carry the traffic for the few who cannot connect, through small, short-lived **bridges** that appear, disappear and replace themselves while people play. The hub only introduces them, and TURN becomes a last resort instead of a requirement.
 
 ## How a connection is made
 
@@ -22,6 +22,15 @@ Every link between two players tries these in order, and moves to the next only 
 STUN is not a relay: it only tells a player its public address, costs nothing and stays part of step 1. What Weave Relays make optional is TURN.
 
 The **room's state** (who is in it, ready, runner, votes, chat) always also travels through the hub, so two players who cannot connect still see each other in the room and are told why they cannot race, instead of each one seeming to be in a room of its own.
+
+**What no bridge can do.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Connections between browsers need UDP, so there no player can be a bridge: only a relay reached on port 443 works, the Node hub's emergency relay (players always reach the hub: it is where the game loads from) or a TURN over TLS on 443 (`turns:…:443`). The same goes when no bridge is online. So, to connect **every** player on **every** network, keep one of those two; without them, those players get a clear message.
+
+| Set-up | Who connects |
+|---|---|
+| Direct + bridges | The great majority |
+| + the Node hub as relay | Practically everyone |
+| + a TURN over TLS on 443 | Practically everyone, with a PHP hub too |
+| PHP hub, no TURN | Everyone but networks that block UDP and pairs with no bridge online, who are told so |
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a bridge carries dozens of pairs without its player noticing.
 
