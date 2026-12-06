@@ -40,7 +40,7 @@ node.rtt(remoteKey);                           // smoothed ms → latencyWeight(
 ```
 
 - **Gossip** with de-duplication and TTL: presence, checkpoints, beacon values, reports.
-- **Relays**: when two players cannot connect directly (strict NAT), traffic goes through a common neighbour — a free alternative to TURN for low-bandwidth messages. Only the mesh does this; rooms (`PeerLinks`) connect every player directly and use TURN instead ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- **Relays**: when two players cannot connect directly (strict NAT), traffic goes through a common neighbour — a free alternative to TURN for low-bandwidth messages. Rooms do the same, and more, with [Weave Relays](/guide/weave).
 - **RTT** per neighbour, timed with the node's own clock against the ping it sent (a peer cannot look closer than it is). Feed tribunal weights with `measuredRtt()` of what the players measured, never with what a node says about itself.
 - **Pause-aware**: a phone that slept does not drop all its neighbours on wake-up.
 - **Penalties**: a neighbour that sends forged gossip, or messages your handler rejects (`subscribe(topic, (d) => isValid(d))` returning `false`), gets a strike. Rejected messages are not forwarded, and after 3 strikes the neighbour is disconnected and kept out for 10 minutes.

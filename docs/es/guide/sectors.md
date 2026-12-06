@@ -182,6 +182,36 @@ Los tamaños son paquetes reales de `DeltaCodec` (clientes a 10 Hz con sus 24 ju
 
 Lo que cuesta, con sinceridad: cada host conoce a toda la multitud, así que lo que un host envía a los demás crece con ella. A 10 Hz para los clientes y 5 Hz entre hosts, el host más cargado se queda por debajo de una subida doméstica de 4 Mbit/s hasta unos 4.000 jugadores en un mismo punto (medido: 4.050 jugadores, 507 KB/s; 4.950 jugadores, 614 KB/s, con el tope por defecto de 64 hosts); más allá, baja la frecuencia entre hosts, mantén `TimeDilation` o pon el ancla en un host dedicado. Los jugadores se reparten por hashing, así que un host puede recibir ~25 % más que `perShard`: planifica con ese margen.
 
+## Conectar a los jugadores a un mundo
+
+Un jugador está conectado al anfitrión de su sector **y a los de los sectores a los que se acerca**: aquellos cuyos fantasmas ya ve. Al cruzar, el siguiente anfitrión ya está conectado, así que cambiar de anfitrión es solo enviarle los mandos a otro. Conectarse solo al cruzar cuesta un saludo de 1–3 s justo en la frontera, y las correcciones que trae. `WorldLinks` lo hace por ti:
+
+```ts
+import { WorldLinks } from '@mesh2play/mesh';
+import { rankHosts } from '@mesh2play/trust';
+
+const world = new WorldLinks({
+  hub: game.hub!, me, rtc: { iceServers },
+  roomOf: (sector) => `eu-sector-${sector}`,
+  targets: (room, present) => (iAmHost(room) ? present : hostsOf(room, present)), // los jugadores hablan con los anfitriones
+  greeter: (room) => iAmHost(room),                                               // los anfitriones responden rápido a los nuevos
+});
+// cada vez que el jugador se mueve: su sector, y los que están dentro del margen de fantasmas
+world.want([grid.sectorOf(x, y), ...grid.ghostSectors(x, y, 2)].map(String));
+world.send(hostOf(sector), input, { reliable: false });
+
+// elegir anfitriones: lo que miden los jugadores hasta cada candidato, nunca lo que dice de sí mismo
+const samples = { [candidate]: [await world.ping(candidate) ?? Infinity] };
+const [host, standby] = rankHosts(samples);
+```
+
+- **Una conexión por jugador**, sean cuales sean las salas: a un anfitrión que está en dos se le saluda una vez, y todas las salas comparten un [Weave Relays](/es/guide/weave) por debajo (un juego de claves y de puentes), así que un jugador que no puede conectarse directamente a un anfitrión le llega por un puente.
+- **Multitudes**: se entra en una sala tras una espera aleatoria de hasta 2 s (`staggerMs`), así que cientos de jugadores llegando a la vez (un punto de aparición, un teletransporte, un evento) reparten sus saludos en vez de llegar juntos al hub. Las salas se dejan 10 s después de dejar de quererlas (`lingerMs`), así que caminar a lo largo de una frontera no entra y sale una y otra vez.
+- **Anfitriones**: ordena a los candidatos con `rankHosts` según lo que miden los jugadores del sector con `world.ping`: un candidato al que solo se llega por puentes mide más lento, y uno al que alguien no llega no da medida.
+- **Puntos de aparición y destinos de teletransporte** reúnen a todos en un sitio: fíjalos con `pin()`, dales varios anfitriones con [fragmentos de multitud](#miles-en-un-mismo-punto-fragmentos-de-multitud), y cuenta con una ráfaga de saludos en el hub. Un hub edge de Node la aguanta; en un hosting PHP compartido, mantén las multitudes de aparición en unos cientos.
+
+Probado con un jugador que camina entre sectores sobre WebRTC real (los mandos llegan al siguiente anfitrión por un enlace ya abierto), un anfitrión presente en dos salas (un solo saludo), una sala que se deja atrás (se mantiene y luego se deja; sus enlaces pasan a otra sala) y 50 jugadores teletransportados a la vez (las entradas se reparten en la ventana).
+
 ## ¿Deben validar los jugadores más cercanos?
 
 **Los más cercanos tienen preferencia, pero no son siempre los elegidos.**

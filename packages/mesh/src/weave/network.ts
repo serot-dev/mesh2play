@@ -167,12 +167,21 @@ export class WeaveNetwork implements WeaveCarrier {
   constructor(private readonly o: WeaveNetworkOptions) {}
 
   has(peer: string): boolean {
-    return this.carrier(peer) !== undefined;
+    return this.carriers(peer).length > 0;
   }
 
+  /**
+   * Sends through the bridge carrying for `peer`. A reliable message also goes through the standby:
+   * a bridge that has just gone is only noticed a moment later, and what was sent through it
+   * meanwhile was lost. The receiver keeps one copy (`SealKeys` refuses a repeat).
+   */
   send(peer: string, envelope: WeaveEnvelope, opts?: SendOptions): boolean {
-    const s = this.carrier(peer);
-    return !!s && s.links.send(s.key!, { ...envelope, to: peer }, opts);
+    const carriers = this.carriers(peer);
+    const out = { ...envelope, to: peer };
+    if (opts?.reliable === false) return !!carriers[0]?.links.send(carriers[0].key!, out, opts);
+    let sent = false;
+    for (const s of carriers.slice(0, 2)) sent = s.links.send(s.key!, out, opts) || sent;
+    return sent;
   }
 
   async pick(n: number, avoid: readonly string[] = []): Promise<string[]> {
@@ -218,13 +227,14 @@ export class WeaveNetwork implements WeaveCarrier {
     this.plans.clear();
   }
 
-  /** The first bridge of `peer`'s plan that is open and carries for it. */
-  private carrier(peer: string): Session | undefined {
+  /** The bridges of `peer`'s plan that are open and carry for it, in order of preference. */
+  private carriers(peer: string): Session[] {
+    const out: Session[] = [];
     for (const b of this.plans.get(peer) ?? []) {
       const s = this.sessions.get(b);
-      if (s?.key && s.paired.has(peer) && s.links.open.includes(s.key)) return s;
+      if (s?.key && s.paired.has(peer) && s.links.open.includes(s.key)) out.push(s);
     }
-    return undefined;
+    return out;
   }
 
   private session(bridge: string): Session {

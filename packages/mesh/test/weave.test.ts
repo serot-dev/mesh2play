@@ -170,6 +170,31 @@ describe('Weave', () => {
     expect(r.at('a').live).toEqual(['b', 'c']);
   });
 
+  it('a reliable message a bridge loses is sent again until it is confirmed, and arrives once', async () => {
+    // Found when a bridge went: what was on its way through it was lost, reliable or not.
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    const cLinks = r.w.links.get('c')!;
+    const send = cLinks.send.bind(cLinks);
+    let lost = 0;
+    cLinks.send = (p, m, o) => (p === 'b' && (m as { t?: string }).t === 'm2p.w' && lost++ === 0 ? true : send(p, m, o)); // c loses the first one it carries to b
+    r.at('a').send('b', { ready: true });
+    await settle();
+    expect(r.got.get('b') ?? []).toEqual([]);
+    r.clock.t += 2000; // not confirmed after 1.5 s: sent again
+    await r.pump();
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { ready: true }]]);
+    await r.pump(); // b confirms (every 250 ms, long before the next resend)
+    await settle();
+    r.clock.t += 2000; // confirmed now: not sent again
+    await r.pump();
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { ready: true }]]);
+    expect(lost).toBe(2); // to b: the lost one and the one sent again, nothing more (b's confirmation goes the other way)
+  });
+
   it('a bridge cannot pass off its own messages as another player’s', async () => {
     const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
     await settle();
@@ -297,5 +322,17 @@ describe('WeaveNetwork.pick', () => {
     };
     const net = new WeaveNetwork({ hub: hub as never, me: key('a') });
     expect(await net.pick(3, [key('b')])).toEqual([key('d').slice(0, 56), key('c').slice(0, 56)]); // e is full
+  });
+});
+
+describe('Weave.ping', () => {
+  it('measures the round trip by whichever way reaches the player, and gives null when nothing does', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    expect(await r.at('a').ping('c')).not.toBeNull(); // direct
+    expect(await r.at('a').ping('b')).not.toBeNull(); // through c
+    expect(r.got.get('b') ?? []).toEqual([]); // pings never reach the game
+    expect(await r.at('a').ping('nobody', 50)).toBeNull();
   });
 });

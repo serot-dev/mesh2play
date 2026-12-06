@@ -40,6 +40,15 @@ weave.connectAll(await signaler.start());
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
 
+## WorldLinks
+
+Las conexiones de un jugador en un mundo de sectores: las salas de su sector y de los que tiene cerca, para que el siguiente anfitrión esté conectado antes de cruzar; un único Weave Relays por debajo de todas; las entradas, repartidas en una breve espera aleatoria para las multitudes. Ver [Conectar a los jugadores a un mundo](/es/guide/sectors#conectar-a-los-jugadores-a-un-mundo).
+
+```ts
+const world = new WorldLinks({ hub, me, rtc, targets: (room, present) => hostsOf(room, present) });
+world.want(['eu-sector-12', 'eu-sector-13']); world.send(host, input, { reliable: false }); world.ping(host);
+```
+
 ## Netplay
 
 Rollback netcode over `PeerLinks`: online play that feels local. See [Online tan fácil como en local](/es/recipes/netplay).

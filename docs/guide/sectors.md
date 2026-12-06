@@ -182,6 +182,36 @@ Packet sizes are real `DeltaCodec` packets (clients at 10 Hz with their 24 close
 
 What it costs, honestly: every host knows the whole crowd, so what a host sends to the other hosts grows with the crowd. At 10 Hz for clients and 5 Hz between hosts, the busiest host stays under a 4 Mbit/s home upload up to about 4,000 players in one spot (measured: 4,050 players, 507 KB/s; 4,950 players, 614 KB/s, with the default cap of 64 hosts); past that, lower the rate between hosts, keep `TimeDilation`, or put the anchor on a dedicated host. Players are spread by hashing, so a host can get ~25% more than `perShard`: plan with that margin.
 
+## Connecting players to a world
+
+A player is connected to the host of its sector **and to the hosts of the sectors it is close to**: the sectors whose ghosts it already sees. When it crosses, the next host is already connected, so switching host is just sending its inputs elsewhere. Connecting only when crossing costs a handshake of 1–3 s right at the border, and the corrections that come with it. `WorldLinks` does this for you:
+
+```ts
+import { WorldLinks } from '@mesh2play/mesh';
+import { rankHosts } from '@mesh2play/trust';
+
+const world = new WorldLinks({
+  hub: game.hub!, me, rtc: { iceServers },
+  roomOf: (sector) => `eu-sector-${sector}`,
+  targets: (room, present) => (iAmHost(room) ? present : hostsOf(room, present)), // players talk to hosts
+  greeter: (room) => iAmHost(room),                                               // hosts answer newcomers fast
+});
+// whenever the player moves: its sector, and those within the ghost margin
+world.want([grid.sectorOf(x, y), ...grid.ghostSectors(x, y, 2)].map(String));
+world.send(hostOf(sector), input, { reliable: false });
+
+// choosing hosts: what the players measure to each candidate, never what it says about itself
+const samples = { [candidate]: [await world.ping(candidate) ?? Infinity] };
+const [host, standby] = rankHosts(samples);
+```
+
+- **One connection per player**, whatever the rooms: a host in two of them is greeted once, and all rooms share one [Weave Relays](/guide/weave) underneath (one set of keys and bridges), so a player who cannot connect directly to a host reaches it through a bridge.
+- **Crowds**: a room is joined after a random wait of up to 2 s (`staggerMs`), so hundreds of players arriving at once (a spawn point, a teleport, an event) spread their handshakes instead of hitting the hub together. Rooms are left 10 s after they stop being wanted (`lingerMs`), so walking along a border does not join and leave over and over.
+- **Hosts**: rank candidates with `rankHosts` over what the sector's players measure with `world.ping`: a candidate reached only through bridges measures slower, and one that someone cannot reach gives no sample.
+- **Spawn points and teleport destinations** gather everyone in one spot: `pin()` them, give them several hosts with [crowd shards](#thousands-in-one-spot-crowd-shards), and expect a burst of handshakes on the hub. A Node edge hub takes it; on shared PHP hosting, keep spawn crowds to a few hundred.
+
+Tested with a player walking between sectors over real WebRTC (inputs reach the next host over a link already open), a host present in two rooms (one handshake), a room left behind (kept, then left; its links move to another room) and 50 players teleported at once (joins spread over the window).
+
 ## Should validators be the closest players?
 
 **Closer, yes. Strictly closest, no.**

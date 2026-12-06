@@ -77,6 +77,7 @@ export interface WeaveOptions {
   /** Order of preference among possible room bridges (lower first; default: by id). E.g. not racing first. */
   rank?: (peer: string) => number;
   now?: () => number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (h: unknown) => void;
 }
@@ -127,6 +128,18 @@ export class Weave {
   private readonly carried = new Map<string, number>();
   /** When this player last asked the network for a bridge to each player. */
   private readonly asked = new Map<string, number>();
+  /**
+   * Reliable messages sent through someone else and not confirmed yet, per player. A bridge that goes,
+   * or the switch to another way, used to lose what was on its way: these are sent again until the
+   * other player confirms them.
+   */
+  private readonly pending = new Map<string, Map<number, { text: string; at: number; tries: number }>>();
+  private nextId = 1;
+  /** Ids of reliable messages received from each player through someone else: a repeat is dropped. */
+  private readonly gotIds = new Map<string, Set<number>>();
+  /** Ids to confirm to each player, sent with the next flush. */
+  private readonly acks = new Map<string, number[]>();
+  private readonly pongs = new Map<number, () => void>();
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
   private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
   private readonly routeFns = new Set<(peer: string, route: WeaveRoute) => void>();
@@ -156,7 +169,8 @@ export class Weave {
     }
     this.timers.push(
       every(() => this.tick(), 1000),
-      every(() => this.flushLane(), o.hubLane === false ? 60_000 : (o.hubLane?.everyMs ?? (o.hubLane?.live ? 50 : 250))),
+      // Confirmations go out every 250 ms (or with the hub lane's own pace, if faster), lane or not.
+      every(() => this.flushLane(), o.hubLane === false ? 250 : Math.min(250, o.hubLane?.everyMs ?? (o.hubLane?.live ? 50 : 250))),
     );
     for (const h of this.timers) (h as { unref?: () => void })?.unref?.();
   }
@@ -198,22 +212,22 @@ export class Weave {
     const route = this.route(peer);
     if (route === 'direct') return this.o.links.send(peer, msg, opts);
     const reliable = opts?.reliable !== false;
-    if (route === 'bridge' || route === 'network') {
-      this.sealAndSend(peer, msg, reliable, (env) => {
-        if (route === 'network') return void this.o.network!.send(peer, env, opts);
-        const via = this.roomBridge(peer);
-        if (via) this.o.links.send(via, { ...env, to: peer }, opts);
-      });
+    if (route !== 'bridge' && route !== 'network') {
+      // Only through the hub: room messages, and live play only if the lane is `live`.
+      const lane = this.o.hubLane;
+      if (lane === false || (!reliable && !lane?.live) || !this.keys.has(peer)) return false;
+    }
+    if (!reliable) {
+      this.ship(peer, JSON.stringify({ m: msg }), false, opts);
       return true;
     }
-    // Only through the hub: room messages, and live play only if the lane is `live`.
-    const lane = this.o.hubLane;
-    if (lane === false || (!reliable && !lane?.live) || !this.keys.has(peer)) return false;
-    this.sealAndSend(peer, msg, reliable, (env) => {
-      const q = this.lane.get(peer) ?? [];
-      if (q.length < 64) q.push(env); // a burst beyond that is not queued
-      this.lane.set(peer, q);
-    });
+    const id = this.nextId++;
+    const text = JSON.stringify({ i: id, m: msg });
+    const q = this.pending.get(peer) ?? new Map();
+    q.set(id, { text, at: this.now(), tries: 1 });
+    if (q.size > 512) q.delete(q.keys().next().value!); // bounded: the oldest is given up
+    this.pending.set(peer, q);
+    this.ship(peer, text, true, opts);
     return true;
   }
 
@@ -232,6 +246,26 @@ export class Weave {
   onStatus(fn: (peer: string, status: ClientStatus) => void): () => void {
     this.statusFns.add(fn);
     return () => this.statusFns.delete(fn);
+  }
+
+  /**
+   * The round trip to `peer` in ms, by the way that reaches it now (null if no answer within
+   * `timeoutMs`). Feed `rankHosts` with what the players measure to each candidate host: one only
+   * reachable through bridges measures slower, and one a player cannot reach gives no sample.
+   */
+  ping(peer: string, timeoutMs = 3000): Promise<number | null> {
+    const id = this.nextId++;
+    const start = this.now();
+    return new Promise((resolve) => {
+      const done = (v: number | null) => {
+        this.pongs.delete(id);
+        resolve(v);
+      };
+      this.pongs.set(id, () => done(this.now() - start));
+      if (!this.send(peer, { t: 'm2p.w.ping', id }, { reliable: false })) return done(null);
+      const h = (this.o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms)))(() => this.pongs.has(id) && done(null), timeoutMs);
+      (h as { unref?: () => void })?.unref?.();
+    });
   }
 
   /** Every change of the way to a player (for the game's messages and for the record). */
@@ -280,6 +314,9 @@ export class Weave {
     this.haves.delete(peer);
     this.lane.delete(peer);
     this.keySent.delete(peer);
+    this.pending.delete(peer);
+    this.gotIds.delete(peer);
+    this.acks.delete(peer);
     this.o.network?.drop(peer);
     if (this.routes.get(peer) !== undefined) {
       const was = this.routes.get(peer)!;
@@ -301,12 +338,25 @@ export class Weave {
     for (const p of this.o.links.open) this.o.links.send(p, msg);
   }
 
-  private sealAndSend(peer: string, msg: unknown, reliable: boolean, out: (env: WeaveEnvelope) => void): void {
-    const text = JSON.stringify(msg);
+  /**
+   * Seals `text` for `peer` and sends it by the way that reaches it when it is sealed: directly (a
+   * message sent again after the link opened), through a room bridge, a network bridge, or the hub.
+   * Messages to one player are sealed and sent in order.
+   */
+  private ship(peer: string, text: string, reliable: boolean, opts?: SendOptions): void {
     const prev = this.outbox.get(peer) ?? Promise.resolve();
     const next = prev.then(async () => {
       const s = await this.keys.seal(peer, text);
-      if (s && !this.closed) out({ t: 'm2p.w', n: s.n, c: s.c, ...(reliable ? { r: 1 as const } : {}) });
+      if (!s || this.closed) return;
+      const env: WeaveEnvelope = { t: 'm2p.w', n: s.n, c: s.c, ...(reliable ? { r: 1 as const } : {}) };
+      const route = this.route(peer);
+      if (route === 'direct') return void this.o.links.send(peer, env, opts);
+      if (route === 'bridge') return void this.o.links.send(this.roomBridge(peer)!, { ...env, to: peer }, opts);
+      if (route === 'network') return void this.o.network!.send(peer, env, opts);
+      if (this.o.hubLane === false) return;
+      const q = this.lane.get(peer) ?? [];
+      if (q.length < 64) q.push(env); // a burst beyond that waits for the next resend
+      this.lane.set(peer, q);
     });
     this.outbox.set(peer, next.catch(() => {}));
   }
@@ -316,14 +366,30 @@ export class Weave {
     const next = prev.then(async () => {
       const text = await this.keys.open(from, env);
       if (text === null || this.closed) return;
-      const msg = parse(text);
-      if (msg !== undefined) this.deliver(from, msg);
+      const p = parse(text) as { i?: unknown; m?: unknown; a?: unknown } | undefined;
+      if (!p || typeof p !== 'object') return;
+      if (Array.isArray(p.a)) for (const id of p.a) this.pending.get(from)?.delete(id as number); // confirmed
+      if (!('m' in p)) return;
+      if (typeof p.i === 'number') {
+        const ids = this.acks.get(from) ?? [];
+        ids.push(p.i);
+        this.acks.set(from, ids);
+        const got = this.gotIds.get(from) ?? new Set<number>();
+        if (got.has(p.i)) return; // sent again, or through two bridges: delivered once
+        got.add(p.i);
+        if (got.size > 4096) got.delete(got.values().next().value!);
+        this.gotIds.set(from, got);
+      }
+      this.deliver(from, p.m);
     });
     this.inbox.set(from, next.catch(() => {}));
   }
 
   private deliver(from: string, msg: unknown): void {
     this.learn(from);
+    const m = msg as { t?: unknown; id?: unknown } | null;
+    if (m?.t === 'm2p.w.ping' && typeof m.id === 'number') return void this.send(from, { t: 'm2p.w.pong', id: m.id }, { reliable: false });
+    if (m?.t === 'm2p.w.pong' && typeof m.id === 'number') return void this.pongs.get(m.id)?.();
     this.msgFns.forEach((fn) => fn(from, msg));
   }
 
@@ -337,7 +403,7 @@ export class Weave {
       const env = raw as WeaveEnvelope;
       if (typeof m.to === 'string' && m.to !== this.o.me) return this.carry(from, m.to, env);
       if (typeof m.from === 'string') return this.unseal(m.from, env); // a bridge brought it: only its author's key opens it
-      return;
+      return this.unseal(from, env); // sent again directly, once the link opened
     }
     this.deliver(from, raw);
   }
@@ -375,6 +441,11 @@ export class Weave {
   }
 
   private flushLane(): void {
+    // Confirmations of what came through someone else, one message per player.
+    for (const [peer, ids] of this.acks) {
+      if (ids.length) this.ship(peer, JSON.stringify({ a: ids.slice(-256) }), false, { reliable: false });
+      this.acks.delete(peer);
+    }
     for (const [peer, q] of this.lane) {
       if (!q.length) continue;
       this.lane.set(peer, []);
@@ -398,6 +469,20 @@ export class Weave {
 
   private tick(): void {
     this.carried.clear();
+    // Reliable messages not confirmed after 1.5 s go again, by whichever way works now (20 tries).
+    const t = this.now();
+    for (const [peer, q] of this.pending) {
+      for (const [id, p] of q) {
+        if (t - p.at < 1500) continue;
+        if (p.tries >= 20) {
+          q.delete(id);
+          continue;
+        }
+        p.at = t;
+        p.tries++;
+        this.ship(peer, p.text, true);
+      }
+    }
     this.tellHaves();
     this.askNetwork();
     this.update();

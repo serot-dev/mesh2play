@@ -40,7 +40,7 @@ node.rtt(remoteKey);                           // ms suavizados → latencyWeigh
 ```
 
 - **Gossip** con deduplicación y TTL: presencia, checkpoints, valores del faro, denuncias.
-- **Relés**: si dos jugadores no pueden conectarse directamente (NAT estricto), el tráfico pasa por un vecino común; una alternativa gratuita a TURN para mensajes ligeros. Solo lo hace la red de jugadores; las salas (`PeerLinks`) conectan a cada jugador directamente y usan TURN ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+- **Relés**: si dos jugadores no pueden conectarse directamente (NAT estricto), el tráfico pasa por un vecino común; una alternativa gratuita a TURN para mensajes ligeros. Las salas hacen lo mismo, y más, con [Weave Relays](/es/guide/weave).
 - **Penalizaciones**: un vecino que envía gossip falsificado, o mensajes que tu manejador rechaza (`subscribe(tema, (d) => esValido(d))` devolviendo `false`), recibe una falta. Los mensajes rechazados no se reenvían, y con 3 faltas el vecino se desconecta y no puede volver en 10 minutos.
 - **Resistencia al aislamiento (eclipse)**: `PeerLinks` reserva una cuarta parte de sus huecos para las conexiones que abres tú, así que los desconocidos que llaman no pueden ocuparlas todas.
 - **RTT** por vecino, cronometrado con el reloj del propio nodo contra el ping que envió (un par no puede parecer más cerca de lo que está). Para los pesos de los tribunales usa `measuredRtt()` con lo que midieron los jugadores, nunca lo que un nodo dice de sí mismo.
