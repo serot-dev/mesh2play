@@ -216,6 +216,33 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(a.c.poll(room, b.k.publicKey), 'forbidden');
   });
 
+  await check('signalling: signals sent at once all arrive, while the other side polls', async () => {
+    // A WebRTC handshake sends its ICE candidates at once. A hub whose ids could be committed out of
+    // order let a poll move its cursor past one not yet committed, and that candidate was lost.
+    const a = await user(), b = await user();
+    for (let round = 0; round < 3; round++) {
+      const room = `burst-${uniq()}`;
+      await a.c.announce(room, a.k.publicKey);
+      await b.c.announce(room, b.k.publicKey);
+      const got = new Set<string>();
+      let cursor = 0;
+      let sending = true;
+      const read = async () => {
+        const p = await b.c.poll(room, b.k.publicKey, cursor);
+        for (const m of p.messages) got.add(m.data);
+        cursor = p.cursor;
+      };
+      const poller = (async () => {
+        while (sending) await read();
+        await read();
+      })();
+      await Promise.all(Array.from({ length: 40 }, (_, i) => a.c.signal(room, a.k.publicKey, b.k.publicKey, `c${i}`)));
+      sending = false;
+      await poller;
+      assert(got.size === 40, `all 40 signals delivered (got ${got.size} in round ${round + 1})`);
+    }
+  });
+
   await check('saves: optimistic concurrency', async () => {
     const { c } = await user();
     assert((await c.load()).version === 0, 'empty save');

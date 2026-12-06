@@ -1351,12 +1351,18 @@ final class App
         $to = self::match(self::HEX64, $b->to ?? null);
         $data = self::str($b->data ?? null, 16384);
         $t = $this->now();
-        if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $to, $t])) {
-            throw new Fail(404, 'not_found');
-        }
         // Old signals are skipped by every read (`at >`): cleaned now and then, not on each of the
         // dozens of signals a WebRTC handshake sends (see announce).
         $id = $this->db->ephemeralTx(function () use ($room, $to, $from, $data, $t, $a) {
+            // The recipient's presence row is locked until this signal is committed, so signals to one
+            // player are committed in the order of their ids. Without it, two sent at once could
+            // commit out of order (MySQL, PostgreSQL): a poll in between saw the later one, moved its
+            // cursor past the earlier one, and that signal was never delivered: a lost ICE candidate,
+            // and two players who never connected.
+            $lock = $this->db->driver === 'sqlite' ? '' : ' FOR UPDATE';
+            if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?' . $lock, [$room, $to, $t])) {
+                throw new Fail(404, 'not_found');
+            }
             if (random_int(0, 49) === 0) {
                 $this->db->run('DELETE FROM m2p_signals WHERE at < ?', [$t - 120000]);
             }
