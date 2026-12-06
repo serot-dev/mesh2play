@@ -416,6 +416,13 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(mk(t.ticket.replace(/.$/, (ch) => (ch === '0' ? '1' : '0'))).poll(room, a.k.publicKey), 'unauthorized');
     await expectError(Object.assign(o.client(), { token: t.ticket }).me(), 'unauthorized');
     if (o.edgeClient) await expectError(o.edgeClient(t.ticket).me(), 'not_found');
+    // Public rooms live where their presence is: an edge lists them and finds a place in them.
+    const queue = `e${uniq()}`.slice(0, 32);
+    const { room: pub } = await ea.quickRoom(queue, 4);
+    assert(pub.startsWith(`pub:${queue}:`), `quick room ${pub}`);
+    await ea.announce(pub, a.k.publicKey);
+    const listed = (await eb.publicRooms(queue)).rooms;
+    assert(listed.length === 1 && listed[0]!.room === pub && listed[0]!.players === 1, `public rooms via tickets: ${JSON.stringify(listed)}`);
   });
 
   if (o.edgeClient && o.edgeRevokes && o.adminToken) await check('edge tickets: a ban voids them at once', async () => {

@@ -77,13 +77,29 @@ final class App
         ['urls' => ['stun:stun.l.google.com:19302']],
     ];
 
-    /** STUN/TURN settings checked once, as the Node hub does at start-up: a typo fails loudly, not silently. */
+    /** Problems already written to the error log by this process (each once, not on every request). */
+    private static array $iceLogged = [];
+
+    /**
+     * STUN/TURN settings, checked on every request (PHP has no start-up). A part that is wrong is left
+     * out and written once to the error log, and the hub goes on: a typo in an optional TURN used to
+     * stop every request, logins and saves included. Wrong `ice_servers` fall back to the free public
+     * STUN servers.
+     */
     private function checkIce(): void
     {
+        $drop = function (string $key, string $why, $fallback): void {
+            $this->cfg[$key] = $fallback;
+            if (!isset(self::$iceLogged[$key])) {
+                self::$iceLogged[$key] = true;
+                error_log("Mesh2Play hub: $why. Left out until config.php is fixed; the hub goes on without it.");
+            }
+        };
         foreach ((array) $this->cfg['ice_servers'] as $s) {
             $urls = (array) ($s['urls'] ?? []);
             if (!$urls || array_filter($urls, fn ($u) => !is_string($u) || !preg_match(self::ICE_URL, $u))) {
-                throw new \RuntimeException('ice_servers: each url must start with stun:, stuns:, turn: or turns:');
+                $drop('ice_servers', 'ice_servers: each url must start with stun:, stuns:, turn: or turns:', self::DEFAULT_ICE);
+                break;
             }
         }
         $turn = $this->cfg['turn'];
@@ -91,11 +107,15 @@ final class App
             $urls = (array) ($turn['urls'] ?? []);
             if (!$urls || array_filter($urls, fn ($u) => !is_string($u) || !preg_match('/^turns?:/', $u) || !preg_match(self::ICE_URL, $u))
                 || strlen((string) ($turn['secret'] ?? '')) < 16) {
-                throw new \RuntimeException('turn: urls must start with turn: or turns:, and the secret needs at least 16 characters');
+                $drop('turn', 'turn: urls must start with turn: or turns:, and the secret needs at least 16 characters', null);
             }
         }
         if ($this->cfg['turn_provider'] !== null) {
-            TurnProvider::check((array) $this->cfg['turn_provider']);
+            try {
+                TurnProvider::check((array) $this->cfg['turn_provider']);
+            } catch (\RuntimeException $e) {
+                $drop('turn_provider', $e->getMessage(), null);
+            }
         }
     }
 
@@ -163,15 +183,17 @@ final class App
         }
         $out = static fn (int $s, mixed $data) => [$s, $cors + ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'], Canonical::encode(self::toObj($data))];
         try {
-            // Signed in: the account's limit, and the address's at 64 times the rate (players behind
-            // one address, as on a mobile carrier or a school network, each have their own). Otherwise the address's.
+            // Signed in: the account's limit, three times the rate (a player in a room polls every 2 s,
+            // bridges and handshakes on top), and the address's at 64 times the rate (players behind
+            // one address, as on a mobile carrier or a school network, each have their own). Otherwise
+            // the address's, at the rate itself: sign-ups and logins cost a password hash each.
             $who = $this->signedInAs((string) ($headers['authorization'] ?? ''));
             $this->rateLimit($who === null ? [[self::rateKey($ip), 1.0]] : [
                 // The address's share in 8 rows (by the account's last hex digit), all checked in one
                 // transaction: one row for every player behind an address was locked by each of their
                 // requests in turn, and PostgreSQL stopped answering with 200 players on one address.
                 ['ip+' . self::rateKey($ip) . '#' . (hexdec(ctype_xdigit(substr($who, -1)) ? substr($who, -1) : '0') % 8), 8.0],
-                ['a:' . $who, 1.0],
+                ['a:' . $who, 3.0],
             ]);
             $path = (string) parse_url($uri, PHP_URL_PATH);
             $query = self::parseQuery((string) parse_url($uri, PHP_URL_QUERY));
@@ -181,8 +203,9 @@ final class App
             }
             $this->body = null;
             $ctx = ['raw' => $raw, 'headers' => $headers, 'query' => $query];
-            // Edge hubs also answer /status (they follow the home hub's), as in the Node hub.
-            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|signal/)#', $path)) {
+            // Edge hubs also answer /status (they follow the home hub's) and public rooms (their
+            // presence lives on the edge), as in the Node hub.
+            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|signal/|rooms$|rooms/quick$)#', $path)) {
                 return $out(404, ['error' => 'not_found']);
             }
             foreach ($this->routes() as [$m, $pattern, $fn]) {

@@ -10,9 +10,16 @@ It speaks a versioned HTTP+JSON API (`/v1`). Two implementations pass the **same
 | | PHP hub (`hub-php/`) | TypeScript hub (`@mesh2play/hub`) |
 |---|---|---|
 | Runs on | Any shared hosting with 64-bit PHP ≥ 8.3 (cPanel, Plesk, DirectAdmin) | Node 20+, Bun, Deno, Cloudflare Workers (in one Durable Object) |
-| Database | MySQL/MariaDB, PostgreSQL or SQLite (PDO) — conformance-tested on all three | In-memory reference (bring your own store) |
+| Database | MySQL/MariaDB, PostgreSQL or SQLite (PDO) — conformance-tested on all three | In memory, saved to a file ([Keeping data](#keeping-data-node-persistence-and-ledger-archiving)) |
+| Long-poll | Opt-in, on a VPS (`signal_wait_max`) | Built in |
 | Signatures | libsodium (native) | OpenSSL on Node, @noble in browsers/edge |
-| Best for | Cheap, zero-ops deployments | Tests, local dev, edge deployments |
+| Best for | Cheap, zero-ops deployments | Tests, local dev, edge hubs, small games on a VPS |
+
+**Which set-up.** Each one runs everything (accounts, saves, rooms, [Weave Relays](/guide/weave)):
+
+- **PHP alone**, on shared hosting: the cheapest. Without long-poll, players in rooms poll every 2 s, so it holds a few hundred players at once in rooms; the hub cannot carry live play (keep a TURN for the last resort).
+- **Node alone**, on a VPS or a web host that runs Node: long-poll, so thousands of players. Its state lives in memory and is saved to a file every few seconds: a crash loses at most those seconds, and it is one process. For small and medium games.
+- **PHP + Node edge hubs**: accounts and saves in PHP's database, signalling (rooms, bridges, the hub as live relay) on [edge hubs](#edge-hubs-signalling-near-the-players) with long-poll. For large games.
 
 ::: tip Why HTTP polling and not WebSockets?
 Shared hosting cannot keep thousands of WebSockets open. The hub only handles **signalling** (a few messages per handshake) and **low-frequency** requests; real-time game traffic goes player-to-player over WebRTC. An idle player costs about 2.4 requests per minute.
@@ -243,7 +250,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
-| `ratePerMinute` | `rate_per_minute` | `120` per account when signed in (one IPv4 address or IPv6 /64 may make 64 times that: players behind one shared address each have their own), and per address otherwise (sign-up, login, health) |
+| `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 64 times (players behind one shared address each have their own) |
 | `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
 | `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
@@ -344,6 +351,8 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key })
 ```
 
 Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the home hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the home hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the home hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
+
+**Public rooms and Weave Relays on edges.** Public rooms live on the edges, so an edge answers `publicRooms` and `quickRoom` too. `pickEdge` puts every room of a queue on one edge, the queue's: ask `pickEdge('pub:race', edges)` for the list of `race`. [Weave Relays](/guide/weave)' bridges are such a queue: give `WeaveBridge` and `WeaveNetwork` the edge of `` pickEdge(`pub:${WEAVE_QUEUE}`, edges) ``, and the room's own edge to `Weave` (its hub lane, and the hub as live relay on a Node edge). Room limits, bridges' included, are set on the edges, where the rooms are.
 
 **Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 

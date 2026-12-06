@@ -96,12 +96,19 @@ jobs:
           php -d error_reporting=-1 hub-php/tests/archive.php /tmp/hub/config.php   # bin/archive.php: rows out, ids kept, file owner-only, Merkle root
           php -d error_reporting=-1 hub-php/tests/purge.php /tmp/hub/config.php   # the clean-up keeps recent closed listings (SQLite once dropped them all)
           php -d error_reporting=-1 hub-php/tests/guests.php /tmp/hub/config.php   # guests away for ttl_days are deleted and free their names; upgraded ones stay
+          php -d error_reporting=-1 hub-php/tests/bad-ice.php /tmp/hub/config.php   # a TURN that looks wrong is left out and logged; the hub goes on
           php -d error_reporting=-1 hub-php/tests/turn-provider.php http://127.0.0.1:8799/cloudflare   # TURN from a provider: checked, cached per account, STUN only while it fails
           PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/hub/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8787 hub-php/public/index.php > /tmp/hub/server.log 2>&1 &
+          # An edge hub next to it (signalling and public rooms only, SQLite), sharing the secret.
+          mkdir -p /tmp/edge && M2P_CONFIG=/tmp/edge/config.php php hub-php/public/install.php --dsn="sqlite:/tmp/edge/hub.db"
+          php -r '$h=require "/tmp/hub/config.php"; $e=require "/tmp/edge/config.php"; $e["secret"]=$h["secret"]; $e["edge_only"]=true; $e["home_url"]="http://127.0.0.1:8787"; $e["revocation_poll_seconds"]=0; $e["rate_per_minute"]=100000; file_put_contents("/tmp/edge/config.php","<?php return ".var_export($e,true).";");'
+          PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/edge/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8786 hub-php/public/index.php > /tmp/edge/server.log 2>&1 &
           sleep 1
       - run: npx vitest run packages/hub/test/php.test.ts
         env:
           M2P_PHP_HUB: http://127.0.0.1:8787
+          M2P_PHP_EDGE: http://127.0.0.1:8786
+          M2P_PHP_EDGE_REVOKES: '1'
           M2P_PHP_WORLDS: eu1,global
           M2P_PHP_STORE_SECRET: custom-webhook-secret
           M2P_PHP_STRIPE_SECRET: whsec_test

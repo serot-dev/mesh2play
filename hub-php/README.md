@@ -27,7 +27,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `google_client_id` | `''` | Enables Google sign-in |
 | `allowed_origins` | `[]` | CORS origins of your game |
 | `trusted_ip_headers` | `[]` | e.g. `['CF-Connecting-IP']` behind Cloudflare, `['X-Forwarded-For']` behind your own proxy (its last address is used); only when the hub is reachable through that proxy alone |
-| `rate_per_minute` | `120` | Requests per IP per minute |
+| `rate_per_minute` | `120` | Requests a minute per address without a session; signed in, three times that per account |
 | `audit_above_value`, `required_audits` | `1000`, `1` | Proof-of-Play receipt policy |
 | `min_reputation_to_host` | `100` | Reputation needed to host sectors |
 | `session_ttl` | 7 days | Session lifetime (seconds) |

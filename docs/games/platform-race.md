@@ -102,7 +102,7 @@ The hub hands the TURN to signed-in players with the STUN servers; players do no
   The simplest. Every signed-in player sees that username and password, so someone could use your quota: pick a plan that cannot charge you by surprise.
 - **Passwords that expire, made by the hub.** With Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (with `npm run hub` or `npm start`, the variables `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`): each player gets its own short-lived password and the key never leaves the hub. Cloudflare asks for a card, and at the time of writing it has a free monthly allowance, charges per GB beyond it and offers usage alerts, not a spending cap.
 
-Free plans and prices change; check them before you rely on one. Never leave example values (`…`, `YOUR-TOKEN`) in `config.php`: a TURN that looks wrong stops the hub at start-up ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+Free plans and prices change; check them before you rely on one. Never leave example values (`…`, `YOUR-TOKEN`) in `config.php`: the hub leaves out a TURN that looks wrong and says so in the PHP error log, so players would get no TURN ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 
 ### Option A: everything on one server (the simplest)
 
@@ -143,9 +143,9 @@ Two players on different networks (a phone on mobile data and a computer at home
 
 | What you see | Why | What to do |
 |---|---|---|
-| The hub answers nothing, or 500, right after editing `config.php` | A value it refuses (often an example left in, such as a TURN with `…`): it stops at start-up | Read the hosting's PHP error log; fix or remove that line |
+| The hub answers nothing, or 500, right after editing `config.php` | A mistake in the file itself (a missing comma or quote), or database settings it cannot use | Read the hosting's PHP error log; fix that line. (A wrong STUN or TURN no longer stops the hub: it is left out and written to that log) |
 | "Too many requests" when playing as a guest | Guests per address and hour (`guests` → `per_ip_per_hour`, 5 by default); players at the same place share an address | Raise it, for example to 50 |
-| Requests refused (429) while playing | `rate_per_minute` (120 by default) per address; a waiting room polls every 2 s and a handshake faster | Raise it, for example to 1000, for a demo |
+| Requests refused (429) while playing | `rate_per_minute`: 360 a minute per signed-in player by default (three times 120). A room polls every 2 s, handshakes faster, and a computer that is a bridge adds its own | Raise it, for example to 1000, for a demo |
 | The page says it cannot reach the hub | The page's address is not among the hub's allowed origins | Add it (`allowed_origins` in `config.php`, `HUB_ORIGINS` for the local hub) |
 | A player in the room shows **Cannot connect** | Their networks do not let them meet, and no player could carry them (no bridge online, or a network that blocks UDP) | Add a TURN over TLS on port 443 ([TURN for the demo](#turn-for-the-demo)). To see why, open `chrome://webrtc-internals` **on the computer**: candidates from the other side (`remote-candidate`) that arrive but a connection that ends in `failed` mean the networks; none arriving means the hub is not passing the signals (its limits and logs) |
 | It worked, but the phone drops out | On a phone, switching to another app or tab freezes the game | Keep the game on screen. To look inside the phone's connection, plug it into a computer and open `chrome://inspect` there, rather than switching tabs on the phone |

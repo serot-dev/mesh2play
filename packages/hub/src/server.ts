@@ -748,14 +748,18 @@ export function createHub(o: HubOptions) {
       return null;
     }
   }
-  /** Signed in: the account's bucket, and the address's at 64 times the rate (8 shares of 8). Otherwise the address's. */
+  /**
+   * Signed in: the account's bucket at three times the rate (a player in a room polls every 2 s,
+   * bridges and handshakes on top), and the address's at 64 times (8 shares of 8). Otherwise the
+   * address's, at the rate itself: sign-ups and logins cost a password hash each.
+   */
   async function rateLimitFor(req: Request, addr: string) {
     const cap = o.ratePerMinute ?? 120;
     const who = await signedInAs(req);
     if (who === null) return rateLimit([[rateKey(addr), cap]]);
     // The address's share in 8 buckets by the account's last hex digit, as the PHP hub keeps it (8 rows, not one hot row).
     const shard = /[0-9a-f]$/i.test(who) ? parseInt(who.slice(-1), 16) % 8 : 0;
-    rateLimit([[`ip+${rateKey(addr)}#${shard}`, cap * 8], [`a:${who}`, cap]]);
+    rateLimit([[`ip+${rateKey(addr)}#${shard}`, cap * 8], [`a:${who}`, cap * 3]]);
   }
   /** Takes one token from each bucket, or none if any is empty (429). */
   function rateLimit(list: [string, number][]) {
@@ -2649,8 +2653,9 @@ export function createHub(o: HubOptions) {
       }
       for (const [method, re, h] of routes) {
         // Edge hubs also answer /status (they follow the home hub's), or players connected only to
-        // an edge would never hear about maintenance or a new version.
-        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|signal\/)/.test(url.pathname)) break;
+        // an edge would never hear about maintenance or a new version; and public rooms, whose
+        // presence lives on the edge (a home hub's list would be empty).
+        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|signal\/|rooms$|rooms\/quick$)/.test(url.pathname)) break;
         const m = url.pathname.match(re);
         // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it); the
         // server sends no body for a HEAD.

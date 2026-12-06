@@ -86,7 +86,7 @@ if (weaveCanBridge()) void new WeaveBridge({ hub: game.hub!, me, rtc }).start();
 - **Node en un servidor pequeño** (unos 5 €, 2 vCPU; unas 2.000 peticiones por segundo de margen de las ~7.000 medidas): unos **10.000 jugadores a la vez**, contando salas, puentes y mensajes de la sala. Como relay de emergencia para el juego en directo, cada pareja cuesta unas 40 peticiones por segundo y 30 KB/s, así que unas pocas decenas de parejas a la vez, no miles.
 - **coturn en ese servidor**: manda el ancho de banda; unos 20 TB al mes llevan unas 250 parejas continuamente, y solo lo usan las parejas que no encuentran puente.
 
-Para tener cifras reales de tu juego, ejecuta `examples/bench/hub-load.ts` contra tu hub.
+Para tener cifras reales de tu juego, ejecuta `examples/bench/hub-load.ts` contra tu hub. Con hubs edge, ver [Salas públicas y Weave Relays en los edges](/es/guide/hub#hubs-edge-senalizacion-cerca-de-los-jugadores).
 
 ## No solo juegos
 
@@ -130,4 +130,4 @@ El primer Skype funcionaba con «supernodos», ordenadores de usuarios que mante
 
 `onRoute` avisa de cada cambio de vía con cada jugador: mándalo a tus registros para ver cómo se abren los enlaces (directo, puente, red, hub, fallido). Un `WeaveBridge` cuenta las parejas que ha unido y los bytes que ha llevado (`bridge.stats`), y el registro de peticiones del hub muestra quién entró en la sala de qué puente (`pub:w1:…`) y cuándo. Un juego puede mostrarle a un jugador cuánto ha hecho de puente; premiarlo es cosa del juego.
 
-Para apagar los puentes de la red en un hub, sin publicar nada, limita sus salas a un jugador: `roomLimits: { 'pub:w1:': 1 }` en Node, `'room_limits' => ['pub:w1:' => 1]` en PHP. Un puente solo en su sala no lleva a nadie, y las parejas usan los otros pasos. `WEAVE_QUEUE` es la cola a la que pertenecen estas salas.
+Para apagar los puentes de la red sin publicar nada, en el hub (o edge) donde están sus salas, limita sus salas a un jugador: `roomLimits: { 'pub:w1:': 1 }` en Node, `'room_limits' => ['pub:w1:' => 1]` en PHP. Un puente solo en su sala no lleva a nadie, y las parejas usan los otros pasos. `WEAVE_QUEUE` es la cola a la que pertenecen estas salas.

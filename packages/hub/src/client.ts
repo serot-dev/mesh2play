@@ -686,7 +686,10 @@ export { canonicalJson };
 /**
  * Picks the edge hub responsible for a signalling room (rendezvous hashing).
  * Everyone in the same room reaches the same edge, and adding or removing
- * an edge only moves the rooms that belonged to it.
+ * an edge only moves the rooms that belonged to it. All the public rooms of a
+ * queue (`pub:<queue>:…`) go to one edge, the queue's (`pickEdge('pub:<queue>', edges)`),
+ * so `publicRooms` and `quickRoom` on that edge see every one of them (Weave
+ * Relays' bridges included).
  *
  * @example
  * ```ts
@@ -696,6 +699,8 @@ export { canonicalJson };
  */
 export function pickEdge(room: string, edges: readonly string[]): string {
   if (!edges.length) throw new Error('pickEdge: no edges');
+  const pub = /^pub:([^:]+):/.exec(room);
+  if (pub) room = `pub:${pub[1]}`;
   let best = edges[0]!, bestScore = -1;
   for (const e of edges) {
     // FNV-1a over "room|edge" + finaliser: cheap, stable across platforms.

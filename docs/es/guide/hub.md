@@ -10,9 +10,16 @@ Habla una API HTTP+JSON versionada (`/v1`). Dos implementaciones pasan **la mism
 | | Hub PHP (`hub-php/`) | Hub TypeScript (`@mesh2play/hub`) |
 |---|---|---|
 | Funciona en | Cualquier hosting compartido con PHP ≥ 8.3 de 64 bits (cPanel, Plesk, DirectAdmin) | Node 20+, Bun, Deno, Cloudflare Workers (en un único Durable Object) |
-| Base de datos | MySQL/MariaDB, PostgreSQL o SQLite (PDO), con la suite de conformidad pasada en las tres | En memoria (referencia; pon tu propio almacén) |
+| Base de datos | MySQL/MariaDB, PostgreSQL o SQLite (PDO), con la suite de conformidad pasada en las tres | En memoria, guardado en un archivo ([Conservar los datos](#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)) |
+| Espera larga | Opcional, en un VPS (`signal_wait_max`) | Incluida |
 | Firmas | libsodium (nativo) | OpenSSL en Node, @noble en navegador/edge |
-| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, edge |
+| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, hubs edge, juegos pequeños en un VPS |
+
+**Qué montaje.** Cualquiera de ellos lo hace todo (cuentas, guardados, salas, [Weave Relays](/es/guide/weave)):
+
+- **Solo PHP**, en un hosting compartido: el más barato. Sin espera larga, los jugadores en salas consultan cada 2 s, así que aguanta unos cientos de jugadores a la vez en salas; el hub no puede llevar el juego en directo (mantén un TURN como último recurso).
+- **Solo Node**, en un VPS o un hosting web que ejecute Node: espera larga, así que miles de jugadores. Su estado vive en memoria y se guarda en un archivo cada pocos segundos: una caída pierde como mucho esos segundos, y es un solo proceso. Para juegos pequeños y medianos.
+- **PHP + hubs edge de Node**: cuentas y guardados en la base de datos de PHP, señalización (salas, puentes, el hub como relay en directo) en [hubs edge](#hubs-edge-senalizacion-cerca-de-los-jugadores) con espera larga. Para juegos grandes.
 
 ::: tip ¿Por qué HTTP con sondeo y no WebSockets?
 Un hosting compartido no puede mantener miles de WebSockets abiertos. El hub solo hace **señalización** (unos pocos mensajes por conexión) y peticiones **poco frecuentes**; el tráfico en tiempo real va de jugador a jugador por WebRTC. Un jugador inactivo cuesta unas 2,4 peticiones por minuto.
@@ -243,7 +250,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `now` · `fetch` (el reloj y el `fetch` para llegar al hub principal: tests) | — | `Date.now` · `fetch` global |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · igual que para alojar · `false` |
-| `ratePerMinute` | `rate_per_minute` | `120` por cuenta con sesión iniciada (una dirección IPv4 o bloque IPv6 /64 puede hacer 64 veces eso: los jugadores detrás de una misma dirección compartida tienen cada uno el suyo), y por dirección en lo demás (registro, inicio de sesión, health) |
+| `ratePerMinute` | `rate_per_minute` | `120`: por dirección para las peticiones sin sesión (registro, inicio de sesión, health; cada inicio de sesión cuesta un hash de contraseña). Con sesión iniciada, cada cuenta tiene el triple (un jugador en una sala consulta cada 2 s, más los puentes y los saludos), y una dirección IPv4 o bloque IPv6 /64, 64 veces (los jugadores detrás de una misma dirección compartida tienen cada uno el suyo) |
 | `trustProxyHeaders` (`cf-connecting-ip` y después `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (la lista que indiques) | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | ninguno · 7 días · `12` |
 | `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
@@ -344,6 +351,8 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key })
 ```
 
 Puedes montar un hub edge con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub principal (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub principal no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub principal, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
+
+**Salas públicas y Weave Relays en los edges.** Las salas públicas viven en los edges, así que un edge también responde a `publicRooms` y `quickRoom`. `pickEdge` pone todas las salas de una cola en un mismo edge, el de la cola: pide la lista de `race` a `pickEdge('pub:race', edges)`. Los puentes de [Weave Relays](/es/guide/weave) son una cola así: dale a `WeaveBridge` y `WeaveNetwork` el edge de `` pickEdge(`pub:${WEAVE_QUEUE}`, edges) ``, y a `Weave` el edge de la propia sala (su carril por el hub, y el hub como relay en directo en un edge de Node). Los límites de sala, también los de los puentes, se ponen en los edges, donde están las salas.
 
 **Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 

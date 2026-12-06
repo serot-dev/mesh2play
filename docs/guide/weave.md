@@ -86,7 +86,7 @@ if (weaveCanBridge()) void new WeaveBridge({ hub: game.hub!, me, rtc }).start();
 - **Node on a small server** (about 5 €, 2 vCPU; budget about 2,000 requests a second of its measured ~7,000): roughly **10,000 players at once**, rooms, bridges and room messages included. As an emergency relay for live play, each pair costs about 40 requests a second and 30 KB/s, so a few dozen pairs at a time, not thousands.
 - **coturn on that server**: bandwidth decides; about 20 TB a month carries some 250 pairs continuously, and only the pairs that find no bridge use it.
 
-To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub.
+To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. With edge hubs, see [Public rooms and Weave Relays on edges](/guide/hub#edge-hubs-signalling-near-the-players).
 
 ## Not only games
 
@@ -130,4 +130,4 @@ Early Skype ran on "supernodes", users' computers that kept the network working.
 
 `onRoute` reports every change of the way to each player: send it to your logs to see how links are made (direct, bridge, network, hub, failed). A `WeaveBridge` counts the pairs it joined and the bytes it carried (`bridge.stats`), and the hub's request log shows who joined which bridge's room (`pub:w1:…`) and when. A game can show a player how much it has bridged; rewarding it is up to the game.
 
-To turn network bridges off on a hub, without publishing anything, limit their rooms to one player: `roomLimits: { 'pub:w1:': 1 }` in Node, `'room_limits' => ['pub:w1:' => 1]` in PHP. A bridge alone in its room carries nobody, and pairs fall back to the other steps. `WEAVE_QUEUE` is the queue these rooms belong to.
+To turn network bridges off, without publishing anything, on the hub (or edge) where their rooms are, limit their rooms to one player: `roomLimits: { 'pub:w1:': 1 }` in Node, `'room_limits' => ['pub:w1:' => 1]` in PHP. A bridge alone in its room carries nobody, and pairs fall back to the other steps. `WEAVE_QUEUE` is the queue these rooms belong to.

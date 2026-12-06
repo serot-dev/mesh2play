@@ -102,7 +102,7 @@ El hub reparte el TURN a los jugadores con sesión iniciada junto con los servid
   Es lo más sencillo. Todos los jugadores con sesión iniciada ven ese usuario y esa contraseña, así que alguien podría gastar tu cuota: elige un plan que no pueda cobrarte por sorpresa.
 - **Contraseñas que caducan, generadas por el hub.** Con Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (con `npm run hub` o `npm start`, las variables `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN`): cada jugador recibe su propia contraseña de vida corta y la clave no sale del hub. Cloudflare pide tarjeta y, en el momento de escribir esto, tiene una cantidad gratuita al mes, cobra por GB a partir de ahí y ofrece avisos de consumo, no un tope de gasto.
 
-Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. No dejes nunca valores de ejemplo (`…`, `TU-TOKEN`) en `config.php`: un TURN que parece incorrecto para el hub al arrancar ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. No dejes nunca valores de ejemplo (`…`, `TU-TOKEN`) en `config.php`: el hub deja fuera un TURN que parece incorrecto y lo dice en el registro de errores de PHP, así que los jugadores se quedarían sin TURN ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 
 ### Opción A: todo en un servidor (lo más sencillo)
 
@@ -143,9 +143,9 @@ Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en
 
 | Qué ves | Por qué | Qué hacer |
 |---|---|---|
-| El hub no responde, o da 500, justo después de editar `config.php` | Un valor que rechaza (a menudo un ejemplo que se quedó, como un TURN con `…`): se para al arrancar | Lee el registro de errores de PHP del hosting; corrige o quita esa línea |
+| El hub no responde, o da 500, justo después de editar `config.php` | Un error en el propio archivo (una coma o unas comillas que faltan), o unos datos de la base de datos que no puede usar | Lee el registro de errores de PHP del hosting; corrige esa línea. (Un STUN o TURN incorrecto ya no para el hub: se deja fuera y se apunta en ese registro) |
 | «Too many requests» al jugar como invitado | Invitados por dirección y hora (`guests` → `per_ip_per_hour`, 5 por defecto); los jugadores de un mismo sitio comparten dirección | Súbelo, por ejemplo a 50 |
-| Peticiones rechazadas (429) mientras se juega | `rate_per_minute` (120 por defecto) por dirección; una sala de espera consulta cada 2 s y un saludo, más deprisa | Súbelo, por ejemplo a 1000, para una demo |
+| Peticiones rechazadas (429) mientras se juega | `rate_per_minute`: 360 por minuto por jugador con sesión por defecto (el triple de 120). Una sala consulta cada 2 s, los saludos más deprisa, y un ordenador que hace de puente suma las suyas | Súbelo, por ejemplo a 1000, para una demo |
 | La página dice que no llega al hub | La dirección de la página no está entre los orígenes permitidos del hub | Añádela (`allowed_origins` en `config.php`, `HUB_ORIGINS` en el hub local) |
 | Un jugador de la sala aparece como **No se puede conectar** | Sus redes no les dejan encontrarse y ningún jugador ha podido llevarlos (no hay puentes conectados, o una red bloquea UDP) | Añade un TURN con TLS en el puerto 443 ([TURN para la demo](#turn-para-la-demo)). Para ver por qué, abre `chrome://webrtc-internals` **en el ordenador**: si llegan candidatos del otro lado (`remote-candidate`) pero la conexión acaba en `failed`, son las redes; si no llega ninguno, el hub no está pasando las señales (sus límites y registros) |
 | Funcionaba, pero el móvil se cae | En un móvil, cambiar a otra app o pestaña congela el juego | Deja el juego en pantalla. Para mirar la conexión del móvil, conéctalo a un ordenador y abre allí `chrome://inspect`, en vez de cambiar de pestaña en el móvil |

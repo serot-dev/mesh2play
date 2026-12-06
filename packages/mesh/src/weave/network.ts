@@ -230,7 +230,8 @@ export class WeaveNetwork implements WeaveCarrier {
   private session(bridge: string): Session {
     const had = this.sessions.get(bridge);
     if (had) return had;
-    const signaler = new HubSignaler({ hub: this.o.hub as HubClient, room: roomOf(bridge), peer: this.o.me, greeter: true, greeterPoll: 2000 });
+    // Not a greeter: this player starts the handshake, and sending makes it poll fast; only the bridge waits for newcomers.
+    const signaler = new HubSignaler({ hub: this.o.hub as HubClient, room: roomOf(bridge), peer: this.o.me });
     const s: Session = { signaler, key: null, peers: new Set(), paired: new Set(), links: null as unknown as PeerLinks };
     // Only the bridge: the other players in its room are none of our business.
     s.links = new PeerLinks({ signaler, me: this.o.me, rtc: this.o.rtc ?? {}, accept: (r) => r === s.key });

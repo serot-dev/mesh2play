@@ -144,8 +144,9 @@ describe('players behind one address', () => {
       await c.register(`nat${i}@test.dev`, 'a-good-password'); // 4 of the address's 5
       players.push(c);
     }
-    // Signed in, each of the 4 makes its own 5 requests a minute (20 from one address).
-    for (const c of players) for (let k = 0; k < 5; k++) await c.me();
+    // Signed in, each of the 4 makes its own 15 requests a minute, three times the rate (60 from one
+    // address): a player in a room polls every 2 s, with bridges and handshakes on top.
+    for (const c of players) for (let k = 0; k < 15; k++) await c.me();
     await expect(players[0]!.me()).rejects.toMatchObject({ code: 'rate_limited' }); // one player is still limited
     expect((await f('http://hub/v1/health')).status).toBe(200); // the address's 5th anonymous request
     expect((await f('http://hub/v1/health')).status).toBe(429);
@@ -209,6 +210,18 @@ describe('pickEdge', () => {
     expect(Math.min(...counts)).toBeGreaterThan(380);
     const after = rooms.map((r) => pickEdge(r, edges.slice(0, 3)));
     rooms.forEach((_, i) => before[i] !== 'https://e4' && expect(after[i]).toBe(before[i]));
+  });
+
+  it('puts every public room of a queue on the same edge, where its list is', async () => {
+    // Found while adding Weave Relays: public rooms were spread over the edges by their random
+    // names, so a queue's list on any one edge missed most of them (and bridges were not found).
+    const { pickEdge } = await import('@mesh2play/hub');
+    const edges = ['https://e1', 'https://e2', 'https://e3', 'https://e4'];
+    const queue = Array.from({ length: 200 }, (_, i) => pickEdge(`pub:race:${i.toString(16)}`, edges));
+    expect(new Set(queue).size).toBe(1);
+    expect(queue[0]).toBe(pickEdge('pub:race', edges));
+    const queues = Array.from({ length: 400 }, (_, i) => pickEdge(`pub:q${i}:x`, edges));
+    expect(new Set(queues).size).toBe(4); // different queues still spread
   });
 });
 
