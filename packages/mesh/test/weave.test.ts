@@ -280,6 +280,7 @@ describe('Weave', () => {
     const asked: string[] = [];
     const carrier = (id: string): WeaveCarrier => ({
       has: () => false,
+      using: () => [],
       send: () => false,
       pick: async (_n, avoid) => (asked.push(`${id}:${(avoid ?? []).join()}`), ['bridge1', 'bridge2']),
       use: (peer, b) => used.set(`${id}>${peer}`, b),
@@ -334,5 +335,131 @@ describe('Weave.ping', () => {
     expect(await r.at('a').ping('b')).not.toBeNull(); // through c
     expect(r.got.get('b') ?? []).toEqual([]); // pings never reach the game
     expect(await r.at('a').ping('nobody', 50)).toBeNull();
+  });
+});
+
+describe('Weave: what goes through someone else', () => {
+  it('reliable messages arrive in the order they were sent, even when one is sent again', async () => {
+    // Found reviewing the resends: a lost message sent again arrived after a newer one ("ready",
+    // then "not ready", ended as "ready").
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    const cLinks = r.w.links.get('c')!;
+    const send = cLinks.send.bind(cLinks);
+    let n = 0;
+    cLinks.send = (p, m, o) => (p === 'b' && (m as { t?: string }).t === 'm2p.w' && n++ === 0 ? true : send(p, m, o)); // the first is lost
+    r.at('a').send('b', { ready: true });
+    r.at('a').send('b', { ready: false });
+    await settle();
+    expect(r.got.get('b') ?? []).toEqual([]); // the second waits for the first
+    r.clock.t += 2000;
+    await r.pump();
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { ready: true }], ['a', { ready: false }]]);
+  });
+
+  it('a key that got no answer is sent again, so the pair can still use the hub', async () => {
+    // Found reviewing the key exchange: it was sent once, and a lost one left the pair with no way.
+    const clock = { t: 0 };
+    const w = new World();
+    w.block('a', 'b');
+    const intervals: (() => void)[] = [];
+    let dropped = 0;
+    const make = (id: string) => {
+      new FakeLinks(w, id);
+      const sig = signaler(w, id);
+      const lossy = { ...sig, send: (m: { to: string; data?: string }) => (id === 'a' && dropped++ === 0 ? undefined : sig.send(m)) }; // a's first key is lost
+      return new Weave({ links: w.links.get(id) as unknown as PeerLinks, signaler: lossy, me: id, now: () => clock.t, setInterval: (fn) => (intervals.push(fn), 0), clearInterval: () => {} });
+    };
+    const a = make('a'), b = make('b');
+    a.connectAll(['b']);
+    await settle();
+    clock.t = 21_000;
+    intervals.forEach((fn) => fn());
+    await settle();
+    expect(a.route('b')).toBe('hub'); // keys exchanged after all
+    clock.t = 42_000; // b met a only when the key came again: its own wait ends later
+    expect(b.route('a')).toBe('hub');
+  });
+
+  it('a network pair that lost its standby asks for one, keeping the bridge in use', async () => {
+    const clock = { t: 0 };
+    const plans: string[][] = [];
+    const carrier = (id: string): WeaveCarrier => ({
+      has: () => id === 'a',
+      using: () => (id === 'a' ? ['in-use'] : []),
+      send: () => true,
+      pick: async () => ['fresh', 'in-use'],
+      use: (_peer, b) => void (id === 'a' && plans.push(b)),
+      drop: () => {},
+      onMessage: () => () => {},
+      onChange: () => () => {},
+      close: () => {},
+    });
+    const r = room(['a', 'b'], { block: [['a', 'b']], clock, network: carrier });
+    await settle();
+    clock.t = 7000;
+    await r.pump();
+    await settle();
+    expect(plans).toEqual([['in-use', 'fresh']]);
+  });
+});
+
+describe('WeaveNetwork bridges', () => {
+  it('a new plan for a player lets go of the bridges of the old one', async () => {
+    // Found reviewing the bridges: sessions of an old plan kept polling the hub for good.
+    const { WeaveNetwork } = await import('@mesh2play/mesh');
+    const hub = { announce: () => new Promise(() => {}), poll: async () => ({ messages: [], cursor: 0 }), signal: async () => ({}), publicRooms: async () => ({ rooms: [] }) };
+    const net = new WeaveNetwork({ hub: hub as never, me: 'a'.repeat(64) });
+    net.use('b', ['old1', 'old2']);
+    const sessions = (net as unknown as { sessions: Map<string, unknown> }).sessions;
+    expect([...sessions.keys()]).toEqual(['old1', 'old2']);
+    net.use('b', ['old2', 'new3']);
+    expect([...sessions.keys()].sort()).toEqual(['new3', 'old2']);
+    net.close();
+  });
+});
+
+describe('Weave: limits', () => {
+  it('through the hub, an unconfirmed message waits 6 s before going again, not 1.5 s', async () => {
+    const r = room(['a', 'b'], { block: [['a', 'b']] });
+    await settle();
+    r.clock.t = 21_000;
+    await r.pump();
+    const lane: unknown[] = [];
+    const sig = r.w.signals.get('b')!;
+    sig.add((m) => lane.push(m)); // what reaches b through the hub
+    r.w.signals.set('a', new Set()); // b's confirmations are lost
+    r.at('a').send('b', { ready: true });
+    await settle();
+    await r.pump();
+    const first = lane.length;
+    r.clock.t += 2000;
+    await r.pump();
+    expect(lane.length).toBe(first); // not yet
+    r.clock.t += 5000;
+    await r.pump();
+    await settle();
+    await r.pump();
+    expect(lane.length).toBeGreaterThan(first); // now
+  });
+
+  it('a room bridge carries at most four pairs’ budget in all, whoever asks', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'x'];
+    const r = room(ids, { block: ids.filter((p) => p !== 'x' && p !== 'a').map((p) => ['a', p] as [string, string]) });
+    await settle();
+    await r.pump();
+    const xLinks = r.w.links.get('x')!;
+    let carried = 0;
+    const send = xLinks.send.bind(xLinks);
+    xLinks.send = (p, m, o) => ((m as { t?: string; from?: string }).t === 'm2p.w' && (m as { from?: string }).from === 'a' ? (carried++, send(p, m, o)) : send(p, m, o));
+    // About 27 KB sealed each: two fit in a pair's 64 KB, so six pairs would make x carry 12.
+    const big = 'x'.repeat(20_000);
+    for (const p of ['b', 'c', 'd', 'e', 'f', 'g']) for (let i = 0; i < 2; i++) r.at('a').send(p, { big }, { reliable: false });
+    await settle();
+    await settle();
+    expect(carried).toBeGreaterThanOrEqual(8); // up to four pairs' budget (256 KB)…
+    expect(carried).toBeLessThan(12); // …not all of it
   });
 });

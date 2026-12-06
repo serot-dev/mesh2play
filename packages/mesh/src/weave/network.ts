@@ -170,6 +170,10 @@ export class WeaveNetwork implements WeaveCarrier {
     return this.carriers(peer).length > 0;
   }
 
+  using(peer: string): string[] {
+    return (this.plans.get(peer) ?? []).filter((b) => this.carriers(peer).includes(this.sessions.get(b)!));
+  }
+
   /**
    * Sends through the bridge carrying for `peer`. A reliable message also goes through the standby:
    * a bridge that has just gone is only noticed a moment later, and what was sent through it
@@ -201,6 +205,12 @@ export class WeaveNetwork implements WeaveCarrier {
 
   use(peer: string, bridges: string[]): void {
     this.plans.set(peer, bridges);
+    // Bridges of an older plan for this player are let go (each one polled the hub for good).
+    for (const [b, s] of this.sessions) {
+      if (bridges.includes(b) || !s.peers.delete(peer)) continue;
+      s.paired.delete(peer);
+      if (!s.peers.size) this.end(b);
+    }
     for (const b of bridges) this.session(b).peers.add(peer);
     for (const b of bridges) this.askPair(b, peer);
   }
@@ -248,7 +258,9 @@ export class WeaveNetwork implements WeaveCarrier {
     s.links.onStatus((peer, st) => {
       if (peer !== s.key) return;
       if (st === 'open') for (const p of s.peers) this.askPair(bridge, p);
-      if (st === 'closed') s.paired.clear();
+      // The bridge went: this session is over (it would poll its empty room for good); the standby
+      // carries, and Weave asks for new bridges while it has no live way.
+      if (st === 'closed') return this.end(bridge);
       this.changes.emit();
     });
     s.links.onMessage((from, raw) => {

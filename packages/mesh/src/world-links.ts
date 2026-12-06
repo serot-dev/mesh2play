@@ -45,6 +45,7 @@ export interface WorldLinksOptions {
   /** Custom rooms (tests, other transports). Default: `HubSignaler` and `PeerLinks` over WebRTC. */
   createRoom?: (room: string, accept: (remote: string) => boolean) => WorldRoom;
   random?: () => number;
+  now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (h: unknown) => void;
   setInterval?: (fn: () => void, ms: number) => unknown;
@@ -90,6 +91,13 @@ export class WorldLinks {
   private readonly statuses = new Listeners<[string, ClientStatus]>();
   private readonly signals = new Listeners<[unknown]>();
   private readonly linked = new Set<string>();
+  /**
+   * The room each peer is being linked in, from the moment the handshake starts. Checking only open
+   * links let two rooms joined together each start a handshake with the same host.
+   */
+  private readonly claimed = new Map<string, string>();
+  /** When joining a room last failed (full, refused): not tried again for 10 s, however often `want()` is called. */
+  private readonly failed = new Map<string, number>();
   private readonly timer: unknown;
   private closed = false;
   private first = true;
@@ -141,6 +149,7 @@ export class WorldLinks {
         this.leaving.delete(room);
       }
       if (this.joined.has(room) || this.joining.has(room)) continue;
+      if (this.now() - (this.failed.get(room) ?? -Infinity) < 10_000) continue;
       // The first area is joined at once; the others after a random wait (a crowd spreads out).
       const wait = this.first ? 0 : Math.floor((this.o.random ?? cryptoRandom)() * (this.o.staggerMs ?? 2000));
       this.joining.set(room, this.later(() => void this.join(room), wait));
@@ -214,6 +223,10 @@ export class WorldLinks {
 
   // ---- Inside
 
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
   private later(fn: () => void, ms: number): unknown {
     return (this.o.setTimeout ?? ((f, t) => setTimeout(f, t)))(fn, ms);
   }
@@ -223,8 +236,9 @@ export class WorldLinks {
   }
 
   private create(room: string): WorldRoom {
-    // A peer already linked in another room is not linked again here.
-    const accept = (remote: string) => !this.linkedIn(remote, room);
+    // Never turn down a peer: it chose this room by the same rule as ours (`preferred`), and turning
+    // it down while our old link with it was still closing left the two unlinked for half a minute.
+    const accept = () => true;
     if (this.o.createRoom) return this.o.createRoom(room, accept);
     const signaler = new HubSignaler({ hub: this.o.hub as HubClient, room, peer: this.o.me, ...(this.o.greeter?.(room) ? { greeter: true, greeterPoll: 2000 } : {}) });
     return { signaler, links: new PeerLinks({ signaler, me: this.o.me, rtc: this.o.rtc ?? {}, accept }) };
@@ -238,13 +252,22 @@ export class WorldLinks {
     this.joined.set(room, j);
     j.offs.push(
       r.links.onMessage((from, msg) => this.msgs.emit(from, msg)),
-      r.links.onStatus(() => this.relink()),
+      r.links.onStatus((peer, st) => {
+        if (st === 'closed' && this.claimed.get(peer) === room) {
+          this.claimed.delete(peer);
+          this.relink();
+          for (const other of this.joined.keys()) if (other !== room) this.connect(other); // linked elsewhere, if it is there
+          return;
+        }
+        this.relink();
+      }),
       r.signaler.onMessage((m) => this.signals.emit(m)),
     );
     try {
       j.present = (await r.signaler.start()).filter((p) => p !== this.o.me);
     } catch {
-      return this.leave(room); // full, or the hub refused: the next want() tries again
+      this.failed.set(room, this.now());
+      return this.leave(room); // full, or the hub refused: tried again after a while
     }
     if (this.joined.get(room) !== j) return;
     this.connect(room);
@@ -255,6 +278,7 @@ export class WorldLinks {
     const j = this.joined.get(room);
     if (!j) return;
     this.joined.delete(room);
+    for (const [peer, r] of this.claimed) if (r === room) this.claimed.delete(peer);
     for (const off of j.offs) off();
     j.room.links.close();
     j.room.signaler.stop();
@@ -268,7 +292,11 @@ export class WorldLinks {
     const j = this.joined.get(room);
     if (!j) return;
     const targets = [...(this.o.targets?.(room, j.present) ?? j.present)].filter((p) => p !== this.o.me);
-    for (const p of targets) if (!this.linkedIn(p, room)) j.room.links.connect(p);
+    for (const p of targets) {
+      if (this.linkedIn(p, room) || this.preferred(p) !== room) continue;
+      this.claimed.set(p, room);
+      j.room.links.connect(p);
+    }
     this.weave.connectAll(this.reachable());
   }
 
@@ -280,8 +308,18 @@ export class WorldLinks {
     return [...all];
   }
 
-  /** Whether `peer` has a link (open or opening) in a room other than `room`. */
+  /**
+   * The room to link `peer` in: the first, by name, of this player's rooms where it is present. Both
+   * sides apply the same rule, so they pick the same room without asking each other.
+   */
+  private preferred(peer: string): string | undefined {
+    return [...this.joined].filter(([, j]) => j.present.includes(peer)).map(([r]) => r).sort()[0];
+  }
+
+  /** Whether `peer` has a link, open or being opened, in a room other than `room`. */
   private linkedIn(peer: string, room: string): boolean {
+    const c = this.claimed.get(peer);
+    if (c !== undefined && c !== room && this.joined.has(c)) return true;
     for (const [r, j] of this.joined) if (r !== room && j.room.links.open.includes(peer)) return true;
     return false;
   }

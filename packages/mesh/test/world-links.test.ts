@@ -14,6 +14,10 @@ class Rooms {
   /** Links ever opened, as `room:a-b`, to count handshakes. */
   readonly opened: string[] = [];
   starts = 0;
+  /** Links take a turn of the event loop to open, as real ones do (with handshakes in flight). */
+  slow = false;
+  /** Rooms that refuse everyone (full). */
+  readonly refuse = new Set<string>();
   room(room: string, me: string, accept: (r: string) => boolean): WorldRoom {
     const links = new RoomLinks(this, room, me, accept);
     this.links.set(`${room}|${me}`, links);
@@ -23,6 +27,7 @@ class Rooms {
       signaler: {
         start: async () => {
           this.starts++;
+          if (this.refuse.has(room)) throw new Error('full');
           const set = this.present.get(room) ?? new Set<string>();
           set.add(me);
           this.present.set(room, set);
@@ -57,10 +62,14 @@ class RoomLinks {
   connect(p: string) {
     const other = this.w.links.get(`${this.room}|${p}`);
     if (!other || this.peers.has(p) || !this.w.present.get(this.room)?.has(p) || !other.accept(this.me)) return undefined as never;
-    this.peers.add(p);
-    other.peers.add(this.me);
     this.w.opened.push(`${this.room}:${[this.me, p].sort().join('-')}`);
+    const open = () => {
+      this.peers.add(p);
+      other.peers.add(this.me);
+    };
+    if (!this.w.slow) open();
     setTimeout(() => {
+      if (this.w.slow) open();
       this.statusFns.forEach((fn) => fn(p, 'open'));
       other.statusFns.forEach((fn) => fn(this.me, 'open'));
     });
@@ -121,6 +130,7 @@ function world() {
       targets: (_room, present) => (me.startsWith('host') ? present : present.filter((p) => p.startsWith('host'))),
       createRoom: (room, accept) => rooms.room(room, me, accept),
       weave: { now: () => clock.t, setInterval: () => 0, clearInterval: () => {} },
+      now: () => clock.t,
       setTimeout: (fn, ms) => (timers.push({ at: clock.t + ms, fn, done: false }), timers.length - 1),
       clearTimeout: (h) => {
         if (timers[h as number]) timers[h as number]!.done = true;
@@ -216,6 +226,38 @@ describe('WorldLinks', () => {
     expect(atOnce).toBeLessThanOrEqual(1); // not 50 joins in the same instant
     expect(rooms.starts - before).toBe(50); // all of them within 2 s
     expect(host.w.open).toHaveLength(50);
+  });
+
+  it('two rooms joined together start one handshake with a host that is in both', async () => {
+    // Found reviewing: only open links were checked, so while both handshakes were in flight each
+    // room started its own.
+    const { rooms, run, node } = world();
+    rooms.slow = true;
+    const host = node('hostAB'), p = node('p');
+    host.w.want(['A', 'B']);
+    await run(0);
+    p.w.want(['A', 'B']); // the first areas are joined at once, together
+    await run(0);
+    await run(10);
+    expect(rooms.opened.filter((l) => l.endsWith('hostAB-p'))).toHaveLength(1);
+    expect(p.w.route('hostAB')).toBe('direct');
+  });
+
+  it('a room that refuses the player is not asked again on every call, only after a while', async () => {
+    const { rooms, run, node, clock } = world();
+    rooms.refuse.add('full');
+    const p = node('p');
+    p.w.want(['full']);
+    await run(0);
+    for (let t = 100; t < 5000; t += 100) {
+      p.w.want(['full']); // the game calls it on every tick
+      await run(t);
+    }
+    expect(rooms.starts).toBe(1);
+    clock.t = 10_500;
+    p.w.want(['full']);
+    await run(13_000);
+    expect(rooms.starts).toBe(2);
   });
 
   it('reports how many players it reaches directly, to choose hosts that are well connected', async () => {

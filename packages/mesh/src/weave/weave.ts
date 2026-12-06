@@ -26,6 +26,8 @@ export interface WeaveEnvelope extends Sealed {
 export interface WeaveCarrier {
   /** Whether a bridge carries messages to `peer` now. */
   has(peer: string): boolean;
+  /** The bridges carrying messages to `peer` now, in use first (the one in use and the standby). */
+  using(peer: string): string[];
   /** Hands an envelope to the bridge serving `peer`; false if there is none. */
   send(peer: string, envelope: WeaveEnvelope, opts?: SendOptions): boolean;
   /**
@@ -135,8 +137,16 @@ export class Weave {
    */
   private readonly pending = new Map<string, Map<number, { text: string; at: number; tries: number }>>();
   private nextId = 1;
-  /** Ids of reliable messages received from each player through someone else: a repeat is dropped. */
-  private readonly gotIds = new Map<string, Set<number>>();
+  /** Per player, the sequence number of the next reliable message sent to it through someone else. */
+  private readonly seqOut = new Map<string, number>();
+  /**
+   * Per player, reliable messages received through someone else are delivered in its order: the next
+   * one expected, and those that arrived early. A resent message that arrives late, after a newer one,
+   * used to be delivered last ("ready" then "not ready" ending as "ready").
+   */
+  private readonly inOrder = new Map<string, { next: number; held: Map<number, unknown> }>();
+  /** When this player last sent its key to each player (sent again while no key came back). */
+  private readonly keyAt = new Map<string, number>();
   /** Ids to confirm to each player, sent with the next flush. */
   private readonly acks = new Map<string, number[]>();
   private readonly pongs = new Map<number, () => void>();
@@ -221,11 +231,13 @@ export class Weave {
       this.ship(peer, JSON.stringify({ m: msg }), false, opts);
       return true;
     }
-    const id = this.nextId++;
-    const text = JSON.stringify({ i: id, m: msg });
-    const q = this.pending.get(peer) ?? new Map();
+    const id = this.seqOut.get(peer) ?? 1;
+    this.seqOut.set(peer, id + 1);
+    const q = this.pending.get(peer) ?? new Map<number, { text: string; at: number; tries: number }>();
+    if (q.size >= 512) q.delete(q.keys().next().value!); // bounded: the oldest is given up
+    // `b`: the oldest message still unconfirmed; the receiver no longer waits for anything before it.
+    const text = JSON.stringify({ i: id, b: q.size ? q.keys().next().value! : id, m: msg });
     q.set(id, { text, at: this.now(), tries: 1 });
-    if (q.size > 512) q.delete(q.keys().next().value!); // bounded: the oldest is given up
     this.pending.set(peer, q);
     this.ship(peer, text, true, opts);
     return true;
@@ -315,7 +327,9 @@ export class Weave {
     this.lane.delete(peer);
     this.keySent.delete(peer);
     this.pending.delete(peer);
-    this.gotIds.delete(peer);
+    this.inOrder.delete(peer);
+    this.seqOut.delete(peer);
+    this.keyAt.delete(peer);
     this.acks.delete(peer);
     this.o.network?.drop(peer);
     if (this.routes.get(peer) !== undefined) {
@@ -327,6 +341,7 @@ export class Weave {
 
   private async sendKey(peer: string): Promise<void> {
     this.keySent.add(peer);
+    this.keyAt.set(peer, this.now());
     const pub = await this.keys.publicKey;
     if (!this.closed) this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'key', pub }) });
   }
@@ -366,23 +381,39 @@ export class Weave {
     const next = prev.then(async () => {
       const text = await this.keys.open(from, env);
       if (text === null || this.closed) return;
-      const p = parse(text) as { i?: unknown; m?: unknown; a?: unknown } | undefined;
+      const p = parse(text) as { i?: unknown; b?: unknown; m?: unknown; a?: unknown } | undefined;
       if (!p || typeof p !== 'object') return;
       if (Array.isArray(p.a)) for (const id of p.a) this.pending.get(from)?.delete(id as number); // confirmed
       if (!('m' in p)) return;
-      if (typeof p.i === 'number') {
-        const ids = this.acks.get(from) ?? [];
-        ids.push(p.i);
-        this.acks.set(from, ids);
-        const got = this.gotIds.get(from) ?? new Set<number>();
-        if (got.has(p.i)) return; // sent again, or through two bridges: delivered once
-        got.add(p.i);
-        if (got.size > 4096) got.delete(got.values().next().value!);
-        this.gotIds.set(from, got);
-      }
-      this.deliver(from, p.m);
+      if (typeof p.i !== 'number') return this.deliver(from, p.m);
+      const ids = this.acks.get(from) ?? [];
+      ids.push(p.i);
+      this.acks.set(from, ids);
+      this.inOrderDeliver(from, p.i, typeof p.b === 'number' ? p.b : p.i, p.m);
     });
     this.inbox.set(from, next.catch(() => {}));
+  }
+
+  /** Delivers reliable message `i` from `from` in order, once; `b` is the oldest the sender still waits on. */
+  private inOrderDeliver(from: string, i: number, b: number, m: unknown): void {
+    const st = this.inOrder.get(from) ?? { next: b, held: new Map<number, unknown>() };
+    this.inOrder.set(from, st);
+    if (i < st.next || st.held.has(i)) return; // sent again, or through two bridges: delivered once
+    if (st.held.size < 1024) st.held.set(i, m);
+    if (b > st.next) {
+      // The sender gave up on what came before `b`: deliver what did arrive, in order, and move on.
+      for (const k of [...st.held.keys()].filter((k) => k < b).sort((x, y) => x - y)) {
+        this.deliver(from, st.held.get(k));
+        st.held.delete(k);
+      }
+      st.next = b;
+    }
+    while (st.held.has(st.next)) {
+      const msg = st.held.get(st.next);
+      st.held.delete(st.next);
+      st.next++;
+      this.deliver(from, msg);
+    }
   }
 
   private deliver(from: string, msg: unknown): void {
@@ -413,9 +444,14 @@ export class Weave {
     if (this.o.bridge === false || !this.o.links.open.includes(to)) return;
     const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
     const size = (env.c?.length ?? 0) + 64;
+    const budget = this.o.bridgeBytesPerSecond ?? 64_000;
     const used = (this.carried.get(pair) ?? 0) + size;
-    if (used > (this.o.bridgeBytesPerSecond ?? 64_000)) return; // over budget this second: dropped
+    const total = (this.carried.get('*') ?? 0) + size;
+    // Over the pair's budget, or over four times it in all (one player cannot make this one carry
+    // towards everyone in the room at once): dropped this second.
+    if (used > budget || total > budget * 4) return;
     this.carried.set(pair, used);
+    this.carried.set('*', total);
     this.o.links.send(to, { t: 'm2p.w', from, n: env.n, c: env.c, ...(env.r ? { r: 1 } : {}) }, { reliable: !!env.r });
   }
 
@@ -426,6 +462,7 @@ export class Weave {
     const from = m.from; // the hub vouches for it
     if (d?.k === 'key' && typeof d.pub === 'string') {
       const changed = this.keys.keyOf(from) !== undefined && this.keys.keyOf(from) !== d.pub;
+      if (changed) this.inOrder.delete(from); // a new page of that player counts from 1 again
       this.keys.setPeerKey(from, d.pub);
       this.learn(from);
       if (changed || !this.keySent.has(from)) void this.sendKey(from); // a new page of that player needs ours again
@@ -469,11 +506,18 @@ export class Weave {
 
   private tick(): void {
     this.carried.clear();
-    // Reliable messages not confirmed after 1.5 s go again, by whichever way works now (20 tries).
+    // A key that got no answer (the signal was lost, or the player was not in the room's list yet)
+    // goes again every 5 s: without keys, no bridge and no hub lane between these two.
+    for (const peer of this.known.keys()) {
+      if (!this.keys.has(peer) && this.now() - (this.keyAt.get(peer) ?? -Infinity) >= 5000) void this.sendKey(peer);
+    }
+    // Reliable messages not confirmed in time go again, by whichever way works now (20 tries): after
+    // 1.5 s through a bridge, 6 s through the hub (a PHP hub polled every 2 s takes that long to confirm).
     const t = this.now();
     for (const [peer, q] of this.pending) {
+      const wait = LIVE.has(this.route(peer)) ? 1500 : 6000;
       for (const [id, p] of q) {
-        if (t - p.at < 1500) continue;
+        if (t - p.at < wait) continue;
         if (p.tries >= 20) {
           q.delete(id);
           continue;
@@ -497,10 +541,16 @@ export class Weave {
     const net = this.o.network;
     if (!net) return;
     for (const [peer, since] of this.known) {
-      if (this.o.me > peer || LIVE.has(this.route(peer)) || !this.keys.has(peer)) continue; // (the hub lane is not a bridge)
+      if (this.o.me > peer || !this.keys.has(peer)) continue;
+      // Ask while there is no live way, or while a network pair has lost its standby: the bridge
+      // carrying it should never be the only one. (The hub lane is not a bridge.)
+      const route = this.route(peer);
+      if (route === 'direct' || route === 'bridge' || (route === 'network' && net.using(peer).length >= 2)) continue;
       if (this.now() - since < (this.o.networkAfterMs ?? 6000) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
       this.asked.set(peer, this.now());
-      void net.pick(2, [peer]).then((bridges) => {
+      const keep = net.using(peer); // a bridge carrying now stays in the plan: only the missing ones are new
+      void net.pick(2, [peer]).then((picked) => {
+        const bridges = [...new Set([...keep, ...picked])].slice(0, 2);
         if (!bridges.length || this.closed) return;
         net.use(peer, bridges);
         this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'via', b: bridges }) });
