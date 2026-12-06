@@ -70,6 +70,28 @@ if (weaveCanBridge()) void new WeaveBridge({ hub: game.hub!, me, rtc }).start();
 
 [Platform Race](/games/platform-race) uses all of it, with a setting to stop its computer being a bridge.
 
+## Hosting and capacity
+
+**Nothing new to host.** Bridges run in the players' browsers; the server only has the hub. Steps 1 to 3 and the room messages through the hub work with the PHP hub on ordinary shared web hosting: bridges announce themselves as public rooms, which it already lists. Only live play through the hub (step 4) needs a Node hub, which needs hosting that runs Node programs (many web hosts do; otherwise a small VPS). Your own TURN (coturn) needs UDP, so it goes on a VPS, or you use a provider.
+
+**How many players at once.** Estimated from the hub's measured numbers ([On a 5 € hosting](/guide/hub#on-a-5-€-hosting-or-a-raspberry-pi)), not measured with Weave Relays yet. What a hub pays for is requests:
+
+| A player… | Node hub (long-poll) | PHP hub (no long-poll) |
+|---|---|---|
+| In a room (waiting or playing), as in Platform Race | ~8 requests a minute | ~34 a minute (a poll every 2 s, so handshakes arrive in time) |
+| Also being a bridge | +~3 | +~30 |
+| Playing through a network bridge, while it lasts | +~3 | +~30 |
+
+- **PHP on shared hosting** (budget about 150 requests a second): roughly **250 players at once in rooms**. Plenty for a demo; the polls every 2 s are the limit.
+- **Node on a small server** (about 5 €, 2 vCPU; budget about 2,000 requests a second of its measured ~7,000): roughly **10,000 players at once**, rooms, bridges and room messages included. As an emergency relay for live play, each pair costs about 40 requests a second and 30 KB/s, so a few dozen pairs at a time, not thousands.
+- **coturn on that server**: bandwidth decides; about 20 TB a month carries some 250 pairs continuously, and only the pairs that find no bridge use it.
+
+To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub.
+
+## Not only games
+
+Nothing in Weave Relays is about games: it carries messages between browsers. Chats, collaborative whiteboards and editors, or any web app whose users share state live can use it the same way. Keep in mind that it is made for small messages (64 KB/s per bridged pair by default: not for video, calls or large files), that bridges are other users, so an app with few people online at once leans more on the hub or a TURN, and that a bridge cannot read the messages but does see who talks to whom, when and how much: an app with sensitive data should say so, or let each user turn bridging off, as Platform Race does.
+
 ## The bridges
 
 **Who is one.** A computer whose player allows it: `weaveCanBridge()` is false on phones and tablets (they sleep, move between networks and pay for data), and the game decides whether to ask. A `WeaveBridge` waits in a public room of its own, `pub:w1:` followed by the start of its key, so the hub lists bridges with how full each one is and needs nothing new.

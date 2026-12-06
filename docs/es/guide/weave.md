@@ -70,6 +70,28 @@ if (weaveCanBridge()) void new WeaveBridge({ hub: game.hub!, me, rtc }).start();
 
 [Carrera de plataformas](/es/games/platform-race) lo usa todo, con un ajuste para que su ordenador deje de hacer de puente.
 
+## Alojamiento y capacidad
+
+**No hay nada nuevo que alojar.** Los puentes se ejecutan en los navegadores de los jugadores; en el servidor solo está el hub. Los pasos 1 a 3 y los mensajes de la sala por el hub funcionan con el hub PHP en un hosting web compartido normal: los puentes se anuncian como salas públicas, que ya lista. Solo el juego en directo por el hub (paso 4) necesita un hub de Node, que necesita un hosting que ejecute programas Node (muchos hostings web lo permiten; si no, un VPS pequeño). Un TURN propio (coturn) necesita UDP, así que va en un VPS, o se usa un proveedor.
+
+**Cuántos jugadores a la vez.** Estimado a partir de las cifras medidas del hub ([En un hosting de 5 €](/es/guide/hub#en-un-hosting-de-5-€-o-una-raspberry-pi)), todavía sin medir con Weave Relays. Lo que le cuesta a un hub son las peticiones:
+
+| Un jugador… | Hub de Node (espera larga) | Hub PHP (sin espera larga) |
+|---|---|---|
+| En una sala (esperando o jugando), como en Carrera de plataformas | ~8 peticiones por minuto | ~34 por minuto (una consulta cada 2 s, para que los saludos lleguen a tiempo) |
+| Haciendo además de puente | +~3 | +~30 |
+| Jugando a través de un puente de la red, mientras dura | +~3 | +~30 |
+
+- **PHP en un hosting compartido** (unas 150 peticiones por segundo de margen): unos **250 jugadores a la vez en salas**. De sobra para una demo; las consultas cada 2 s son el límite.
+- **Node en un servidor pequeño** (unos 5 €, 2 vCPU; unas 2.000 peticiones por segundo de margen de las ~7.000 medidas): unos **10.000 jugadores a la vez**, contando salas, puentes y mensajes de la sala. Como relay de emergencia para el juego en directo, cada pareja cuesta unas 40 peticiones por segundo y 30 KB/s, así que unas pocas decenas de parejas a la vez, no miles.
+- **coturn en ese servidor**: manda el ancho de banda; unos 20 TB al mes llevan unas 250 parejas continuamente, y solo lo usan las parejas que no encuentran puente.
+
+Para tener cifras reales de tu juego, ejecuta `examples/bench/hub-load.ts` contra tu hub.
+
+## No solo juegos
+
+Nada de Weave Relays es exclusivo de los juegos: lleva mensajes entre navegadores. Chats, pizarras y editores colaborativos, o cualquier app web cuyos usuarios compartan estado en directo pueden usarlo igual. Ten en cuenta que está hecho para mensajes pequeños (64 KB/s por pareja por puente por defecto: no para vídeo, llamadas ni archivos grandes), que los puentes son otros usuarios, así que una app con poca gente conectada a la vez dependerá más del hub o de un TURN, y que un puente no puede leer los mensajes pero sí ve quién habla con quién, cuándo y cuánto: una app con datos sensibles debería decirlo, o dejar que cada usuario desactive hacer de puente, como hace Carrera de plataformas.
+
 ## Los puentes
 
 **Quién es puente.** Un ordenador cuyo jugador lo permite: `weaveCanBridge()` es falso en móviles y tabletas (se duermen, cambian de red y pagan los datos), y el juego decide si lo pregunta. Un `WeaveBridge` espera en una sala pública propia, `pub:w1:` seguido del principio de su clave, así que el hub lista los puentes con lo llenos que están sin necesitar nada nuevo.
