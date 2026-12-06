@@ -113,6 +113,7 @@ export class HubSignaler implements Signaler {
   stop(): void {
     this.stopped = true;
     this.polling = false;
+    this.waiting = false;
     if (this.timer !== null) this.ct(this.timer);
     // (A stand-in hub in a test may have no `leave`.)
     const hub = this.o.hub as Partial<HubClient>;
@@ -194,8 +195,23 @@ export class HubSignaler implements Signaler {
   /** Polls failed in a row (reset by a good one). */
   private failures = 0;
 
+  /** A poll is waiting for its timer (not running): `heat()` may bring it forward. */
+  private waiting = false;
+  /** When the waiting poll is due (ms since epoch). */
+  private dueAt = 0;
+
+  /**
+   * Polls fast for the next 15 s, starting now: a player who has just sent a signal expects an
+   * answer. A slow poll already waiting (25 s when idle) is brought forward; it used to sleep on,
+   * so the answer to an offer arrived only when it woke, after the link had given up (20 s).
+   */
   private heat(): void {
     this.hotUntil = Date.now() + 15_000;
+    const fast = this.o.fastPoll ?? 300;
+    if (this.waiting && !this.stopped && this.dueAt - Date.now() > fast) {
+      this.ct(this.timer);
+      this.schedule(fast);
+    }
   }
 
   private schedule(ms: number): void {
@@ -203,7 +219,10 @@ export class HubSignaler implements Signaler {
       this.polling = false;
       return;
     }
+    this.waiting = true;
+    this.dueAt = Date.now() + ms;
     this.timer = this.st(async () => {
+      this.waiting = false;
       try {
         await this.pollNow(this.o.longPoll ?? 20);
         this.failures = 0;

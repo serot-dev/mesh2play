@@ -335,6 +335,33 @@ describe('HubSignaler', () => {
     expect(scheduled).toHaveLength(2);
   });
 
+  it('sending a signal brings a slow poll forward, so the answer is not left waiting 25 s', async () => {
+    // On a hub without long-poll an idle player polls every 25 s. A newcomer's offer went out, and
+    // the poll that would read the answer still slept for up to 25 s: the link gave up at 20 s and
+    // the players never met.
+    const hub = {
+      announce: async () => ({ peers: [] }),
+      poll: async () => ({ messages: [], cursor: 0 }),
+      signal: async () => ({}),
+    } as unknown as HubClient;
+    const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
+    const s = new HubSignaler({
+      hub, room: 'r', peer: 'p', longPoll: 0,
+      setTimeout: (fn, ms) => (timers.push({ fn, ms, cleared: false }), timers.length - 1),
+      clearTimeout: (h) => { timers[h as number]!.cleared = true; },
+    });
+    await s.start();
+    timers[0]!.cleared = true; // (used)
+    timers[0]!.fn(); // the first poll runs; nothing happened yet, so the next one is the idle one
+    await new Promise((r) => setTimeout(r, 0));
+    expect(timers.at(-1)!.ms).toBe(25_000);
+    s.send({ t: 'rtc', to: 'bob', description: { type: 'offer', sdp: 'x' } });
+    const live = timers.filter((t) => !t.cleared);
+    expect(live).toHaveLength(1); // still one loop
+    expect(live[0]!.ms).toBe(300); // and it polls soon
+    s.stop();
+  });
+
   it('carries WebRTC signals through the HTTP hub', async () => {
     const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000 });
     const mk = async (name: string) => {

@@ -59,6 +59,11 @@ export interface Connection {
  * connect to us themselves (their signals reach us through the signaler's polling); asking the hub
  * for the room's players again every 15 s only repairs a link that failed on both sides.
  *
+ * Everyone in a room greets (`greeter`, a poll every 2 s while idle): a newcomer's offer must be read
+ * within seconds, and a link that is not open in 20 s gives up. With the default idle pace (25 s, on
+ * a hub without long-poll) the offer often waited longer than that and the players never met. A
+ * waiting player costs the hub 30 polls a minute, within the default rate limit (120).
+ *
  * The STUN/TURN servers come from the hub (`GET /v1/ice`, set up where the hub is set up): STUN lets
  * players on different networks find each other, TURN (if the hub has one) relays the few that
  * cannot connect directly. A hub too old to answer gets the free public STUN servers.
@@ -69,7 +74,7 @@ export async function joinRoom(game: Mesh2Play, room: string): Promise<Connectio
     (r) => r.iceServers,
     () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
   );
-  const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300 });
+  const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
   const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
   links.connectAll(await signaler.start());
   const timer = setInterval(
