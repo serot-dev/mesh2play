@@ -100,3 +100,22 @@ describe('TURN providers', () => {
     await expect(wrong.credentials('acc')).rejects.toThrow(/401/);
   });
 });
+
+describe('CORS', () => {
+  it('answers the preflight of an allowed page, which the browser may keep for 10 minutes; other pages get nothing', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, allowedOrigins: ['https://game.test'] });
+    const ask = (origin: string) =>
+      hub.fetch(
+        new Request('http://hub.test/v1/signal/poll?room=r&peer=p&after=0', {
+          method: 'OPTIONS',
+          headers: { origin },
+        }),
+      );
+    const ok = await ask('https://game.test');
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://game.test');
+    expect(ok.headers.get('access-control-max-age')).toBe('600');
+    const other = await ask('https://other.test');
+    expect(other.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});

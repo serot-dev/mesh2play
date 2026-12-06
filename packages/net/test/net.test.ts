@@ -360,6 +360,71 @@ describe.skipIf(!rtcImpl)('WebRTC (P2P over UDP)', () => {
   }, 30_000);
 });
 
+describe('WebRTC signals delivered twice', () => {
+  it('an offer or an answer received again changes nothing', async () => {
+    let remoteSets = 0;
+    let answers = 0;
+    class FakePc {
+      onicecandidate = null;
+      onconnectionstatechange = null;
+      ondatachannel = null;
+      connectionState = 'new';
+      signalingState = 'stable';
+      localDescription: { type: string; sdp: string } | null = null;
+      remoteDescription: { type: string; sdp: string } | null = null;
+      createDataChannel() {
+        return { label: '', readyState: 'connecting' };
+      }
+      async createOffer() {
+        return { type: 'offer', sdp: 'my-offer' };
+      }
+      async createAnswer() {
+        answers++;
+        return { type: 'answer', sdp: 'my-answer' };
+      }
+      async setLocalDescription(d: { type: string; sdp: string }) {
+        this.localDescription = d;
+        this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable';
+      }
+      async setRemoteDescription(d: { type: string; sdp: string }) {
+        remoteSets++;
+        this.remoteDescription = d;
+        this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable';
+      }
+      async addIceCandidate() {}
+      close() {}
+    }
+    const signaler = () => {
+      let on: (m: unknown) => void = () => {};
+      return { s: { send: () => {}, onMessage: (fn: (m: unknown) => void) => ((on = fn), () => {}) }, deliver: (m: unknown) => on(m) };
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    // The side that answers: the same offer twice is answered once.
+    const b = signaler();
+    const answerer = new RtcPeer({ signaler: b.s as never, remote: 'a', initiator: false, RTCPeerConnectionImpl: FakePc as never });
+    const offer = { t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'their-offer' } };
+    b.deliver(offer);
+    await tick();
+    b.deliver(offer);
+    await tick();
+    expect(answers).toBe(1);
+    expect(remoteSets).toBe(1);
+    answerer.close();
+    // The side that offers: the answer twice is applied once.
+    remoteSets = 0;
+    const a = signaler();
+    const offerer = new RtcPeer({ signaler: a.s as never, remote: 'b', initiator: true, RTCPeerConnectionImpl: FakePc as never });
+    await tick();
+    const answer = { t: 'rtc', from: 'b', description: { type: 'answer', sdp: 'their-answer' } };
+    a.deliver(answer);
+    await tick();
+    a.deliver(answer);
+    await tick();
+    expect(remoteSets).toBe(1);
+    offerer.close();
+  });
+});
+
 describe('WebRTC privacy', () => {
   it("privacy: 'relay' never signals the player's own addresses", async () => {
     const sent: { candidate?: { candidate: string }; description?: { sdp: string } }[] = [];

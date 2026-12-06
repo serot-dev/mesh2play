@@ -2606,7 +2606,7 @@ export function createHub(o: HubOptions) {
     const origin = req.headers.get('origin');
     const cors: Record<string, string> =
       origin && o.allowedOrigins?.includes(origin)
-        ? { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', vary: 'origin' }
+        ? { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-max-age': '600', vary: 'origin' }
         : {};
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const json = (status: number, data: unknown) =>

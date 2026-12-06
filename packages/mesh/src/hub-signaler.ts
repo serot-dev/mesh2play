@@ -84,12 +84,25 @@ export class HubSignaler implements Signaler {
     this.ct = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
 
-  /** Announces presence and starts polling. Returns peers already in the room. */
+  /** A poll loop is running (one per signaller, however often `start` is called). */
+  private polling = false;
+  /** The id of the last message delivered: none is ever delivered twice. */
+  private delivered = 0;
+
+  /**
+   * Announces presence and starts polling. Returns peers already in the room. Calling it again (to
+   * refresh presence and ask who is in the room) announces again but never starts a second poll
+   * loop: two loops read the same messages and delivered each one twice, so a WebRTC handshake
+   * got its offer and answer again and broke.
+   */
   async start(): Promise<string[]> {
     this.stopped = false;
     const { peers } = await this.o.hub.announce(this.o.room, this.o.peer);
     this.inRoom = true;
-    this.schedule(0);
+    if (!this.polling) {
+      this.polling = true;
+      this.schedule(0);
+    }
     return peers;
   }
 
@@ -99,6 +112,7 @@ export class HubSignaler implements Signaler {
    */
   stop(): void {
     this.stopped = true;
+    this.polling = false;
     if (this.timer !== null) this.ct(this.timer);
     // (A stand-in hub in a test may have no `leave`.)
     const hub = this.o.hub as Partial<HubClient>;
@@ -138,8 +152,14 @@ export class HubSignaler implements Signaler {
       this.mail = r.mail;
       for (const fn of this.mailFns) fn(r.mail);
     }
-    this.cursor = r.cursor;
+    // Never backwards (an older answer arriving late), and never a message twice (polls that
+    // overlap read the same ones).
+    this.cursor = Math.max(this.cursor, r.cursor);
     for (const m of r.messages) {
+      if (typeof m.id === 'number') {
+        if (m.id <= this.delivered) continue;
+        this.delivered = m.id;
+      }
       let parsed: unknown;
       try {
         parsed = JSON.parse(m.data);
@@ -179,7 +199,10 @@ export class HubSignaler implements Signaler {
   }
 
   private schedule(ms: number): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      this.polling = false;
+      return;
+    }
     this.timer = this.st(async () => {
       try {
         await this.pollNow(this.o.longPoll ?? 20);

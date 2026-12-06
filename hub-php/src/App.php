@@ -156,7 +156,7 @@ final class App
         $this->ip = $ip;
         $origin = $headers['origin'] ?? '';
         $cors = in_array($origin, (array) $this->cfg['allowed_origins'], true)
-            ? ['Access-Control-Allow-Origin' => $origin, 'Access-Control-Allow-Headers' => 'authorization, content-type', 'Access-Control-Allow-Methods' => 'GET, POST, PUT, DELETE', 'Vary' => 'Origin']
+            ? ['Access-Control-Allow-Origin' => $origin, 'Access-Control-Allow-Headers' => 'authorization, content-type', 'Access-Control-Allow-Methods' => 'GET, POST, PUT, DELETE', 'Access-Control-Max-Age' => '600', 'Vary' => 'Origin']
             : [];
         if ($method === 'OPTIONS') {
             return [204, $cors, ''];

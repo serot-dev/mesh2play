@@ -97,6 +97,10 @@ export class Negotiator {
     if (m?.t !== 'rtc' || m.from !== this.o.remote || (m.ch ?? undefined) !== this.o.ch) return;
     try {
       if (m.description) {
+        // The same description again (a signal delivered twice) changes nothing: applying it again
+        // made the browser answer again, or refuse the second answer, and the connection broke.
+        if (m.description.sdp === this.pc.remoteDescription?.sdp && m.description.type === this.pc.remoteDescription?.type) return;
+        if (m.description.type === 'answer' && this.pc.signalingState === 'stable') return; // already answered: no offer of ours waits
         await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit);
         // One bad candidate used to stop the loop and the answer below: the connection never opened.
         for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});

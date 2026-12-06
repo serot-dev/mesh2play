@@ -308,6 +308,33 @@ describe('HubSignaler', () => {
     expect(seen).toEqual(['-', '-Hi all', 'MHi all', '-Hi all']);
   });
 
+  it('start() again refreshes presence without a second poll loop, and no message is delivered twice', async () => {
+    // A game calls start() every 15 s to repair links. Each call used to add a poll loop: after a
+    // minute, five loops read the same messages, every offer and answer arrived several times, and
+    // WebRTC handshakes broke (on a hub without long-poll, the polls also multiplied).
+    let announces = 0;
+    const msg = { id: 7, from: 'bob', data: JSON.stringify({ t: 'rtc', to: 'p', description: { type: 'offer', sdp: 'x' } }) };
+    const hub = {
+      announce: async () => (announces++, { peers: ['bob'] }),
+      poll: async () => ({ messages: [msg], cursor: 7 }), // overlapping polls read the same message
+    } as unknown as HubClient;
+    const scheduled: (() => void)[] = [];
+    const s = new HubSignaler({ hub, room: 'r', peer: 'p', setTimeout: (fn) => scheduled.push(fn), clearTimeout: () => {} });
+    const got: unknown[] = [];
+    s.onMessage((m) => got.push(m));
+    await s.start();
+    await s.start();
+    await s.start();
+    expect(announces).toBe(3);
+    expect(scheduled).toHaveLength(1); // one loop
+    await s.pollNow();
+    await s.pollNow();
+    expect(got).toHaveLength(1); // delivered once
+    s.stop();
+    await s.start(); // after stop, start polls again
+    expect(scheduled).toHaveLength(2);
+  });
+
   it('carries WebRTC signals through the HTTP hub', async () => {
     const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000 });
     const mk = async (name: string) => {
