@@ -17,13 +17,15 @@ $check = static function (bool $ok, string $what): void {
         exit(1);
     }
 };
-$cfg = require $base;
-$cfg['turn_provider'] = ['provider' => 'cloudflare', 'key_id' => 'YOUR-KEY', 'api_token' => 'YOUR-TOKEN'];
-$cfg['turn'] = ['urls' => ['turn:turn.test:3478'], 'secret' => 'short'];
-$cfg['rate_per_minute'] = 100000;
+$over = [];
+$over['turn_provider'] = ['provider' => 'cloudflare', 'key_id' => 'YOUR-KEY', 'api_token' => 'YOUR-TOKEN'];
+$over['turn'] = ['urls' => ['turn:turn.test:3478'], 'secret' => 'short'];
+$over['rate_per_minute'] = 100000;
 $dir = sys_get_temp_dir() . '/m2p-bad-ice-' . bin2hex(random_bytes(4));
 mkdir($dir);
-file_put_contents("$dir/config.php", '<?php return ' . var_export($cfg, true) . ';');
+// The base config is required, not copied: it may hold closures (test-extras.php adds one), which
+// var_export cannot write back.
+file_put_contents("$dir/config.php", '<?php return array_replace(require ' . var_export(realpath($base), true) . ', ' . var_export($over, true) . ');');
 $log = "$dir/error.log";
 $port = 20000 + random_int(0, 20000);
 $server = proc_open(

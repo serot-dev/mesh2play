@@ -17,13 +17,15 @@ $check = static function (bool $ok, string $what): void {
         exit(1);
     }
 };
-$cfg = require $base;
-$cfg['public_holdings'] = 'none';
-$cfg['admin_token'] = 'holdings-admin-token';
-$cfg['rate_per_minute'] = 100000;
+$over = [];
+$over['public_holdings'] = 'none';
+$over['admin_token'] = 'holdings-admin-token';
+$over['rate_per_minute'] = 100000;
 $dir = sys_get_temp_dir() . '/m2p-holdings-' . bin2hex(random_bytes(4));
 mkdir($dir);
-file_put_contents("$dir/config.php", '<?php return ' . var_export($cfg, true) . ';');
+// The base config is required, not copied: it may hold closures (test-extras.php adds one), which
+// var_export cannot write back.
+file_put_contents("$dir/config.php", '<?php return array_replace(require ' . var_export(realpath($base), true) . ', ' . var_export($over, true) . ');');
 $port = 20000 + random_int(0, 20000);
 $server = proc_open(
     [PHP_BINARY, '-d', 'display_errors=0', '-S', "127.0.0.1:$port", __DIR__ . '/../public/index.php'],
