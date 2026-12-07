@@ -129,6 +129,6 @@ Early Skype ran on "supernodes", users' computers that kept the network working.
 
 ## The record and the switches
 
-`onRoute` reports every change of the way to each player: send it to your logs to see how links are made (direct, bridge, network, hub, failed). A `WeaveBridge` counts the pairs it joined and the bytes it carried (`bridge.stats`), and the hub's request log shows who joined which bridge's room (`pub:w1:…`) and when. A game can show a player how much it has bridged; rewarding it is up to the game.
+`onRoute` reports every change of the way to each player: send it to your logs to see how links are made (direct, bridge, network, hub, failed). A `WeaveBridge` counts the pairs it joined and the bytes it carried (`bridge.stats`), and the hub's request log shows who joined which bridge's room (`pub:w1:…`) and when. A game can show a player how much it has bridged; rewarding it is up to the game. To see every player's ways from the hub, send `describeConnections` with `HubSignaler.setInfo`: see [Who is online](/guide/operations#who-is-online).
 
 To turn network bridges off, without publishing anything, on the hub (or edge) where their rooms are, limit their rooms to one player: `roomLimits: { 'pub:w1:': 1 }` in Node, `'room_limits' => ['pub:w1:' => 1]` in PHP. A bridge alone in its room carries nobody, and pairs fall back to the other steps. `WEAVE_QUEUE` is the queue these rooms belong to.

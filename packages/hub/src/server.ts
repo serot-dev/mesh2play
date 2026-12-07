@@ -4,6 +4,7 @@ import { canonicalJson } from '@mesh2play/core';
 import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, verifyPassword, type GoogleIdentity } from '@mesh2play/auth';
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, receiptId, sha256, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
+import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
 import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, WorldConfig } from './types';
 import { ECONOMY_RULES, Economy, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
@@ -511,6 +512,8 @@ export function createHub(o: HubOptions) {
   const keyOwner = new Map<string, string>();
   const reputation = new Map<string, number>();
   const presence = new Map<string, Map<string, number>>(); // room → peer → expiresAt
+  /** What each player says about its device and connections (`room|peer` → text), for `GET /v1/admin/online`. */
+  const peerInfo = new Map<string, string>();
   const inbox = new Map<string, { id: number; from: string; data: string; at: number }[]>(); // room|peer
   // Who signalled whom (peer → account → when), kept 10 min, and peers reported as under attack.
   // Signalling is the only way to learn a player's address, so an account that signalled every
@@ -1237,7 +1240,10 @@ export function createHub(o: HubOptions) {
       if (a.keys.length >= 5) {
         const old = a.keys.shift()!;
         a.retired = [...(a.retired ?? []).filter((k) => k !== old), old].slice(-100);
-        for (const room of presence.values()) room.delete(old);
+        for (const [room, m] of presence) {
+          m.delete(old);
+          peerInfo.delete(`${room}|${old}`);
+        }
       }
       a.retired = (a.retired ?? []).filter((k) => k !== publicKey);
       a.keys.push(publicKey);
@@ -1249,7 +1255,11 @@ export function createHub(o: HubOptions) {
   // ----- signalling -----
   const alive = (room: string) => {
     const m = presence.get(room) ?? new Map<string, number>();
-    for (const [p, exp] of m) if (exp < now()) m.delete(p);
+    for (const [p, exp] of m) {
+      if (exp >= now()) continue;
+      m.delete(p);
+      peerInfo.delete(`${room}|${p}`);
+    }
     if (m.size) presence.set(room, m);
     else presence.delete(room);
     return m;
@@ -1345,10 +1355,12 @@ export function createHub(o: HubOptions) {
     seats.set(account, mine);
   };
   const Tab = z.string().regex(/^[\w-]{1,64}$/);
+  /** A player's short note about its device and connections (`describeConnections` in @mesh2play/mesh). */
+  const Info = z.string().regex(/^[\w=;.,-]{0,120}$/);
 
   route('POST', '/signal/announce', async (req) => {
     const a = await signalAuth(req);
-    const { room, peer, tab } = await body(req, z.object({ room: Room, peer: Peer, tab: Tab.optional() }));
+    const { room, peer, tab, info } = await body(req, z.object({ room: Room, peer: Peer, tab: Tab.optional(), info: Info.optional() }));
     ownsKey(a, peer);
     takeSeat(a.id, peer, tab ?? 'main');
     const m = alive(room);
@@ -1356,6 +1368,8 @@ export function createHub(o: HubOptions) {
     m.delete(peer); // re-inserted last: the map stays ordered by last activity
     m.set(peer, now() + 60_000);
     presence.set(room, m);
+    // Kept only with the presence it describes, so it costs nothing more than presence itself.
+    peerInfo.set(`${room}|${peer}`, info ?? '');
     // Most recently active first (they poll often, so they answer a newcomer fast), as in the PHP hub.
     return { peers: [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50) };
   });
@@ -1368,6 +1382,7 @@ export function createHub(o: HubOptions) {
     ownsKey(a, peer);
     const m = alive(room);
     m.delete(peer);
+    peerInfo.delete(`${room}|${peer}`);
     if (!m.size) presence.delete(room);
     return {};
   });
@@ -1500,6 +1515,8 @@ export function createHub(o: HubOptions) {
     const after = Math.max(0, qInt(url, 'after', 0));
     const tab = Tab.safeParse(url.searchParams.get('tab') ?? 'main');
     if (!tab.success) fail(400, 'bad_request');
+    const info = Info.safeParse(url.searchParams.get('info') ?? '');
+    if (!info.success) fail(400, 'bad_request');
     // Polling keeps the seat too; one that lapsed (a sleeping tab) is taken again, within the limits.
     if ((seats.get(a.id)?.get(peer)?.get(tab.data!) ?? 0) < now() + SEAT_MS / 2) takeSeat(a.id, peer, tab.data!);
     // Polling keeps a player present: without it, an idle player vanished from the room after
@@ -1510,6 +1527,7 @@ export function createHub(o: HubOptions) {
       pm.delete(peer);
       pm.set(peer, now() + 60_000);
       presence.set(room, pm);
+      peerInfo.set(`${room}|${peer}`, info.data!); // with the presence, as in the PHP hub: at most every 30 s
     }
     const k = `${room}|${peer}`;
     const pending = () => (inbox.get(k) ?? []).filter((m) => m.id > after && m.at > now() - 120_000);
@@ -2618,6 +2636,33 @@ export function createHub(o: HubOptions) {
     await staff(req, 'flags');
     return { log: staffLog.slice(-500).reverse() };
   });
+  /**
+   * Who is online on this hub: every player present in a room, by room and key, a page at a time
+   * (`after` = the `next` of the previous page). The work is done only when staff ask.
+   */
+  route('GET', '/admin/online', async (req, url) => {
+    await staff(req, 'flags');
+    const limit = Math.min(1000, Math.max(1, qInt(url, 'limit', 500)));
+    const after = url.searchParams.get('after') ?? '';
+    if (after.length > 129) fail(400, 'bad_request');
+    const t = now();
+    const all: [string, string][] = [];
+    for (const [room, m] of presence) for (const [peer, exp] of m) if (exp >= t) all.push([room, peer]);
+    const key = ([room, peer]: [string, string]) => `${room}/${peer}`; // '/' is in no room name
+    const cmp = (x: [string, string], y: [string, string]) => (x[0] !== y[0] ? (x[0] < y[0] ? -1 : 1) : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
+    const cut = after.lastIndexOf('/');
+    const from: [string, string] = cut < 0 ? ['', ''] : [after.slice(0, cut), after.slice(cut + 1)];
+    const rest = all.filter((x) => cmp(x, from) > 0).sort(cmp);
+    const page = rest.slice(0, limit);
+    return {
+      total: all.length,
+      players: page.map(([room, peer]) => {
+        const account = keyOwner.get(peer) ?? null;
+        return { room, peer, account, guest: account ? accounts.get(account)?.guest === true : false, info: peerInfo.get(`${room}|${peer}`) ?? '' };
+      }),
+      next: rest.length > limit ? key(page.at(-1)!) : null,
+    };
+  });
 
   // ----- dispatcher -----
   async function fetchHandler(req: Request): Promise<Response> {
@@ -2665,6 +2710,10 @@ export function createHub(o: HubOptions) {
         }
         r = new Request(req.url, { method: req.method, headers: req.headers, body: buf });
         reqIp.set(r, ip);
+      }
+      // The staff page for `GET /v1/admin/online`: static, it asks for the token and keeps it in memory only.
+      if (!o.edgeOnly && url.pathname === '/admin' && (r.method === 'GET' || r.method === 'HEAD')) {
+        return new Response(ADMIN_PAGE, { status: 200, headers: ADMIN_PAGE_HEADERS });
       }
       for (const [method, re, h] of routes) {
         // Edge hubs also answer /status (they follow the home hub's), or players connected only to

@@ -89,7 +89,7 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // una ho
 | `moderator` | `ban`, `mute`, `kick`, `flags` |
 | cualquier otro (`tester`, `creator`, `vip`…) | ninguno en el hub; útil para el acceso en mantenimiento y para tu juego |
 
-Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (las marcas y el registro del staff), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `*`.
+Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `*`.
 
 Reglas que mantienen honrado al staff:
 
@@ -110,6 +110,20 @@ Reglas que mantienen honrado al staff:
 | Ver lo que notó el anticheat | `adminFlags(t)` | `flags` |
 
 `t` es el token de administrador, o `undefined` para usar la cuenta de staff con la sesión iniciada. Un baneo temporal acaba solo. Las marcas son pruebas para que las mire una persona, nunca un baneo por sí mismas.
+
+## Quién está conectado
+
+Abre `/admin` en tu hub (`https://tu-hub/admin`, también desde una subcarpeta) y pon el token de administrador: lista cada sala, sus jugadores y cómo está conectado cada uno. La página guarda el token solo en memoria; sin él no muestra nada. En código: `adminOnline(t)` (`flags`), por páginas.
+
+| Columna | Qué muestra |
+|---|---|
+| Jugador | Cuenta (invitado o no) |
+| Dispositivo | Móvil, tablet o PC |
+| Papel | Lo que dice el juego (`host`, `client`) |
+| Conexiones | A cuántos jugadores llega en directo (red local, internet, TURN), por un puente de sala, un puente de red o el hub |
+| Hace de puente | Parejas que lleva en su sala y en su puente de red |
+
+Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con hubs de borde, el hub principal solo lista a los jugadores que señalizan a través de él.
 
 ## Antes del lanzamiento
 

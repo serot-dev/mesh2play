@@ -208,7 +208,7 @@ const hub = createHub({
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Invitaciones a sala entre amigos (una por amigo, 10 minutos); mira [Salas con amigos](/es/recipes/rooms) |
 | `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
-| `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` | Moderación: el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
+| `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
 | `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, un aviso para todos y la versión más nueva del cliente (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
 
 Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido (`400`, `401`, `403`, `404`, `409`, `413`, `429`).

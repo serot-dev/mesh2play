@@ -4,6 +4,7 @@ import { HubClient, createHub } from '@mesh2play/hub';
 import {
   ElasticSectors, HubSignaler, type MeshNode, ModeController, ReceiptBatcher, TimeDilation, TribunalSession, buildSimMesh, chooseMode,
 } from '@mesh2play/mesh';
+import { pathOf } from '../src/links';
 
 describe('MeshNode overlay', () => {
   it('gossip reaches every node of a 2000-node mesh in few hops', () => {
@@ -669,5 +670,47 @@ describe('Netplay input checks', () => {
     for (let i = 0; i < 6; i++) p.tick({ dx: 0 });
     expect(seen.every((x) => isIn(x))).toBe(true); // the garbage never reached step()
     expect(st).toBeGreaterThanOrEqual(1); // the good input counted (later ticks may predict it again)
+  });
+});
+
+describe('how a direct link goes (PeerLinks.path)', () => {
+  const report = (entries: Record<string, unknown>[]) => new Map(entries.map((e) => [e.id as string, e])) as unknown as RTCStatsReport;
+  const cand = (id: string, candidateType: string) => ({ id, type: 'local-candidate', candidateType });
+  it('reads the selected pair: TURN if either side is a relay, internet if found through STUN, else the local network', () => {
+    const pair = (l: string, r: string) => [{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }, { id: 'P', type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R' }, cand('L', l), cand('R', r)];
+    expect(pathOf(report(pair('host', 'relay')))).toBe('turn');
+    expect(pathOf(report(pair('srflx', 'host')))).toBe('public');
+    expect(pathOf(report(pair('host', 'prflx')))).toBe('public');
+    expect(pathOf(report(pair('host', 'host')))).toBe('local');
+  });
+  it('without a transport entry (Firefox), the nominated pair that succeeded; nothing chosen yet: unknown', () => {
+    const r = [{ id: 'X', type: 'candidate-pair', nominated: false, state: 'failed', localCandidateId: 'A', remoteCandidateId: 'B' }, { id: 'P', type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'L', remoteCandidateId: 'R' }, cand('A', 'relay'), cand('B', 'relay'), cand('L', 'host'), cand('R', 'srflx')];
+    expect(pathOf(report(r))).toBe('public');
+    expect(pathOf(report([cand('L', 'host')]))).toBeUndefined();
+  });
+});
+
+describe('HubSignaler.setInfo', () => {
+  it('sends the note with the presence, for the staff only; a note out of format is ignored', async () => {
+    let t = 1_000_000;
+    const hub = createHub({ secret: 's'.repeat(40), adminToken: 'adm', bcryptCost: 4, ratePerMinute: 100_000, now: () => t });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('info@test.dev', 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    const sig = new HubSignaler({ hub: c, room: 'r', peer: k.publicKey, setTimeout: () => 0, clearTimeout: () => {} });
+    const note = async () => (await c.adminOnline('adm')).players[0]?.info;
+    sig.setInfo('d=m;r=host;l=1');
+    await sig.start();
+    expect(await note()).toBe('d=m;r=host;l=1');
+    sig.setInfo('<img src=x>');
+    t += 31_000;
+    await sig.pollNow();
+    expect(await note()).toBe('d=m;r=host;l=1'); // the bad one never left the player
+    sig.setInfo('d=m;r=client;l=1');
+    t += 31_000;
+    await sig.pollNow(); // polls carry it too, with the presence they refresh
+    expect(await note()).toBe('d=m;r=client;l=1');
+    sig.stop();
   });
 });

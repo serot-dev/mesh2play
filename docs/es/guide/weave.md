@@ -129,6 +129,6 @@ El primer Skype funcionaba con «supernodos», ordenadores de usuarios que mante
 
 ## El registro y los interruptores
 
-`onRoute` avisa de cada cambio de vía con cada jugador: mándalo a tus registros para ver cómo se abren los enlaces (directo, puente, red, hub, fallido). Un `WeaveBridge` cuenta las parejas que ha unido y los bytes que ha llevado (`bridge.stats`), y el registro de peticiones del hub muestra quién entró en la sala de qué puente (`pub:w1:…`) y cuándo. Un juego puede mostrarle a un jugador cuánto ha hecho de puente; premiarlo es cosa del juego.
+`onRoute` avisa de cada cambio de vía con cada jugador: mándalo a tus registros para ver cómo se abren los enlaces (directo, puente, red, hub, fallido). Un `WeaveBridge` cuenta las parejas que ha unido y los bytes que ha llevado (`bridge.stats`), y el registro de peticiones del hub muestra quién entró en la sala de qué puente (`pub:w1:…`) y cuándo. Un juego puede mostrarle a un jugador cuánto ha hecho de puente; premiarlo es cosa del juego. Para ver desde el hub las vías de cada jugador, envía `describeConnections` con `HubSignaler.setInfo`: mira [Quién está conectado](/es/guide/operations#quien-esta-conectado).
 
 Para apagar los puentes de la red sin publicar nada, en el hub (o edge) donde están sus salas, limita sus salas a un jugador: `roomLimits: { 'pub:w1:': 1 }` en Node, `'room_limits' => ['pub:w1:' => 1]` en PHP. Un puente solo en su sala no lleva a nadie, y las parejas usan los otros pasos. `WEAVE_QUEUE` es la cola a la que pertenecen estas salas.

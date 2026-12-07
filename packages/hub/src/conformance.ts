@@ -1202,6 +1202,32 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     });
   }
 
+  if (o.adminToken) await check('admin: who is online, with what each player says about its connections, staff only', async () => {
+    const T = o.adminToken!;
+    const room = `online-${uniq()}`.slice(0, 64);
+    const [a, b] = [await user(), await user()];
+    await a.c.announce(room, a.k.publicKey, 'd=m;r=host;l=1;s=0;t=1;b=0;n=0;h=0;x=0;c=0;w=0');
+    await b.c.announce(room, b.k.publicKey);
+    await expectError(a.c.announce(room, a.k.publicKey, 'd=m;<script>'), 'bad_request'); // only the note's own characters
+    await expectError(a.c.poll(room, a.k.publicKey, 0, 0, { info: 'x'.repeat(121) }), 'bad_request');
+    await expectError(a.c.adminOnline(undefined), 'forbidden'); // a player is not staff
+    await expectError(o.client().adminOnline('wrong-token'), 'forbidden');
+    // Straight to this room: `after` is a position (room/key), and '/' sorts before every key.
+    const page = await o.client().adminOnline(T, `${room}/`, 1);
+    assert(page.total >= 2 && page.players.length === 1 && page.next !== null, 'a page of one');
+    const next = await o.client().adminOnline(T, page.next!, 1);
+    const mine = [...page.players, ...next.players].filter((p) => p.room === room);
+    const keys = [a.k.publicKey, b.k.publicKey].sort();
+    assert(mine.length === 2 && mine[0]!.peer === keys[0] && mine[1]!.peer === keys[1], 'by room, then key');
+    const pa = mine.find((p) => p.peer === a.k.publicKey)!;
+    const pb = mine.find((p) => p.peer === b.k.publicKey)!;
+    assert(pa.account === a.id && pa.guest === false && pa.info === 'd=m;r=host;l=1;s=0;t=1;b=0;n=0;h=0;x=0;c=0;w=0', 'the note');
+    assert(pb.account === b.id && pb.info === '', 'no note');
+    await a.c.leave(room, a.k.publicKey);
+    const after = await o.client().adminOnline(T, `${room}/`, 2);
+    assert(!after.players.some((p) => p.peer === a.k.publicKey), 'gone once it leaves');
+  });
+
   if (o.adminToken) await check('staff: roles and permissions, mute, kick, temporary bans, maintenance, notice, client version, staff log', async () => {
     const T = o.adminToken!;
     const signUp = async () => {

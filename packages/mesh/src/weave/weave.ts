@@ -128,6 +128,8 @@ export class Weave {
   private readonly lane = new Map<string, WeaveEnvelope[]>();
   /** Bytes carried this second for each pair of other players. */
   private readonly carried = new Map<string, number>();
+  /** When this player last carried for each pair of other players (`carrying`). */
+  private readonly carriedAt = new Map<string, number>();
   /** When this player last asked the network for a bridge to each player. */
   private readonly asked = new Map<string, number>();
   /**
@@ -200,6 +202,11 @@ export class Weave {
     this.update();
   }
 
+  /** Every other player this one knows of in the room, reachable or not. */
+  get peers(): string[] {
+    return [...this.known.keys()].sort();
+  }
+
   /** Players that can be reached now, by any way (the hub lane too). */
   get open(): string[] {
     return [...this.known.keys()].filter((p) => this.reachable(p)).sort();
@@ -208,6 +215,13 @@ export class Weave {
   /** Players reachable for live play: directly, through a bridge, or through the hub if its lane is `live`. */
   get live(): string[] {
     return [...this.known.keys()].filter((p) => this.isLive(this.route(p))).sort();
+  }
+
+  /** Pairs of other players in the room this player carried messages for in the last 10 s, as their bridge. */
+  get carrying(): number {
+    const since = this.now() - 10_000;
+    for (const [pair, at] of this.carriedAt) if (at < since) this.carriedAt.delete(pair);
+    return this.carriedAt.size;
   }
 
   /** How messages reach `peer` now. */
@@ -475,6 +489,7 @@ export class Weave {
     if (used > budget || total > budget * 4) return;
     this.carried.set(pair, used);
     this.carried.set('*', total);
+    this.carriedAt.set(pair, this.now());
     this.o.links.send(to, { t: 'm2p.w', from, n: env.n, c: env.c, ...(env.r ? { r: 1 } : {}) }, { reliable: !!env.r });
   }
 

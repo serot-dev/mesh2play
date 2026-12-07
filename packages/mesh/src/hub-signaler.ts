@@ -84,6 +84,17 @@ export class HubSignaler implements Signaler {
     this.ct = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
 
+  private info = '';
+
+  /**
+   * A short note on this player's device and connections (`describeConnections`), sent with the
+   * presence from now on: the hub shows it to staff only (`GET /v1/admin/online`). Ignored if it
+   * is not in that format (letters, digits and `=;.,-`, up to 120 characters).
+   */
+  setInfo(info: string): void {
+    if (/^[\w=;.,-]{0,120}$/.test(info)) this.info = info;
+  }
+
   /** A poll loop is running (one per signaller, however often `start` is called). */
   private polling = false;
   /** The id of the last message delivered: none is ever delivered twice. */
@@ -97,7 +108,7 @@ export class HubSignaler implements Signaler {
    */
   async start(): Promise<string[]> {
     this.stopped = false;
-    const { peers } = await this.o.hub.announce(this.o.room, this.o.peer);
+    const { peers } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
     this.inRoom = true;
     if (!this.polling) {
       this.polling = true;
@@ -145,7 +156,7 @@ export class HubSignaler implements Signaler {
 
   /** Polls once now (also used by tests). `wait` = seconds the hub may hold it. */
   async pollNow(wait = 0): Promise<number> {
-    const r = await this.o.hub.poll(this.o.room, this.o.peer, this.cursor, wait, { mail: this.o.mailHints });
+    const r = await this.o.hub.poll(this.o.room, this.o.peer, this.cursor, wait, { mail: this.o.mailHints, ...(this.info ? { info: this.info } : {}) });
     this.held = wait > 0 && r.longPoll === true;
     this.inMaintenance = false;
     if (typeof r.st === 'number' && r.st !== this.statusRev) void this.refreshStatus(r.st);

@@ -89,7 +89,7 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | `moderator` | `ban`, `mute`, `kick`, `flags` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (flags and the staff log), `announce` (the notice), `maintenance` (also the client version), `roles`, `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `*`.
 
 Rules that keep staff honest:
 
@@ -110,6 +110,20 @@ Rules that keep staff honest:
 | See what the anti-cheat noticed | `adminFlags(t)` | `flags` |
 
 `t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags are evidence for a person to look at, never a ban on their own.
+
+## Who is online
+
+Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder) and enter the admin token: it lists each room, its players and how each one is connected. The page keeps the token in memory only; without it nothing is shown. In code: `adminOnline(t)` (`flags`), a page at a time.
+
+| Column | What it shows |
+|---|---|
+| Player | Account (guest or not) |
+| Device | Phone, tablet or PC |
+| Role | What the game says (`host`, `client`) |
+| Connections | How many players it reaches directly (local network, internet, TURN), through a room bridge, a network bridge or the hub |
+| Bridges for others | Pairs it carries in its room and on its network bridge |
+
+Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the home hub lists only the players who signal through it.
 
 ## Before a launch
 

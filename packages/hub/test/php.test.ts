@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HubClient, runConformance } from '@mesh2play/hub';
 import { appleTx, googleToken } from './iap-fixture';
 import { CF_TOKEN, CF_TURN_URLS } from './cloudflare-turn-mock.mjs';
+import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from '../src/admin-page';
 
 /** Runs the same suite against the PHP hub when M2P_PHP_HUB points at it. */
 const url = process.env.M2P_PHP_HUB;
@@ -37,4 +38,13 @@ describe.skipIf(!url)('PHP hub', () => {
     const failed = results.filter((r) => !r.ok);
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
   }, 120_000);
+
+  it('serves the same staff page as the Node hub, with the same headers, and none on an edge hub', async () => {
+    const r = await fetch(`${url}/admin`);
+    expect(r.status).toBe(200);
+    for (const [k, v] of Object.entries(ADMIN_PAGE_HEADERS)) expect(r.headers.get(k)).toBe(v);
+    expect(await r.text()).toBe(ADMIN_PAGE);
+    const edge = process.env.M2P_PHP_EDGE;
+    if (edge) expect((await fetch(`${edge}/admin`)).status).toBe(404);
+  });
 });

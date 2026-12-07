@@ -598,6 +598,7 @@ export class RoomView {
     const people = this.roster();
     const me = this.o.conn.me;
     const host = this.isHost(me);
+    this.o.conn.role = host ? 'host' : 'client';
     el.querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
       const id = ids[i];
       const canvas = slot.querySelector('canvas')!;

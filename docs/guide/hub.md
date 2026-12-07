@@ -208,7 +208,7 @@ const hub = createHub({
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Room invites between friends (one per friend, 10 minutes); see [Rooms with friends](/recipes/rooms) |
 | `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
-| `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` | Moderation: the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
+| `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
 | `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, a notice for everyone and the newest client version (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
 
 Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, `403`, `404`, `409`, `413`, `429`).

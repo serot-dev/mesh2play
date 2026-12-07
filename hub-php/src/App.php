@@ -26,7 +26,18 @@ final class App
     private const MAX_FLAGS = 10000;
     /** Offline branches remembered per checkpoint; more than one is already flagged. */
     private const MAX_BRANCHES = 16;
+    /** The staff page's headers: never cached, never framed, and it may only talk to this hub. */
+    private const ADMIN_PAGE_HEADERS = [
+        'Content-Type' => 'text/html; charset=utf-8',
+        'Cache-Control' => 'no-store',
+        'X-Content-Type-Options' => 'nosniff',
+        'Referrer-Policy' => 'no-referrer',
+        'X-Frame-Options' => 'DENY',
+        'Content-Security-Policy' => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    ];
     private const ROOM = '/^[\w.:-]{1,64}$/D';
+    /** A player's short note about its device and connections (`describeConnections` in @mesh2play/mesh). */
+    private const INFO = '/^[\w=;.,-]{0,120}$/D';
     private const COMMON = ['12345678', '123456789', 'password', 'password1', 'qwertyui', '11111111', 'iloveyou', 'contraseña'];
 
     /** @var array<string, mixed> */
@@ -196,6 +207,11 @@ final class App
                 ['a:' . $who, 3.0],
             ]);
             $path = (string) parse_url($uri, PHP_URL_PATH);
+            // The staff page for `GET /v1/admin/online` (from a sub-folder too): static, it asks for the
+            // token and keeps it in memory only.
+            if (!$this->cfg['edge_only'] && ($method === 'GET' || $method === 'HEAD') && preg_match('#^(/[^/]+)*/admin$#', $path) && !str_contains($path, '/v1/')) {
+                return [200, self::ADMIN_PAGE_HEADERS, (string) file_get_contents(__DIR__ . '/admin.html')];
+            }
             $query = self::parseQuery((string) parse_url($uri, PHP_URL_QUERY));
             $path = preg_replace('#^.*?(/v1/)#', '/v1/', $path) ?? $path; // works from a sub-folder too
             if (strlen($raw) > 512 * 1024) {
@@ -399,6 +415,7 @@ final class App
             ['POST', '/admin/status', fn ($c) => $this->adminStatus($c)],
             ['GET', '/admin/flags', fn ($c) => $this->adminFlags($c)],
             ['GET', '/admin/log', fn ($c) => $this->adminLog($c)],
+            ['GET', '/admin/online', fn ($c) => $this->adminOnline($c)],
             // Your own endpoints (config 'extra_routes'), after every built-in one so they can never
             // shadow it (as in the Node hub): [[method, '/path/(regex)', fn ($ctx, $db, $app, ...$params) => array]]
             ...array_map(fn ($r) => [$r[0], $r[1], fn ($c, ...$p) => ($r[2])($c, $this->db, $this, ...$p)], (array) ($this->cfg['extra_routes'] ?? [])),
@@ -1250,7 +1267,7 @@ final class App
         if (random_int(0, 49) === 0) {
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]));
         }
-        $this->present($room, $peer, $t);
+        $this->present($room, $peer, $t, property_exists($b, 'info') ? self::match(self::INFO, $b->info) : '');
         // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub.
         $peers = array_column($this->db->all('SELECT peer FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]), 'peer');
         return ['peers' => $peers];
@@ -1292,7 +1309,7 @@ final class App
      * the same instant), the newcomer leaves again with `room_full`. The room never holds more; at
      * worst two players arriving together both have to try again.
      */
-    private function present(string $room, string $peer, int $t): void
+    private function present(string $room, string $peer, int $t, string $info = ''): void
     {
         $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'];
         $already = (bool) $this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t]);
@@ -1300,7 +1317,7 @@ final class App
         if (!$already && $count() >= $limit) {
             throw new Fail(409, 'room_full');
         }
-        $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000], ['room', 'peer']));
+        $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000, 'info' => $info], ['room', 'peer']));
         if (!$already && $count() > $limit) {
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE room = ? AND peer = ?', [$room, $peer]));
             throw new Fail(409, 'room_full');
@@ -1472,6 +1489,7 @@ final class App
         $peer = $this->ownsKey($a, $q['peer'] ?? null);
         $after = max(0, self::qInt($q, 'after', 0));
         $tab = array_key_exists('tab', $q) ? self::match(self::TAB, $q['tab']) : 'main';
+        $info = array_key_exists('info', $q) ? self::match(self::INFO, $q['info']) : '';
         // Polling keeps the seat too; one that lapsed (a sleeping tab) is taken again, within the limits.
         if (!$this->db->one('SELECT 1 FROM m2p_seats WHERE account = ? AND peer = ? AND tab = ? AND expires >= ?', [$a['id'], $peer, $tab, $this->now() + 30000])) {
             $this->takeSeat($a['id'], $peer, $tab);
@@ -1480,7 +1498,7 @@ final class App
         // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
         $t = $this->now();
         if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t + 30000])) {
-            $this->present($room, $peer, $t);
+            $this->present($room, $peer, $t, $info); // the note goes with the presence: at most every 30 s
         }
         // Long-poll (opt-in: it keeps a PHP worker busy, so only where workers are plentiful). At most
         // `signal_wait_slots` polls wait at once: 300 players waiting on 4 workers left none for
@@ -3590,6 +3608,41 @@ final class App
         $this->staff($c, 'flags');
         $rows = $this->db->all('SELECT account, kind, detail, at FROM m2p_flags ORDER BY id DESC LIMIT 500');
         return ['flags' => array_map(static fn ($r) => ['account' => $r['account'], 'kind' => $r['kind'], 'detail' => $r['detail'], 'at' => (int) $r['at']], $rows)];
+    }
+
+    /**
+     * Who is online on this hub: every player present in a room, by room and key, a page at a time
+     * (`after` = the `next` of the previous page). The work is done only when staff ask.
+     */
+    private function adminOnline(array $c): array
+    {
+        $this->staff($c, 'flags');
+        $q = $c['query'];
+        $limit = min(1000, max(1, self::qInt($q, 'limit', 500)));
+        $after = $q['after'] ?? '';
+        if (!is_string($after) || strlen($after) > 129) {
+            throw new Fail(400, 'bad_request');
+        }
+        $cut = strrpos($after, '/'); // '/' is in no room name
+        [$ar, $ap] = $after === '' || $cut === false ? ['', ''] : [substr($after, 0, $cut), substr($after, $cut + 1)];
+        $t = $this->now();
+        $total = (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE expires >= ?', [$t])['n'];
+        $rows = $this->db->all(
+            'SELECT p.room, p.peer, p.info, k.account, a.guest FROM m2p_presence p LEFT JOIN m2p_keys k ON k.pk = p.peer LEFT JOIN m2p_accounts a ON a.id = k.account'
+            . ' WHERE p.expires >= ? AND (p.room > ? OR (p.room = ? AND p.peer > ?)) ORDER BY p.room, p.peer LIMIT ' . ($limit + 1),
+            [$t, $ar, $ar, $ap]
+        );
+        $more = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        $last = end($rows);
+        return [
+            'total' => $total,
+            'players' => array_map(static fn ($r) => [
+                'room' => (string) $r['room'], 'peer' => (string) $r['peer'], 'account' => $r['account'] === null ? null : (string) $r['account'],
+                'guest' => (int) ($r['guest'] ?? 0) === 1, 'info' => (string) $r['info'],
+            ], $rows),
+            'next' => $more && $last ? $last['room'] . '/' . $last['peer'] : null,
+        ];
     }
 
     /** What staff did, newest first. */

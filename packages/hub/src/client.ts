@@ -6,7 +6,7 @@ import type {
   ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
-  NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView,
+  NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
 } from './types';
 
 /** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
@@ -187,8 +187,12 @@ export class HubClient {
   }
 
   // ---------- Signalling (first contact between peers) ----------
-  announce(room: string, peer: string) {
-    return this.call<{ peers: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab });
+  /**
+   * Enters `room` (or stays in it) and returns who else is there. `info`: a short note on this
+   * player's device and connections, shown to staff only (`describeConnections` in @mesh2play/mesh).
+   */
+  announce(room: string, peer: string, info?: string) {
+    return this.call<{ peers: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab, ...(info ? { info } : {}) });
   }
   /**
    * The public rooms of a game (`queue`) with someone in them, fullest first, at most 50. A public room
@@ -234,9 +238,9 @@ export class HubClient {
    * Fetches signals sent to `peer`. With `waitSeconds`, a hub that supports
    * long-polling holds the request until a message arrives (`longPoll: true`).
    */
-  poll(room: string, peer: string, after = 0, waitSeconds = 0, o: { mail?: boolean } = {}) {
+  poll(room: string, peer: string, after = 0, waitSeconds = 0, o: { mail?: boolean; info?: string } = {}) {
     return this.call<{ messages: SignalMessage[]; cursor: number; longPoll?: boolean; mail?: number; st?: number }>(
-      'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}&tab=${this.tab}`,
+      'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}${o.info ? `&info=${encodeURIComponent(o.info)}` : ''}&tab=${this.tab}`,
     );
   }
 
@@ -668,6 +672,15 @@ export class HubClient {
     notice?: string; noticeUntil?: number; clientVersion?: string;
   }) {
     return this.call<HubStatusView>('POST', '/admin/status', change, adm(adminToken));
+  }
+  /**
+   * Who is online on this hub, a page at a time (pass the previous page's `next` as `after`): each
+   * player present in a room, its account and what it says about its device and connections.
+   * Admin token or staff with `flags`.
+   */
+  adminOnline(adminToken?: string, after?: string, limit?: number) {
+    const q = [after ? `after=${encodeURIComponent(after)}` : '', limit ? `limit=${limit}` : ''].filter(Boolean).join('&');
+    return this.call<OnlineView>('GET', `/admin/online${q ? `?${q}` : ''}`, undefined, adm(adminToken));
   }
   /** What staff did, newest first. Permission `flags`. */
   adminLog(adminToken?: string) {

@@ -30,6 +30,24 @@ export interface PeerLinksOptions {
   setTimeout?: (fn: () => void, ms: number) => unknown;
 }
 
+/** Which way a direct link goes: see `PeerLinks.path`. */
+export type LinkPath = 'local' | 'public' | 'turn';
+
+/** The path of the candidate pair a WebRTC connection is using now, from its stats. */
+export function pathOf(stats: RTCStatsReport): LinkPath | undefined {
+  type S = { type?: string; id?: string; selectedCandidatePairId?: string; nominated?: boolean; state?: string; localCandidateId?: string; remoteCandidateId?: string; candidateType?: string };
+  const all: S[] = [];
+  stats.forEach((s: S) => all.push(s));
+  const byId = new Map(all.map((s) => [s.id, s]));
+  const chosen = all.find((s) => s.type === 'transport' && s.selectedCandidatePairId)?.selectedCandidatePairId;
+  const pair = (chosen ? byId.get(chosen) : undefined) ?? all.find((s) => s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded');
+  if (!pair) return undefined;
+  const kinds = [byId.get(pair.localCandidateId)?.candidateType, byId.get(pair.remoteCandidateId)?.candidateType];
+  if (kinds.includes('relay')) return 'turn';
+  if (kinds.includes('srflx') || kinds.includes('prflx')) return 'public';
+  return kinds[0] === 'host' ? 'local' : undefined;
+}
+
 /**
  * All the direct connections of one player in a room, with the fiddly parts
  * solved: exactly one side starts each handshake (the lower id), newcomers
@@ -115,6 +133,21 @@ export class PeerLinks {
   /** Peers with an open link. */
   get open(): string[] {
     return [...this.links].filter(([, c]) => c.status === 'open').map(([p]) => p).sort();
+  }
+
+  /**
+   * Which way the open link with `peer` really goes: `'local'` (the same network), `'public'`
+   * (directly over the internet, addresses found through STUN) or `'turn'` (through a TURN
+   * server). Undefined when the link is not open or the channel cannot tell (not WebRTC).
+   */
+  async path(peer: string): Promise<LinkPath | undefined> {
+    const c = this.links.get(peer) as (ClientChannel & { pc?: { getStats(): Promise<RTCStatsReport> } }) | undefined;
+    if (c?.status !== 'open' || typeof c.pc?.getStats !== 'function') return undefined;
+    try {
+      return pathOf(await c.pc.getStats());
+    } catch {
+      return undefined;
+    }
   }
 
   send(peer: string, msg: unknown, opts?: SendOptions): boolean {

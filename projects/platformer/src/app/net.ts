@@ -3,7 +3,7 @@
 // introduces the players; the race itself goes player to player.
 import type { Mesh2Play } from '@mesh2play/sdk';
 import { DEFAULT_ICE_SERVERS, createHub } from '@mesh2play/hub';
-import { HubSignaler, PeerLinks, Weave, WeaveBridge, WeaveNetwork, type NetplayLinks } from '@mesh2play/mesh';
+import { HubSignaler, PeerLinks, describeConnections, Weave, WeaveBridge, WeaveNetwork, type NetplayLinks } from '@mesh2play/mesh';
 import { bridgeAllowed } from './bridge';
 import type { HubAccess } from './account';
 
@@ -52,6 +52,8 @@ export interface Connection {
   me: string;
   /** Every other player of the room, by whichever way reaches it (`Weave`). */
   links: Weave;
+  /** What this player does in the room (`'host'` or `'client'`), for the hub's staff view: the room sets it. */
+  role?: string;
   /** Leaves the room and closes every link. */
   close: () => void;
 }
@@ -84,22 +86,30 @@ export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: b
   );
   const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
   const rtc = { iceServers };
+  const direct = new PeerLinks({ signaler, me, rtc });
   const links = new Weave({
-    links: new PeerLinks({ signaler, me, rtc }),
+    links: direct,
     signaler,
     me,
     network: new WeaveNetwork({ hub: game.hub!, me, rtc }),
   });
   links.connectAll(await signaler.start());
+  const bridge = opts.bridge !== false && bridgeAllowed() ? new WeaveBridge({ hub: game.hub!, me, rtc }) : null;
+  // Each announce also tells the hub's staff view how this player is connected (a few bytes).
   const timer = setInterval(
     () =>
-      void signaler.start().then(
-        (peers) => links.connectAll(peers),
-        () => {},
-      ),
+      void describeConnections({ weave: links, links: direct, role: conn.role, bridge })
+        .then(
+          (info) => signaler.setInfo(info),
+          () => {},
+        )
+        .then(() => signaler.start())
+        .then(
+          (peers) => links.connectAll(peers),
+          () => {},
+        ),
     15_000,
   );
-  const bridge = opts.bridge !== false && bridgeAllowed() ? new WeaveBridge({ hub: game.hub!, me, rtc }) : null;
   void bridge?.start().catch(() => {}); // the hub may have bridges turned off: the game goes on
   // Closing the tab leaves the room too, so its place is free and the room lists are right at once.
   const hide = () => {
@@ -107,7 +117,7 @@ export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: b
     bridge?.stop();
   };
   addEventListener('pagehide', hide);
-  return {
+  const conn: Connection = {
     room,
     me,
     links,
@@ -119,6 +129,7 @@ export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: b
       signaler.stop();
     },
   };
+  return conn;
 }
 
 /** Room codes: six letters and digits that cannot be mistaken for each other (no 0/O, 1/I). */

@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 24; // 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 25; // 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -354,6 +354,8 @@ final class Db
             ['m2p_listings', 'bid', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_listings', 'bidder', 'VARCHAR(36) NULL'],
             ['m2p_listings', 'buyout', 'BIGINT NOT NULL DEFAULT 0'],
+            // What each player says about its device and connections (GET /v1/admin/online).
+            ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
         ];
         foreach ($columns as [$table, $column, $definition]) {
             try {

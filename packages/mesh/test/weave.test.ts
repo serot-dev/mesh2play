@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import type { ClientStatus, SendOptions } from '@mesh2play/net';
-import { SealKeys, Weave, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
+import { SealKeys, Weave, describeConnections, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
 
 /**
  * A small world where we decide which pairs of players can connect directly. Messages and signals
@@ -168,6 +168,23 @@ describe('Weave', () => {
     expect(r.got.get('b')!.at(-1)).toEqual(['a', { all: true }]);
     expect(r.got.get('c')!.at(-1)).toEqual(['a', { all: true }]);
     expect(r.at('a').live).toEqual(['b', 'c']);
+  });
+
+  it('tells how each player is connected, for the hub\'s staff view', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    r.at('a').send('b', { hi: 1 });
+    await settle();
+    expect(r.at('c').carrying).toBe(1); // c carried for the pair a|b
+    expect(r.at('a').peers).toEqual(['b', 'c']);
+    const paths = { c: 'turn' } as Record<string, 'turn' | 'public' | 'local'>;
+    const links = { path: async (p: string) => paths[p] } as unknown as PeerLinks;
+    const info = await describeConnections({ weave: r.at('a'), links, role: 'host', bridge: { pairs: 2 } });
+    expect(info).toBe('d=p;r=host;l=0;s=0;t=1;b=1;n=0;h=0;x=0;c=0;w=2');
+    expect(await describeConnections({ weave: r.at('c'), role: '<b>' })).toBe('d=p;l=2;s=0;t=0;b=0;n=0;h=0;x=0;c=1;w=0'); // a role out of format is left out
+    r.clock.t += 11_000;
+    expect(r.at('c').carrying).toBe(0); // only recent carrying counts
   });
 
   it('a reliable message a bridge loses is sent again until it is confirmed, and arrives once', async () => {

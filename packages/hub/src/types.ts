@@ -55,6 +55,23 @@ export interface AccountView {
   guest: boolean;
 }
 
+/** A page of `GET /v1/admin/online`: who is in a room on this hub now, by room and key. */
+export interface OnlineView {
+  /** Players present on this hub now (all pages). */
+  total: number;
+  players: {
+    room: string;
+    peer: string;
+    /** The account the key belongs to (null if it was erased meanwhile). */
+    account: string | null;
+    guest: boolean;
+    /** What the player says about its device and connections (`describeConnections`), '' if nothing. */
+    info: string;
+  }[];
+  /** Pass as `after` for the next page; null on the last one. */
+  next: string | null;
+}
+
 /** `GET /v1/status`: what every player should see, from either hub. */
 export interface HubStatusView {
   /** Grows on every change (polls and `/health` carry it as `st`). */
