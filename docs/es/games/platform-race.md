@@ -148,7 +148,7 @@ Dos jugadores en redes distintas (un móvil con datos y un ordenador en casa) en
 | Peticiones rechazadas (429) mientras se juega | `rate_per_minute`: 360 por minuto por jugador con sesión por defecto (el triple de 120). Una sala consulta cada 2 s, los saludos más deprisa, y un ordenador que hace de puente suma las suyas | Súbelo, por ejemplo a 1000, para una demo |
 | La página dice que no llega al hub | La dirección de la página no está entre los orígenes permitidos del hub | Añádela (`allowed_origins` en `config.php`, `HUB_ORIGINS` en el hub local) |
 | Un jugador de la sala aparece como **No se puede conectar** | Sus redes no les dejan encontrarse y ningún jugador ha podido llevarlos (no hay puentes conectados, o una red bloquea UDP) | Añade un TURN con TLS en el puerto 443 ([TURN para la demo](#turn-para-la-demo)). Para ver por qué, abre `chrome://webrtc-internals` **en el ordenador**: si llegan candidatos del otro lado (`remote-candidate`) pero la conexión acaba en `failed`, son las redes; si no llega ninguno, el hub no está pasando las señales (sus límites y registros) |
-| Funcionaba, pero el móvil se cae | En un móvil, cambiar a otra app o pestaña congela el juego | Deja el juego en pantalla. Para mirar la conexión del móvil, conéctalo a un ordenador y abre allí `chrome://inspect`, en vez de cambiar de pestaña en el móvil |
+| Funcionaba, pero el móvil se cae | En un móvil, cambiar a otra app o pestaña, o bloquearlo, congela el juego: la carrera sigue sin él y corre en la siguiente | Deja el juego en pantalla. Para mirar la conexión del móvil, conéctalo a un ordenador y abre allí `chrome://inspect`, en vez de cambiar de pestaña en el móvil |
 
 Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `npm run dev` (ver [Jugar en tu ordenador](#jugar-en-tu-ordenador)).
 
@@ -170,7 +170,7 @@ Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invita
 4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto, en pequeño en una esquina y en grande los diez últimos segundos (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
 5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1) separadas de las recogidas («5 +12»), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
 
-Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** es la persona con el id más bajo de la sala, la misma respuesta en todas las pantallas; si se va, le sustituye el siguiente.
+Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** abre las votaciones y da la salida (la carrera en sí no lo necesita): un ordenador antes que un móvil o una tablet, que se duermen y cambian de red, y luego el id más bajo; la misma respuesta en todas las pantallas. Si se va, le sustituye el siguiente.
 
 ### Bots
 
@@ -284,7 +284,7 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 - **Rollback.** `Netplay` ejecuta `RaceSim` con un retardo de entrada que elige el anfitrión según la ida y vuelta medida (como mucho 3 ticks, 50 ms). El corredor propio responde al instante; los demás se predicen (se mantiene su última entrada unos ticks y luego se suelta) y se corrigen al llegar la entrada real, volviendo atrás y repitiendo.
 - **El mismo estado en todas partes.** La carrera usa solo enteros y la semilla de la partida; los objetos, el sorteo de la parrilla y los «errores» de los bots salen de `Rng` con esa semilla. Los tests comparan el hash del estado de cada pantalla tick a tick, con lag, variaciones y pérdidas.
 - **Los bots** se calculan dentro de `RaceSim.step()` a partir del estado y la semilla, así que no necesitan red y se repiten igual en un rollback.
-- **Salir.** Un jugador del que no llega nada en 5 segundos desaparece en todas las pantallas en el mismo tick y la carrera sigue. Si su conexión vuelve después, se le avisa de que se perdió y corre en la siguiente; con dos jugadores, el anfitrión sigue y el otro vuelve a la sala.
+- **Salir.** Un jugador del que no llega nada en 5 segundos sale en todas las pantallas en el mismo tick, se para y la carrera ya no lo espera. Si su conexión vuelve después, o si mientras tanto bloqueó el móvil u ocultó la pestaña, se le avisa de que la carrera siguió y corre en la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
 
 ### El protocolo de la sala
 
@@ -292,7 +292,7 @@ Alrededor de las carreras, los jugadores se mandan mensajes pequeños por las mi
 
 | Mensaje | De | Qué dice |
 |---|---|---|
-| `pf.hi` | todos | nombre, cuerpo y color, listo o corriendo |
+| `pf.hi` | todos | nombre, cuerpo y color, listo o corriendo, ordenador o no |
 | `pf.bots` | el anfitrión | los bots de la sala (en cada cambio y a quien llega) |
 | `pf.vote` · `pf.cancel` | el anfitrión | se abre una votación, que se cierra a una hora del reloj del hub; o se cancela |
 | `pf.pick` | todos | el voto de un jugador |

@@ -110,6 +110,8 @@ Nothing in Weave Relays is about games: it carries messages between browsers. Ch
 3. **They go**: when the bridge carrying a pair closes, the standby carries at once, with no new handshake.
 4. **They are replaced**: while a pair has no live way, the lower id asks the hub for bridges again, at most every 15 s. With none online, the pair uses the hub (and TURN, if there is one) and moves back to a bridge when one appears.
 
+Direct links heal the same way. A link that gives up (a phone that changed networks or slept) closes its connection, so the other side sees it go too; and when one side starts over, the other drops the link it still had and answers the new one (`PeerLinks`).
+
 Even if every bridge disappears at once, matches carry on one step lower and bridges come back as soon as computers are playing again. Nobody has to restart anything: the hub keeps no list of bridges of its own, only the rooms they wait in, which lapse like any room.
 
 ## Lessons from earlier peer-to-peer networks

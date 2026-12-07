@@ -564,6 +564,30 @@ describe('RtcPeer answering', () => {
   });
 });
 
+describe('RtcPeer giving up', () => {
+  it('a link that turns closed (disconnected) closes its connection too, so the other side sees it go', () => {
+    // Found on a phone that switched from mobile data to wifi in a room: it gave up its link, but
+    // the connection stayed up underneath and the PC kept an "open" link to it that nobody read.
+    let closed = 0;
+    class FakePc {
+      onicecandidate: unknown = null;
+      ondatachannel: unknown = null;
+      onconnectionstatechange: (() => void) | null = null;
+      connectionState = 'connecting';
+      createDataChannel(label: string) { return { label, readyState: 'connecting' }; }
+      async createOffer() { return { type: 'offer', sdp: 'v=0' }; }
+      async setLocalDescription() {}
+      close() { closed++; }
+    }
+    const peer = new RtcPeer({ signaler: { send() {}, onMessage: () => () => {} } as never, remote: 'bob', initiator: true, RTCPeerConnectionImpl: FakePc as never });
+    const pc = peer.pc as unknown as FakePc;
+    pc.connectionState = 'disconnected';
+    pc.onconnectionstatechange!();
+    expect(peer.status).toBe('closed');
+    expect(closed).toBe(1);
+  });
+});
+
 describe('FloodWatch', () => {
   const peers = (lossy: number, total = 10) =>
     Array.from({ length: total }, (_, i) => ({ expected: 20, received: i < lossy ? 4 : 20 }));

@@ -49,6 +49,8 @@ export interface RtcPeerOptions {
   privacy?: 'relay';
   /** Implementation (default: global `RTCPeerConnection`; in Node: `node-datachannel/polyfill`). */
   RTCPeerConnectionImpl?: RtcPeerConnectionCtor;
+  /** A signal that already arrived for this connection (an offer that made `PeerLinks` start a new one). */
+  first?: RtcSignal;
 }
 
 /**
@@ -60,6 +62,8 @@ export class Negotiator {
   readonly pc: RTCPeerConnection;
   private pendingCandidates: RtcSignal['candidate'][] = [];
   private readonly off: () => void;
+  /** The remote description being applied now (the same one arriving twice meanwhile is skipped). */
+  private applying: string | null = null;
 
   constructor(private readonly o: { signaler: Signaler; remote: string; iceServers?: RTCIceServer[]; privacy?: 'relay'; RTCPeerConnectionImpl?: RtcPeerConnectionCtor; ch?: string }) {
     const Impl = o.RTCPeerConnectionImpl ?? (globalThis as unknown as { RTCPeerConnection: RtcPeerConnectionCtor }).RTCPeerConnection;
@@ -95,15 +99,18 @@ export class Negotiator {
     return sdp.split(/\r?\n/).filter((l) => !l.startsWith('a=candidate:') || isRelay(l)).map(hideRelated).join('\r\n');
   }
 
-  private async onSignal(m: RtcSignal) {
+  /** Handles one signal for this connection (it also listens to the signaller itself). */
+  async onSignal(m: RtcSignal) {
     if (m?.t !== 'rtc' || m.from !== this.o.remote || (m.ch ?? undefined) !== this.o.ch) return;
     try {
       if (m.description) {
         // The same description again (a signal delivered twice) changes nothing: applying it again
         // made the browser answer again, or refuse the second answer, and the connection broke.
         if (m.description.sdp === this.pc.remoteDescription?.sdp && m.description.type === this.pc.remoteDescription?.type) return;
+        if (m.description.sdp === this.applying) return;
         if (m.description.type === 'answer' && this.pc.signalingState === 'stable') return; // already answered: no offer of ours waits
-        await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit);
+        this.applying = m.description.sdp ?? null;
+        await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit).finally(() => (this.applying = null));
         // One bad candidate used to stop the loop and the answer below: the connection never opened.
         for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});
         if (m.description.type === 'offer') {
@@ -169,6 +176,7 @@ export class RtcPeer implements ClientChannel {
     this.codec = o.codec ?? jsonCodec;
     this.neg = new Negotiator(o);
     this.pc = this.neg.pc;
+    if (o.first) void this.neg.onSignal(o.first);
     this.pc.onconnectionstatechange = () => {
       if (['failed', 'closed', 'disconnected'].includes(this.pc.connectionState)) this.setStatus('closed', this.pc.connectionState);
     };
@@ -185,6 +193,10 @@ export class RtcPeer implements ClientChannel {
     if (this.status === s || this.status === 'closed') return; // closed is final
     clearTimeout(this.readyTimer);
     this.status = s;
+    // Given up on (disconnected, a channel closed): the connection itself is closed too. It used to
+    // stay alive underneath, so the other side, which still reached it, went on seeing an open link
+    // that nobody read, and never connected again.
+    if (s === 'closed') this.neg.close();
     this.statuses.emit(s, reason);
   }
 

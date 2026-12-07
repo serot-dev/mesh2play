@@ -61,6 +61,7 @@ Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v
 | `dropAfter` | 180 | Fotogramas sin noticias antes de expulsar a un jugador (0 = nunca) |
 | `onDrop` | — | `(jugador, tick)` cuando se expulsa a un jugador |
 | `onLeftBehind` | — | `()` cuando quien se cayó fue este jugador y la partida siguió sin él |
+| `leftInput` | `emptyInput` | La entrada de un jugador expulsado desde el tick en que se fue. Una propia, que `isInput` rechaza, deja al juego saber quién se fue (una carrera deja de esperarlo) |
 | `checkEvery` | 60 | Ticks entre comprobaciones de desincronización (hash del estado asentado; 0 = nunca) |
 | `onDesync` | — | `(tick, jugador)` cuando la pantalla de ese jugador se ha separado de la nuestra. Las pantallas se arreglan solas: el grupo más grande de estados iguales tiene razón, y una pantalla fuera de él toma ese estado y sigue desde ahí |
 | `onResync` | — | `(tick)` en una pantalla que se había separado, cuando ya ha tomado el estado de los demás |
@@ -78,7 +79,7 @@ Cada pantalla necesita las entradas de todos los jugadores, así que un jugador 
 const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => aviso(`${nombre(p)} se ha ido`) });
 ```
 
-Un jugador aislado de todos (un móvil que se ha dormido, un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. En una partida de dos nadie puede saber quién se fue: sigue el jugador con el id más bajo y solo le salta al otro (antes les saltaba a los dos, y los dos paraban).
+Un jugador aislado de todos (un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. Una pantalla que se ha dormido (un móvil bloqueado, una pestaña oculta) no ejecuta fotogramas, así que no expulsa a nadie: los demás le dicen que la han expulsado, y `onLeftBehind()` salta cuando se lo han dicho todos (uno solo no puede echar a nadie). En una partida de dos en la que ambos perdieron la conexión nadie puede saber quién se fue: sigue el jugador con el id más bajo y solo le salta al otro; una pantalla que se ha dormido lo dice, y es ella la que para.
 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: () => mostrarVolver('Te has desconectado') });

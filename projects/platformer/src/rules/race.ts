@@ -23,6 +23,11 @@ export const JUMP = 4;
  * second up, so no button is needed to choose between them.
  */
 export const ACTION = 8;
+/**
+ * Not a button: the input of a person who left the race (Netplay's `leftInput`), on every screen
+ * from the same tick. Never accepted from the network (`isInput`).
+ */
+export const GONE = 16;
 /** The actions in bit order, for `ActionInput`. */
 export const ACTIONS = ['left', 'right', 'jump', 'action'] as const;
 
@@ -193,6 +198,8 @@ export interface Runner {
   pipeTo: [number, number];
   /** The moving platform it stands on (-1 = none). */
   on: number;
+  /** A person who left the race (dropped: its connection was lost): nobody waits for it any more. */
+  gone?: boolean;
 }
 
 /**
@@ -440,6 +447,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     }
     s.tick++;
     if (s.phase === 'done') return;
+    for (const id of s.order) if ((inputs[id] ?? 0) & GONE) s.runners[id]!.gone = true;
     if (s.phase === 'countdown') {
       // Holding a button through the countdown must not act at the start: only a new press does.
       for (const id of s.order) {
@@ -452,20 +460,23 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     }
     for (const id of s.order) {
       const r = s.runners[id]!;
-      this.run(id, r, r.finish >= 0 ? 0 : (inputs[id] ?? 0));
+      this.run(id, r, r.finish >= 0 || r.gone ? 0 : (inputs[id] ?? 0));
     }
     this.pushes();
     for (const id of s.order) this.touch(id, s.runners[id]!);
     this.projectiles();
     // The last call: once the podium is complete, or a minute after the first finisher at the latest.
+    // Runners who left count as out: a race of three where one left has a podium of two.
+    const inRace = s.order.filter((id) => !s.runners[id]!.gone);
     if (s.closeAt < 0 && s.firstFinish >= 0) {
-      const finished = s.order.filter((id) => s.runners[id]!.finish >= 0).length;
-      const podium = Math.max(1, Math.min(PODIUM, s.order.length - 1));
+      const finished = inRace.filter((id) => s.runners[id]!.finish >= 0).length;
+      const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
       if (finished >= podium || s.tick - s.firstFinish >= LAST_CALL_AT) s.closeAt = s.tick + LAST_CALL;
     }
-    // Over when every person has finished (nobody waits for a bot), or when the last call runs out.
-    const people = s.order.filter((id) => !this.isBot(id));
-    const all = (people.length ? people : s.order).every((id) => s.runners[id]!.finish >= 0);
+    // Over when every person still in it has finished (nobody waits for a bot, nor for someone who
+    // left: the race used to wait two minutes for them), or when the last call runs out.
+    const people = inRace.filter((id) => !this.isBot(id));
+    const all = (people.length ? people : inRace).every((id) => s.runners[id]!.finish >= 0);
     if (all || (s.closeAt >= 0 && s.tick >= s.closeAt)) {
       s.phase = 'done';
       s.end = s.tick;

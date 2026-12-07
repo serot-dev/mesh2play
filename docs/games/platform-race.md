@@ -148,7 +148,7 @@ Two players on different networks (a phone on mobile data and a computer at home
 | Requests refused (429) while playing | `rate_per_minute`: 360 a minute per signed-in player by default (three times 120). A room polls every 2 s, handshakes faster, and a computer that is a bridge adds its own | Raise it, for example to 1000, for a demo |
 | The page says it cannot reach the hub | The page's address is not among the hub's allowed origins | Add it (`allowed_origins` in `config.php`, `HUB_ORIGINS` for the local hub) |
 | A player in the room shows **Cannot connect** | Their networks do not let them meet, and no player could carry them (no bridge online, or a network that blocks UDP) | Add a TURN over TLS on port 443 ([TURN for the demo](#turn-for-the-demo)). To see why, open `chrome://webrtc-internals` **on the computer**: candidates from the other side (`remote-candidate`) that arrive but a connection that ends in `failed` mean the networks; none arriving means the hub is not passing the signals (its limits and logs) |
-| It worked, but the phone drops out | On a phone, switching to another app or tab freezes the game | Keep the game on screen. To look inside the phone's connection, plug it into a computer and open `chrome://inspect` there, rather than switching tabs on the phone |
+| It worked, but the phone drops out | On a phone, switching to another app or tab, or locking it, freezes the game: the race goes on without it, and it runs in the next one | Keep the game on screen. To look inside the phone's connection, plug it into a computer and open `chrome://inspect` there, rather than switching tabs on the phone |
 
 Someone who only wants to try it at home does not need any of this: `npm run hub` and `npm run dev` (see [Play it on your computer](#play-it-on-your-computer)).
 
@@ -170,7 +170,7 @@ Title → **how do you want to play?** (sign in, create an account, or play as a
 4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute, shown small in a corner, and in big letters for the last ten seconds (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
 5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1) shown apart from those picked up ("5 +12"), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
 
-Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** is the person with the lowest id in the room, the same answer on every screen; when it leaves, the next one takes over.
+Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** opens the votes and starts the races (the race itself needs none): a computer before a phone or a tablet, which sleep and change networks, then the lowest id; the same answer on every screen. When it leaves, the next one takes over.
 
 ### Bots
 
@@ -284,7 +284,7 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 - **Rollback.** `Netplay` runs `RaceSim` with an input delay the host picks from the measured round trip (at most 3 ticks, 50 ms). A player's own runner answers at once; the others are predicted (the last input held for a few ticks, then released) and corrected when the real input arrives, by going back and replaying.
 - **The same state everywhere.** The race uses only integers and the seed of the match; items, the grid draw and the bots' "mistakes" come from `Rng` seeded with it. Tests compare the state hash of every screen tick by tick, with lag, jitter and loss.
 - **Bots** are computed inside `RaceSim.step()` from the state and the seed, so they need no network and replay identically in a rollback.
-- **Leaving.** A player not heard from for 5 seconds is dropped on every screen at the same tick, and the race goes on. A player whose connection came back after that is told it was lost and runs in the next race; with two players, the host goes on and the other one goes back to the room.
+- **Leaving.** A player not heard from for 5 seconds is dropped on every screen at the same tick, stops, and the race no longer waits for it. A player whose connection came back after that, or whose phone was locked or tab hidden meanwhile, is told the race went on and runs in the next one. Only players who answer the host's pings start a race.
 
 ### The room protocol
 
@@ -292,7 +292,7 @@ Around the races, players exchange small messages over the same links. Each one 
 
 | Message | From | What it says |
 |---|---|---|
-| `pf.hi` | everyone | name, body and colour, ready or racing |
+| `pf.hi` | everyone | name, body and colour, ready or racing, computer or not |
 | `pf.bots` | the host | the room's bots (sent on each change and to whoever arrives) |
 | `pf.vote` · `pf.cancel` | the host | a vote opens, closing at a time of the hub's clock; or is cancelled |
 | `pf.pick` | everyone | a player's vote |

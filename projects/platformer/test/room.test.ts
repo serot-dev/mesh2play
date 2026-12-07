@@ -6,6 +6,7 @@ import {
   drawTrack,
   isBotId,
   newBot,
+  pickHost,
   type Bot,
 } from '../src/rules/room';
 import { addRace, newProfile, readProfile } from '../src/app/profile';
@@ -66,6 +67,13 @@ describe('bots in the room', () => {
       Array.from({ length: MAX_PLAYERS }, (_, i) => ({ ...ok[0], id: `bot-${i + 1}`, n: i + 1 })), // no room for a person
     ];
     for (const v of bad) expect(checkBots(v), JSON.stringify(v)).toBeNull();
+  });
+
+  it('a computer hosts before a phone or a tablet, then the lowest id', () => {
+    const pcs = new Set(['c', 'd']);
+    expect(pickHost(['a', 'b', 'c', 'd'], (id) => pcs.has(id))).toBe('c');
+    expect(pickHost(['a', 'b'], (id) => pcs.has(id))).toBe('a'); // only phones: the lowest id
+    expect(pickHost([], () => true)).toBeUndefined();
   });
 
   it("only bot-N ids are bots: a person's id never is", () => {

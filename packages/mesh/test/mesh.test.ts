@@ -452,6 +452,35 @@ describe('PeerLinks', () => {
     expect(me['links'].has('honest2')).toBe(true);
   });
 
+  it('a side that started over (network change, phone asleep) gets a new link, not the dead open one', async () => {
+    // Found on the published demo: a phone that switched from mobile data to wifi gave up its link
+    // and started over, but the PC still had it as open and ignored the new knock and offer.
+    const { PeerLinks } = await import('@mesh2play/mesh');
+    const made: string[] = [];
+    const firsts: unknown[] = [];
+    const chans: { status: string; closed: boolean }[] = [];
+    let deliver: (m: unknown) => void = () => {};
+    const create = (remote: string, initiator: boolean, first?: unknown) => {
+      made.push(`${remote}:${initiator ? 'init' : 'wait'}`);
+      if (first) firsts.push(first);
+      const c = { kind: 'memory' as const, status: 'open' as 'open' | 'closed', closed: false, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() { c.closed = true; c.status = 'closed'; } };
+      chans.push(c);
+      return c;
+    };
+    const me = new PeerLinks({ me: 'm', create, signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    me.connectAll(['z', 'a']); // m < z: m starts with z; a < m: m waits for a
+    expect(me.open).toEqual(['a', 'z']);
+    deliver({ t: 'rtc', from: 'z' }); // z knocks again: it started over
+    deliver({ t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'new' } }); // a offers again
+    expect(made).toEqual(['z:init', 'a:wait', 'z:init', 'a:wait']);
+    expect(chans[0]!.closed && chans[1]!.closed).toBe(true);
+    expect(firsts).toEqual([{ t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'new' } }]); // the new link answers that offer
+    // A candidate, or an offer to the side that starts, changes nothing.
+    deliver({ t: 'rtc', from: 'a', candidate: { candidate: 'x' } });
+    deliver({ t: 'rtc', from: 'z', description: { type: 'offer', sdp: 'odd' } });
+    expect(made).toHaveLength(4);
+  });
+
   it('frees the slot of a knock that never opens, so strangers cannot hold them for good', async () => {
     const { PeerLinks } = await import('@mesh2play/mesh');
     let deliver: (m: unknown) => void = () => {};

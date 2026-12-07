@@ -3,6 +3,7 @@ import { hashState } from '@mesh2play/core';
 import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import {
   ACTION,
+  GONE,
   LAST_CALL,
   LAST_CALL_AT,
   COUNTDOWN,
@@ -270,6 +271,19 @@ describe('the race', () => {
     expect(sim.state.closeAt).toBe(sim.state.firstFinish + LAST_CALL_AT + LAST_CALL);
     run(sim, LAST_CALL, () => 0);
     expect(sim.state.phase).toBe('done');
+  }, 30_000);
+
+  it('a runner who left (its connection lost) is not waited for: the race ends when the others finish', () => {
+    // Found on the published demo: a phone raced on alone after the others had been dropped, and
+    // the race waited two more minutes for them, standing still, before the results.
+    const sim = new RaceSim({ track: ATHLETICS, players: ['a', 'b', 'c'].map((id) => ({ id, body: 'short' as const })), seed: 1, grid: ['a'] });
+    let t = 0;
+    while (sim.state.phase !== 'done' && t++ < 200 * HZ) run(sim, 1, (id) => (id === 'a' ? autopilot(sim, 'a') : t > 5 * HZ ? GONE : 0));
+    expect(sim.state.runners.a!.finish).toBeGreaterThanOrEqual(0);
+    expect(sim.state.phase).toBe('done');
+    expect(sim.state.end).toBe(sim.state.runners.a!.finish); // at once, not after the last call
+    expect(sim.state.runners.b!.gone && sim.state.runners.c!.gone).toBe(true);
+    expect(isInput(GONE)).toBe(false); // nobody can send it
   }, 30_000);
 
   it('mud: a jump from it is a little over half as high as one from firm ground', () => {

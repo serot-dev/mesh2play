@@ -105,8 +105,9 @@ export class RollbackSession<S, I> {
 
   /** Per player: highest tick t such that every input ≤ t is real (not predicted). */
   private contiguous = new Map<PlayerId, number>();
-  /** Players who left: from that tick on their input is `emptyInput`, known for sure. */
+  /** Players who left: from that tick on their input is `emptyInput` (or the one given), known for sure. */
   private retired = new Map<PlayerId, number>();
+  private readonly retiredInput = new Map<PlayerId, I>();
 
   /** Highest tick up to which this player's real inputs are all known (-1 if none). */
   knownUntil(player: PlayerId): number {
@@ -114,18 +115,21 @@ export class RollbackSession<S, I> {
   }
 
   /**
-   * A player left: from `fromTick` on, its input is `emptyInput` for good (rolls back if
-   * something was predicted differently, and its late inputs are ignored). Every peer must use
-   * the same `fromTick` (Netplay agrees on it), and needs its real inputs up to `fromTick - 1`.
+   * A player left: from `fromTick` on, its input is `input` (default `emptyInput`) for good (rolls
+   * back if something was predicted differently, and its late inputs are ignored). Every peer must
+   * use the same `fromTick` and `input` (Netplay agrees on them), and needs its real inputs up to
+   * `fromTick - 1`. An input of its own lets the game tell a runner who left from one who stands
+   * still (it can stop waiting for it).
    */
-  retire(player: PlayerId, fromTick: number): void {
+  retire(player: PlayerId, fromTick: number, input: I = this.o.emptyInput): void {
     if (!this.o.players.includes(player) || this.retired.has(player)) return;
     this.retired.set(player, fromTick);
+    this.retiredInput.set(player, input);
     for (const [t, f] of this.frames) {
       if (t < fromTick) continue;
       const old = f.inputs[player];
-      if (t < this.tick && (old === undefined || !this.o.equals(old, this.o.emptyInput))) this.rollbackFrom = Math.min(this.rollbackFrom ?? t, t);
-      f.inputs[player] = this.o.emptyInput;
+      if (t < this.tick && (old === undefined || !this.o.equals(old, input))) this.rollbackFrom = Math.min(this.rollbackFrom ?? t, t);
+      f.inputs[player] = input;
       f.predicted.delete(player);
     }
     this.advanceContiguous(player);
@@ -236,7 +240,7 @@ export class RollbackSession<S, I> {
     for (const p of this.o.players) {
       if (f.inputs[p] !== undefined && !f.predicted.has(p)) continue;
       if (t >= (this.retired.get(p) ?? Infinity)) {
-        f.inputs[p] = this.o.emptyInput;
+        f.inputs[p] = this.retiredInput.get(p) ?? this.o.emptyInput;
         f.predicted.delete(p);
         continue;
       }

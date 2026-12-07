@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { RtcPeer, type ClientChannel, type ClientStatus, type RtcPeerOptions, type SendOptions, type Signaler } from '@mesh2play/net';
+import { RtcPeer, type ClientChannel, type ClientStatus, type RtcPeerOptions, type RtcSignal, type SendOptions, type Signaler } from '@mesh2play/net';
 
 /** Options for `PeerLinks`. */
 export interface PeerLinksOptions {
@@ -8,9 +8,12 @@ export interface PeerLinksOptions {
   /** This node's id (its public key when using a hub). */
   me: string;
   /** Extra WebRTC options (iceServers, codec, RTCPeerConnectionImpl…). */
-  rtc?: Omit<RtcPeerOptions, 'signaler' | 'remote' | 'initiator'>;
-  /** Custom channel factory (tests, other transports). Default: `RtcPeer`. */
-  create?: (remote: string, initiator: boolean) => ClientChannel;
+  rtc?: Omit<RtcPeerOptions, 'signaler' | 'remote' | 'initiator' | 'first'>;
+  /**
+   * Custom channel factory (tests, other transports). Default: `RtcPeer`. `first`: a signal that
+   * already arrived for the new channel (the other side started over with this offer).
+   */
+  create?: (remote: string, initiator: boolean, first?: RtcSignal) => ClientChannel;
   /** Maximum simultaneous links (default 16): strangers cannot exhaust your connections. */
   maxPeers?: number;
   /** Decide who may connect to you (e.g. only match players or friends). Default: everyone. */
@@ -74,8 +77,10 @@ export class PeerLinks {
     // A signal from someone we have no link with = a newcomer (or a knock).
     this.off = o.signaler.onMessage((m) => {
       const from = (m as { t?: string; from?: string } | null)?.from;
-      if ((m as { t?: string })?.t !== 'rtc' || typeof from !== 'string' || from === o.me || this.links.has(from)) return;
+      if ((m as { t?: string })?.t !== 'rtc' || typeof from !== 'string' || from === o.me) return;
       if ((m as { ch?: unknown }).ch !== undefined) return; // another connection's signals (e.g. voice): not a knock for a data link
+      const cur = this.links.get(from);
+      if (cur) return this.startedOver(from, cur, m as RtcSignal);
       if (o.accept && !o.accept(from)) return;
       const max = o.maxPeers ?? 16;
       if (this.links.size >= max || this.inbound.size >= max - Math.min(max, o.reserveOutbound ?? Math.floor(max / 4))) return;
@@ -84,14 +89,33 @@ export class PeerLinks {
     });
   }
 
+  /**
+   * A signal for a link that is open here: if it starts a connection (a knock from the higher id,
+   * an offer from the lower one), the other side gave its link up (a network change, a phone that
+   * slept) and started over. Ours goes, and a new one answers. It used to be ignored: this side
+   * kept an "open" link nobody read and the other never got through again.
+   */
+  private startedOver(from: string, cur: ClientChannel, m: RtcSignal): void {
+    if (cur.status !== 'open') return; // still connecting: the signal is for this link
+    const initiator = this.o.me < from;
+    const knock = !m.description && !m.candidate;
+    const offer = m.description?.type === 'offer';
+    if (!(initiator ? knock : offer)) return;
+    const inbound = this.inbound.has(from);
+    cur.close();
+    this.links.delete(from);
+    if (inbound) this.inbound.add(from);
+    this.connect(from, offer ? m : undefined);
+  }
+
   /** Opens (or reuses) the link with `remote`. */
-  connect(remote: string): ClientChannel {
+  connect(remote: string, first?: RtcSignal): ClientChannel {
     const existing = this.links.get(remote);
     if (existing && existing.status !== 'closed') return existing;
     const initiator = this.o.me < remote;
     const ch = this.o.create
-      ? this.o.create(remote, initiator)
-      : new RtcPeer({ ...this.o.rtc, signaler: this.o.signaler, remote, initiator });
+      ? this.o.create(remote, initiator, first)
+      : new RtcPeer({ ...this.o.rtc, signaler: this.o.signaler, remote, initiator, ...(first ? { first } : {}) });
     this.links.set(remote, ch);
     ch.onMessage((msg) => this.msgFns.forEach((fn) => fn(remote, msg)));
     ch.onStatus((s) => {

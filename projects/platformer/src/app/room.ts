@@ -4,10 +4,10 @@
 // and back to the waiting room. The vote opens by itself once everyone in the room is ready, public
 // or private. Each race starts from how the last one finished; coins for the places. The host can
 // add bots (three levels): the race drives them on every screen alike, so they need no network.
-import { Netplay } from '@mesh2play/mesh';
+import { Netplay, weaveCanBridge } from '@mesh2play/mesh';
 import type { HubClock } from '@mesh2play/hub';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
-import { HZ, RaceSim, coinsOf, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
+import { GONE, HZ, RaceSim, coinsOf, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../rules/bots';
 import {
   MAX_PLAYERS,
@@ -19,6 +19,7 @@ import {
   isBotId,
   isTrackId,
   newBot,
+  pickHost,
   type Bot,
   type Loadout,
 } from '../rules/room';
@@ -64,7 +65,8 @@ const trackName = (id: string): string =>
 
 /** Messages between players around the races (the race itself is Netplay's). */
 type Msg =
-  | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean }
+  /** `pc`: a computer (it hosts before phones and tablets, which sleep and change networks). */
+  | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean; pc: boolean }
   | { t: 'pf.ping'; n: number }
   | { t: 'pf.pong'; n: number }
   | { t: 'pf.vote'; round: string; ends: number }
@@ -100,6 +102,7 @@ function parse(m: unknown): Msg | null {
             look,
             racing: v.racing === true,
             ready: v.ready === true,
+            pc: v.pc === true,
           }
         : null;
     }
@@ -211,6 +214,7 @@ interface Peer {
   look: Loadout;
   racing: boolean;
   ready: boolean;
+  pc: boolean;
 }
 
 /** One player in a room: its screen and everything behind it. */
@@ -330,7 +334,7 @@ export class RoomView {
     switch (m.t) {
       case 'pf.hi':
         this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
-        this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready });
+        this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready, pc: m.pc });
         this.refresh();
         break;
       case 'pf.ping':
@@ -381,6 +385,7 @@ export class RoomView {
       look: this.look,
       racing: this.racingNow,
       ready: this.ready,
+      pc: this.pc,
     };
     if (to) this.o.conn.links.send(to, msg);
     else this.o.conn.links.broadcast(msg);
@@ -436,9 +441,16 @@ export class RoomView {
       this.setBots(this.bots.slice(0, Math.max(0, room)));
   }
 
-  /** The room's host opens the votes and starts the races: the player with the lowest id, the same answer on every screen. */
+  /** This device is a computer (see `pf.hi`). */
+  private readonly pc = weaveCanBridge();
+
+  /**
+   * The room's host opens the votes and starts the races: a computer before a phone or a tablet
+   * (they sleep when locked and change networks), then the lowest id; the same answer on every
+   * screen. The races themselves need no host: every runner sends its own inputs to the others.
+   */
   private isHost(id: string): boolean {
-    return this.roster()[0] === id;
+    return pickHost(this.roster(), (p) => (p === this.o.conn.me ? this.pc : !!this.peers.get(p)?.pc)) === id;
   }
 
   private get racingNow(): boolean {
@@ -784,7 +796,7 @@ export class RoomView {
       // The starting grid is how the last race finished: the winner in front. Players who did not run
       // it go behind (the race draws their order).
       // People first, then bots while there is room.
-      const players = [
+      let players = [
         ...this.roster().filter((id) => this.isReady(id) && !(id !== me && this.peers.get(id)?.racing)),
         ...this.bots.map((b) => b.id),
       ].slice(0, MAX_PLAYERS);
@@ -798,6 +810,20 @@ export class RoomView {
       for (let i = 0; i < 3 && others.length; i++) {
         for (const p of others) links.send(p, { t: 'pf.ping', n: performance.now() } satisfies Msg);
         await new Promise((r) => setTimeout(r, 120 + this.lab.lag.ms * 2));
+      }
+      // Only players who answer run: a link that looks open but carries nothing (a phone that just
+      // changed networks) used to put a runner in the race who never got the start, and the others
+      // waited for it, then raced against it standing still. A slow one gets up to a second more.
+      const silent = (): string[] => others.filter((p) => !this.bots.some((b) => b.id === p) && !this.pings.get(p)?.length);
+      for (let waited = 0; silent().length && waited < 1000; waited += 100) await new Promise((r) => setTimeout(r, 100));
+      const out = new Set(silent());
+      if (out.size) players = players.filter((p) => !out.has(p));
+      if (players.length < MIN_PLAYERS) {
+        // Nobody left to race with: back to the room, where the vote opens again when all are ready.
+        if (this.vote) links.broadcast({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
+        this.vote = null;
+        if (this.ready) this.lobby();
+        return;
       }
       const rtt = Math.max(
         0,
@@ -861,15 +887,24 @@ export class RoomView {
       // A runner heard from nobody for 5 s is dropped (the default, 3 s, dropped players on phones
       // and relayed connections after a short hiccup).
       dropAfter: 300,
-      onDrop: (p) =>
-        this.note(`${this.looks.get(p)?.name ?? '?'} ${t('left the race.', 'ha salido de la carrera.')}`),
+      // A runner who left stops on every screen at the same tick, and the race no longer waits for it.
+      leftInput: GONE,
+      onDrop: (p) => {
+        // Not racing any more for this screen either: its room would wait for that race to end
+        // (until the player came back and said so) before the next vote.
+        const peer = this.peers.get(p);
+        if (peer) peer.racing = false;
+        this.note(`${this.looks.get(p)?.name ?? '?'} ${t('left the race.', 'ha salido de la carrera.')}`);
+      },
       onLeftBehind: () => {
+        this.race?.play.dispose();
         this.race = null;
+        this.hello(); // not racing any more: the others' rooms must not wait for this player
         this.lobby();
         this.stage.message(
           t(
-            'Your connection was lost and the race went on without you. You will run in the next one.',
-            'Se perdió tu conexión y la carrera siguió sin ti. Correrás en la siguiente.',
+            'You were disconnected (or the game was in the background) and the race went on without you. You will run in the next one.',
+            'Te desconectaste (o el juego quedó en segundo plano) y la carrera siguió sin ti. Correrás en la siguiente.',
           ),
         );
       },

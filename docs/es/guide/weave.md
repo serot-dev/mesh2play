@@ -110,6 +110,8 @@ Nada de Weave Relays es exclusivo de los juegos: lleva mensajes entre navegadore
 3. **Se van**: cuando se cierra el puente que lleva a una pareja, el de reserva la lleva al momento, sin un saludo nuevo.
 4. **Se reemplazan**: mientras una pareja no tiene vía en directo, el id más bajo vuelve a pedir puentes al hub, como mucho cada 15 s. Si no hay ninguno conectado, la pareja usa el hub (y TURN, si lo hay) y vuelve a un puente cuando aparece uno.
 
+Los enlaces directos se curan igual. Un enlace que se da por perdido (un móvil que cambió de red o se durmió) cierra su conexión, así que el otro lado también lo ve irse; y cuando un lado empieza de nuevo, el otro suelta el enlace que aún tenía y contesta al nuevo (`PeerLinks`).
+
 Aunque desaparezcan todos los puentes a la vez, las partidas siguen un paso más abajo y los puentes vuelven en cuanto hay ordenadores jugando otra vez. Nadie tiene que reiniciar nada: el hub no guarda ninguna lista de puentes propia, solo las salas en las que esperan, que caducan como cualquier sala.
 
 ## Lo aprendido de otras redes entre usuarios

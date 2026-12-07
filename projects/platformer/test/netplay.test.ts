@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hashState } from '@mesh2play/core';
 import { Netplay } from '@mesh2play/mesh';
 import { BODY_IDS, type BodyId } from '../src/rules/bodies';
-import { HZ, RIGHT, RaceSim, isInput } from '../src/rules/race';
+import { GONE, HZ, RIGHT, RaceSim, isInput } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
 import type { BotLevel } from '../src/rules/bots';
 import { SPRINT } from '../src/tracks/sprint';
@@ -70,6 +70,7 @@ function match(o: {
       sim,
       emptyInput: 0,
       isInput,
+      leftInput: GONE, // as the game does
       onDesync: () => void desyncs++,
     });
     /** Hash of the state this screen considers settled, per tick: what every screen must agree on. */
@@ -149,7 +150,7 @@ describe('the race over the network', () => {
       latency: 3,
       jitter: 2,
       loss: 0,
-      frames: 140 * HZ, // the one who left never finishes: the race ends with the last call
+      frames: 140 * HZ,
       leaveAt: 10 * HZ,
     });
     expect(desyncs()).toBe(0);
@@ -161,5 +162,9 @@ describe('the race over the network', () => {
     const ticks = screens.map((s) => s.play.dropped.get(left));
     expect(new Set(ticks).size).toBe(1); // the same tick everywhere
     expect(hashState(screens[0]!.sim.state.runners)).toBe(hashState(screens[1]!.sim.state.runners));
+    // Nobody waits for the one who left: the race ends when the last of the others finishes.
+    const s = screens[0]!.sim.state;
+    expect(s.runners[left]!.gone).toBe(true);
+    expect(s.end).toBe(Math.max(...ids.filter((id) => id !== left).map((id) => s.runners[id]!.finish)));
   });
 });

@@ -94,3 +94,11 @@ export function drawTrack(votes: Record<string, string>, seed: string): string {
   const pool = tickets.length ? tickets : TRACKS.map((t) => t.id);
   return pool[new Rng(seedFrom(seed, 'vote')).int(0, pool.length - 1)]!;
 }
+
+/**
+ * The room's host, from everyone who can race (sorted): a computer before a phone or a tablet (they
+ * sleep when locked and change networks), then the lowest id. The same answer on every screen.
+ */
+export function pickHost(roster: readonly string[], isPc: (id: string) => boolean): string | undefined {
+  return roster.find(isPc) ?? roster[0];
+}

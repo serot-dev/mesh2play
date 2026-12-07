@@ -52,12 +52,20 @@ export interface NetplayOptions<I> {
   /** Called on every remaining screen when a player is dropped, with the tick it left at. */
   onDrop?: (player: string, tick: number) => void;
   /**
-   * Called once when it was **this** player who dropped out: it lost its connection (a phone
-   * that slept, a tunnel), dropped everyone else on its own, and then heard from them again —
-   * the match went on without it. Show "you were disconnected" and rejoin (a new `Netplay`);
-   * this one stops sending.
+   * The input a dropped player has from the tick it left on, on every screen (default
+   * `emptyInput`: it stands still). Give it one of its own, which `isInput` refuses from the
+   * network, and the game can tell who left: a race can stop waiting for a runner who is gone.
+   */
+  leftInput?: I;
+  /**
+   * Called once when it was **this** player who dropped out: the match went on without it. It
+   * lost its connection (a tunnel) and dropped everyone else on its own, or its screen slept (a
+   * locked phone, a hidden tab) and the others tell it they dropped it. Show "you were
+   * disconnected" and rejoin (a new `Netplay`); this one stops sending.
    */
   onLeftBehind?: () => void;
+  /** Clock in ms, to notice a screen that slept between two ticks (default `performance.now`). */
+  now?: () => number;
   /**
    * Every this many ticks (default 60; 0 = never), peers compare a hash of the settled state.
    * They must match: if not, the simulation is not deterministic (`Math.random`, the clock,
@@ -89,6 +97,10 @@ interface InputPacket<I> {
   /** Resync: asks `of` for its state before tick `fix`; the answer carries it in `state`. */
   fix?: number;
   state?: unknown;
+  /** "You are out of this match": to a dropped player who still sends. */
+  gone?: string;
+  /** The sender's screen has just slept (it is the one who fell behind, not us). */
+  z?: 1;
 }
 
 /**
@@ -122,9 +134,18 @@ export class Netplay<I> {
   private readonly resentAt = new Map<string, number>(); // peer → frame I last resent my inputs for it
   /** Players dropped from this match, with the tick they left at. */
   readonly dropped = new Map<string, number>();
+  /** Players who told us we are out of the match. */
+  private readonly droppedBy = new Set<string>();
+  /** Frame I last told each dropped player it is out. */
+  private readonly toldGone = new Map<string, number>();
+  /** Until this frame, our packets say our screen has just slept (`z`). */
+  private sleptUntil = 0;
+  private lastTickAt: number | null = null;
+  private readonly now: () => number;
 
   constructor(private readonly o: NetplayOptions<I>) {
     this.match = o.match ?? 'match';
+    this.now = o.now ?? (() => (globalThis.performance ?? Date).now());
     this.session = new RollbackSession(o.sim, {
       players: [...o.players].sort(),
       local: o.me,
@@ -141,16 +162,23 @@ export class Netplay<I> {
       if (this.dropped.has(from)) {
         // Everyone else dropped here, and one of them is still playing: we are the ones who left.
         // With two players each one drops the other, and both would think they were left behind
-        // and stop: the lower id goes on, the other rejoins.
+        // and stop: the lower id goes on, the other rejoins. A player whose screen slept says so
+        // (`z`): then it is the one who left, whatever its id.
         const alone = o.players.every((q) => q === o.me || this.dropped.has(q));
         const twoAndLower = o.players.length === 2 && o.me < from;
-        if (!this.leftBehind && alone && !twoAndLower) {
+        if (!this.leftBehind && alone && !twoAndLower && !p.z) {
           this.leftBehind = true;
           o.onLeftBehind?.();
+        } else if (!this.leftBehind && (this.toldGone.get(from) ?? -Infinity) <= this.frames - 30) {
+          // It still plays on its own, frozen where it left: a screen that slept (a locked phone, a
+          // hidden tab) went on hearing us and never dropped us. Tell it, twice a second at most.
+          this.toldGone.set(from, this.frames);
+          o.links.broadcast({ t: 'm2p.np', m: this.match, gone: from }, { reliable: true });
         }
         return;
       }
       this.heard.set(from, this.frames);
+      if (p.gone === o.me) return this.goneFrom(from);
       if (typeof p.drop === 'string' && Number.isSafeInteger(p.last)) return this.vote(from, p.drop, p.last!);
       if (p.of === o.me && Number.isSafeInteger(p.need)) return this.resend(from, p.need!);
       if (Number.isSafeInteger(p.sync) && typeof p.h === 'number') return this.compare(from, p.sync!, p.h);
@@ -182,6 +210,12 @@ export class Netplay<I> {
   tick(input: I): boolean {
     if (this.leftBehind) return false; // the match went on without us: rejoin with a new Netplay
     this.frames++;
+    // More than a second since the last tick: this screen slept (a locked phone, a hidden tab).
+    // For a while our packets say so, so the others know it was us who fell behind.
+    const t = this.now();
+    if (this.lastTickAt !== null && t - this.lastTickAt > 1000) this.sleptUntil = this.frames + 120;
+    this.lastTickAt = t;
+    const z = this.frames < this.sleptUntil ? { z: 1 as const } : {};
     const after = this.o.dropAfter ?? 180;
     if (after > 0) {
       for (const p of this.o.players) {
@@ -194,9 +228,9 @@ export class Netplay<I> {
     this.mine.delete(sent.tick - 240);
     this.recent.push([sent.tick, sent.input]);
     if (this.recent.length > (this.o.redundancy ?? 4)) this.recent.shift();
-    const fast: InputPacket<I> = { t: 'm2p.np', m: this.match, i: [...this.recent] };
+    const fast: InputPacket<I> = { t: 'm2p.np', m: this.match, i: [...this.recent], ...z };
     this.o.links.broadcast(fast, { reliable: false }); // low latency, redundant against loss
-    this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: [[sent.tick, sent.input]] }, { reliable: true }); // guaranteed delivery
+    this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: [[sent.tick, sent.input]], ...z }, { reliable: true }); // guaranteed delivery
     const moved = this.session.advance();
     this.check();
     // Stalled on someone's inputs: they were lost (a reconnect drops what was in flight), and
@@ -208,6 +242,21 @@ export class Netplay<I> {
       }
     }
     return moved;
+  }
+
+  /**
+   * A player told us we are out of the match. We leave once every player still in it for us
+   * (not dropped, heard lately) has said so: one player alone cannot push someone out.
+   */
+  private goneFrom(from: string): void {
+    if (this.leftBehind) return;
+    this.droppedBy.add(from);
+    const after = this.o.dropAfter ?? 180;
+    const live = this.o.players.filter((q) => q !== this.o.me && !this.dropped.has(q) && this.frames - (this.heard.get(q) ?? this.frames) <= after); // never heard yet: still in
+    if (live.every((q) => this.droppedBy.has(q))) {
+      this.leftBehind = true;
+      this.o.onLeftBehind?.();
+    }
   }
 
   /** Hashes the settled state every `checkEvery` ticks and shares it. */
@@ -306,7 +355,7 @@ export class Netplay<I> {
       const at = Math.min(...voters.map((q) => pv.get(q)!)) + 1;
       this.votes.delete(p);
       this.dropped.set(p, at);
-      this.session.retire(p, at);
+      this.session.retire(p, at, this.o.leftInput ?? this.o.emptyInput);
       this.o.onDrop?.(p, at);
     }
   }

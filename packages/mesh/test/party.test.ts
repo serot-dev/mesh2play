@@ -65,6 +65,61 @@ describe('Netplay with two players', () => {
   });
 });
 
+describe('Netplay when a screen sleeps (a locked phone, a hidden tab)', () => {
+  // Found playing the published demo: a phone locked in the middle of a race, and a PC whose tab was
+  // hidden, came back frozen in the race for good. The others had dropped them; they themselves
+  // ticked no frames while asleep, so they never found anyone silent, never dropped anyone, and
+  // never learned the match had gone on: their inputs were too far behind to be taken.
+  const sleepy = async (ids: string[], sleeper: string) => {
+    const { Netplay } = await import('@mesh2play/mesh');
+    const { network } = await import('../../../examples/party/party');
+    const net = network(ids, Object.fromEntries(ids.map((id) => [id, 2])), 0);
+    const clock = { t: 0 };
+    const leftBehind: string[] = [];
+    const plays = ids.map((id) => new Netplay<In>({ links: net.links(id), me: id, players: ids, sim: new PartySim(ids), emptyInput: { dx: 0, dy: 0 }, now: () => clock.t, onLeftBehind: () => leftBehind.push(id) }));
+    for (let f = 0; f < 1200; f++) {
+      clock.t += 16;
+      net.deliver(f);
+      if (f === 200) net.cut(sleeper); // asleep: no frames, nothing heard
+      if (f === 600) {
+        net.restore(sleeper);
+        clock.t += 7000; // ~7 s passed for the sleeper
+      }
+      plays.forEach((p, i) => (f < 200 || f >= 600 || ids[i] !== sleeper) && p.tick({ dx: 1, dy: 0 }));
+    }
+    return { leftBehind, plays };
+  };
+
+  it('with three players, the sleeper is told it is out and leaves the race', async () => {
+    const r = await sleepy(['a', 'b', 'c'], 'a');
+    expect(r.leftBehind).toEqual(['a']);
+    expect(r.plays[1]!.currentTick).toBeGreaterThan(1000); // the others played on
+  });
+
+  it('one player alone cannot tell another it is out', async () => {
+    const { Netplay } = await import('@mesh2play/mesh');
+    const { network } = await import('../../../examples/party/party');
+    const ids = ['a', 'b', 'c'];
+    const net = network(ids, { a: 2, b: 2, c: 2 }, 0);
+    const left: string[] = [];
+    const plays = ids.map((id) => new Netplay<In>({ links: net.links(id), me: id, players: ids, sim: new PartySim(ids), emptyInput: { dx: 0, dy: 0 }, onLeftBehind: () => left.push(id) }));
+    const liar = net.links('b');
+    for (let f = 0; f < 300; f++) {
+      net.deliver(f);
+      if (f % 20 === 0) liar.broadcast({ t: 'm2p.np', m: 'match', gone: 'c' }, { reliable: true });
+      for (const p of plays) p.tick({ dx: 1, dy: 0 });
+    }
+    expect(left).toEqual([]);
+  });
+
+  it('with two players, the sleeper leaves, whichever id it has; the other plays on', async () => {
+    for (const sleeper of ['a', 'b']) {
+      const r = await sleepy(['a', 'b'], sleeper);
+      expect(r.leftBehind).toEqual([sleeper]);
+    }
+  });
+});
+
 describe('Netplay drop votes', () => {
   it('one peer cannot kick a player that the others still hear', async () => {
     const { Netplay } = await import('@mesh2play/mesh');
