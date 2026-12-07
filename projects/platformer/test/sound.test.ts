@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashState } from '@mesh2play/core';
-import { DEFAULT_SOUND, MUSIC_IDS, RECIPES, loudness, musicFor, readSoundSettings } from '../src/app/audio';
+import { DEFAULT_SOUND, GameAudio, MUSIC_IDS, RECIPES, loudness, musicFor, readSoundSettings } from '../src/app/audio';
 import { RaceSounds, SFX_IDS, type SfxId } from '../src/app/sounds';
 import { HZ, RaceSim } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
@@ -141,4 +141,60 @@ describe('race sounds', () => {
     expect(after[0]).toBe('warning');
     expect(after.filter((id) => id === 'beep')).toHaveLength(5);
   }, 30_000);
+});
+
+describe('music the browser refused', () => {
+  it('is tried again at the next touch, click or key, instead of staying silent for the whole visit', async () => {
+    // Found on the published demo: joining a room straight from an invite link, the music never
+    // played. It was started outside a touch, the browser refused it, and nothing tried again.
+    let plays = 0;
+    const node = () => ({ connect: (n: unknown) => n, disconnect() {}, gain: { setValueAtTime() {}, setTargetAtTime() {} } });
+    class FakeCtx {
+      state = 'running';
+      currentTime = 0;
+      sampleRate = 8000;
+      destination = {};
+      createGain = node;
+      createMediaElementSource = node;
+      createBuffer = () => ({ getChannelData: () => new Float32Array(8000) });
+      resume = async () => {};
+    }
+    class FakeAudio {
+      paused = true;
+      src = '';
+      loop = false;
+      preload = '';
+      addEventListener() {}
+      async play() {
+        plays++;
+        if (plays === 1) throw Object.assign(new Error('no touch yet'), { name: 'NotAllowedError' });
+        this.paused = false;
+      }
+      pause() {}
+      removeAttribute() {}
+      load() {}
+    }
+    const g = globalThis as Record<string, unknown>;
+    const saved = { window: g.window, document: g.document, AudioContext: g.AudioContext, Audio: g.Audio };
+    Object.assign(g, {
+      window: g,
+      document: { hidden: false, baseURI: 'http://game/', documentElement: { dataset: {} } },
+      AudioContext: FakeCtx,
+      Audio: FakeAudio,
+    });
+    try {
+      const a = new GameAudio();
+      a.music('menu');
+      a.unlockNow(); // a touch that came too early for the music (it was started outside it)
+      await new Promise((r) => setTimeout(r, 0));
+      expect(plays).toBe(1);
+      expect(a.blocked).toBe(true);
+      a.unlockNow(); // the next touch
+      await new Promise((r) => setTimeout(r, 0));
+      expect(plays).toBe(2);
+      expect(a.blocked).toBe(false);
+    } finally {
+      Object.assign(g, saved);
+    }
+  });
 });

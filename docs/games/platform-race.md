@@ -160,7 +160,7 @@ Someone who only wants to try it at home does not need any of this: `npm run hub
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, language and, on a computer, **Help others connect**: whether players who cannot connect to each other may play through it). Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, full screen, language and, on a computer, **Help others connect**: whether players who cannot connect to each other may play through it). The settings also open from the **gear** in the corner, on every screen (before signing in too, and in a race, where your runner stops while they are open); in a room or a race they leave out the language, which reloads the page. Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
@@ -198,7 +198,7 @@ Every body adds up to 12 and every circuit has a way through for each one. Run b
 
 ### Controls
 
-Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause. Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and gamepad button bound to an action can be changed on its own, and one more added (up to three); a gamepad works as soon as it is connected (standard layout), menus included (on a list, such as the bots' level, A goes to its next option). Kept on each device.
+Four actions: left, right, jump (hold for higher) and action (use the first item), plus pause (Escape, or Start on a gamepad, which also closes it). Keyboard, gamepad and on-screen buttons on phones and tablets. In **Settings → Controls** (also in the pause menu) every key and gamepad button bound to an action can be changed on its own, and one more added (up to three); a gamepad works as soon as it is connected (standard layout), menus included (on a list, such as the bots' level, A goes to its next option). Kept on each device.
 
 ### Any screen
 
@@ -206,7 +206,7 @@ The game fills the window of a phone (upright or sideways), a tablet, a computer
 
 ### Sound
 
-One piece of music per circuit and one for the menus, faded across when they change. Sound effects (jumps, coins, boxes, each item, hits, explosions, springs, falls, checkpoints, the countdown, the finish, the menus) are made on the spot with the Web Audio API, so the only sound files are the music. **Settings → Sound** (also in the pause menu): a volume and a switch for the music and for the effects, kept on the device. Browsers let a page play sound only after the first touch, click or key; the music starts then.
+One piece of music per circuit and one for the menus, faded across when they change. Sound effects (jumps, coins, boxes, each item, hits, explosions, springs, falls, checkpoints, the countdown, the finish, the menus) are made on the spot with the Web Audio API, so the only sound files are the music. **Settings → Sound** (also in the pause menu): a volume and a switch for the music and for the effects, kept on the device. Browsers let a page play sound only after the first touch, click or key (a gamepad does not count): until then the corner shows a crossed-out speaker that turns it on, and the music starts at the next one, also when it was refused earlier (joining from an invite link).
 
 ### Items and coins
 
@@ -284,7 +284,8 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 - **Rollback.** `Netplay` runs `RaceSim` with an input delay the host picks from the measured round trip (at most 3 ticks, 50 ms). A player's own runner answers at once; the others are predicted (the last input held for a few ticks, then released) and corrected when the real input arrives, by going back and replaying.
 - **The same state everywhere.** The race uses only integers and the seed of the match; items, the grid draw and the bots' "mistakes" come from `Rng` seeded with it. Tests compare the state hash of every screen tick by tick, with lag, jitter and loss.
 - **Bots** are computed inside `RaceSim.step()` from the state and the seed, so they need no network and replay identically in a rollback.
-- **Leaving.** A player not heard from for 5 seconds is dropped on every screen at the same tick, stops, and the race no longer waits for it. A player whose connection came back after that, or whose phone was locked or tab hidden meanwhile, is told the race went on and runs in the next one. Only players who answer the host's pings start a race.
+- **Leaving the race** (the pause menu): back in the room, not ready, until the player presses Ready for the next race.
+- **Dropped.** A player not heard from for 5 seconds is dropped on every screen at the same tick, stops, and the race no longer waits for it. A player whose connection came back after that, or whose phone was locked or tab hidden meanwhile, is told the race went on and runs in the next one. Only players who answer the host's pings start a race.
 
 ### The room protocol
 

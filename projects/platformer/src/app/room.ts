@@ -899,6 +899,7 @@ export class RoomView {
       onLeftBehind: () => {
         this.race?.play.dispose();
         this.race = null;
+        this.ready = !!this.o.test; // back in the room, it presses Ready for the next race
         this.hello(); // not racing any more: the others' rooms must not wait for this player
         this.lobby();
         this.stage.message(
@@ -923,10 +924,15 @@ export class RoomView {
     this.stage.el.focus();
   }
 
-  /** Leaves the race in the middle (the pause menu): the others go on; this player waits for the next one. */
+  /**
+   * Leaves the race in the middle (the pause menu): the others go on; this player waits in the room,
+   * not ready, until it presses Ready for the next one. It stayed ready, and alone with bots (or as
+   * the host once the others had finished) the vote for the next circuit opened at once.
+   */
   private quitRace(): void {
     this.race?.play.dispose();
     this.race = null;
+    this.ready = !!this.o.test;
     this.stage.sheet('');
     this.hello();
     this.lobby();

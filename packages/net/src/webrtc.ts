@@ -17,6 +17,11 @@ export interface RtcSignal {
   hello?: boolean;
   /** What a channel other than WebRTC's own carries through the signaller (`Weave`'s hub lane). */
   data?: string;
+  /**
+   * Which connection of the sender it comes from (random, one per connection): a signal with
+   * another one, for a link that is open, means the other side started over.
+   */
+  sid?: string;
 }
 
 /** Anything that can carry signalling messages (e.g. a WebSocketClient). */
@@ -64,6 +69,10 @@ export class Negotiator {
   private readonly off: () => void;
   /** The remote description being applied now (the same one arriving twice meanwhile is skipped). */
   private applying: string | null = null;
+  /** This connection's id, sent with every signal (see `RtcSignal.sid`). */
+  readonly sid = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  /** The other side's connection id, from the first of its signals that had one. */
+  remoteSid: string | null = null;
 
   constructor(private readonly o: { signaler: Signaler; remote: string; iceServers?: RTCIceServer[]; privacy?: 'relay'; RTCPeerConnectionImpl?: RtcPeerConnectionCtor; ch?: string }) {
     const Impl = o.RTCPeerConnectionImpl ?? (globalThis as unknown as { RTCPeerConnection: RtcPeerConnectionCtor }).RTCPeerConnection;
@@ -78,7 +87,7 @@ export class Negotiator {
   }
 
   private send(m: Pick<RtcSignal, 'description' | 'candidate'>) {
-    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}) });
+    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
   }
 
   async offer(): Promise<void> {
@@ -102,6 +111,7 @@ export class Negotiator {
   /** Handles one signal for this connection (it also listens to the signaller itself). */
   async onSignal(m: RtcSignal) {
     if (m?.t !== 'rtc' || m.from !== this.o.remote || (m.ch ?? undefined) !== this.o.ch) return;
+    if (typeof m.sid === 'string' && this.remoteSid === null) this.remoteSid = m.sid;
     try {
       if (m.description) {
         // The same description again (a signal delivered twice) changes nothing: applying it again
@@ -163,6 +173,14 @@ export class RtcPeer implements ClientChannel {
   status: ClientStatus = 'connecting';
   readonly pc: RTCPeerConnection;
   private readonly neg: Negotiator;
+  /** This connection's id, sent with its signals (see `RtcSignal.sid`). */
+  get sid(): string {
+    return this.neg.sid;
+  }
+  /** The other side's connection id, once one of its signals said it. */
+  get remoteSid(): string | null {
+    return this.neg.remoteSid;
+  }
   private reliableCh: RTCDataChannel | null = null;
   private fastCh: RTCDataChannel | null = null;
   private codec: Codec;

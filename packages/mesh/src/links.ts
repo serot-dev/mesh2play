@@ -91,14 +91,18 @@ export class PeerLinks {
 
   /**
    * A signal for a link that is open here: if it starts a connection (a knock from the higher id,
-   * an offer from the lower one), the other side gave its link up (a network change, a phone that
+   * an offer from the lower one) from another connection of that player than the one this link
+   * talks to (`RtcSignal.sid`), the other side gave its link up (a network change, a phone that
    * slept) and started over. Ours goes, and a new one answers. It used to be ignored: this side
-   * kept an "open" link nobody read and the other never got through again.
+   * kept an "open" link nobody read and the other never got through again. A late signal of the
+   * same connection (a knock that arrived after the link opened) changes nothing.
    */
   private startedOver(from: string, cur: ClientChannel, m: RtcSignal): void {
     if (cur.status !== 'open') return; // still connecting: the signal is for this link
+    const theirs = (cur as { remoteSid?: string | null }).remoteSid;
+    if (typeof m.sid !== 'string' || !theirs || m.sid === theirs) return;
     const initiator = this.o.me < from;
-    const knock = !m.description && !m.candidate;
+    const knock = !m.description && !m.candidate && m.data === undefined && !m.hello;
     const offer = m.description?.type === 'offer';
     if (!(initiator ? knock : offer)) return;
     const inbound = this.inbound.has(from);
@@ -136,7 +140,8 @@ export class PeerLinks {
       h?.unref?.(); // never keeps a Node process alive
     }
     // The lower id starts the handshake; the higher one knocks so it knows we exist.
-    if (!initiator) this.o.signaler.send({ t: 'rtc', to: remote });
+    const sid = (ch as { sid?: string }).sid;
+    if (!initiator) this.o.signaler.send({ t: 'rtc', to: remote, ...(sid ? { sid } : {}) });
     return ch;
   }
 

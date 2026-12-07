@@ -463,21 +463,25 @@ describe('PeerLinks', () => {
     const create = (remote: string, initiator: boolean, first?: unknown) => {
       made.push(`${remote}:${initiator ? 'init' : 'wait'}`);
       if (first) firsts.push(first);
-      const c = { kind: 'memory' as const, status: 'open' as 'open' | 'closed', closed: false, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() { c.closed = true; c.status = 'closed'; } };
+      const c = { kind: 'memory' as const, status: 'open' as 'open' | 'closed', closed: false, remoteSid: `old-${remote}`, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() { c.closed = true; c.status = 'closed'; } };
       chans.push(c);
       return c;
     };
     const me = new PeerLinks({ me: 'm', create, signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
     me.connectAll(['z', 'a']); // m < z: m starts with z; a < m: m waits for a
     expect(me.open).toEqual(['a', 'z']);
-    deliver({ t: 'rtc', from: 'z' }); // z knocks again: it started over
-    deliver({ t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'new' } }); // a offers again
+    // A late signal of the connection the link already talks to (a knock that arrived after it
+    // opened) changes nothing.
+    deliver({ t: 'rtc', from: 'z', sid: 'old-z' });
+    expect(made).toHaveLength(2);
+    deliver({ t: 'rtc', from: 'z', sid: 'new-z' }); // z knocks from a new connection: it started over
+    deliver({ t: 'rtc', from: 'a', sid: 'new-a', description: { type: 'offer', sdp: 'new' } }); // a offers again
     expect(made).toEqual(['z:init', 'a:wait', 'z:init', 'a:wait']);
     expect(chans[0]!.closed && chans[1]!.closed).toBe(true);
-    expect(firsts).toEqual([{ t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'new' } }]); // the new link answers that offer
+    expect(firsts).toEqual([{ t: 'rtc', from: 'a', sid: 'new-a', description: { type: 'offer', sdp: 'new' } }]); // the new link answers that offer
     // A candidate, or an offer to the side that starts, changes nothing.
-    deliver({ t: 'rtc', from: 'a', candidate: { candidate: 'x' } });
-    deliver({ t: 'rtc', from: 'z', description: { type: 'offer', sdp: 'odd' } });
+    deliver({ t: 'rtc', from: 'a', sid: 'other', candidate: { candidate: 'x' } });
+    deliver({ t: 'rtc', from: 'z', sid: 'other', description: { type: 'offer', sdp: 'odd' } });
     expect(made).toHaveLength(4);
   });
 

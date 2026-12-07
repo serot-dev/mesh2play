@@ -160,7 +160,7 @@ Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `np
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, idioma y, en un ordenador, **Ayudar a otros a conectarse**: si los jugadores que no pueden conectarse entre sí pueden jugar a través de él). Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, pantalla completa, idioma y, en un ordenador, **Ayudar a otros a conectarse**: si los jugadores que no pueden conectarse entre sí pueden jugar a través de él). Los ajustes también se abren desde la **ruedecita** de la esquina, en todas las pantallas (también antes de entrar, y en una carrera, donde tu corredor se para mientras están abiertos); en una sala o una carrera no incluyen el idioma, que recarga la página. Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
@@ -198,7 +198,7 @@ Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el
 
 ### Controles
 
-Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa. Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) cada tecla y cada botón del mando de una acción se cambia por separado, y se puede añadir otro (hasta tres); el mando funciona en cuanto se conecta (disposición estándar), también en los menús (en una lista, como el nivel de los bots, A pasa a su siguiente opción). Se guarda en cada dispositivo.
+Cuatro acciones: izquierda, derecha, saltar (mantenido, más alto) y acción (usar el primer objeto), más la pausa (Escape, o Start en el mando, que también la cierra). Teclado, mando y botones en pantalla en móviles y tabletas. En **Ajustes → Controles** (también en el menú de pausa) cada tecla y cada botón del mando de una acción se cambia por separado, y se puede añadir otro (hasta tres); el mando funciona en cuanto se conecta (disposición estándar), también en los menús (en una lista, como el nivel de los bots, A pasa a su siguiente opción). Se guarda en cada dispositivo.
 
 ### Cualquier pantalla
 
@@ -206,7 +206,7 @@ El juego ocupa la ventana de un móvil (en vertical u horizontal), una tableta, 
 
 ### Sonido
 
-Una música por circuito y otra para los menús, que se funden al cambiar. Los efectos de sonido (saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás, la meta, los menús) se crean al momento con la Web Audio API, así que los únicos archivos de sonido son la música. **Ajustes → Sonido** (también en el menú de pausa): un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página tras el primer toque, clic o tecla; la música empieza entonces.
+Una música por circuito y otra para los menús, que se funden al cambiar. Los efectos de sonido (saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás, la meta, los menús) se crean al momento con la Web Audio API, así que los únicos archivos de sonido son la música. **Ajustes → Sonido** (también en el menú de pausa): un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página tras el primer toque, clic o tecla (el mando no cuenta): hasta entonces la esquina muestra un altavoz tachado que lo activa, y la música empieza con el siguiente, también si antes se rechazó (al entrar con un enlace de invitación).
 
 ### Objetos y monedas
 
@@ -284,7 +284,8 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 - **Rollback.** `Netplay` ejecuta `RaceSim` con un retardo de entrada que elige el anfitrión según la ida y vuelta medida (como mucho 3 ticks, 50 ms). El corredor propio responde al instante; los demás se predicen (se mantiene su última entrada unos ticks y luego se suelta) y se corrigen al llegar la entrada real, volviendo atrás y repitiendo.
 - **El mismo estado en todas partes.** La carrera usa solo enteros y la semilla de la partida; los objetos, el sorteo de la parrilla y los «errores» de los bots salen de `Rng` con esa semilla. Los tests comparan el hash del estado de cada pantalla tick a tick, con lag, variaciones y pérdidas.
 - **Los bots** se calculan dentro de `RaceSim.step()` a partir del estado y la semilla, así que no necesitan red y se repiten igual en un rollback.
-- **Salir.** Un jugador del que no llega nada en 5 segundos sale en todas las pantallas en el mismo tick, se para y la carrera ya no lo espera. Si su conexión vuelve después, o si mientras tanto bloqueó el móvil u ocultó la pestaña, se le avisa de que la carrera siguió y corre en la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
+- **Abandonar la carrera** (el menú de pausa): de vuelta en la sala, sin estar listo, hasta que el jugador pulse Listo para la siguiente.
+- **Expulsado.** Un jugador del que no llega nada en 5 segundos sale en todas las pantallas en el mismo tick, se para y la carrera ya no lo espera. Si su conexión vuelve después, o si mientras tanto bloqueó el móvil u ocultó la pestaña, se le avisa de que la carrera siguió y corre en la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
 
 ### El protocolo de la sala
 

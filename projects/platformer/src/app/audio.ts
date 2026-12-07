@@ -202,6 +202,33 @@ export class GameAudio {
   /** When each effect last played (the same one twice in a moment plays once). */
   private lastPlayed = new Map<SfxId, number>();
   private installed = false;
+  /** The browser refused to play the music (no touch, click or key yet): retried at the next one. */
+  private refused = false;
+  private readonly blockedFns = new Set<() => void>();
+
+  /**
+   * Whether the game cannot make sound yet although it should: the browser lets a page make sound
+   * only after a touch, a click or a key (a gamepad does not count).
+   */
+  get blocked(): boolean {
+    if (!this.enabled || typeof window === 'undefined') return false;
+    const wantSound = (this.settings.musicOn && this.settings.music > 0) || (this.settings.effectsOn && this.settings.effects > 0);
+    return wantSound && (!this.ctx || this.ctx.state !== 'running' || this.refused);
+  }
+
+  /** Called whenever `blocked` may have changed. */
+  onBlocked(fn: () => void): void {
+    this.blockedFns.add(fn);
+  }
+
+  private tellBlocked(): void {
+    for (const fn of this.blockedFns) fn();
+  }
+
+  /** Lets the page make sound now (from a click: a button that turns the sound on). */
+  unlockNow(): void {
+    this.unlock();
+  }
 
   constructor() {
     this.settings = DEFAULT_SOUND;
@@ -246,7 +273,7 @@ export class GameAudio {
         this.playing?.el.pause();
       } else {
         void this.ctx.resume();
-        if (this.playing) void this.playing.el.play().catch(() => {});
+        if (this.playing) this.playMusic(this.playing.el);
       }
     });
     // Buttons click (the race's on-screen buttons excepted: they are the controls).
@@ -283,8 +310,28 @@ export class GameAudio {
       this.noise = n;
       this.applyVolumes();
     }
-    if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
+    if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume().then(() => this.tellBlocked(), () => {});
+    // Music the browser refused earlier (it was started outside a touch, as when joining a room
+    // straight from an invite link) is tried again now: it used to stay silent for the whole visit.
+    if (this.playing?.el.paused && !document.hidden) this.playMusic(this.playing.el);
     this.startWanted();
+    this.tellBlocked();
+  }
+
+  /** Plays a music element; a refusal (no touch yet) is remembered and retried at the next touch. */
+  private playMusic(el: HTMLAudioElement): void {
+    void el.play().then(
+      () => {
+        this.refused = false;
+        this.tellBlocked();
+      },
+      (e: unknown) => {
+        if ((e as { name?: string })?.name === 'NotAllowedError') {
+          this.refused = true;
+          this.tellBlocked();
+        }
+      },
+    );
   }
 
   private applyVolumes(): void {
@@ -331,7 +378,7 @@ export class GameAudio {
     document.documentElement.dataset.music = this.wanted; // what the browser check reads
     // A missing file or a blocked play leaves the game silent, never broken.
     el.addEventListener('error', () => {});
-    void el.play().catch(() => {});
+    this.playMusic(el);
   }
 
   /** Plays the effect `id`, at `gain` (0 to 1) of the effects volume. */

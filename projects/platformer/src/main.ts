@@ -22,11 +22,11 @@ import {
   publicScreen,
   profileScreen,
   registerScreen,
-  settingsScreen,
   titleScreen,
   upgradeScreen,
 } from './app/screens';
 import { toast } from './app/ui';
+import { installCorner, openSettings } from './app/settings';
 import { bodyName, selectScreen } from './app/select';
 import { findHub, isRoom, joinRoom, newPublicRoom, newRoom, pageHub, roomOf, QUEUE } from './app/net';
 import { RoomView } from './app/room';
@@ -73,6 +73,8 @@ async function play(): Promise<void> {
   const app = document.getElementById('app')!;
   live.add(new Backdrop(game.querySelector('canvas')!));
   const playing = (on: boolean) => game.classList.toggle('playing', on);
+  // The settings, always one tap away: before signing in, in the menus, in a room and in a race.
+  installCorner(game, { inGame: () => game.classList.contains('playing') });
   // Music from the first touch on: the menus' own, each circuit's in its races.
   audio.install();
   audio.music('menu');
@@ -184,7 +186,7 @@ async function play(): Promise<void> {
           trial: () => trial(),
           shop: () => shopScreen(app, online, menu),
           profile: () => profileScreen(app, online, menu, () => upgrade(menu), title),
-          settings: () => settingsScreen(app, menu),
+          settings: () => openSettings(game),
         },
         online.guest
           ? { label: t('Save your progress', 'Guardar tu progreso'), run: () => upgrade(menu) }
@@ -196,7 +198,7 @@ async function play(): Promise<void> {
     menuScreen(
       app,
       { name: account ? t('Guest', 'Invitado') : t('Offline', 'Sin conexión'), account: null },
-      { trial: () => trial(), settings: () => settingsScreen(app, menu) },
+      { trial: () => trial(), settings: () => openSettings(game) },
       account
         ? {
             label: t(

@@ -1,19 +1,15 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // The screens around the races, as in the game's screen map: the title, how to play (sign in, create
 // an account, or play as a guest), the runner name, saving a guest's progress, the main menu, the public rooms, the private room (create one or join with a code),
-// and the profile with the settings. Every screen works with a mouse, a finger, the arrow keys or a
+// and the profile (the settings, open from anywhere, are in settings.ts). Every screen works with a mouse, a finger, the arrow keys or a
 // gamepad.
-import { weaveCanBridge } from '@mesh2play/mesh';
-import { bridgeAllowed, setBridgeAllowed } from './bridge';
 import { HZ } from '../rules/race';
 import { TRACKS } from '../tracks';
 import { HubError } from '@mesh2play/hub';
 import { explain, type Account } from './account';
-import { controlsScreen, createControls } from './controls';
 import { isCode } from './net';
 import { navigable, screen, escape } from './ui';
 import { lang, seconds, setLanguage, t } from './i18n';
-import { soundScreen } from './sound-screen';
 
 /** Runs a form's action with its button disabled, showing the hub's answer as a sentence if it fails. */
 function submit(form: HTMLFormElement, action: () => Promise<void>): void {
@@ -512,71 +508,3 @@ function deleteAccountScreen(
   navigable(el, { back });
 }
 
-/**
- * The settings: the controls (every key and every gamepad button can be changed; a gamepad works as
- * soon as it is connected), the sound, the language and, on a computer, whether it helps other players
- * connect. Kept on this device.
- */
-export function settingsScreen(host: HTMLElement, back: () => void): void {
-  const el = screen(
-    host,
-    `<div class="panel">
-       <h2>${t('Settings', 'Ajustes')}</h2>
-       <div class="menu">
-         <button data-controls autofocus><b>${t('Controls', 'Controles')}</b><small>${t('Change the keys and the gamepad buttons', 'Cambia las teclas y los botones del mando')}</small></button>
-         <button data-sound><b>${t('Sound', 'Sonido')}</b><small>${t('Music and sound effects', 'Música y efectos de sonido')}</small></button>
-         <button data-lang><b>${t('Language', 'Idioma')}</b><small>${lang === 'es' ? 'Español → English' : 'English → Español'}</small></button>
-         ${weaveCanBridge() ? `<button data-bridge><b>${t('Help others connect', 'Ayudar a otros a conectarse')}</b><small></small></button>` : ''}
-       </div>
-       <p class="hint" data-pad></p>
-       <div class="row"><button data-back class="main">${t('Back', 'Volver')}</button></div>
-     </div>`,
-  );
-  el.classList.add('settings');
-  const pad = el.querySelector<HTMLElement>('[data-pad]')!;
-  const showPad = () => {
-    const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g && g.connected);
-    pad.textContent = p
-      ? t('Gamepad connected.', 'Mando conectado.')
-      : t(
-          'To play with a gamepad, connect it and press any of its buttons.',
-          'Para jugar con mando, conéctalo y pulsa cualquiera de sus botones.',
-        );
-  };
-  showPad();
-  window.addEventListener('gamepadconnected', showPad);
-  window.addEventListener('gamepaddisconnected', showPad);
-  const again = (sel: string) => () => {
-    if (el.isConnected) el.querySelector<HTMLButtonElement>(sel)!.focus();
-  };
-  el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => {
-    window.removeEventListener('gamepadconnected', showPad);
-    window.removeEventListener('gamepaddisconnected', showPad);
-    back();
-  };
-  el.querySelector<HTMLButtonElement>('[data-lang]')!.onclick = () =>
-    setLanguage(lang === 'es' ? 'en' : 'es');
-  el.querySelector<HTMLButtonElement>('[data-sound]')!.onclick = () => soundScreen(el, again('[data-sound]'));
-  // Being a bridge of Weave Relays: two players who cannot connect directly play through this computer.
-  const bridge = el.querySelector<HTMLButtonElement>('[data-bridge]');
-  const showBridge = () => {
-    bridge!.querySelector('small')!.textContent = bridgeAllowed()
-      ? t('On: players who cannot connect to each other may play through this computer (a few KB a second)', 'Sí: los jugadores que no pueden conectarse entre sí pueden jugar a través de este ordenador (unos pocos KB por segundo)')
-      : t('Off', 'No');
-  };
-  if (bridge) {
-    showBridge();
-    bridge.onclick = () => {
-      setBridgeAllowed(!bridgeAllowed());
-      showBridge();
-    };
-  }
-  el.querySelector<HTMLButtonElement>('[data-controls]')!.onclick = () => {
-    const input = createControls(window, 'any');
-    controlsScreen(el, input, () => {
-      input.destroy();
-      again('[data-controls]')();
-    });
-  };
-  navigable(el, { back: () => el.querySelector<HTMLButtonElement>('[data-back]')!.click() });
-}

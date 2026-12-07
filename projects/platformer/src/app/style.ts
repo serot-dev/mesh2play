@@ -41,11 +41,21 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; color: #a9b4c4; }
 .bar .info { width: 100%; font-size: 12px; }
 
+/* The corner: the settings gear, always there, and a speaker while the browser keeps the game silent. */
+.corner { position: absolute; top: calc(6px + env(safe-area-inset-top)); right: calc(6px + env(safe-area-inset-right)); z-index: 15; display: flex; gap: 6px; }
+.corner button { width: 40px; height: 40px; padding: 8px; border-radius: 50%; display: grid; place-items: center; background: rgba(12,16,26,.6); border: 1px solid var(--line); color: #c9d3e2; opacity: .8; }
+.corner button:hover, .corner button:focus-visible { opacity: 1; }
+.corner button[hidden] { display: none; }
+.corner svg { width: 22px; height: 22px; }
+.settings-layer { z-index: 20; background: rgba(6,9,16,.8); }
+/* In a race on a computer the top of the picture is the race's own (its progress bar): the gear goes to the foot. */
+@media not (pointer: coarse) { .game:has(.stage > .layer:empty) .corner { top: auto; bottom: calc(6px + env(safe-area-inset-bottom)); } }
+
 /* Screens: menus over the moving backdrop (or over the race picture). */
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; justify-content: safe center; gap: max(10px, 2cqh); padding: max(14px, 4cqh) max(14px, 4cqw) calc(max(14px, 4cqh) + env(safe-area-inset-bottom)); background: rgba(6,9,16,.55); font-size: clamp(13px, min(1.9cqw, 3cqh), 26px); overflow: auto; }
 .screen.clear { background: linear-gradient(transparent 30%, rgba(6,9,16,.6)); }
 .screen h2 { margin: 0; font-size: 1.5em; }
-.screen .top { position: absolute; top: 3cqh; left: 4cqw; right: 4cqw; display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+.screen .top { position: absolute; top: 3cqh; left: 4cqw; right: calc(4cqw + 48px); display: flex; align-items: center; justify-content: space-between; gap: 1em; }
 .panel { width: min(100%, 30em); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 3cqh 3cqw; display: grid; gap: 1.4cqh; max-height: 100%; overflow: auto; }
 .panel.wide { width: min(100%, 40em); }
 /* Titles, notes and buttons of a panel or a sheet are centred; form fields and their notes stay left. */
@@ -244,7 +254,7 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 
 /* Small and odd-shaped screens: the menus rearrange themselves. */
 @container (max-width: 640px) or (max-height: 520px) {
-  .screen .top { position: static; width: 100%; flex-wrap: wrap; }
+  .screen .top { position: static; width: 100%; flex-wrap: wrap; padding-right: 46px; }
   .lobby .slots { margin-top: 0; }
 }
 @container (max-width: 560px) {

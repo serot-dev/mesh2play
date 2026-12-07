@@ -15,6 +15,7 @@ import { actionKey, controlsScreen, createControls, touchButtons, type Action } 
 import { escape, navigable, toast, type NavOptions } from './ui';
 import { t } from './i18n';
 import { soundScreen } from './sound-screen';
+import { settingsOpen } from './settings';
 
 /** Ticks of the simulation per millisecond of the page's clock. */
 export const TICK_MS = 1000 / HZ;
@@ -101,7 +102,7 @@ export class Stage {
 
   /** What this player presses now (nothing while paused or while a screen is open over the race). */
   read(): number {
-    return this.paused || this.layer.childElementCount > 0 ? 0 : this.input.read();
+    return this.paused || this.layer.childElementCount > 0 || settingsOpen() ? 0 : this.input.read();
   }
 
   /**
@@ -147,25 +148,42 @@ export class Stage {
     this.paused = true;
     const resume = () => {
       this.paused = false;
+      this.resume = null;
       this.sheet('');
     };
+    this.resume = resume;
     const box = this.sheet(
       `<h3>${t('Paused', 'Pausa')}</h3>
        <div class="menu"><button class="main" data-go autofocus>${t('Continue', 'Continuar')}</button><button data-controls>${t('Controls', 'Controles')}</button><button data-sound>${t('Sound', 'Sonido')}</button><button data-leave>${leave.label}</button></div>`,
       { back: resume },
     );
     box.querySelector<HTMLButtonElement>('[data-go]')!.onclick = resume;
-    box.querySelector<HTMLButtonElement>('[data-controls]')!.onclick = () =>
+    box.querySelector<HTMLButtonElement>('[data-controls]')!.onclick = () => {
+      this.resume = null;
       this.controls(() => this.pause(leave));
+    };
     box.querySelector<HTMLButtonElement>('[data-sound]')!.onclick = () => {
+      this.resume = null;
       this.sheet('');
       this.paused = true;
       soundScreen(this.el, () => this.pause(leave));
     };
     box.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => {
       this.paused = false;
+      this.resume = null;
       leave.run();
     };
+  }
+
+  /** Closes the pause menu, while it is the screen showing (Start again, on a gamepad). */
+  private resume: (() => void) | null = null;
+
+  /**
+   * A screen of its own is open over the race (the controls, the sound, the settings): Start does
+   * not open the pause menu over it. It used to, and the cursor went to the menu behind it.
+   */
+  private get subScreen(): boolean {
+    return !!this.el.querySelector(':scope > .sheet') || settingsOpen();
   }
 
   /**
@@ -174,7 +192,7 @@ export class Stage {
    */
   onPause(when: () => boolean, open: () => void): void {
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && when() && !this.sheetOpen) {
+      if (e.key === 'Escape' && when() && !this.sheetOpen && !this.subScreen) {
         // This Escape opens the menu; it must not also reach the menu's own "back" and close it.
         e.preventDefault();
         e.stopPropagation();
@@ -186,7 +204,11 @@ export class Stage {
       if (!this.alive) return;
       const pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p && p.connected);
       const start = !!pad?.buttons[9]?.pressed;
-      if (start && !held && when() && !this.sheetOpen) open();
+      if (start && !held && !this.subScreen) {
+        // Start opens the pause menu, and closes it again (as on a console).
+        if (this.resume && this.sheetOpen && this.box.querySelector('[data-go]')) this.resume();
+        else if (when() && !this.sheetOpen) open();
+      }
       held = start;
       requestAnimationFrame(poll);
     };

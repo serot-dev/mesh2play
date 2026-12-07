@@ -216,6 +216,13 @@ async function pressReady(page) {
 {
   const { page, errors } = await newPage(`${online.base}?lang=es`, await browser.createBrowserContext());
   await page.waitForSelector('[data-play]');
+  // The gear is there before signing in, and opens the settings over the title.
+  await click(page, '.corner [data-settings]');
+  if (!(await until(page, () => !!document.querySelector('.settings-layer [data-lang]'), 3000)))
+    failures.push('guest: the gear does not open the settings before signing in');
+  await page.keyboard.press('Escape');
+  if (!(await until(page, () => !document.querySelector('.settings-layer'), 3000)))
+    failures.push('guest: Escape does not close the settings');
   await click(page, '[data-play]');
   await page.waitForSelector('[data-choice=guest]');
   await click(page, '[data-choice=guest]');
@@ -350,6 +357,49 @@ async function pressReady(page) {
       await click(page, '.sheet.sound [data-close]');
       if (!(await until(page, () => !!document.querySelector('.overlay:not([hidden]) [data-sound]'), 3000)))
         failures.push('game: closing the sound settings did not go back to the pause menu');
+      // A gamepad's Start: over the sound settings it does nothing (it used to open the pause menu
+      // behind them, with the cursor there); over the pause menu it closes it.
+      const pad = (i, on) =>
+        page.evaluate(
+          (i, on) => {
+            globalThis.testPad.buttons[i] = { pressed: on, value: on ? 1 : 0 };
+            Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [globalThis.testPad] });
+          },
+          i,
+          on,
+        );
+      const press = async (i) => {
+        await pad(i, true);
+        await sleep(150);
+        await pad(i, false);
+        await sleep(150);
+      };
+      await click(page, '[data-sound]');
+      await page.waitForSelector('.sheet.sound');
+      await press(9);
+      if (await page.evaluate(() => !document.querySelector('.sheet.sound') || !!document.querySelector('.overlay:not([hidden]) [data-go]')))
+        failures.push('game: Start over the sound settings opened the pause menu');
+      await click(page, '.sheet.sound [data-close]');
+      await until(page, () => !!document.querySelector('.overlay:not([hidden]) [data-go]'), 3000);
+      await press(9);
+      if (await page.evaluate(() => !!document.querySelector('.overlay:not([hidden]) [data-go]')))
+        failures.push('game: Start over the pause menu did not close it');
+      await page.evaluate(() => Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [] }));
+      // The gear in the corner: the settings over the race, closed with Back.
+      await click(page, '.corner [data-settings]');
+      if (!(await until(page, () => !!document.querySelector('.settings-layer [data-controls]'), 3000)))
+        failures.push('game: the gear did not open the settings in a race');
+      else if (await page.evaluate(() => !!document.querySelector('.settings-layer [data-lang]')))
+        failures.push('game: the settings in a race offer the language (it reloads the page and leaves the room)');
+      await click(page, '.settings-layer [data-back]');
+      // Leaving the race: back in the room, not ready, and no vote opens by itself.
+      await page.keyboard.press('Escape');
+      await until(page, () => !!document.querySelector('.overlay:not([hidden]) [data-leave]'), 3000);
+      await click(page, '.overlay:not([hidden]) [data-leave]');
+      await page.waitForSelector('.lobby', { timeout: 5000 });
+      await sleep(3500);
+      if (await page.evaluate(() => document.querySelector('[data-ready]').classList.contains('on') || !!document.querySelector('.vote')))
+        failures.push('game: leaving a race left the player ready, and the vote opened by itself');
     }
   }
   await page.close();
