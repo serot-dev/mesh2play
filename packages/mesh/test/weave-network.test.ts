@@ -67,6 +67,16 @@ describe('Weave Relays through a bridge elsewhere in the game', () => {
     await until(() => B.got.length > before, 30_000, 'a message through the standby');
     expect(B.got.at(-1)).toEqual({ still: 'here' });
 
+    // One of them loses its link to the bridge carrying them: the other is told, and stops sending
+    // through it (its live messages went into nothing).
+    type Net = { sessions: Map<string, { key: string | null; links: { close(): void } }>; using(p: string): string[] };
+    const netA = (A.weave as unknown as { o: { network: Net } }).o.network;
+    const netB = (B.weave as unknown as { o: { network: Net } }).o.network;
+    const first = netA.using(b.me)[0]!; // the bridge still carrying them
+    netB.sessions.get(first)!.links.close();
+    await until(() => !netA.using(b.me).includes(first), 10_000, 'a to stop using the bridge b lost');
+
+
     A.weave.close();
     B.weave.close();
     A.signaler.stop();

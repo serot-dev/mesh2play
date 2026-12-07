@@ -300,12 +300,18 @@ export class RoomView {
       if (status === 'closed') this.peers.delete(peer);
       this.refresh();
     });
-    // A player reachable only through the hub is in the room, but cannot race with this one.
+    // A player reachable only through the hub is in the room, but cannot race with this one. Said
+    // once (the way can switch back and forth while a bridge is found), and again only if the player
+    // was reachable for racing in between.
+    const told = new Set<string>();
     links.onRoute((peer, route) => {
-      if ((route === 'hub' || route === 'none') && this.peers.has(peer))
+      if (route === 'direct' || route === 'bridge' || route === 'network') told.delete(peer);
+      else if ((route === 'hub' || route === 'none') && this.peers.has(peer) && !told.has(peer)) {
+        told.add(peer);
         this.note(
           `${this.looks.get(peer)?.name ?? '?'}: ${t('cannot connect to you for races (your networks do not let you meet, and nobody could carry it).', 'no puede conectarse contigo para correr (vuestras redes no os dejan, y nadie ha podido hacer de puente).')}`,
         );
+      }
       this.refresh();
     });
     // The simulated lag (a test option) applies to these messages too, so the host measures it.

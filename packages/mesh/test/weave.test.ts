@@ -463,3 +463,71 @@ describe('Weave: limits', () => {
     expect(carried).toBeLessThan(12); // …not all of it
   });
 });
+
+describe('Weave: second review', () => {
+  it('a message given up on does not hold back the ones already waiting behind it', async () => {
+    // n:2 arrives and waits for n:1, which never gets through and is given up; nothing else is ever
+    // sent. n:2 used to wait for good.
+    const r = room(['a', 'b', 'c'], { block: [['a', 'b']] });
+    await settle();
+    await r.pump();
+    const cLinks = r.w.links.get('c')!;
+    const send = cLinks.send.bind(cLinks);
+    let letOneThrough = false;
+    cLinks.send = (p, m, o) => {
+      const env = m as { t?: string; r?: number };
+      if (p !== 'b' || env.t !== 'm2p.w' || !env.r) return send(p, m, o); // unreliable ones pass
+      if (letOneThrough) {
+        letOneThrough = false;
+        return send(p, m, o);
+      }
+      return true; // reliable ones are lost: n:1 and all its copies
+    };
+    r.at('a').send('b', { n: 1 });
+    await settle();
+    letOneThrough = true;
+    r.at('a').send('b', { n: 2 });
+    await settle();
+    expect(r.got.get('b') ?? []).toEqual([]); // n:2 waits for n:1
+    for (let k = 0; k < 22; k++) {
+      r.clock.t += 2000;
+      await r.pump();
+    }
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { n: 2 }]]); // n:1 given up: n:2 is delivered
+  });
+
+  it('a message that cannot be kept is not confirmed, so it is sent again', async () => {
+    const r = room(['a', 'b']);
+    await settle();
+    const b = r.at('b') as unknown as { inOrderDeliver(f: string, i: number, base: number, m: unknown): boolean };
+    expect(b.inOrderDeliver('a', 5, 1, 'x')).toBe(true); // kept, waiting for 1..4
+    for (let i = 6; i < 5 + 1024; i++) b.inOrderDeliver('a', i, 1, 'x');
+    expect(b.inOrderDeliver('a', 2000, 1, 'x')).toBe(false); // the buffer is full: not kept, not confirmed
+  });
+
+  it('tells neighbours whom it reaches when that changes, not every second', async () => {
+    const r = room(['a', 'b', 'c']);
+    await settle();
+    await r.pump();
+    const before = (r.w.seen.get('b') ?? []).filter((m) => (m as { t?: string }).t === 'm2p.w.links').length;
+    for (let k = 0; k < 5; k++) await r.pump();
+    const after = (r.w.seen.get('b') ?? []).filter((m) => (m as { t?: string }).t === 'm2p.w.links').length;
+    expect(after).toBe(before); // nothing changed: nothing sent
+  });
+
+  it('ignores a choice of bridges from the higher id of the pair', async () => {
+    const used: string[] = [];
+    const carrier = (id: string): WeaveCarrier => ({
+      has: () => false, using: () => [], send: () => false, pick: async () => [],
+      use: (peer, b) => void used.push(`${id}<${peer}:${b.join()}`),
+      drop: () => {}, onMessage: () => () => {}, onChange: () => () => {}, close: () => {},
+    });
+    const r = room(['a', 'b'], { block: [['a', 'b']], network: carrier });
+    await settle();
+    signaler(r.w, 'b').send({ t: 'rtc', to: 'a', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['evil'] }) } as never);
+    signaler(r.w, 'a').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['good'] }) } as never);
+    await settle();
+    expect(used).toEqual(['b<a:good']); // a (the lower id) chooses; b's "choice" for a is ignored
+  });
+});

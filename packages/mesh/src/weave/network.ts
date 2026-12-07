@@ -25,7 +25,7 @@ export interface WeaveBridgeOptions {
   /** This player's id (its device public key). */
   me: string;
   rtc?: WeaveRtc;
-  /** Most pairs carried at once (default 16). Beyond it the hub turns newcomers away. */
+  /** Most pairs carried at once (default 16): this many pairs of links, and nobody beyond them (their pairs move to another bridge). */
   maxPairs?: number;
   /** Most bytes a second carried for one pair (default 64,000: a race needs about 15,000). */
   bytesPerSecond?: number;
@@ -70,7 +70,13 @@ export class WeaveBridge {
     this.links = new PeerLinks({ signaler: this.signaler, me: this.o.me, rtc: this.o.rtc ?? {}, maxPeers: max * 2, reserveOutbound: 0 });
     this.links.onMessage((from, m) => this.receive(from, m));
     this.links.onStatus((peer, s) => {
-      if (s === 'closed') this.wants.delete(peer);
+      if (s !== 'closed') return;
+      // Whoever was paired with it learns at once that this bridge no longer carries for them (it
+      // would go on sending its live messages into nothing), and moves to its standby.
+      for (const other of this.wants.get(peer) ?? []) {
+        if (this.wants.get(other)?.has(peer)) this.links?.send(other, { t: 'm2p.w.unpaired', with: peer });
+      }
+      this.wants.delete(peer);
     });
     this.timer = (this.o.setInterval ?? ((fn, ms) => setInterval(fn, ms)))(() => this.carried.clear(), 1000);
     (this.timer as { unref?: () => void })?.unref?.();
@@ -268,6 +274,9 @@ export class WeaveNetwork implements WeaveCarrier {
       const m = raw as { t?: unknown; with?: unknown; from?: unknown } | null;
       if (m?.t === 'm2p.w.paired' && typeof m.with === 'string' && s.peers.has(m.with)) {
         s.paired.add(m.with);
+        this.changes.emit();
+      } else if (m?.t === 'm2p.w.unpaired' && typeof m.with === 'string') {
+        s.paired.delete(m.with);
         this.changes.emit();
       } else if (m?.t === 'm2p.w' && typeof m.from === 'string' && s.peers.has(m.from)) {
         this.msgs.emit(m.from, raw as WeaveEnvelope);
