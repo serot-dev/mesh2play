@@ -1444,9 +1444,21 @@ export function createHub(o: HubOptions) {
     const a = await signalAuth(req);
     const { room, from, to, data } = await body(req, z.object({ room: Room, from: Peer, to: Peer, data: z.string().max(16_384) }));
     ownsKey(a, from);
-    if (!alive(room).has(to)) fail(404, 'not_found');
+    const m = alive(room);
+    if (!m.has(to)) fail(404, 'not_found');
+    // Only from inside the room: anyone used to be able to fill a player's queue from outside and push
+    // its real handshake signals out of it.
+    if (!m.has(from)) fail(403, 'forbidden');
     const k = `${room}|${to}`;
-    const q = (inbox.get(k) ?? []).filter((m) => m.at > now() - 120_000).slice(-199);
+    const q = (inbox.get(k) ?? []).filter((x) => x.at > now() - 120_000);
+    // A full queue drops the oldest signal of whoever has the most in it, not the oldest of all: one
+    // sender cannot push the others' signals out.
+    if (q.length >= 200) {
+      const per = new Map<string, number>();
+      for (const x of q) per.set(x.from, (per.get(x.from) ?? 0) + 1);
+      const top = [...per].sort((x, y) => y[1] - x[1])[0]![0];
+      q.splice(q.findIndex((x) => x.from === top), 1);
+    }
     const id = ++signalSeq;
     q.push({ id, from, data, at: now() });
     const c = contacts.get(to) ?? new Map<string, number>();
@@ -1752,8 +1764,11 @@ export function createHub(o: HubOptions) {
   route('POST', '/market/:id/buy', async (req, _u, [id]) => economy.buyListing((await econWrite(req)).id, id!));
   route('POST', '/market/:id/cancel', async (req, _u, [id]) => economy.cancelListing((await econ(req)).id, id!));
   route('GET', '/assets/:uid/contents', async (req, _u, [uid]) => {
-    await econ(req);
-    return economy.contents(uid!);
+    const a = await econ(req);
+    const c = economy.contents(uid!);
+    // What is inside someone else's container is part of their holdings: hidden when the game hides them.
+    if (c.owner !== a.id && (o.publicHoldings ?? 'items') === 'none') fail(404, 'not_found');
+    return c;
   });
   route('PUT', '/assets/:uid/contents', async (req, _u, [uid]) => {
     const a = await econWrite(req);

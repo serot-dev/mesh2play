@@ -332,7 +332,14 @@ final class App
             })],
             ['POST', '/market/([\w-]{1,36})/buy', fn ($c, $id) => $this->ecoWrite($c, fn ($e, $a) => $e->buyListing($a['id'], $id))],
             ['POST', '/market/([\w-]{1,36})/cancel', fn ($c, $id) => $this->eco($c, fn ($e, $a) => $e->cancelListing($a['id'], $id))],
-            ['GET', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->eco($c, fn ($e) => $e->contents($uid))],
+            ['GET', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->eco($c, function ($e, $a) use ($uid) {
+                // What is inside someone else's container is part of their holdings: hidden when the game hides them.
+                $r = $e->contents($uid);
+                if ($r['owner'] !== $a['id'] && ($this->cfg['public_holdings'] ?? 'items') === 'none') {
+                    throw new Fail(404, 'not_found');
+                }
+                return $r;
+            })],
             ['PUT', '/assets/([^/]{1,200})/contents', fn ($c, $uid) => $this->ecoWrite($c, fn ($e, $a) => $e->setContents($a['id'], $uid, $this->json($c)))],
             ['GET', '/store', fn () => $this->storeList()],
             ['GET', '/store/orders', fn ($c) => $this->economy()->myOrders($this->authed($c)['id'])],
@@ -1401,6 +1408,11 @@ final class App
             $lock = $this->db->driver === 'sqlite' ? '' : ' FOR UPDATE';
             if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?' . $lock, [$room, $to, $t])) {
                 throw new Fail(404, 'not_found');
+            }
+            // Only from inside the room, as in the Node hub: anyone could fill a player's queue from
+            // outside with signals that buried the real ones.
+            if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $from, $t])) {
+                throw new Fail(403, 'forbidden');
             }
             if (random_int(0, 49) === 0) {
                 $this->db->run('DELETE FROM m2p_signals WHERE at < ?', [$t - 120000]);

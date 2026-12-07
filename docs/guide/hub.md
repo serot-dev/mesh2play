@@ -171,7 +171,7 @@ const hub = createHub({
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
 | `GET /v1/me` | Current account |
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
-| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled. Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
 | `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Public rooms: a game's rooms with someone in them, fullest first; or the fullest with a place, else a new one; see [Public rooms](#public-rooms) |

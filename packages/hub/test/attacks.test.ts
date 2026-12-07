@@ -112,3 +112,30 @@ describe('attacks on the economy', () => {
     expect([v.items.length, v.balances.iron ?? 0]).toEqual([1, 0]);
   });
 });
+
+describe('attacks on privacy', () => {
+  // Found in the full review: with holdings hidden, what was inside someone else's container (a
+  // house's furniture, a chest) and its owner could still be read by anyone who knew its id.
+  const furnished = async (extra: Record<string, unknown>) => {
+    const { user } = setup(extra);
+    const me = await user(), other = await user(), j = [await user(), await user(), await user()];
+    for (const x of j) await x.c.call('POST', '/admin/trust', { key: x.k.publicKey, trusted: true }, { 'x-admin-token': ADMIN });
+    const g: Receipt = { kind: 'grant', player: me.id, data: { items: [{ kind: 'house' }, { kind: 'sofa' }] }, sector: 1, tick: 8, checkpoint: 'x', value: 1 };
+    const id = (await batch(j, [g])).results[0]!.id;
+    await me.c.setContents(`${id}:0`, 0, [{ uid: `${id}:1`, x: 1, y: 1 }]);
+    return { me, other, house: `${id}:0` };
+  };
+
+  it('holdings hidden: neither someone else’s items nor what is inside their containers', async () => {
+    const { me, other, house } = await furnished({ publicHoldings: 'none' });
+    expect(await code(other.c.assets(me.id))).toBe('forbidden');
+    expect(await code(other.c.contents(house))).toBe('not_found');
+    expect((await me.c.contents(house)).entries).toHaveLength(1); // the owner still sees it
+  });
+
+  it('holdings as items (the default): others see items and contents, not balances', async () => {
+    const { me, other, house } = await furnished({});
+    expect((await other.c.assets(me.id)).items).toHaveLength(2);
+    expect((await other.c.contents(house)).entries).toHaveLength(1);
+  });
+});

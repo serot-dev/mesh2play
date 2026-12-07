@@ -216,6 +216,9 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert((await b.c.poll(room, b.k.publicKey, p.cursor)).messages.length === 0, 'cursor');
     await expectError(a.c.signal(room, b.k.publicKey, a.k.publicKey, 'spoof'), 'forbidden');
     await expectError(a.c.poll(room, b.k.publicKey), 'forbidden');
+    // From outside the room, nobody can fill a player's queue (it buried the real handshake signals).
+    const outsider = await user();
+    await expectError(outsider.c.signal(room, outsider.k.publicKey, b.k.publicKey, 'junk'), 'forbidden');
   });
 
   await check('signalling: signals sent at once all arrive, while the other side polls', async () => {

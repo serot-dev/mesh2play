@@ -171,7 +171,7 @@ const hub = createHub({
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | Cerrar todas las sesiones de la cuenta; cambiar la contraseña (las demás sesiones se cierran) |
 | `GET /v1/me` | Cuenta actual |
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
-| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada. Solo un jugador que está en la sala puede enviar señales en ella |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
 | `GET /v1/ice` | Los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
 | `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Salas públicas: las salas de un juego con alguien dentro, de más llena a menos; o la más llena con sitio, si no una nueva; mira [Salas públicas](#salas-publicas) |

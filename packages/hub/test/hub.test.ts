@@ -212,6 +212,26 @@ describe('pickEdge', () => {
     rooms.forEach((_, i) => before[i] !== 'https://e4' && expect(after[i]).toBe(before[i]));
   });
 
+  it('a sender flooding a player’s queue cannot push out the others’ signals', async () => {
+    // Found in the full review: a full queue dropped its oldest signals, whoever sent them, so one
+    // sender could bury the handshake signals of everyone else.
+    const hub = createHub({ secret: 'q'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6 });
+    const mk = async (n: string) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`${n}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return { c, key: k.publicKey };
+    };
+    const [victim, friend, flooder] = [await mk('victim'), await mk('friend'), await mk('flooder')];
+    for (const p of [victim, friend, flooder]) await p.c.announce('r', p.key);
+    await friend.c.signal('r', friend.key, victim.key, 'the-real-offer');
+    for (let i = 0; i < 300; i++) await flooder.c.signal('r', flooder.key, victim.key, `junk-${i}`);
+    const got = (await victim.c.poll('r', victim.key)).messages;
+    expect(got.some((m) => m.data === 'the-real-offer')).toBe(true);
+    expect(got.length).toBeLessThanOrEqual(200);
+  });
+
   it('puts every public room of a queue on the same edge, where its list is', async () => {
     // Found while adding Weave Relays: public rooms were spread over the edges by their random
     // names, so a queue's list on any one edge missed most of them (and bridges were not found).
