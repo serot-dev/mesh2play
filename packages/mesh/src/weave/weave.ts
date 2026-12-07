@@ -503,7 +503,9 @@ export class Weave {
       if (changed) this.inOrder.delete(from); // a new page of that player counts from 1 again
       this.keys.setPeerKey(from, d.pub);
       this.learn(from);
-      if (changed || !this.keySent.has(from)) void this.sendKey(from); // a new page of that player needs ours again
+      // A new page of that player needs ours again; and a key that comes again means ours was lost
+      // (keys are only sent again while unanswered): answered at most every 5 s, so two never echo.
+      if (changed || !this.keySent.has(from) || this.now() - (this.keyAt.get(from) ?? -Infinity) >= 5000) void this.sendKey(from);
       return this.update();
     }
     if (d?.k === 'lane' && Array.isArray(d.b)) {

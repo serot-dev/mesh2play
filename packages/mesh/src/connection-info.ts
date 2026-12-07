@@ -31,7 +31,8 @@ export interface DescribeConnectionsOptions {
  *
  * `d` device (m/t/p) · `r` role · how many other players it reaches by each way: `l` directly on
  * the same network, `s` directly over the internet, `t` directly through TURN, `b` through a room
- * bridge, `n` through a network bridge, `h` through the hub, `x` not connected (yet) · and as a
+ * bridge, `n` through a network bridge, `h` through the hub, `k` still connecting (its first 20 s),
+ * `x` with no way at all · and as a
  * bridge for others: `c` pairs in the room, `w` pairs on its network bridge.
  *
  * @example
@@ -40,7 +41,7 @@ export interface DescribeConnectionsOptions {
  * ```
  */
 export async function describeConnections(o: DescribeConnectionsOptions): Promise<string> {
-  const n = { l: 0, s: 0, t: 0, b: 0, n: 0, h: 0, x: 0 };
+  const n = { l: 0, s: 0, t: 0, b: 0, n: 0, h: 0, k: 0, x: 0 };
   for (const peer of o.weave.peers) {
     const route = o.weave.route(peer);
     if (route === 'direct') {
@@ -49,8 +50,9 @@ export async function describeConnections(o: DescribeConnectionsOptions): Promis
     } else if (route === 'bridge') n.b++;
     else if (route === 'network') n.n++;
     else if (route === 'hub') n.h++;
+    else if (route === 'connecting') n.k++;
     else n.x++;
   }
   const role = o.role && /^[a-z0-9]{1,12}$/i.test(o.role) ? `;r=${o.role}` : '';
-  return `d=${deviceKind()}${role};l=${n.l};s=${n.s};t=${n.t};b=${n.b};n=${n.n};h=${n.h};x=${n.x};c=${o.weave.carrying};w=${o.bridge?.pairs ?? 0}`;
+  return `d=${deviceKind()}${role};l=${n.l};s=${n.s};t=${n.t};b=${n.b};n=${n.n};h=${n.h};k=${n.k};x=${n.x};c=${o.weave.carrying};w=${o.bridge?.pairs ?? 0}`;
 }

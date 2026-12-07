@@ -181,8 +181,8 @@ describe('Weave', () => {
     const paths = { c: 'turn' } as Record<string, 'turn' | 'public' | 'local'>;
     const links = { path: async (p: string) => paths[p] } as unknown as PeerLinks;
     const info = await describeConnections({ weave: r.at('a'), links, role: 'host', bridge: { pairs: 2 } });
-    expect(info).toBe('d=p;r=host;l=0;s=0;t=1;b=1;n=0;h=0;x=0;c=0;w=2');
-    expect(await describeConnections({ weave: r.at('c'), role: '<b>' })).toBe('d=p;l=2;s=0;t=0;b=0;n=0;h=0;x=0;c=1;w=0'); // a role out of format is left out
+    expect(info).toBe('d=p;r=host;l=0;s=0;t=1;b=1;n=0;h=0;k=0;x=0;c=0;w=2');
+    expect(await describeConnections({ weave: r.at('c'), role: '<b>' })).toBe('d=p;l=2;s=0;t=0;b=0;n=0;h=0;k=0;x=0;c=1;w=0'); // a role out of format is left out
     r.clock.t += 11_000;
     expect(r.at('c').carrying).toBe(0); // only recent carrying counts
   });
@@ -397,6 +397,34 @@ describe('Weave: what goes through someone else', () => {
     await settle();
     expect(a.route('b')).toBe('hub'); // keys exchanged after all
     clock.t = 42_000; // b met a only when the key came again: its own wait ends later
+    expect(b.route('a')).toBe('hub');
+  });
+
+  it('a player whose own key was lost answers the other one\'s key again, so the pair still gets a way', async () => {
+    // Found watching the hub's staff view: a phone showed its partner as not connected for good. Both
+    // knew each other and sent their keys; the PC's was lost, and it never answered the phone's
+    // repeated keys (it had sent its own once already), so the pair had no hub lane and no bridge.
+    const clock = { t: 0 };
+    const w = new World();
+    w.block('a', 'b');
+    const intervals: (() => void)[] = [];
+    let dropped = 0;
+    const make = (id: string) => {
+      new FakeLinks(w, id);
+      const sig = signaler(w, id);
+      const lossy = { ...sig, send: (m: { to: string; data?: string }) => (id === 'b' && dropped++ === 0 ? undefined : sig.send(m)) }; // b's first key is lost
+      return new Weave({ links: w.links.get(id) as unknown as PeerLinks, signaler: lossy, me: id, now: () => clock.t, setInterval: (fn) => (intervals.push(fn), 0), clearInterval: () => {} });
+    };
+    const a = make('a'), b = make('b');
+    a.connectAll(['b']);
+    b.connectAll(['a']);
+    await settle();
+    for (let i = 1; i <= 5; i++) {
+      clock.t = i * 6000;
+      intervals.forEach((fn) => fn());
+      await settle();
+    }
+    expect(a.route('b')).toBe('hub');
     expect(b.route('a')).toBe('hub');
   });
 

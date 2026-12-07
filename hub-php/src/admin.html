@@ -41,21 +41,21 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     title: 'conectados', load: 'Cargar', token: 'token de admin', player: 'Jugador', device: 'Dispositivo', role: 'Papel',
     links: 'Conexiones', carries: 'Hace de puente', players: 'jugadores', rooms: 'salas', guest: 'invitado',
     m: 'móvil', t: 'tablet', p: 'PC', none: '—', l: 'directa (red local)', s: 'directa (internet)', T: 'directa por TURN',
-    b: 'puente de sala', n: 'puente de red', h: 'por el hub', x: 'sin conexión', c: 'en la sala', w: 'de red',
-    noinfo: 'sin datos', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: '
+    b: 'puente de sala', n: 'puente de red', h: 'por el hub', k: 'conectando', x: 'sin conexión', c: 'en la sala', w: 'de red',
+    noinfo: 'sin datos', bridge: ' (sala de un puente de red)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: '
   } : {
     title: 'online', load: 'Load', token: 'admin token', player: 'Player', device: 'Device', role: 'Role',
     links: 'Connections', carries: 'Bridges for others', players: 'players', rooms: 'rooms', guest: 'guest',
     m: 'phone', t: 'tablet', p: 'PC', none: '—', l: 'direct (local network)', s: 'direct (internet)', T: 'direct via TURN',
-    b: 'room bridge', n: 'network bridge', h: 'through the hub', x: 'not connected', c: 'in the room', w: 'network',
-    noinfo: 'no data', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: '
+    b: 'room bridge', n: 'network bridge', h: 'through the hub', k: 'connecting', x: 'not connected', c: 'in the room', w: 'network',
+    noinfo: 'no data', bridge: ' (a network bridge\'s room)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: '
   };
   var $ = function (id) { return document.getElementById(id); };
   $('title').textContent = L.title;
   $('go').textContent = L.load;
   $('t').placeholder = L.token;
   ['player', 'device', 'role', 'links', 'carries'].forEach(function (k, i) { $('h' + (i + 1)).textContent = L[k]; });
-  var ROUTES = ['l', 's', 't', 'b', 'n', 'h', 'x'];
+  var ROUTES = ['l', 's', 't', 'b', 'n', 'h', 'k', 'x'];
   function parse(info) {
     var o = {};
     (info || '').split(';').forEach(function (kv) {
@@ -112,7 +112,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
         head.className = 'room';
         var td = document.createElement('td');
         td.colSpan = 5;
-        td.textContent = p.room;
+        td.textContent = p.room + (p.room.indexOf('pub:w1:') === 0 ? L.bridge : '');
         head.appendChild(td);
         rows.appendChild(head);
       }

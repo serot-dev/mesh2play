@@ -120,7 +120,7 @@ Abre `/admin` en tu hub (`https://tu-hub/admin`, también desde una subcarpeta) 
 | Jugador | Cuenta (invitado o no) |
 | Dispositivo | Móvil, tablet o PC |
 | Papel | Lo que dice el juego (`host`, `client`) |
-| Conexiones | A cuántos jugadores llega en directo (red local, internet, TURN), por un puente de sala, un puente de red o el hub |
+| Conexiones | A cuántos jugadores llega en directo (red local, internet, TURN), por un puente de sala, un puente de red o el hub, aún conectando o sin ninguna vía |
 | Hace de puente | Parejas que lleva en su sala y en su puente de red |
 
 Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con hubs de borde, el hub principal solo lista a los jugadores que señalizan a través de él.
