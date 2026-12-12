@@ -111,8 +111,8 @@ describe('InputRelay', () => {
     expect(r.submit('a', 0, 5)).toBe(true);
     expect(r.submit('a', 0, 9)).toBe(false); // first one wins
     expect(r.submit('x', 0, 1)).toBe(false); // unknown player
-    expect(r.confirmNext()).toBeNull(); // waiting for b
-    expect(r.confirmNext()).toEqual({ tick: 0, inputs: { a: 5, b: 0 } }); // b replaced
+    expect(r.confirmDue()).toEqual([]); // waiting for b
+    expect(r.confirmDue()).toEqual([{ tick: 0, inputs: { a: 5, b: 0 } }]); // b replaced
     expect(r.submit('b', 0, 3)).toBe(false); // already confirmed
     expect(r.submit('b', 500, 3)).toBe(false); // too far ahead
   });
@@ -374,7 +374,7 @@ describe('review: player ids that look like object built-ins', () => {
     expect(r.submit('constructor', 0, 5)).toBe(true);
     expect(r.submit('__proto__', 0, 6)).toBe(true);
     expect(r.submit('toString', 0, 7)).toBe(true);
-    const f = r.confirmNext();
+    const [f] = r.confirmDue();
     expect(Object.entries(f!.inputs).sort()).toEqual([['__proto__', 6], ['constructor', 5], ['toString', 7]]);
   });
 });
@@ -382,7 +382,7 @@ describe('review: player ids that look like object built-ins', () => {
 describe('InputRelay catches up after a late tick', () => {
   // Two players send every tick on time, except that nobody sends tick 0 (as with an input delay,
   // where the first ticks are filled locally). The relay waits `lateTicks` for it once.
-  const run = async (drain: boolean) => {
+  const run = async () => {
     const { InputRelay } = await import('../src');
     const r = new InputRelay<number>({ emptyInput: 0, lateTicks: 5 });
     r.join('a');
@@ -390,21 +390,15 @@ describe('InputRelay catches up after a late tick', () => {
     const behind: number[] = [];
     for (let clock = 1; clock <= 30; clock++) {
       if (clock > 1) for (const p of ['a', 'b']) r.submit(p, clock - 1, 1);
-      if (drain) r.confirmDue();
-      else r.confirmNext();
+      r.confirmDue();
       behind.push(clock - r.nextTick); // ticks sent but not yet confirmed
     }
     return behind;
   };
 
   it('confirmDue confirms the backlog at once, then keeps up', async () => {
-    const behind = await run(true);
+    const behind = await run();
     expect(Math.max(...behind.slice(0, 6))).toBeLessThanOrEqual(6); // waiting for tick 0
     expect(behind.slice(7)).toEqual(behind.slice(7).map(() => 0)); // then nothing waits
-  });
-
-  it('confirmNext (deprecated) stays behind for the rest of the match', async () => {
-    const behind = await run(false);
-    expect(behind.at(-1)).toBeGreaterThanOrEqual(5);
   });
 });

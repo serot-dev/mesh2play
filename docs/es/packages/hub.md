@@ -118,7 +118,7 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas con amigos](/es/recipes/rooms) |
 | Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/recipes/chat) |
 | Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Un mundo compartido persistente](/es/recipes/shared-world) |
-| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags` | [El hub](/es/guide/hub) |
+| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
 
 ## Otras utilidades
 

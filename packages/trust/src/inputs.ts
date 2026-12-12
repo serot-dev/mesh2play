@@ -32,7 +32,7 @@ export function verifyInput(env: SignedInput): boolean {
 }
 
 /** Why an action was rejected. */
-export type InputRejection = 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead';
+export type InputRejection = 'malformed' | 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead';
 
 /**
  * Ledger of accepted actions: checks signature, blocks replays and bounds the tick.
@@ -51,6 +51,9 @@ export class InputLedger {
 
   /** @returns `null` if accepted, or the reason. */
   accept(env: SignedInput, currentTick: number): InputRejection | null {
+    // From the network: a sequence that is not a whole number (a string, NaN) passed every check
+    // once signed, and was kept as the player's last one, so later comparisons went wrong.
+    if (!env || typeof env.player !== 'string' || !Number.isSafeInteger(env.seq) || env.seq < 0 || !Number.isSafeInteger(env.tick)) return 'malformed';
     if (env.tick < currentTick - (this.o.maxPastTicks ?? 20)) return 'too_old';
     if (env.tick > currentTick + (this.o.maxFutureTicks ?? 10)) return 'too_far_ahead';
     if (env.seq <= (this.lastSeq.get(env.player) ?? -1)) return 'replayed';

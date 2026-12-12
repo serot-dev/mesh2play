@@ -67,7 +67,7 @@ const packet = rep.build(clientId, tick, [[id, { x, y, hp }, distance], ...]);
 // { tick, spawn?: [id, completo][], update?: [id, camposCambiados][], despawn?: id[] }
 rep.ack(clientId, tickConfirmado);             // el cliente confirmó el paquete de ese tick
 rep.build(clientId, tick, visible, 16);        // un presupuesto solo para este cliente (escucha a varios hosts)
-rep.drop(clientId); rep.reset(clientId); rep.forget(entityId);
+rep.drop(clientId); rep.forget(entityId);
 
 const mirror = new ReplicaStore();             // cliente
 mirror.apply(packet);                          // → { spawned, updated, despawned }; los paquetes viejos o repetidos se ignoran

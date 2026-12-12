@@ -28,10 +28,10 @@ export interface Connection<Meta = Record<string, unknown>> {
   send(msg: unknown, opts?: SendOptions): void;
   /** Closes the connection with a readable reason. */
   close(reason?: string): void;
-  /** Receives decoded messages. */
-  onMessage(fn: (msg: unknown) => void): void;
-  /** Called once when closed (by either side). */
-  onClose(fn: (reason: string) => void): void;
+  /** Receives decoded messages. Returns a function that stops it (as `ClientChannel.onMessage`). */
+  onMessage(fn: (msg: unknown) => void): () => void;
+  /** Called once when closed (by either side). Returns a function that stops it. */
+  onClose(fn: (reason: string) => void): () => void;
   /** `true` while open. */
   readonly open: boolean;
 }
@@ -53,8 +53,8 @@ export const newConnectionId = (): number => nextConnId++;
 export abstract class BaseConnection<Meta = Record<string, unknown>> implements Connection<Meta> {
   readonly id = newConnectionId();
   abstract readonly kind: TransportKind;
-  private msgFns: ((m: unknown) => void)[] = [];
-  private closeFns: ((r: string) => void)[] = [];
+  private readonly msgFns = new Listeners<[unknown]>();
+  private readonly closeFns = new Listeners<[string]>();
   private _open = true;
 
   constructor(public meta: Meta) {}
@@ -76,24 +76,24 @@ export abstract class BaseConnection<Meta = Record<string, unknown>> implements 
     this.handleClose(reason);
   }
 
-  onMessage(fn: (msg: unknown) => void): void {
-    this.msgFns.push(fn);
+  onMessage(fn: (msg: unknown) => void): () => void {
+    return this.msgFns.add(fn);
   }
 
-  onClose(fn: (reason: string) => void): void {
-    this.closeFns.push(fn);
+  onClose(fn: (reason: string) => void): () => void {
+    return this.closeFns.add(fn);
   }
 
   /** For transports: delivers a received message. */
   handleMessage(msg: unknown): void {
-    if (this._open) for (const fn of this.msgFns) fn(msg);
+    if (this._open) this.msgFns.emit(msg);
   }
 
   /** For transports: reports the close (only once). */
   handleClose(reason: string): void {
     if (!this._open) return;
     this._open = false;
-    for (const fn of this.closeFns) fn(reason);
+    this.closeFns.emit(reason);
   }
 }
 

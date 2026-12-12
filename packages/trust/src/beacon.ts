@@ -54,16 +54,22 @@ export class BeaconVerifier {
   private known = new Map<number, string>();
   private latest = 0;
 
-  constructor(commitment: string) {
+  /**
+   * @param maxGap most epochs one value may skip ahead (default 100,000): each skipped epoch is
+   * one hash, and a value claimed for epoch 10^12 used to freeze the verifier for hours.
+   */
+  constructor(commitment: string, private readonly maxGap = 100_000) {
     this.known.set(0, commitment);
   }
 
   /**
    * Accepts an epoch's value if it links to the latest known one.
-   * Skipped epochs are fine (the hash is applied as many times as needed).
+   * Skipped epochs are fine (the hash is applied as many times as needed), up to `maxGap`.
    */
   accept(epoch: number, value: string): boolean {
+    if (!Number.isSafeInteger(epoch) || epoch < 0 || typeof value !== 'string') return false;
     if (epoch <= this.latest) return this.known.get(epoch) === value;
+    if (epoch - this.latest > this.maxGap) return false;
     let h = value;
     try {
       for (let i = epoch; i > this.latest; i--) h = sha256(hexToBytes(h));

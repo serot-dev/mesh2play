@@ -64,6 +64,8 @@ The status turns `open` only when **both** sides are: each says so on its reliab
 const net = await connectBest({ codec, webTransport: { url, ticket }, webSocket: { url }, timeoutMs: 3000 });
 ```
 
+Either way it reconnects by itself after a drop. While disconnected, reliable messages wait (up to 100) and unreliable ones are dropped: an old position sent late is only wrong.
+
 ## Memory transport
 
 ```ts

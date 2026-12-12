@@ -57,7 +57,13 @@ export class History<S> {
    */
   at(now: number, seenTick: number): S | undefined {
     const t = Number.isFinite(seenTick) ? Math.min(now, Math.max(now - this.maxRewind, Math.floor(seenTick))) : now;
-    for (let i = this.ticks.length - 1; i >= 0; i--) if (this.ticks[i]! <= t) return this.snaps[i];
+    for (let i = this.ticks.length - 1; i >= 0; i--) {
+      if (this.ticks[i]! > t) continue;
+      // With gaps in the record (not every tick stored), the latest one at or before `t` could be
+      // older than the rewind allowed: the next one, inside it, is taken then.
+      if (this.ticks[i]! < now - this.maxRewind) return i + 1 < this.ticks.length && this.ticks[i + 1]! <= now ? this.snaps[i + 1] : undefined;
+      return this.snaps[i];
+    }
     return undefined;
   }
 

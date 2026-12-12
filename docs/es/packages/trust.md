@@ -42,7 +42,7 @@ selectTribunal(beaconValue, sectorId, candidatos, { size: 3, region: 'eu', exclu
 ```ts
 const env = signInput(secretKey, publicKey, seq, tick, { t: 'move', dir: 2 });
 const ledger = new InputLedger({ maxPastTicks: 20, maxFutureTicks: 10 });
-ledger.accept(env, currentTick);  // null | 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead'
+ledger.accept(env, currentTick);  // null | 'malformed' | 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead'
 ```
 
 ## Faro de azar sellado
@@ -50,7 +50,7 @@ ledger.accept(env, currentTick);  // null | 'bad_signature' | 'replayed' | 'too_
 ```ts
 const beacon = HashChainBeacon.create(100_000);         // hub: guarda el secreto
 publicar(beacon.commitment);
-const v = new BeaconVerifier(commitment);                // cada nodo
+const v = new BeaconVerifier(commitment);                // cada nodo (un valor puede saltar como mucho 100.000 épocas: maxGap)
 v.accept(epoch, beacon.reveal(epoch));                   // verifica sin conocer el secreto
 ```
 

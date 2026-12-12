@@ -204,12 +204,13 @@ export class RollbackSession<S, I> {
 
   /**
    * Whether a tick from the network can be stored: an integer no older than
-   * the history still kept and at most `4 × (inputDelay + maxPrediction)`
+   * the history still kept (`history`) and at most `4 × (inputDelay + maxPrediction)`
    * ticks ahead. A peer this far ahead would already have stalled.
    */
   acceptsTick(tick: number): boolean {
     const ahead = 4 * (this.o.inputDelay + this.o.maxPrediction);
-    const oldest = Math.min(this.confirmedTick, this.tick - 1) - 1 - this.o.maxPrediction * 4;
+    // The same window as `prune` keeps (it used `4 × maxPrediction` even with a longer `history`).
+    const oldest = Math.min(this.confirmedTick, this.tick - 1) - 1 - this.o.history;
     return Number.isSafeInteger(tick) && tick >= Math.max(0, oldest) && tick <= this.tick + ahead;
   }
 

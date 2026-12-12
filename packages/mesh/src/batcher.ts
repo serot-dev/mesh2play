@@ -53,6 +53,8 @@ export class ReceiptBatcher {
     this.firstAt = this.queue.length ? now : -1;
     const b: PendingBatch = { receipts, header: batchHeader(receipts), signatures: [] };
     this.sealed.set(b.header.root, b);
+    // A batch that never gets its quorum (members gone) is not kept for ever: the oldest goes.
+    if (this.sealed.size > 64) this.sealed.delete(this.sealed.keys().next().value!);
     return b;
   }
 
@@ -62,7 +64,7 @@ export class ReceiptBatcher {
     if (!b || !this.o.members.includes(sig.node) || b.signatures.some((s) => s.node === sig.node)) return null;
     if (!verifyValue(sig.node, b.header, sig.sig)) return null;
     b.signatures.push(sig);
-    if (b.signatures.length < Math.floor(this.o.members.length / 2) + 1) return null;
+    if (b.signatures.length < Math.floor(new Set(this.o.members).size / 2) + 1) return null; // as `evaluateBatch` counts
     this.sealed.delete(root);
     return { ...b, members: this.o.members };
   }

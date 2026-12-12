@@ -186,13 +186,6 @@ export class Replicator {
     this.shared.delete(id);
   }
 
-  /** Forces a full resend to a client (e.g. after a reconnect); the client calls `ReplicaStore.reset(fromTick)`. */
-  reset(client: string | number): void {
-    const v = this.clients.get(client);
-    v?.known.clear();
-    v?.gone.clear();
-  }
-
   /**
    * The client confirms it applied the packet of `tick` (acks mode): send
    * back `ReplicaStore.tick`. Later packets are computed from that state, so
@@ -345,17 +338,6 @@ export class Replicator {
   }
 }
 
-/**
- * Client-side mirror: applies {@link DeltaPacket}s to rebuild the full state of
- * every visible entity.
- *
- * @example
- * ```ts
- * const mirror = new ReplicaStore();
- * net.onMessage((m) => m.t === 'delta' && mirror.apply(m));
- * for (const [id, e] of mirror.entities) draw(id, e);
- * ```
- */
 const isState = (s: unknown): s is EntityState => {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
   for (const [k, v] of Object.entries(s)) {
@@ -375,7 +357,17 @@ function checkPacket(p: DeltaPacket): void {
   }
 }
 
-/** Client-side copy of replicated entities, updated from replicator packets. */
+/**
+ * Client-side mirror: applies {@link DeltaPacket}s to rebuild the full state of
+ * every visible entity. A field the host removed arrives as `null`.
+ *
+ * @example
+ * ```ts
+ * const mirror = new ReplicaStore();
+ * net.onMessage((m) => m.t === 'delta' && mirror.apply(m));
+ * for (const [id, e] of mirror.entities) draw(id, e);
+ * ```
+ */
 export class ReplicaStore {
   readonly entities = new Map<number, EntityState>();
   /**
@@ -392,8 +384,8 @@ export class ReplicaStore {
    * takes over. Clears every entity (the new session spawns what exists, and
    * would never despawn what the client kept from the old one) and ignores
    * packets older than `fromTick` (still in flight from the old session).
-   * The host calls `Replicator.drop(client)` or `reset(client)` at the same
-   * time and tells the client `fromTick` on a reliable channel.
+   * The host starts the session with `Replicator.welcome(client, fromTick)` and tells the client
+   * `fromTick` on a reliable channel.
    */
   reset(fromTick = 0): void {
     this.entities.clear();

@@ -39,6 +39,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Two concept examples, with pages in English and Spanish and checks in Chrome: **trading between players** (a starting purse judged by the other players, a direct trade with escrow, a market where two buyers at once get one sale, an auction, and the cheats the hub refuses) and **friends, parties and guilds** (requests, blocking, a party with its own room and chat, a guild, messages kept for offline friends).
 
 ### Fixed
+- Full library pass: `ipow` refuses results past 2^53 instead of rounding them, and no longer loops once per unit of the exponent (AUDIT #429); `connectBest` over WebTransport reconnects after a drop (#430); `History.at` never returns a world older than `maxRewind` (#431); `BeaconVerifier` refuses values that skip more than `maxGap` epochs at once instead of hashing for hours (#432); `InputLedger` refuses inputs whose sequence or tick is not a whole number (`'malformed'`) (#433); `HubSignaler.start()` polls again after `onLimit` (#434); tribunal quorums count a member listed twice once (#435).
 - Links that recover: a WebRTC link that gives up closes its connection, so the other side sees it go (AUDIT #420); `PeerLinks` drops a link the other side started over and answers the new one (#421).
 - `Netplay`: a screen that slept (a locked phone, a hidden tab) learns it was dropped and leaves the match instead of staying frozen in it; with two players the one that slept is the one that leaves (#422). New `leftInput` (and `RollbackSession.retire(player, tick, input)`): a dropped player's own input, so a game can stop waiting for it.
 - Platform Race: Start on a gamepad no longer opens the pause menu behind the sound or controls, and closes it (#426); leaving a race goes back to the room not ready, so no vote opens by itself (#427); music the browser refused plays at the next touch, click or key (#428).
@@ -62,7 +63,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Platform Race: with a gamepad, the A that chose the runner or closed the results also pressed Ready in the waiting room; a button already held when a screen opens is no longer a press there (AUDIT #395).
 - Platform Race: with a gamepad, A on the bots' level list did nothing (a browser cannot open a list from a gamepad); A now goes to its next level (AUDIT #396).
 
+### Removed
+- `InputRelay.confirmNext()` (deprecated): use `confirmDue()`, which catches up after a late tick.
+- `Replicator.reset(client)`: start a new session with `welcome()` / `ready()`, which also keeps the client from getting state before its own reset.
+
 ### Changed
+- `Connection.onMessage` and `onClose` (server side of every transport) return a function that stops them, as `ClientChannel` does.
+- `WebSocketClient` no longer queues unreliable messages while disconnected (as `WebTransportClient`); `WebTransportClient` takes `reconnect: 'after-open'`.
+- `World.hash()` no longer copies the whole state to hash it.
+- `RollbackSession` accepts late inputs as far back as its `history`, the same window it keeps.
+- `BeaconVerifier(commitment, maxGap = 100_000)`; `InputRejection` gains `'malformed'`; `ReceiptBatcher` keeps at most 64 sealed batches waiting for signatures.
 - `scripts/check-version.mjs` also checks the complete projects (`projects/<name>/package.json`): their version and the `@mesh2play/*` versions they use when downloaded.
 - npm keywords: `webrtc`, `webtransport`, `voice-chat`, `netcode`, `rollback`, `matchmaking`, `interpolation`, `lag-compensation` and others where each package does that, so they show up in npm searches.
 

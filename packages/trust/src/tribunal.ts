@@ -214,7 +214,7 @@ export function tallyVotes(members: readonly string[], votes: readonly SignedChe
   }
   let winner: string | undefined, majority: string[] = [];
   for (const [id, nodes] of byId) if (nodes.length > majority.length) [winner, majority] = [id, nodes];
-  const agreed = majority.length * 2 > members.length;
+  const agreed = majority.length * 2 > allowed.size; // a member listed twice is one member
   const dissenters = [...seen].filter((n) => !majority.includes(n));
   return {
     agreed,

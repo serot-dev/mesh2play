@@ -32,7 +32,7 @@ export interface ReceiptSignature {
 
 /** At least one valid signature, whatever the policy says: `quorum: 0` used to accept unsigned receipts. */
 const quorumOf = (members: readonly string[], policy: ReceiptPolicy) =>
-  Math.max(1, Number.isFinite(policy.quorum) ? Math.ceil(policy.quorum!) : Math.floor(members.length / 2) + 1);
+  Math.max(1, Number.isFinite(policy.quorum) ? Math.ceil(policy.quorum!) : Math.floor(new Set(members).size / 2) + 1);
 
 /** Id (hash) of a receipt. */
 export const receiptId = (r: Receipt): string => hashValue(r);

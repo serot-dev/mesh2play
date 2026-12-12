@@ -200,19 +200,24 @@ export class World<Ev extends Record<string, unknown> = Record<string, unknown>>
 
   /** Serializable snapshot of the whole state (entities, components, randomness, tick). */
   snapshot(): WorldSnapshot {
+    return this.state(true);
+  }
+
+  /** The snapshot; `copy` false shares the live data (only to read it at once, as `hash` does). */
+  private state(copy: boolean): WorldSnapshot {
     const components: WorldSnapshot['components'] = {};
+    const stores = [...this.stores.values()];
     for (const [name, store] of this.stores) {
-      if (store.size) components[name] = [...store].map(([e, d]) => [e, structuredClone(d) as Serializable]);
+      if (store.size) components[name] = [...store].map(([e, d]) => [e, (copy ? structuredClone(d) : d) as Serializable]);
     }
     // An entity spawned but given no component yet would otherwise vanish on restore.
-    const bare = [...this.alive].filter((e) => ![...this.stores.values()].some((s) => s.has(e)));
+    const bare = [...this.alive].filter((e) => !stores.some((s) => s.has(e)));
     return { tick: this.tick, nextId: this.nextId, rng: this.rng.getState(), components, ...(bare.length ? { bare } : {}) };
   }
 
   /**
    * Restores a snapshot. Component types must be registered with
    * {@link register} first (systems are left untouched).
-   * Note: entities without any component are not part of a snapshot.
    */
   restore(snap: WorldSnapshot): void {
     // Everything is checked before anything changes: a snapshot can come from a peer (a resync,
@@ -252,8 +257,8 @@ export class World<Ev extends Record<string, unknown> = Record<string, unknown>>
     for (const e of bare) this.alive.add(e);
   }
 
-  /** Fast fingerprint of the whole state, to compare replicas. */
+  /** Fast fingerprint of the whole state, to compare replicas (no copy of the data is made). */
   hash(): number {
-    return hashState(this.snapshot());
+    return hashState(this.state(false));
   }
 }

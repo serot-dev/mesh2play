@@ -51,7 +51,10 @@ export async function connectBest(o: ConnectBestOptions): Promise<ClientChannel>
   const hasWT = !!(o.webTransport?.WebTransportImpl ?? (globalThis as { WebTransport?: unknown }).WebTransport);
   if (o.webTransport && hasWT) {
     const { url, ...rest } = o.webTransport;
-    const wt = new WebTransportClient(url, { ...rest, codec: o.codec, reconnect: false });
+    // No retries while it is tried (the fallback comes next), but reconnecting like the WebSocket
+    // once it worked: it used to be created with no reconnect at all, so a game that got
+    // WebTransport lost its connection for good at the first drop.
+    const wt = new WebTransportClient(url, { ...rest, codec: o.codec, reconnect: rest.reconnect === false ? false : 'after-open' });
     if (await waitOpen(wt, timeout)) return wt;
     wt.close();
   }

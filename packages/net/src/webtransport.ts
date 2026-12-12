@@ -191,8 +191,10 @@ export class WebTransportServerTransport<Meta> implements ServerTransport<Meta> 
       }
     })().catch(() => {});
 
-    await writer.write(frame(encodeBytes(this.codec, { $: 'ready' })));
+    // The game's handlers are attached before the client hears it may talk: its first messages
+    // reach them.
     for (const fn of this.fns) fn(c);
+    await writer.write(frame(encodeBytes(this.codec, { $: 'ready' })));
   }
 
   onConnection(fn: (conn: Connection<Meta>) => void): void {
@@ -226,8 +228,11 @@ export interface WebTransportClientOptions {
   serverCertificateHashes?: { algorithm: 'sha-256'; value: BufferSource }[];
   /** Implementation (default: global `WebTransport`). */
   WebTransportImpl?: WebTransportCtor;
-  /** Reconnect automatically (default `true`). */
-  reconnect?: boolean;
+  /**
+   * Reconnect automatically (default `true`). `'after-open'`: not while the first connection is
+   * being tried (a caller with a fallback, as `connectBest`, moves on), but once it has been open.
+   */
+  reconnect?: boolean | 'after-open';
   maxBackoffMs?: number;
   /** Max datagram payload (default 1100). Bigger unreliable messages go reliable. */
   maxDatagramBytes?: number;
@@ -259,6 +264,7 @@ export class WebTransportClient implements ClientChannel {
   private queue: { msg: unknown; reliable: boolean }[] = [];
   private attempts = 0;
   private stopped = false;
+  private opened = false;
 
   constructor(private url: string, private o: WebTransportClientOptions) {
     this.codec = o.codec ?? jsonCodec;
@@ -319,6 +325,7 @@ export class WebTransportClient implements ClientChannel {
         return;
       }
       this.attempts = 0;
+      this.opened = true;
       this.setStatus('open');
       for (const q of this.queue.splice(0)) this.send(q.msg, { reliable: q.reliable });
       const info = (await session.closed.catch((e: unknown) => e)) as { reason?: string } | undefined;
@@ -331,7 +338,8 @@ export class WebTransportClient implements ClientChannel {
   private onClosed(reason: string) {
     this.writer = this.dgram = null;
     this.setStatus('closed', reason);
-    if (!this.stopped && this.o.reconnect !== false && reason !== 'unauthorized') {
+    const retry = this.o.reconnect === 'after-open' ? this.opened : this.o.reconnect !== false;
+    if (!this.stopped && retry && reason !== 'unauthorized') {
       const wait = Math.min(this.o.maxBackoffMs ?? 10_000, 500 * 2 ** this.attempts++);
       setTimeout(() => {
         if (!this.stopped) void this.connect(); // close() during the wait used to reconnect anyway

@@ -153,6 +153,7 @@ export class WsServerTransport<Meta> implements ServerTransport<Meta> {
 
   private heartbeat() {
     for (const c of this.conns) {
+      if (!c.socket.ping) continue; // a socket that cannot be pinged never answers: it was dropped as dead
       if (!c.alive) {
         c.socket.terminate?.();
         c.handleClose('timeout');

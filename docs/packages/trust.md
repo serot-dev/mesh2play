@@ -42,7 +42,7 @@ selectTribunal(beaconValue, sectorId, candidates, { size: 3, region: 'eu', exclu
 ```ts
 const env = signInput(secretKey, publicKey, seq, tick, { t: 'move', dir: 2 });
 const ledger = new InputLedger({ maxPastTicks: 20, maxFutureTicks: 10 });
-ledger.accept(env, currentTick);  // null | 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead'
+ledger.accept(env, currentTick);  // null | 'malformed' | 'bad_signature' | 'replayed' | 'too_old' | 'too_far_ahead'
 ```
 
 ## Sealed randomness beacon
@@ -50,7 +50,7 @@ ledger.accept(env, currentTick);  // null | 'bad_signature' | 'replayed' | 'too_
 ```ts
 const beacon = HashChainBeacon.create(100_000);         // hub: keeps the secret
 publish(beacon.commitment);
-const v = new BeaconVerifier(commitment);                // every node
+const v = new BeaconVerifier(commitment);                // every node (a value may skip at most 100,000 epochs: maxGap)
 v.accept(epoch, beacon.reveal(epoch));                   // verifies without the secret
 ```
 

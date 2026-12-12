@@ -380,3 +380,32 @@ describe('selectTribunal seats', () => {
     }
   });
 });
+
+describe('review: hostile values from the network', () => {
+  it('a beacon value claimed far ahead is refused at once instead of hashed for hours', () => {
+    const b = HashChainBeacon.create(10);
+    const v = new BeaconVerifier(b.commitment);
+    const t = Date.now();
+    expect(v.accept(1e12, b.reveal(3))).toBe(false); // used to hash 10^12 times
+    expect(v.accept(Number.NaN, b.reveal(3))).toBe(false);
+    expect(Date.now() - t).toBeLessThan(200);
+    expect(v.accept(3, b.reveal(3))).toBe(true);
+    const near = new BeaconVerifier(b.commitment, 2);
+    expect(near.accept(3, b.reveal(3))).toBe(false); // past its gap
+  });
+
+  it('an input whose sequence or tick is not a whole number is malformed, and does not spoil the next ones', () => {
+    const k = generateKeyPair();
+    const ledger = new InputLedger();
+    expect(ledger.accept(signInput(k.secretKey, k.publicKey, 'x' as never, 5, {}), 5)).toBe('malformed');
+    expect(ledger.accept(signInput(k.secretKey, k.publicKey, 0, 5, {}), 5)).toBeNull();
+    expect(ledger.last(k.publicKey)).toBe(0);
+  });
+
+  it('a tribunal member listed twice does not raise the majority needed', () => {
+    const [a, b] = [generateKeyPair(), generateKeyPair()];
+    const cp = { sector: 1, tick: 1, state: 's', inputs: 'i', prev: '' };
+    const v = tallyVotes([a.publicKey, a.publicKey, a.publicKey, b.publicKey], [signCheckpoint(a.secretKey, a.publicKey, cp), signCheckpoint(b.secretKey, b.publicKey, cp)]);
+    expect(v.agreed).toBe(true);
+  });
+});

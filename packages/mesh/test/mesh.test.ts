@@ -747,3 +747,30 @@ describe('HubSignaler.setInfo', () => {
     sig.stop();
   });
 });
+
+describe('HubSignaler after a limit', () => {
+  it('start() after a limit polls again (it announced, but the loop stayed marked as running and never polled)', async () => {
+    let polls = 0, fail = true;
+    const timers: (() => void)[] = [];
+    const hub = {
+      announce: async () => ({ peers: [] }),
+      leave: async () => ({}),
+      poll: async () => {
+        polls++;
+        if (fail) throw Object.assign(new Error('full'), { code: 'room_full' });
+        return { messages: [], cursor: 0 };
+      },
+    };
+    const limits: string[] = [];
+    const sig = new HubSignaler({ hub: hub as never, room: 'r', peer: 'p', setTimeout: (fn) => (timers.push(fn), 0), clearTimeout: () => {}, onLimit: (c) => limits.push(c) });
+    await sig.start();
+    await timers.shift()!();
+    expect(limits).toEqual(['room_full']);
+    fail = false;
+    await sig.start(); // the player retries
+    expect(timers.length).toBe(1); // a new poll is scheduled
+    await timers.shift()!();
+    expect(polls).toBe(2);
+    sig.stop();
+  });
+});

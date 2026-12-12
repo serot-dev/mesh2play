@@ -45,7 +45,7 @@ export class InputRelay<I> {
   private pending = new Map<number, Record<PlayerId, I>>();
   private last = new Map<PlayerId, I>();
   private readonly o: Required<InputRelayOptions<I>>;
-  /** Server clock tick (advanced by {@link confirmDue} and {@link confirmNext}). */
+  /** Server clock tick (advanced by {@link confirmDue}). */
   private clock = 0;
 
   constructor(opts: InputRelayOptions<I>) {
@@ -78,26 +78,13 @@ export class InputRelay<I> {
   /**
    * Call once per server tick: advances the clock and confirms, in order, every tick that is ready
    * (complete, or older than `lateTicks`). Usually one frame; several after a wait, so the relay
-   * catches up. With {@link confirmNext}, one late tick kept every later confirmation `lateTicks`
-   * behind for the rest of the match, and the players had to guess that much longer.
+   * catches up after a late tick instead of staying behind for the rest of the match.
    */
   confirmDue(): ConfirmedFrame<I>[] {
     this.clock++;
     const out: ConfirmedFrame<I>[] = [];
     for (let f = this.confirmReady(); f; f = this.confirmReady()) out.push(f);
     return out;
-  }
-
-  /**
-   * Advances the server clock one tick and confirms the oldest tick that is
-   * either complete or older than `lateTicks`.
-   * @returns the confirmed frame, or `null` if still waiting.
-   * @deprecated Use {@link confirmDue}: this confirms at most one tick per call, so after a late
-   * tick the relay stays behind for good.
-   */
-  confirmNext(): ConfirmedFrame<I> | null {
-    this.clock++;
-    return this.confirmReady();
   }
 
   /** Confirms the next tick if it is complete or late, without moving the clock. */

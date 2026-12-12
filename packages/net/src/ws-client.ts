@@ -84,10 +84,13 @@ export class WebSocketClient implements ClientChannel {
     };
   }
 
-  /** Sends a message; queued (up to 100) while not connected. */
-  send(msg: unknown, _opts?: SendOptions): void {
+  /**
+   * Sends a message; a reliable one is queued (up to 100) while not connected. An unreliable one
+   * (a position) is not, as in WebTransport: an old one sent after a reconnection is only wrong.
+   */
+  send(msg: unknown, opts?: SendOptions): void {
     if (this.ws?.readyState === 1) this.ws.send(this.codec.encode(msg) as string);
-    else if (this.queue.length < 100) this.queue.push(msg);
+    else if (opts?.reliable !== false && this.queue.length < 100) this.queue.push(msg);
   }
 
   onMessage(fn: (msg: unknown) => void): () => void {

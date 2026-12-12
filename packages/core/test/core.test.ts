@@ -135,6 +135,15 @@ describe('integer math edges', () => {
     expect(() => isqrt(Number.NaN)).toThrow(RangeError);
     expect(isqrt(2.5)).toBe(1);
     expect(() => ipow(2, -1)).toThrow(RangeError);
+    // Past 2^53 a power is rounded: it used to come back wrong without a word, and big exponents
+    // took one step each (ipow(1, 1e12) froze).
+    expect(ipow(3, 33)).toBe(5559060566555523);
+    expect(() => ipow(3, 34)).toThrow(RangeError);
+    expect(() => ipow(2, 60)).toThrow(RangeError);
+    expect(ipow(1, 1e12)).toBe(1);
+    expect(ipow(-1, 1e12 + 1)).toBe(-1);
+    expect(ipow(0, 0)).toBe(1);
+    expect(ipow(-2, 3)).toBe(-8);
     expect(ipow(3, 4)).toBe(81);
   });
 });

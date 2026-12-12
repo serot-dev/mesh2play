@@ -504,6 +504,83 @@ describe('WebSocketClient close', () => {
   });
 });
 
+describe('connectBest over WebTransport', () => {
+  it('a WebTransport connection that drops comes back (it used to be made with no reconnect at all)', async () => {
+    const { frame: fr, encodeBytes: enc, jsonCodec: json } = await import('../src');
+    let sessions = 0;
+    const ends: (() => void)[] = [];
+    class FakeWt {
+      ready = Promise.resolve();
+      closed: Promise<unknown>;
+      datagrams = { readable: new ReadableStream<Uint8Array>(), writable: new WritableStream<Uint8Array>() };
+      incomingBidirectionalStreams = new ReadableStream();
+      constructor() {
+        sessions++;
+        this.closed = new Promise((r) => ends.push(() => r({ reason: 'network' })));
+      }
+      async createBidirectionalStream() {
+        return {
+          readable: new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(fr(enc(json, { $: 'ready' }))) }),
+          writable: new WritableStream<Uint8Array>(),
+        };
+      }
+      close() {}
+    }
+    const ch = await connectBest({ webTransport: { url: 'https://x', ticket: async () => 't', WebTransportImpl: FakeWt as never, maxBackoffMs: 10 }, timeoutMs: 500 });
+    expect(ch.kind).toBe('webtransport');
+    expect(ch.status).toBe('open');
+    ends[0]!(); // the network drops
+    await new Promise((r) => setTimeout(r, 60));
+    expect(sessions).toBe(2);
+    expect(ch.status).toBe('open');
+    ch.close();
+  });
+});
+
+describe('WebSocketClient while not connected', () => {
+  it('queues reliable messages, not unreliable ones (an old position after a reconnection is only wrong)', async () => {
+    const sent: unknown[] = [];
+    let ws!: { onopen: () => void; readyState: number };
+    class FakeWs {
+      binaryType = '';
+      readyState = 0;
+      onopen: (() => void) | null = null;
+      onmessage: unknown = null;
+      onclose: unknown = null;
+      constructor() {
+        ws = this as never;
+      }
+      send(m: unknown) {
+        sent.push(m);
+      }
+      close() {}
+    }
+    const c = new WebSocketClient('ws://x', { WebSocketImpl: FakeWs as never });
+    c.send({ t: 'buy' });
+    c.send({ t: 'pos' }, { reliable: false });
+    ws.readyState = 1;
+    ws.onopen();
+    expect(sent).toEqual([JSON.stringify({ t: 'buy' })]);
+    c.close();
+  });
+});
+
+describe('Connection listeners', () => {
+  it('onMessage and onClose return a function that stops them, as on the client side', async () => {
+    const server = new MemoryTransport();
+    const got: unknown[] = [];
+    server.onConnection((conn) => {
+      const off = conn.onMessage((m) => got.push(m));
+      conn.onMessage(() => off());
+    });
+    const client = server.connect({});
+    client.send(1);
+    client.send(2);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(got).toEqual([1]);
+  });
+});
+
 describe('Negotiator offers', () => {
   it('an offer on a connection that closed meanwhile does not reject (fire-and-forget callers)', async () => {
     const { Negotiator } = await import('../src/webrtc');

@@ -41,12 +41,22 @@ export function isqrt(n: number): number {
   return x;
 }
 
-/** Exact integer power (integer base, exponent >= 0). */
+/**
+ * Exact integer power (integer base, exponent >= 0). Throws when the result is not a safe integer:
+ * past 2^53 it would be rounded, and machines must agree on every digit.
+ */
 export function ipow(base: number, exp: number): number {
   // A negative or fractional exponent returned 1 (or stopped early) without a word.
   if (!Number.isSafeInteger(exp) || exp < 0) throw new RangeError(`ipow: the exponent must be a whole number ≥ 0 (${exp})`);
-  let r = 1;
-  for (let i = 0; i < exp; i++) r *= base;
+  // Squaring: a few steps for any exponent (a loop of `exp` steps froze on ipow(1, 1e12)).
+  let r = 1, b = base, e = exp;
+  while (e > 0) {
+    if (e % 2 === 1) r *= b;
+    e = Math.floor(e / 2);
+    if (e > 0) b *= b;
+    if (!Number.isSafeInteger(r) || (e > 0 && !Number.isSafeInteger(b) && Math.abs(base) > 1)) break;
+  }
+  if (!Number.isSafeInteger(r) || e > 0) throw new RangeError(`ipow: ${base}^${exp} is past 2^53 (it would not be exact)`);
   return r;
 }
 

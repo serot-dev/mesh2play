@@ -118,7 +118,7 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms with friends](/recipes/rooms) |
 | Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/recipes/chat) |
 | A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [A persistent shared world](/recipes/shared-world) |
-| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags` | [The hub](/guide/hub) |
+| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
 
 ## Other helpers
 

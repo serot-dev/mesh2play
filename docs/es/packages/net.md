@@ -64,6 +64,8 @@ El estado pasa a `open` solo cuando **los dos** lados lo están: cada uno lo anu
 const net = await connectBest({ codec, webTransport: { url, ticket }, webSocket: { url }, timeoutMs: 3000 });
 ```
 
+Sea cual sea, reconecta sola tras un corte. Mientras está desconectada, los mensajes fiables esperan (hasta 100) y los no fiables se descartan: una posición vieja enviada tarde solo está mal.
+
 ## Transporte en memoria
 
 ```ts

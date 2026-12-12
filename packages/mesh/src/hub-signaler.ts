@@ -241,6 +241,9 @@ export class HubSignaler implements Signaler {
         const code = (e as { code?: string }).code;
         if (code === 'device_limit' || code === 'tab_limit' || code === 'room_full') {
           this.stopped = true; // retrying would only be refused again
+          // The loop ends here: `start()` must be able to begin a new one. It stayed marked as
+          // running, so the retry announced but never polled again (no signal ever arrived).
+          this.polling = false;
           this.inRoom = code !== 'room_full' && this.inRoom; // out of the room: nothing to leave
           this.o.onLimit?.(code);
           return;

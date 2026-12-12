@@ -67,7 +67,7 @@ const packet = rep.build(clientId, tick, [[id, { x, y, hp }, distance], ...]);
 // { tick, spawn?: [id, full][], update?: [id, changedFields][], despawn?: id[] }
 rep.ack(clientId, ackTick);                    // the client confirmed the packet of that tick
 rep.build(clientId, tick, visible, 16);        // a budget for this client only (it listens to several hosts)
-rep.drop(clientId); rep.reset(clientId); rep.forget(entityId);
+rep.drop(clientId); rep.forget(entityId);
 
 const mirror = new ReplicaStore();             // client
 mirror.apply(packet);                          // → { spawned, updated, despawned }; older or repeated packets are skipped
