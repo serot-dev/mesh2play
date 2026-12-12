@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { FX, FixedPhysics, toFx } from '@mesh2play/world';
 import { hashState } from '@mesh2play/core';

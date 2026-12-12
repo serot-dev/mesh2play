@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * The crowd example (examples/crowd): 3,150 players around one boss, hosts growing and
  * shrinking with the crowd, four hosts leaving mid-fight.

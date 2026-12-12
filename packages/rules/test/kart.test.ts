@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import {
@@ -7,9 +8,9 @@ import {
 
 // The same pieces as an RPG, shaped as a kart racer: the "equipment" is the kart, the "bag" is two item slots.
 const parts = createItemRegistry().load({
-  mario: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
+  rookie: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
   bowser: { type: 'driver', slot: 'driver', stats: { speed: 5, accel: 1, weight: 5 } },
-  pipe_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
+  tube_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
   slick: { type: 'wheels', slot: 'wheels', stats: { speed: 2, handling: -1 } },
   glider: { type: 'glider', slot: 'glider', stats: { air: 2 } },
 });
@@ -27,16 +28,16 @@ const boxByPlace = (place: number) => DropTableSchema.parse([
 describe('a kart racer from the same pieces', () => {
   it('builds a kart from parts, sums its stats and checks a peer’s kart', () => {
     const kart: EquipmentData = {};
-    for (const id of ['mario', 'pipe_frame', 'slick', 'glider']) equipItem(parts, {}, kart, { uid: `p1-${id}`, id, qty: 1 });
+    for (const id of ['rookie', 'tube_frame', 'slick', 'glider']) equipItem(parts, {}, kart, { uid: `p1-${id}`, id, qty: 1 });
     expect(equipmentStats(parts, kart)).toEqual({ speed: 6, accel: 6, weight: 3, handling: 1, air: 2 });
     const swap = equipItem(parts, {}, kart, { uid: 'p1-bowser', id: 'bowser', qty: 1 });
-    expect(swap.ok && swap.removed.map((r) => r.id)).toEqual(['mario']);
+    expect(swap.ok && swap.removed.map((r) => r.id)).toEqual(['rookie']);
     const required = ['driver', 'body', 'wheels', 'glider'];
     expect(checkLoadout(parts, {}, kart, { required, owns: () => true })).toEqual([]);
     // What a cheating peer might announce: wheels in the glider slot, a part they do not own, no body.
-    const bad: EquipmentData = { driver: { uid: 'x', id: 'mario', qty: 1 }, glider: { uid: 'y', id: 'slick', qty: 1 } };
-    expect(checkLoadout(parts, {}, bad, { required, owns: (id) => id !== 'mario' })).toEqual([
-      'driver: mario not owned', 'glider: slick does not go there', 'body: empty', 'wheels: empty',
+    const bad: EquipmentData = { driver: { uid: 'x', id: 'rookie', qty: 1 }, glider: { uid: 'y', id: 'slick', qty: 1 } };
+    expect(checkLoadout(parts, {}, bad, { required, owns: (id) => id !== 'rookie' })).toEqual([
+      'driver: rookie not owned', 'glider: slick does not go there', 'body: empty', 'wheels: empty',
     ]);
   });
 

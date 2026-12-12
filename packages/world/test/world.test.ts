@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { AOIGrid, RemoteActions, SectorGrid, TileMap, dirTo, findPath, generateTerrain, greedyStep, stepDir } from '@mesh2play/world';
 

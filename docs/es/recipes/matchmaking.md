@@ -27,7 +27,7 @@ if (m.status === 'matched') unirseASala(m.room, m.players); // todos los de la p
 
 ## Grupos
 
-Un grupo (party) juega junto (un grupo de WoW, una party de Diablo, una banda de GTA): tiene un líder, su propia sala para conectarse, y entra en la cola como un solo ticket.
+Un grupo (party) juega junto (un grupo de incursión, una party de mazmorra, una banda): tiene un líder, su propia sala para conectarse, y entra en la cola como un solo ticket.
 
 ```ts
 const party = await game.hub!.createParty(4);              // lo lideras tú; hasta 4 jugadores

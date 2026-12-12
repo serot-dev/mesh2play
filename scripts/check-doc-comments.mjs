@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Two doc comments in a row leave the first one attached to nothing: the symbol it was written for
 // (createHub, Mesh2Play, RtcPeer…) loses its description in the API docs. Found 20 of them once;
 // this keeps it from happening again. A file's opening comment is allowed before another one.

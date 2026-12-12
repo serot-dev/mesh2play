@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Smoke test for the minimal server: signs up, connects over WebSocket with
  * the cookie, walks west and checks that its own position comes back.

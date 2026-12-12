@@ -116,7 +116,7 @@ Escribir el juego es casi como escribirlo sin conexión: un `step(state, inputs)
 
 ## Dónde sigue ganando el cliente-servidor
 
-- **Mundos únicos muy densos, más allá de unos miles.** Los fragmentos de multitud dan a un punto un host por cada 60 jugadores: con 3.150 alrededor de un jefe, cada host se queda por debajo de una subida doméstica (simulado, con tamaños de paquete reales). Cada host sigue oyendo a toda la multitud, así que a partir de unos 4.000 en un mismo punto un clúster clásico de servidores grandes (estilo EVE Online) sigue por delante.
+- **Mundos únicos muy densos, más allá de unos miles.** Los fragmentos de multitud dan a un punto un host por cada 60 jugadores: con 3.150 alrededor de un jefe, cada host se queda por debajo de una subida doméstica (simulado, con tamaños de paquete reales). Cada host sigue oyendo a toda la multitud, así que a partir de unos 4.000 en un mismo punto un clúster clásico de servidores grandes sigue por delante.
 
 <Shot src="/frames/crowd-chart.png" alt="Subida del host más cargado mientras 3.150 jugadores se reúnen alrededor de un jefe y se van">
 
@@ -152,7 +152,7 @@ La mayoría de librerías P2P resuelven una pieza: conectar dos navegadores (env
 | Shooters | Partidas FPS / TPS, battle royale | [Online como en local](/es/recipes/netplay), [compensación de latencia](/es/guide/latency#compensacion-de-latencia-shooters) |
 | Partidas competitivas | Lucha, carreras, deportes, arena | [Online como en local](/es/recipes/netplay), [Emparejamiento](/es/recipes/matchmaking) |
 | Concursos y juegos de fiesta | Trivial al estilo Kahoot, juegos de dibujo | [Salas con amigos](/es/recipes/rooms), [Chat](/es/recipes/chat) |
-| Cooperativo, supervivencia y crafteo | Bandas, mazmorras, construcción al estilo Minecraft, crafteo con [`transact`](/es/guide/extending) | [Un mundo compartido persistente](/es/recipes/shared-world), [3D](/es/guide/3d) |
+| Cooperativo, supervivencia y crafteo | Bandas, mazmorras, construcción con bloques, crafteo con [`transact`](/es/guide/extending) | [Un mundo compartido persistente](/es/recipes/shared-world), [3D](/es/guide/3d) |
 | Plataformas con mundos | Varios mundos o servidores para elegir | [Mundos y selector](/es/recipes/worlds) |
 | Más allá de los juegos | Pizarras compartidas, eventos virtuales, simulaciones en clase, cualquier cosa que editan varias personas a la vez | [Red en malla](/es/guide/mesh-network), [Voz](/es/recipes/voice) |
 

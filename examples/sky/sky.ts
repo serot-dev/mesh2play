@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Height matters in 3D: players on the ground, a helicopter low over them and planes high
  * above. With an area of interest by layers (`AOIGrid({ layerHeight })`) each one receives

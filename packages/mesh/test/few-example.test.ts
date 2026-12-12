@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * The few-players example (examples/few): 1 to 6 players, together, two by two, or each in
  * their own sector.

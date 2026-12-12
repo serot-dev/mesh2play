@@ -18,7 +18,7 @@ export function chunksAround(x: number, y: number, z: number, radius: number): s
 }
 
 /**
- * A block world (Minecraft-like) in chunks of 16³. Blocks are numbers 0–65535 (0 = air); your
+ * A block world (voxel sandbox) in chunks of 16³. Blocks are numbers 0–65535 (0 = air); your
  * game says what each one is. Chunks you change are marked dirty, so you save or send only those,
  * and `encode()` packs a chunk small enough for shared data (`hub.sharedPut`).
  *

@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Un mundo compartido persistente](/es/recipes/shared-world): quién puede escribir cada espacio, límites de tamaño, y bloques para mundos tipo Minecraft con `VoxelWorld`. Una casa, una base, una parcela, la sede de un gremio: el mismo patrón.
+Lee [Un mundo compartido persistente](/es/recipes/shared-world): quién puede escribir cada espacio, límites de tamaño, y bloques para mundos de vóxeles con `VoxelWorld`. Una casa, una base, una parcela, la sede de un gremio: el mismo patrón.

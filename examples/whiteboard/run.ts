@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Example (not a game): a collaborative whiteboard.
  *

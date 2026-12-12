@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Multi-process load test with real HTTP and real WebRTC.
  *

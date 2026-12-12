@@ -114,7 +114,7 @@ See [AUDIT.md](AUDIT.md) for the latest internal audit: what was found and fixed
 
 ## Roadmap
 
-See [Contributing → Roadmap](docs/guide/contributing.md#roadmap). Not done yet and worth knowing: an independent security audit (the material is ready: [threat model](docs/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) and a load test across many real machines and devices (the multi-process test `npm run load` already uses real HTTP and WebRTC).
+**0.5 is being designed in [design/](design/README.md):** the [architecture](design/architecture.md) rebuilt around five pieces and one entry point, `joinWorld`, so nobody waits for anybody and no TURN server is needed; its API is checked on every build. See also [Contributing → Roadmap](docs/guide/contributing.md#roadmap). Not done yet and worth knowing: an independent security audit (the material is ready: [threat model](docs/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) and a load test across many real machines and devices (the multi-process test `npm run load` already uses real HTTP and WebRTC).
 
 ## Layout
 
@@ -126,6 +126,7 @@ projects/<game>/        complete demo games, each with its README (Platform Race
 hub-php/                the hub for shared hosting (PHP ≥ 8.3, no Composer)
 native/                 Rust core, C header, C# bindings, cross-language vectors
 docs/                   VitePress site (EN at /, ES at /es/) + TypeDoc API
+design/                 the 0.5 design contract: architecture (EN/ES) and API declarations
 ```
 
 ## License

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Playable browser demo: rollback netcode vs. classic delay-based netcode.
  * You are BLUE (keyboard WASD/arrows + Space, or the touch stick + button).

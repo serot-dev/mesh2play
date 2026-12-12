@@ -8,7 +8,7 @@ Mounts, pets and skills differ in every game: a horse in an MMO, a hoverboard in
 | Riding faster | an item with an equipment slot + an effect | stats from equipment, buffs that stack or refresh, removal by tag |
 | A pet that follows and fights | an entity with an owner, `greedyStep`, `attack` | deterministic movement and combat, replicated like any entity |
 | Taming, hatching, capture chances | sealed loot + a receipt | no rerolling the capture, the new pet confirmed by a tribunal |
-| Skills, cooldowns, training | `SkillBook` | learning rules, cooldowns, global cooldown, Mir-style training |
+| Skills, cooldowns, training | `SkillBook` | learning rules, cooldowns, global cooldown, classic MMORPG training |
 
 ## Mounts
 
@@ -68,7 +68,7 @@ const wolf = roll.chance(2500);                  // 25%
 
 ## Skills
 
-`SkillBook` holds the rules: who may learn a skill, cooldowns, a global cooldown, and Mir-style training by use. What a skill does is your code, run deterministically by every peer:
+`SkillBook` holds the rules: who may learn a skill, cooldowns, a global cooldown, and training by use, as in classic MMORPGs. What a skill does is your code, run deterministically by every peer:
 
 ```ts
 import { SkillBook, createSkillState } from '@mesh2play/rules';

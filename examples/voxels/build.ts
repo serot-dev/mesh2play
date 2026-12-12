@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A block world kept by the hub: a player builds a house on its own plot, a host (an account
  * with standing) places the town's walls, and a player who arrives later loads both and sees

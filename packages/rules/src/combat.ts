@@ -30,7 +30,7 @@ export interface AttackKind {
   /** Defender min/max flat defence stats (leave out for none). */
   defMin?: string;
   defMax?: string;
-  /** Can it miss because of agility? (magic never misses in Mir). */
+  /** Can it miss because of agility? (magic never misses, as in classic MMORPGs). */
   canMiss: boolean;
   /** Stats compared for a miss (default `acc` against `agi`): `aim` vs `evasion`, `skill` vs `dodge`… */
   hit?: string;
@@ -42,9 +42,9 @@ export interface AttackKind {
   resist?: string;
 }
 
-/** Mir-style physical attack: DC vs AC, with accuracy/agility. */
+/** Classic MMORPG physical attack: DC vs AC, with accuracy/agility. */
 export const PHYSICAL: AttackKind = { min: 'dcMin', max: 'dcMax', defMin: 'acMin', defMax: 'acMax', canMiss: true };
-/** Mir-style magic attack: MC vs MAC, never misses. */
+/** Classic MMORPG magic attack: MC vs MAC, never misses. */
 export const MAGIC: AttackKind = { min: 'mcMin', max: 'mcMax', defMin: 'macMin', defMax: 'macMax', canMiss: false };
 /** Spirit attack (Taoist): SC vs MAC. */
 export const SPIRIT: AttackKind = { min: 'scMin', max: 'scMax', defMin: 'macMin', defMax: 'macMax', canMiss: false };

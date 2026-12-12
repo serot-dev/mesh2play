@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /* global window, setTimeout, URL, fetch, location */
 // Two real Chrome pages, a real hub over HTTP with CORS: login, signalling, WebRTC, messages.
 //   node examples/browser/e2e/run.mjs [voice|outage]       (a Node hub it starts; `voice`: a call with fake microphones;

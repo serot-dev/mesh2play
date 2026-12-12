@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * TEST ONLY: signs App Store-style JWS with the fake chain in
  * fixtures/apple-test-chain, and fakes the Google Play Developer API.

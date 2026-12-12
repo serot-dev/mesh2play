@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Node hub with its state saved to a file: every 10 s and on shutdown, and
  * loaded on start. Fine for development and small games; for large ones use

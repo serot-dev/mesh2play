@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { createHub, HubClient } from '@mesh2play/hub';
 import { verifyAppleJws } from '@mesh2play/hub/iap';
 import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';

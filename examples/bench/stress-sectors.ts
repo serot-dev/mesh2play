@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Tries to break the sector system and prints what a host pays in a siege.
 // Run: npx tsx examples/bench/stress-sectors.ts
 import { SectorGrid } from '@mesh2play/world';

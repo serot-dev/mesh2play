@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng, hashState } from '@mesh2play/core';
 import { InputRelay, Reconciler, ReplicaStore, Replicator, RollbackSession, type RollbackSim } from '@mesh2play/sync';

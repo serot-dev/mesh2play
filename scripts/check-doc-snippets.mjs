@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Type-checks every ```ts block of the docs against the real packages, so the
 // docs cannot drift from the code. Names a snippet uses but does not declare
 // (`hub`, `x`, `player`…) become `any`; exported Mesh2Play names are imported

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Generates cross-language test vectors from the TypeScript reference.
  * The Rust core must reproduce every value bit for bit.

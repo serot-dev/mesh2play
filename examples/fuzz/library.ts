@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Library fuzz: hostile values (as a cheating peer could send them) into every entry point
  * that reads data from other players. A good entry point either ignores the value or throws an

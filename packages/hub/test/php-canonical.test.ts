@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * The PHP hub must write canonical JSON exactly like @mesh2play/core, or
  * signatures made by clients would not verify there. Compares both on

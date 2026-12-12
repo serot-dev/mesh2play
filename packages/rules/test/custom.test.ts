@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { Inventory, QuestBook, SkillBook, attack, counterUid, createInventory, createItemRegistry, createQuestState, createSkillState } from '../src';

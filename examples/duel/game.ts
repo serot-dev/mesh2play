@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Duel: a tiny deterministic 2-player arena used by the rollback examples.
  * Positions are integers in 1/100 of a tile, so every machine computes the

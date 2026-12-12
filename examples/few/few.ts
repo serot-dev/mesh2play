@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * What happens with very few players online? For 1 to 6 players, all in one sector or spread
  * over several, this checks what each sector gets: its mode (tribunal, mixed, hub, solo), who

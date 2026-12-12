@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Body fuzz: odd JSON bodies on every write route, on the Node hub and a PHP hub. Prints any
  * 5xx and any route where the two hubs answer a different status.

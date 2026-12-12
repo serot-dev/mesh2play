@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A raid boss fought to the end in a realistic environment (see examples/raid):
  * six connections from fibre to another continent, loss, jitter, duplicates,

@@ -200,7 +200,7 @@ const rng = new Rng(7);
 const r = attack(rng, { fireMin: 20, fireMax: 30 }, { fireRes: 2500 }, { kind: FIRE }); // un 25 % menos
 ```
 
-La resistencia va en puntos básicos (2500 = 25 %), con un máximo del 100 %; un valor negativo es una debilidad, como mucho el doble de daño. Las resistencias salen del equipo, las pasivas y los efectos como cualquier otra estadística. Los `PHYSICAL`, `MAGIC` y `SPIRIT` incluidos mantienen la defensa plana (estilo Mir); cualquier `AttackKind` puede tener las dos, y nombra sus propias estadísticas, también las que deciden un fallo (`hit: 'aim', dodge: 'evasion'`).
+La resistencia va en puntos básicos (2500 = 25 %), con un máximo del 100 %; un valor negativo es una debilidad, como mucho el doble de daño. Las resistencias salen del equipo, las pasivas y los efectos como cualquier otra estadística. Los `PHYSICAL`, `MAGIC` y `SPIRIT` incluidos mantienen la defensa plana (estilo MMORPG clásico); cualquier `AttackKind` puede tener las dos, y nombra sus propias estadísticas, también las que deciden un fallo (`hit: 'aim', dodge: 'evasion'`).
 
 ## Zonas PvP
 
@@ -235,15 +235,15 @@ import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, 
 
 // Piezas: cada una con sus estadísticas; los nombres de los huecos son tuyos.
 const parts = createItemRegistry().load({
-  mario: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
-  pipe_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
+  rookie: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
+  tube_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
   slick: { type: 'wheels', slot: 'wheels', stats: { speed: 2, handling: -1 } },
   cloud: { type: 'glider', slot: 'glider', stats: { air: 2 } },
 });
 
 // Antes de la carrera: elige las piezas (de lo que el jugador tiene o ha desbloqueado) y bloquéalas.
 const kart: EquipmentData = {};
-for (const id of ['mario', 'pipe_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
+for (const id of ['rookie', 'tube_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
 const stats = equipmentStats(parts, kart);                 // { speed: 6, accel: 6, handling: 1, weight: 3, air: 2 }
 
 // Cada par comprueba el kart que anuncia cada corredor: huecos correctos, nada vacío, y que sea suyo.

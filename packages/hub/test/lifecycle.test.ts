@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Lifecycle and time: what is left usable after logout, erasure and bans,
  * and whether things expire when they should. Runs against the Node hub, and

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Quick start, end to end and for real: a hub over HTTP, two players that log
  * in, pick a world, find each other and open a direct WebRTC channel.

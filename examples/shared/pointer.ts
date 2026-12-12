@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Pointer input shared by the examples: click or tap to walk to a point, hold and drag to steer.
  * Only the examples use it; a game would put the same few lines in its own input code.

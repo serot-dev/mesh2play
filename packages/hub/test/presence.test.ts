@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /** An idle player that keeps polling stays reachable; peers are listed most recently active first. */
 import { expect, it } from 'vitest';
 import { HubClient, createHub } from '@mesh2play/hub';

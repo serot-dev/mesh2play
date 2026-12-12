@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Soak test of the Node hub: thousands of rooms, signals, messages, parties, queues and saves, an
  * hour of (fake) time between rounds; the heap must stay flat (nothing temporary is kept).

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A raid boss fought to the end in a "real" environment, built only with
  * Mesh2Play packages:

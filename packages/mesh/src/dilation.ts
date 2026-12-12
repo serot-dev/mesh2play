@@ -13,7 +13,7 @@ export interface TimeDilationOptions {
 }
 
 /**
- * Time dilation (as in EVE Online): when a sector's host cannot keep up —
+ * Time dilation (as some large space MMOs do): when a sector's host cannot keep up —
  * a huge battle — the game slows down for everyone in that sector instead of
  * lagging, desyncing or dropping players. The simulation still advances in
  * whole fixed ticks, so determinism is untouched; only the wall-clock gap

@@ -95,7 +95,7 @@ Tamaños, traspasos, asedios y su coste medido: [Sectores en la práctica](/es/g
 
 ## Dilatación del tiempo
 
-Si incluso un sector pequeño va demasiado cargado, `TimeDilation` ralentiza ese sector para todos (como EVE Online) en lugar de dar lag o desincronizar. Los ticks siguen siendo enteros y deterministas; solo crece el tiempo real entre ellos, hasta el 10 % de velocidad, y se recupera poco a poco. Sigue la mediana de los últimos 5 ticks, así que una sola pausa del recolector de basura no ralentiza un combate. Los vecinos que comparten un combate pasan la velocidad del más lento (`record(coste, velocidadVecino)`) para que todo el campo de batalla vaya al mismo ritmo.
+Si incluso un sector pequeño va demasiado cargado, `TimeDilation` ralentiza ese sector para todos (como hacen algunos grandes MMO espaciales) en lugar de dar lag o desincronizar. Los ticks siguen siendo enteros y deterministas; solo crece el tiempo real entre ellos, hasta el 10 % de velocidad, y se recupera poco a poco. Sigue la mediana de los últimos 5 ticks, así que una sola pausa del recolector de basura no ralentiza un combate. Los vecinos que comparten un combate pasan la velocidad del más lento (`record(coste, velocidadVecino)`) para que todo el campo de batalla vaya al mismo ritmo.
 
 ```ts
 const dilation = new TimeDilation({ budgetMs: 50 });
@@ -222,7 +222,7 @@ Mesh2Play toma ideas probadas en lugar de inventar otras nuevas:
 | Conexiones salientes reservadas contra ataques de aislamiento (eclipse) | gossipsub (cuotas salientes) | `PeerLinks({ reserveOutbound })` |
 | Acumulador de prioridad: lo lejano se envía menos pero nunca se queda sin enviar | Unreal (Iris), Netcode for Entities (escalado de importancia) | `Replicator({ maxUpdates })` |
 | Traspaso de autoridad con fantasmas e histéresis | fronteras entre workers al estilo SpatialOS | `ownerOf`, `ghostSectors` |
-| Dilatación del tiempo en lugar de lag | EVE Online | `TimeDilation` |
+| Dilatación del tiempo en lugar de lag | Grandes MMO espaciales | `TimeDilation` |
 | Rollback con retardo de entrada | GGPO | `Netplay`, `RollbackSession` |
 
 Lo que Mesh2Play añade encima: tribunales verificables (sorteo VRF), recibos auditados por un hub mínimo y una escalera de modos que sigue funcionando con un jugador o con ninguno conectado.

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A raid boss fought to the end by six players on very different connections,
  * with a host crash, a dropped player and loot granted through the hub.

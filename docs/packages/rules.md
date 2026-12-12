@@ -8,7 +8,7 @@ npm i @mesh2play/rules
 
 ## Stats
 
-A `Stats` object maps names to integers — you pick the names. Built-in attack kinds use Mir's: `dcMin/dcMax` (physical), `mcMin/mcMax` (magic), `scMin/scMax` (spirit), `acMin/acMax`, `macMin/macMax`, `acc`, `agi`.
+A `Stats` object maps names to integers — you pick the names. Built-in attack kinds use classic MMORPG names: `dcMin/dcMax` (physical), `mcMin/mcMax` (magic), `scMin/scMax` (spirit), `acMin/acMax`, `macMin/macMax`, `acc`, `agi`.
 
 ```ts
 statsAtLevel({ hp: 40 }, { hp: 950 }, 10);   // +9.5/level in hundredths → { hp: 125 }
@@ -80,7 +80,7 @@ rollDrops(table, rng, luckBp);   // [{ item, qty }]
 ```ts
 const skills = new SkillBook<Ctx>().define({
   id: 'power_strike', classes: ['warrior'], reqLevel: 7, cost: 5, cooldown: 40, globalCooldown: 10,
-  range: 1, target: 'enemy', trainingTable: [50, 150, 400],     // Mir-style training levels
+  range: 1, target: 'enemy', trainingTable: [50, 150, 400],     // classic MMORPG training levels
   cast: (ctx, level) => hit(ctx, 15000 + level * 2000),
 });
 

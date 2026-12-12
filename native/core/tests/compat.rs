@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 //! Bit-for-bit compatibility with the TypeScript reference (vectors from native/vectors.ts).
 
 use mesh2play_core::*;

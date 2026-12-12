@@ -2,7 +2,7 @@
 import { BP, floorDiv } from '@mesh2play/core';
 
 /**
- * Stat block: name → integer value. You choose the names; Mir-style for example:
+ * Stat block: name → integer value. You choose the names; classic MMORPG ones for example:
  * `hp, mp, dcMin, dcMax, mcMin, mcMax, scMin, scMax, acMin, acMax, macMin, macMax, acc, agi`.
  */
 export type Stats = Record<string, number>;
@@ -50,7 +50,7 @@ export interface Modifier {
 
 /**
  * Applies modifiers (buffs, set bonuses, gems…): all flat amounts first,
- * then all percentages, Diablo/WoW style.
+ * then all percentages, the usual order in action RPGs and MMOs.
  */
 export function applyModifiers(base: Stats, mods: readonly Modifier[]): Stats {
   const out: Stats = { ...base };

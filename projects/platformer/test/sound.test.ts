@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { hashState } from '@mesh2play/core';
 import { DEFAULT_SOUND, GameAudio, MUSIC_IDS, RECIPES, loudness, musicFor, readSoundSettings } from '../src/app/audio';

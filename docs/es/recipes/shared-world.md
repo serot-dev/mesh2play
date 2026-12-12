@@ -1,6 +1,6 @@
 # Un mundo compartido persistente
 
-Lo que el mundo guarda entre sesiones y comparte entre jugadores: los bloques de un mapa tipo Minecraft, los edificios de una ciudad, las propiedades de una ciudad tipo GTA, el estado de un asedio. El hub lo guarda como **datos compartidos**: valores pequeños (≤ 64 KB) por `space` y `key`, cada uno con su versión.
+Lo que el mundo guarda entre sesiones y comparte entre jugadores: los bloques de un mapa de vóxeles, los edificios de una ciudad, las propiedades de una ciudad de mundo abierto, el estado de un asedio. El hub lo guarda como **datos compartidos**: valores pequeños (≤ 64 KB) por `space` y `key`, cada uno con su versión.
 
 ## Quién puede escribir
 

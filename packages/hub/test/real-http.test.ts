@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * The conformance suite through a real Node HTTP server (toNodeHandler + sockets), not hub.fetch:
  * the path a deployed hub takes. A crash in the server glue went unnoticed by every other test.

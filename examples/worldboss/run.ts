@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A world boss fought by thousands of players spread over elastic sectors.
  * Writes frames (truth next to what three players see) to examples/worldboss/frames/.

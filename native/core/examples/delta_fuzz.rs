@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 //! Differential fuzzing helper: reads hex packets (one per line) on stdin and
 //! prints each decoded packet as JSON, or `ERR`. Used by
 //! `packages/sync/test/delta-native.test.ts` to compare with the TypeScript decoder.

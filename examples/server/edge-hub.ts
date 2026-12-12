@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A regional edge hub: signalling only, no database, close to the players.
  * Shares HUB_SECRET with the home hub (PHP or TypeScript), which issues the

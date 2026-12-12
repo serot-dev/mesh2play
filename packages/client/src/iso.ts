@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * "Diamond" isometric projection (the one used by Diablo II / Mir 3).
+ * "Diamond" isometric projection (the one classic isometric action RPGs use).
  *
  * ```
  *        (0,0)

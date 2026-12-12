@@ -116,7 +116,7 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 
 ## Where client-server still wins
 
-- **Very dense single shards, beyond a few thousand.** Crowd shards give a spot one host per 60 players: 3,150 around one boss keep every host under a home upload (simulated, with real packet sizes). Each host still hears the whole crowd, so past about 4,000 in one spot a classic cluster of big servers (EVE Online style) is still ahead.
+- **Very dense single shards, beyond a few thousand.** Crowd shards give a spot one host per 60 players: 3,150 around one boss keep every host under a home upload (simulated, with real packet sizes). Each host still hears the whole crowd, so past about 4,000 in one spot a classic cluster of big servers is still ahead.
 
 <Shot src="/frames/crowd-chart.png" alt="Upload of the busiest host as 3,150 players gather around one boss and leave">
 
@@ -152,7 +152,7 @@ Most P2P libraries solve one piece: connecting two browsers (WebRTC wrappers), o
 | Shooters | FPS / TPS matches, battle royale | [Online as easy as local](/recipes/netplay), [lag compensation](/guide/latency#lag-compensation-shooters) |
 | Competitive matches | Fighting, racing, sports, arena | [Online as easy as local](/recipes/netplay), [Matchmaking](/recipes/matchmaking) |
 | Quiz and party games | Kahoot-style trivia, drawing games | [Rooms with friends](/recipes/rooms), [Chat](/recipes/chat) |
-| Co-op, survival and crafting | Raids, dungeons, Minecraft-like building, crafting with [`transact`](/guide/extending) | [A persistent shared world](/recipes/shared-world), [3D](/guide/3d) |
+| Co-op, survival and crafting | Raids, dungeons, block building, crafting with [`transact`](/guide/extending) | [A persistent shared world](/recipes/shared-world), [3D](/guide/3d) |
 | Platformers with worlds | Several worlds or servers to pick | [Worlds and server picker](/recipes/worlds) |
 | Beyond games | Shared whiteboards, virtual events, classroom simulations, anything several people edit at once | [Mesh network](/guide/mesh-network), [Voice](/recipes/voice) |
 

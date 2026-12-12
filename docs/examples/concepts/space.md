@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [A persistent shared world](/recipes/shared-world): who may write each space, size limits, and blocks for Minecraft-like worlds with `VoxelWorld`. A house, a base, a plot, a guild hall: the same pattern.
+Read [A persistent shared world](/recipes/shared-world): who may write each space, size limits, and blocks for voxel worlds with `VoxelWorld`. A house, a base, a plot, a guild hall: the same pattern.

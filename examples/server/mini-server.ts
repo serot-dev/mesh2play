@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Minimal real game server: password accounts, authenticated WebSocket,
  * ECS world, area of interest and delta replication.

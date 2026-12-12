@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /* global URL, URLSearchParams, Headers, Response */
 // TEST ONLY: a stand-in for Google's OAuth token endpoint and the Play
 // Developer API. Purchase tokens look like `gp-<account uuid>-<n>[-refunded]`.

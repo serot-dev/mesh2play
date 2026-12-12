@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * What if a player leaves in the middle of a 4-player match (crash, closed tab)?
  * The others freeze while they wait for its inputs, agree that it left, and go on

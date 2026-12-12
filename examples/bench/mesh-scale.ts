@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Scale benchmark of the player mesh on a simulated network: how a
  * broadcast (checkpoint, beacon, presence) spreads through N nodes, how

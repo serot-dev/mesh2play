@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Recipes in one runnable file (each section is a page in the docs):
  *  1. Randomness: deterministic, sealed, private sortition, public drand.

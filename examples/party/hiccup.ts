@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * What if a player's connection drops for a moment and comes back (a reconnect: what it sent
  * meanwhile is lost)? Writes frames before, during and after to examples/party/frames/.

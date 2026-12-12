@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 

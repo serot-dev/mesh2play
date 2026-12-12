@@ -8,7 +8,7 @@ Las monturas, mascotas y habilidades son distintas en cada juego: un caballo en 
 | Ir más rápido montado | un objeto con ranura de equipo + un efecto | estadísticas del equipo, mejoras que se acumulan o se renuevan, quitarlas por etiqueta |
 | Una mascota que sigue y combate | una entidad con dueño, `greedyStep`, `attack` | movimiento y combate deterministas, replicados como cualquier entidad |
 | Domar, eclosionar, probabilidad de captura | botín sellado + un recibo | no se puede repetir la captura; un tribunal confirma la mascota nueva |
-| Habilidades, tiempos de recarga, entrenamiento | `SkillBook` | reglas de aprendizaje, recargas, recarga global, entrenamiento al estilo Mir |
+| Habilidades, tiempos de recarga, entrenamiento | `SkillBook` | reglas de aprendizaje, recargas, recarga global, entrenamiento clásico de MMORPG |
 
 ## Monturas
 
@@ -68,7 +68,7 @@ const lobo = tirada.chance(2500);                    // 25 %
 
 ## Habilidades
 
-`SkillBook` guarda las reglas: quién puede aprender una habilidad, recargas, recarga global y entrenamiento por uso al estilo Mir. Lo que hace una habilidad es tu código, ejecutado de forma determinista por todos los pares:
+`SkillBook` guarda las reglas: quién puede aprender una habilidad, recargas, recarga global y entrenamiento por uso, como en los MMORPG clásicos. Lo que hace una habilidad es tu código, ejecutado de forma determinista por todos los pares:
 
 ```ts
 import { SkillBook, createSkillState } from '@mesh2play/rules';

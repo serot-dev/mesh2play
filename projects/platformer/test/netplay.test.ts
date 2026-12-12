@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { hashState } from '@mesh2play/core';
 import { Netplay } from '@mesh2play/mesh';

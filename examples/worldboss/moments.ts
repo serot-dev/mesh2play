@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Replays moments of the world boss with frames before, during and after:
  * two players walking towards each other across a sector border, and a

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Bundles the browser demo into ONE self-contained HTML file (no server needed).
 // Run: node examples/browser/build.mjs  → examples/browser/dist/duel.html, and the copy the docs
 // publish (docs/public/demos/duel.html), so the playable demo is always built from today's code.

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Monthly cost of running an online game for 1,500, 5,000 and 10,000 players online at once:
  * a classic server on dedicated machines, a classic server on a big cloud, and Mesh2Play.
@@ -8,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 export const ASSUMPTIONS = {
-  /** Classic: players one dedicated server simulates (an optimised MMO; a Minecraft-like server holds far fewer). */
+  /** Classic: players one dedicated server simulates (an optimised MMO; a block-world server holds far fewer). */
   playersPerDedicated: 1000,
   /** Hetzner AX42-1, € per month, after the June 2026 price adjustment (traffic included). */
   dedicatedEur: 97.3,

@@ -1,6 +1,6 @@
 # A persistent shared world
 
-What the world keeps between sessions and shares between players: the blocks of a Minecraft-like map, a town's buildings, the properties of a GTA-like city, the state of a siege. The hub stores it as **shared data**: small values (≤ 64 KB) by `space` and `key`, each with a version.
+What the world keeps between sessions and shares between players: the blocks of a voxel map, a town's buildings, the properties of an open-world city, the state of a siege. The hub stores it as **shared data**: small values (≤ 64 KB) by `space` and `key`, each with a version.
 
 ## Who may write
 

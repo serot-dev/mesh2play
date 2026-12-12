@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { generateKeyPair, signBatch } from '@mesh2play/trust';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';

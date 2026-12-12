@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * What one player can learn about another, through every read endpoint:
  * never their email, password hash, save, balances, memberships or ledger.

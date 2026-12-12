@@ -200,7 +200,7 @@ const rng = new Rng(7);
 const r = attack(rng, { fireMin: 20, fireMax: 30 }, { fireRes: 2500 }, { kind: FIRE }); // 25% less
 ```
 
-Resistance is in basis points (2500 = 25%), capped at 100%; a negative value is a weakness, at most double damage. Resistances come from equipment, passives and effects like any other stat. The built-in `PHYSICAL`, `MAGIC` and `SPIRIT` keep flat defence (Mir style); any `AttackKind` can have both, and names its own stats, including which ones decide a miss (`hit: 'aim', dodge: 'evasion'`).
+Resistance is in basis points (2500 = 25%), capped at 100%; a negative value is a weakness, at most double damage. Resistances come from equipment, passives and effects like any other stat. The built-in `PHYSICAL`, `MAGIC` and `SPIRIT` keep flat defence (classic MMORPG style); any `AttackKind` can have both, and names its own stats, including which ones decide a miss (`hit: 'aim', dodge: 'evasion'`).
 
 ## PvP zones
 
@@ -235,15 +235,15 @@ import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, 
 
 // Parts: each with its own stats; the slot names are yours.
 const parts = createItemRegistry().load({
-  mario: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
-  pipe_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
+  rookie: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
+  tube_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
   slick: { type: 'wheels', slot: 'wheels', stats: { speed: 2, handling: -1 } },
   cloud: { type: 'glider', slot: 'glider', stats: { air: 2 } },
 });
 
 // Before the race: pick the parts (from what the player owns or unlocked), then lock them.
 const kart: EquipmentData = {};
-for (const id of ['mario', 'pipe_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
+for (const id of ['rookie', 'tube_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
 const stats = equipmentStats(parts, kart);                 // { speed: 6, accel: 6, handling: 1, weight: 3, air: 2 }
 
 // Every peer checks the kart each racer announces: right slots, nothing missing, really theirs.

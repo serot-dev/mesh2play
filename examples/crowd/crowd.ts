@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Three thousand players around one world boss, in one spot that cannot be split by area.
  * `CrowdShards` gives the spot as many hosts as its crowd needs (one per 60 players), growing

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Hostile path and query parameters (traversal, SQL, bad percent-encoding, invalid UTF-8,
  * huge ids) get the same status and error code from the Node and PHP hubs, and

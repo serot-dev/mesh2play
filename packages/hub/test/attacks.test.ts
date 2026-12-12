@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Red-team checks: each test is an attack a cheater could try with a modified
  * client. They must all FAIL to cheat.

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Auth header fuzz: odd `Authorization` headers on `/v1/me`, Node hub vs a PHP hub.
  *   M2P_PHP_HUB=http://127.0.0.1:8789 npx tsx examples/fuzz/auth.ts

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * The Node hub on Cloudflare Workers. It keeps its state in memory, and Cloudflare runs a Worker
  * in many isolates at once and stops them when it likes: a hub in the Worker itself would give

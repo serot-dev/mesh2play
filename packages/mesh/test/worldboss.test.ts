@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A world boss fought by a crowd spread over elastic sectors (see examples/worldboss):
  * every hero has exactly one owner, the boss owner sees tens of messages per tick,

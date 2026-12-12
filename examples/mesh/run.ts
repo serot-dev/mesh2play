@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Example: Mesh mode, powered by Proof-of-Play.
  *

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Every entry in package.json "overrides" is a temporary fix for a dependency that is behind.
 // This fails as soon as one is no longer needed, with what to remove, so none stays forever.
 // Run by `npm run docs:check`.

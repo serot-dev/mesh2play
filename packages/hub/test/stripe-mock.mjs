@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /* global URLSearchParams */
 // Minimal Stripe API stand-in for hub tests: answers Checkout Session creation.
 // Also serves the fake Google Play API under /google/ and the fake Cloudflare TURN API under

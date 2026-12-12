@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Netplay when a player leaves on purpose or its link is known to be down: the others must not
  * freeze for seconds waiting for its silence. And the time sync that keeps screens level.

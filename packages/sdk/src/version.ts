@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Is `mine` older than `latest`? Versions like `1.4.0`, `1.10.2`, `2026.11.27`, `1.4.0-beta.2`:
  * numbers compare as numbers, a pre-release (`-…`) is older than its release. An empty

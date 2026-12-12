@@ -17,9 +17,9 @@ Mesh2Play is a box of independent pieces. Pick the ones your game needs; everyth
 | Shooters (FPS / TPS, 2–16 per match) | `Netplay` up to ~8; bigger: a host-authoritative room with `Replicator` and [lag compensation](/guide/latency#lag-compensation-shooters) (`History`) | the host decides hits, capped rewind; kills and results as receipts | matchmaking, parties, loadouts as items, battle pass |
 | MMO with rooms (open world + instanced dungeons, arenas, matches) | sectors for the world; each instance is a [room](/recipes/rooms) or a [match](/recipes/matchmaking) with its own host | tribunals in the world, the room's host (or tribunal) inside | one account, one inventory and one ledger across both: loot from a dungeon lands in the same economy |
 | Battle royale / arena shooters | sectors + elastic sectors + time dilation; crowd shards for the last circle ([big matches](/guide/big-matches)) | tribunals | store, battle pass (entitlements), matchmaking |
-| Block worlds (Minecraft style) | sectors on the ground plane, block changes as inputs | host of the area checks them | `VoxelWorld` + [shared data](/recipes/shared-world), player plots, chat, voice |
-| Open-world sessions (GTA Online style) | sectors (fast vehicles: bigger sectors), `Replicator` | tribunals | matchmaking, parties, properties in shared data, store |
-| Co-op RPG (Skyrim Together style, 2–8 players) | one host-authoritative room, `Replicator` | the host; receipts for valuable loot | saves, parties, voice |
+| Block worlds (voxel sandbox) | sectors on the ground plane, block changes as inputs | host of the area checks them | `VoxelWorld` + [shared data](/recipes/shared-world), player plots, chat, voice |
+| Open-world sessions (vehicles, cities) | sectors (fast vehicles: bigger sectors), `Replicator` | tribunals | matchmaking, parties, properties in shared data, store |
+| Co-op RPG (2–8 players) | one host-authoritative room, `Replicator` | the host; receipts for valuable loot | saves, parties, voice |
 | Co-op puzzle, sandbox, creative tools | `Netplay` or simple messages | owner-authoritative | contents (shared builds), saves |
 | Idle / incremental, async PvP | no real-time netcode | hub-verified receipts, attempt chains | ledger, store, leaderboards |
 | Non-game collaboration (whiteboards, editors) | messages + `Replicator` | signed inputs | saves, accounts |

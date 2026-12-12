@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { EventBus, FixedLoop, Rng, applyBp, canonicalJson, hashState, isqrt, seedFrom } from '@mesh2play/core';
 

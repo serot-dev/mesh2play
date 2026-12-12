@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Every hub option, and every error code a client can get (`HubErrorCode`) is in the error table of both language
 // versions of the hub guide, and every code either hub fails with is a `HubErrorCode`.
 import { readFileSync } from 'node:fs';

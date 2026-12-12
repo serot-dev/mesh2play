@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * "What if…" with a few Netplay clients (see examples/party): a player leaves for good,
  * or its connection drops for a moment and comes back.

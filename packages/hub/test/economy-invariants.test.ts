@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Economy invariants under random play: three players grant, trade, list, buy, cancel and shop,
  * and after every step no gold has been created or lost (counting what trades hold in escrow,

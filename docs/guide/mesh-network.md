@@ -95,7 +95,7 @@ Sizes, handoffs, sieges and their measured cost: [Sectors in practice](/guide/se
 
 ## Time dilation
 
-When even a small sector is too busy, `TimeDilation` slows that sector down for everyone (as EVE Online does) instead of lagging or desyncing. Ticks remain whole and deterministic; only the wall-clock gap grows, down to 10% speed, and recovers gently. It follows the median of the last 5 ticks, so a single GC pause does not slow a fight down. Neighbours that share a fight pass the slowest one's speed (`record(cost, neighbourBp)`) so the whole battlefield keeps the same pace.
+When even a small sector is too busy, `TimeDilation` slows that sector down for everyone (as some large space MMOs do) instead of lagging or desyncing. Ticks remain whole and deterministic; only the wall-clock gap grows, down to 10% speed, and recovers gently. It follows the median of the last 5 ticks, so a single GC pause does not slow a fight down. Neighbours that share a fight pass the slowest one's speed (`record(cost, neighbourBp)`) so the whole battlefield keeps the same pace.
 
 ```ts
 const dilation = new TimeDilation({ budgetMs: 50 });
@@ -222,7 +222,7 @@ Mesh2Play borrows proven ideas instead of inventing new ones:
 | Reserved outbound links against eclipse attacks | gossipsub (outbound mesh quotas) | `PeerLinks({ reserveOutbound })` |
 | Priority accumulator: far entities are sent less often but never starve | Unreal (Iris), Netcode for Entities (importance scaling) | `Replicator({ maxUpdates })` |
 | Authority handoff with ghosts and hysteresis | SpatialOS-style worker boundaries | `ownerOf`, `ghostSectors` |
-| Time dilation instead of lag | EVE Online | `TimeDilation` |
+| Time dilation instead of lag | Large space MMOs | `TimeDilation` |
 | Rollback with input delay | GGPO | `Netplay`, `RollbackSession` |
 
 What Mesh2Play adds on top: verifiable tribunals (VRF sortition), receipts audited by a minimal hub, and a mode ladder that keeps working with one player or none online.

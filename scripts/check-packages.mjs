@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Installs the packed packages (exactly what npm would publish) into a fresh
 // project, type-checks a small app in strict mode, runs it, and bundles the
 // client packages for the browser. Catches missing files, broken exports,

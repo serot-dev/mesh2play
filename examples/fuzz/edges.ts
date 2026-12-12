@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Degenerate settings: the smallest, largest and oddest options each piece accepts, run for a
  * while. Nothing may throw a TypeError, loop forever, or turn numbers into NaN.

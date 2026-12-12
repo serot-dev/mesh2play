@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Loot on the ground, with four clients and one authority: personal drops that
  * only their owner sees, a shared chest reserved for the killing blow, and a

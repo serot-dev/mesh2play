@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /** Rate limiting groups IPv6 by /64, identically in the Node and PHP hubs. */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

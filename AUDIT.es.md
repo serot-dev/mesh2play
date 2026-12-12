@@ -123,7 +123,7 @@ Siguen abiertos los puntos 2–7 y 9–11 de la primera pasada. El punto 4 (goss
 
 ## Tercera pasada: robustez en tiempo real (sectores, combates, latencia)
 
-Método: `examples/bench/stress-sectors.ts` (`npm run bench:sectors`) intenta romper el sistema de sectores. Cada fallo de abajo se midió antes de corregirlo, se corrigió y después se fijó con una prueba. Las ideas de diseño se contrastaron con libp2p gossipsub v1.1, Unreal Iris, Netcode for Entities, el traspaso de autoridad al estilo SpatialOS, EVE Online y GGPO.
+Método: `examples/bench/stress-sectors.ts` (`npm run bench:sectors`) intenta romper el sistema de sectores. Cada fallo de abajo se midió antes de corregirlo, se corrigió y después se fijó con una prueba. Las ideas de diseño se contrastaron con libp2p gossipsub v1.1, Unreal Iris, Netcode for Entities, el traspaso de autoridad al estilo SpatialOS, la dilatación del tiempo de los grandes MMO espaciales y GGPO.
 
 | # | Gravedad | Fallo | Corrección | Antes → después |
 |---|---|---|---|---|
@@ -383,7 +383,7 @@ Método: `examples/worldboss` enfrenta a 2.000 jugadores simulados, con seis tip
 
 ## Decimoctava pasada: lo que necesita cualquier juego online (emparejamiento y chat)
 
-Ángulo: comparar la librería con lo que necesitan WoW, Diablo, Mir3, GTA Online, Skyrim cooperativo o Minecraft, y con los backends de juegos (Nakama, Epic Online Services) y las librerías P2P (Trystero, PeerJS). Falta para «cualquier juego online»: emparejamiento, chat, grupos, un mundo compartido persistente, ayudas para 3D/vóxeles y voz. Esta pasada añade los dos primeros; los demás vienen después.
+Ángulo: comparar la librería con lo que necesitan los grandes MMO, los RPG de acción, los MMORPG isométricos, las sesiones de mundo abierto, los RPG cooperativos y los mundos de bloques, y con los backends de juegos (Nakama, Epic Online Services) y las librerías P2P (Trystero, PeerJS). Falta para «cualquier juego online»: emparejamiento, chat, grupos, un mundo compartido persistente, ayudas para 3D/vóxeles y voz. Esta pasada añade los dos primeros; los demás vienen después.
 
 | # | Encontrado | Arreglo |
 |---|---|---|

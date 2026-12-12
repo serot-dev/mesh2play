@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A world boss fought by thousands of players in one area, built only with
  * Mesh2Play packages. What a single host cannot carry is spread out:

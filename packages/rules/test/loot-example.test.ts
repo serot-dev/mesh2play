@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /** examples/loot: personal drops only their owner sees, a chest for the killing blow, and a cheating client. */
 import { describe, expect, it } from 'vitest';
 import { runLoot } from '../../../examples/loot/loot';

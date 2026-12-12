@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { Mesh2Play } from '@mesh2play/sdk';
 import { HubClient, pickEdge } from '@mesh2play/hub';
 import { HubSignaler, PeerLinks, MeshNode, ElasticSectors } from '@mesh2play/mesh';

@@ -27,7 +27,7 @@ if (m.status === 'matched') joinRoom(m.room, m.players); // everyone in the matc
 
 ## Parties
 
-A party is a group that plays together (a WoW group, a Diablo party, a GTA crew): it has a leader, its own room to connect in, and it queues as one ticket.
+A party is a group that plays together (a raid group, a dungeon party, a crew): it has a leader, its own room to connect in, and it queues as one ticket.
 
 ```ts
 const party = await game.hub!.createParty(4);              // you lead it; up to 4 players

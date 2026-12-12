@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Party: a tiny 4-player Netplay game (move, grab the coin) over in-memory
  * links with latency and loss. Used to try "what if…" situations with a few

@@ -14,3 +14,5 @@ docs/public/demos/
 hub-php/data/*
 !hub-php/data/.htaccess
 .hub/
+.DS_Store
+Thumbs.db

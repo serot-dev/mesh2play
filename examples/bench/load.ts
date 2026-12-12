@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Load benchmark: N simulated players on one Dungeon server process.
  * Measures the full server cost per tick (simulation + AOI + delta

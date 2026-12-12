@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Dungeon: a server-authoritative MMO slice built only with Mesh2Play packages.
  *

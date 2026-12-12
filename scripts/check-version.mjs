@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // One release number everywhere: the root package.json, every package and its @mesh2play
 // dependencies, the complete projects and the packages they use, VERSION in @mesh2play/core, App::VERSION in the PHP hub, the Rust crate, the C#
 // bindings, the READMEs and the newest CHANGELOG entry. Run by `npm run docs:check`.

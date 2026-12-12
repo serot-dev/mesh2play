@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Concurrency storms: 20 simultaneous requests try to do something twice.
  * Runs against the Node hub, and against the PHP hub (real parallel workers)

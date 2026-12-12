@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 // Voice between two real browsers: fake microphones, the hub for signalling, VoiceChat for the call.
 import { HubClient } from '@mesh2play/hub';
 import { VoiceChat } from '@mesh2play/net';

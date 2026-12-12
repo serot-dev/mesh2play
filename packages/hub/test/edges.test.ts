@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Odd requests the two hubs must read the same way: tokens, query strings, body bytes. Runs on
  * the Node hub, and also on the PHP hub when M2P_PHP_HUB is set (the fuzzers in examples/fuzz

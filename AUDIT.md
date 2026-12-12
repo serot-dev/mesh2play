@@ -123,7 +123,7 @@ Items 2–7 and 9–11 of the first pass remain. Item 4 (unsigned gossip) is now
 
 ## Third pass: real-time robustness (sectors, fights, latency)
 
-Method: `examples/bench/stress-sectors.ts` (`npm run bench:sectors`) tries to break the sector system. Every finding below was measured before the fix, fixed, then locked in with a test. Design ideas were checked against libp2p gossipsub v1.1, Unreal Iris, Netcode for Entities, SpatialOS-style authority handoff, EVE Online and GGPO.
+Method: `examples/bench/stress-sectors.ts` (`npm run bench:sectors`) tries to break the sector system. Every finding below was measured before the fix, fixed, then locked in with a test. Design ideas were checked against libp2p gossipsub v1.1, Unreal Iris, Netcode for Entities, SpatialOS-style authority handoff, the time dilation of large space MMOs and GGPO.
 
 | # | Severity | Finding | Fix | Before → after |
 |---|---|---|---|---|
@@ -383,7 +383,7 @@ Angle: a fight that straddles a border, the most common situation in a sector-ba
 
 ## Eighteenth pass: what any online game needs (matchmaking and chat)
 
-Angle: compare the library with what WoW, Diablo, Mir3, GTA Online, Skyrim co-op or Minecraft need, and with game backends (Nakama, Epic Online Services) and P2P libraries (Trystero, PeerJS). Missing for "any online game": matchmaking, chat, parties, a persistent shared world, 3D/voxel helpers, and voice. This pass adds the first two; the others follow.
+Angle: compare the library with what large MMOs, action RPGs, isometric MMORPGs, open-world sessions, co-op RPGs and block worlds need, and with game backends (Nakama, Epic Online Services) and P2P libraries (Trystero, PeerJS). Missing for "any online game": matchmaking, chat, parties, a persistent shared world, 3D/voxel helpers, and voice. This pass adds the first two; the others follow.
 
 | # | Found | Fix |
 |---|---|---|

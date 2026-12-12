@@ -71,6 +71,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - `Replicator.reset(client)`: start a new session with `welcome()` / `ready()`, which also keeps the client from getting state before its own reset.
 
 ### Changed
+- Documentation, code comments and examples describe genres instead of naming commercial games (the kart example's parts are `rookie` and `tube_frame`), and every source file carries the project header.
 - `Connection.onMessage` and `onClose` (server side of every transport) return a function that stops them, as `ClientChannel` does.
 - `WebSocketClient` no longer queues unreliable messages while disconnected (as `WebTransportClient`); `WebTransportClient` takes `reconnect: 'after-open'`.
 - `World.hash()` no longer copies the whole state to hash it.

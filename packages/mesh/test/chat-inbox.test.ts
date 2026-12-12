@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import type { HubClient, MailView } from '@mesh2play/hub';
 import { ChatInbox } from '../src/chat-inbox';

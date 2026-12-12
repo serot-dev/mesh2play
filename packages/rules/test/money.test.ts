@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { formatMoney, parseMoney, splitMoney, type MoneyFormat } from '../src';
 

@@ -9,7 +9,7 @@ Pulsa **Ejecutar**: es el mismo código que `examples/dungeon`, empaquetado para
 <Demo src="/demos/dungeon.html" code="examples/dungeon/server.ts" title="Porción de MMO de mazmorra" :height="560" />
 
 - **Mundo**: mapa generado, jugadores y lobos como entidades ECS, rejilla AOI. Los lobos duermen si no hay jugadores cerca.
-- **Reglas**: combate estilo Mir, tablas de botín, inventario «todo o nada», niveles y dos habilidades (`power_strike` con niveles de entrenamiento y `second_wind`, que aplica dos efectos temporales).
+- **Reglas**: combate clásico de MMORPG, tablas de botín, inventario «todo o nada», niveles y dos habilidades (`power_strike` con niveles de entrenamiento y `second_wind`, que aplica dos efectos temporales).
 - **Red**: solo cuatro intenciones validadas (`input`, `target`, `cast`, `use`) con límites de ritmo que siguen el reloj del juego.
 - **Replicación**: cada 2 ticks, cada cliente recibe un paquete delta de lo que ve, con un presupuesto de 96 actualizaciones.
 

@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { runDue } from '../src/app/pace';
 import { HZ } from '../src/rules/race';

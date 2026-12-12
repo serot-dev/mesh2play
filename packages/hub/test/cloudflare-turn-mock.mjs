@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /* global URL, Headers, Response */
 // TEST ONLY: a stand-in for Cloudflare Realtime TURN's credentials API. It accepts the key
 // `key-test-1` with the token `cf-token-0123456789`; each call makes a new username and password

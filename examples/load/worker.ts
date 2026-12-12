@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * One load-test process: P simulated players with real HTTP to the hub and
  * real WebRTC data channels (node-datachannel) to the players of their room,

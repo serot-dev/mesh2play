@@ -27,7 +27,7 @@ export interface SkillDef<Ctx> {
   range?: number;
   target?: SkillTarget;
   /**
-   * Training levels (Mir style): experience needed for levels 1, 2, 3…
+   * Training levels (classic MMORPG style): experience needed for levels 1, 2, 3…
    * Leave empty for skills without training.
    */
   trainingTable?: number[];
@@ -196,7 +196,7 @@ export class SkillBook<Ctx> {
   }
 
   /**
-   * Adds training experience (Mir style). Returns levels gained.
+   * Adds training experience (classic MMORPG style). Returns levels gained.
    * Training also respects `reqLevel` steps if you check them in your game.
    */
   train(state: SkillState, id: string, points: number): number {

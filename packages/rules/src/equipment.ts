@@ -59,7 +59,7 @@ function plan(items: ItemRegistry, equipment: EquipmentData, id: string, to?: st
  * @example
  * ```ts
  * const kart: EquipmentData = {};
- * equipItem(parts, {}, kart, { uid: 'p1-body', id: 'pipe_frame', qty: 1 });
+ * equipItem(parts, {}, kart, { uid: 'p1-body', id: 'tube_frame', qty: 1 });
  * ```
  */
 export function equipItem(

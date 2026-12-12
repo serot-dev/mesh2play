@@ -1,6 +1,6 @@
 # @mesh2play/rules
 
-Deterministic RPG rules for Mesh2Play: stats, Zod-validated content, all-or-nothing inventory, equipment, Mir-style combat, loot, skills, timed effects and experience.
+Deterministic RPG rules for Mesh2Play: stats, Zod-validated content, all-or-nothing inventory, equipment, classic MMORPG combat, loot, skills, timed effects and experience.
 
 ```bash
 npm i @mesh2play/rules

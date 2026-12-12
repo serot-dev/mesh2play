@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Differential test: the same random operations go to the Node hub and to
  * the PHP hub (M2P_PHP_HUB), and every answer must match once ids and

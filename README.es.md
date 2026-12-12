@@ -111,7 +111,7 @@ Mira [AUDIT.es.md](AUDIT.es.md): la última auditoría interna, qué se encontr�
 
 ## Hoja de ruta
 
-Mira [Contribuir → Hoja de ruta](docs/es/guide/contributing.md#hoja-de-ruta). Aún sin hacer y conviene saberlo: una auditoría de seguridad independiente (el material está listo: [modelo de amenazas](docs/es/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) y una prueba de carga con muchas máquinas y dispositivos reales (la prueba multiproceso `npm run load` ya usa HTTP y WebRTC reales).
+**La 0.5 se está diseñando en [design/](design/README.es.md):** la [arquitectura](design/architecture.es.md) rehecha alrededor de cinco piezas y una sola entrada, `joinWorld`, para que nadie espere a nadie y no haga falta un servidor TURN; su API se comprueba en cada build. Mira también [Contribuir → Hoja de ruta](docs/es/guide/contributing.md#hoja-de-ruta). Aún sin hacer y conviene saberlo: una auditoría de seguridad independiente (el material está listo: [modelo de amenazas](docs/es/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) y una prueba de carga con muchas máquinas y dispositivos reales (la prueba multiproceso `npm run load` ya usa HTTP y WebRTC reales).
 
 El código, los comentarios y la API están en inglés para facilitar la adopción; la documentación está en inglés y en español.
 
@@ -125,6 +125,7 @@ projects/<juego>/       juegos de demostración completos, cada uno con su READM
 hub-php/                el hub para hosting compartido (PHP ≥ 8.3, sin Composer)
 native/                 núcleo Rust, cabecera C, bindings de C#, vectores entre lenguajes
 docs/                   web VitePress (EN en /, ES en /es/) + API con TypeDoc
+design/                 el contrato de diseño de la 0.5: arquitectura (EN/ES) y declaraciones de la API
 ```
 
 ## Licencia

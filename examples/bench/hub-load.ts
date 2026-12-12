@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Hub load benchmark: what the hub pays per player. Measures the reference
  * TypeScript hub in-process (no network) for the three requests that

@@ -9,7 +9,7 @@ Press **Run it**: it is the same code as `examples/dungeon`, bundled for the bro
 <Demo src="/demos/dungeon.html" code="examples/dungeon/server.ts" title="Dungeon MMO slice" :height="560" />
 
 - **World**: generated map, players and wolves as ECS entities, AOI grid. Wolves sleep when no player is near.
-- **Rules**: Mir-style combat, loot tables, all-or-nothing inventory, levels, two skills (`power_strike` with training levels, `second_wind` that applies two timed effects).
+- **Rules**: classic MMORPG combat, loot tables, all-or-nothing inventory, levels, two skills (`power_strike` with training levels, `second_wind` that applies two timed effects).
 - **Network**: four validated intents only — `input`, `target`, `cast`, `use` — with rate limits following the game clock.
 - **Replication**: every 2 ticks, each client gets a delta packet of what it can see, with a 96-update budget.
 

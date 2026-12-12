@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { generateKeyPair } from '@mesh2play/trust';
 import { HubClient, createHub } from '@mesh2play/hub';

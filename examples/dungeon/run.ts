@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Example: three bots play the Dungeon server through the in-memory transport.
  * Each bot only knows what the server replicated to it (ReplicaStore) and
