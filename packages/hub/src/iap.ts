@@ -4,12 +4,13 @@
  * Node, Deno, Cloudflare Workers and bundles for the browser without Node
  * built-ins. Includes the minimal X.509 (DER) parsing it needs.
  */
+import { toHex, fromHex, fromBase64, toBase64Url } from '@mesh2play/core';
 
 /** SHA-256 fingerprint of "Apple Root CA - G3" (published by Apple). */
 export const APPLE_ROOT_G3_SHA256 = '63343ABFB89A6A03EBB57E9B3F5FA7BE7C4F5C756F3017B3A8C488C3653E9179';
 // Extension OIDs Apple puts on the signing chain (DER-encoded, searched in the certificate).
-const OID_APPLE_LEAF = hexBytes('060a2a864886f76364060b01'); // 1.2.840.113635.100.6.11.1
-const OID_APPLE_WWDR = hexBytes('060a2a864886f76364060201'); // 1.2.840.113635.100.6.2.1
+const OID_APPLE_LEAF = fromHex('060a2a864886f76364060b01'); // 1.2.840.113635.100.6.11.1
+const OID_APPLE_WWDR = fromHex('060a2a864886f76364060201'); // 1.2.840.113635.100.6.2.1
 
 /** App Store (StoreKit 2) settings. */
 export interface AppleIapOptions {
@@ -59,23 +60,9 @@ export interface VerifiedPurchase {
 
 // ------------------------------------------------------------------ bytes
 
-function hexBytes(h: string): Uint8Array {
-  return Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
-}
-const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-function b64ToBytes(s: string): Uint8Array {
-  const std = s.replace(/-/g, '+').replace(/_/g, '/');
-  const bin = atob(std + '='.repeat((4 - (std.length % 4)) % 4));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
-}
-function bytesToB64url(b: Uint8Array): string {
-  let s = '';
-  for (const x of b) s += String.fromCharCode(x);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 const utf8 = new TextEncoder();
 const b64urlJson = (s: string): Record<string, unknown> => {
-  const v = JSON.parse(new TextDecoder().decode(b64ToBytes(s))) as unknown;
+  const v = JSON.parse(new TextDecoder().decode(fromBase64(s))) as unknown;
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('apple: bad JSON');
   return v as Record<string, unknown>;
 };
@@ -229,7 +216,7 @@ export async function verifyAppleJws(jws: string, o: Pick<AppleIapOptions, 'root
   if (parts.length !== 3 || jws.length > 64_000) throw new Error('apple: malformed JWS');
   const header = b64urlJson(parts[0]!) as { alg?: string; x5c?: unknown };
   if (header.alg !== 'ES256' || !Array.isArray(header.x5c) || header.x5c.length !== 3 || !header.x5c.every((c) => typeof c === 'string')) throw new Error('apple: bad header');
-  const [leaf, inter, root] = (header.x5c as string[]).map((c) => parseCert(b64ToBytes(c)));
+  const [leaf, inter, root] = (header.x5c as string[]).map((c) => parseCert(fromBase64(c)));
   const fp = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', own(root!.der)))).toUpperCase();
   const pins = (o.rootFingerprints ?? [APPLE_ROOT_G3_SHA256]).map((x) => x.replace(/:/g, '').toUpperCase());
   if (!pins.includes(fp)) throw new Error('apple: untrusted root');
@@ -239,7 +226,7 @@ export async function verifyAppleJws(jws: string, o: Pick<AppleIapOptions, 'root
   const at = typeof payload.signedDate === 'number' ? payload.signedDate : now;
   for (const c of [leaf!, inter!, root!]) if (at < c.notBefore || at > c.notAfter) throw new Error('apple: certificate not valid at signing time');
   const { key } = await ecKey(leaf!);
-  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, own(b64ToBytes(parts[2]!)), own(utf8.encode(`${parts[0]}.${parts[1]}`)));
+  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, own(fromBase64(parts[2]!)), own(utf8.encode(`${parts[0]}.${parts[1]}`)));
   if (!ok) throw new Error('apple: bad signature');
   return payload;
 }
@@ -263,7 +250,7 @@ export async function verifyAppleTransaction(jws: string, o: AppleIapOptions, no
 // ------------------------------------------------------------------ Google
 
 function pemBytes(pem: string): Uint8Array {
-  return b64ToBytes(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
+  return fromBase64(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
 }
 
 /** Google Play Developer API client: one access token, reused until it expires. */
@@ -280,7 +267,7 @@ export class GooglePlay {
   private async accessToken(now: number): Promise<string> {
     if (this.token && this.token.exp > now + 60_000) return this.token.value;
     const tokenUrl = this.o.tokenUrl ?? 'https://oauth2.googleapis.com/token';
-    const enc = (v: unknown) => bytesToB64url(utf8.encode(JSON.stringify(v)));
+    const enc = (v: unknown) => toBase64Url(utf8.encode(JSON.stringify(v)));
     const iat = Math.floor(now / 1000);
     const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: this.o.serviceAccount.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher', aud: tokenUrl, iat, exp: iat + 3600 })}`;
     // Service-account keys are PKCS#8 ("BEGIN PRIVATE KEY").
@@ -289,7 +276,7 @@ export class GooglePlay {
     const res = await this.f(tokenUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${unsigned}.${bytesToB64url(sig)}`,
+      body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${unsigned}.${toBase64Url(sig)}`,
     });
     const j = (await res.json()) as { access_token?: string; expires_in?: number };
     if (!res.ok || !j.access_token) throw new Error('google: no access token');

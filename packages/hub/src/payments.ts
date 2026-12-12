@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { toHex } from '@mesh2play/core';
 import type { OrderView, Product } from './types';
 import type { IapOptions } from './iap';
 
@@ -31,12 +32,11 @@ export interface StoreOptions {
 }
 
 const enc = new TextEncoder();
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 /** HMAC-SHA256 of `msg` with `secret`, in hex (used to verify payment webhooks). */
 export async function hmacHex(secret: string, msg: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
+  return toHex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
 }
 
 /** Constant-time string comparison. */

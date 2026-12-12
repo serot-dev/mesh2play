@@ -21,7 +21,7 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk'];
+const packages = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
 
 function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
   const p = lang === 'en' ? '' : '/es';

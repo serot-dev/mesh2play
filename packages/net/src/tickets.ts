@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { toBase64Url, fromBase64 } from '@mesh2play/core';
 /**
  * Short-lived, single-use connection tickets.
  *
@@ -30,18 +31,12 @@ export class TicketIssuer {
     ]);
   }
 
-  private static b64(bytes: ArrayBuffer | Uint8Array): string {
-    let s = '';
-    for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-
   /** Issues a ticket for a subject (account or session id). */
   async issue(subject: string): Promise<string> {
-    const nonce = TicketIssuer.b64(crypto.getRandomValues(new Uint8Array(12)));
+    const nonce = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
     const body = `${encodeURIComponent(subject)}.${this.now() + this.ttlMs}.${nonce}`;
     const sig = await crypto.subtle.sign('HMAC', await this.key, new TextEncoder().encode(body));
-    return `${body}.${TicketIssuer.b64(sig)}`;
+    return `${body}.${toBase64Url(sig)}`;
   }
 
   /** Validates and consumes a ticket. Returns the subject, or `null`. */
@@ -53,7 +48,7 @@ export class TicketIssuer {
     const body = `${subject}.${exp}.${nonce}`;
     let ok: boolean;
     try {
-      const raw = Uint8Array.from(atob(sig.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const raw = fromBase64(sig);
       ok = await crypto.subtle.verify('HMAC', await this.key, raw, new TextEncoder().encode(body));
     } catch {
       return null;

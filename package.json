@@ -25,6 +25,7 @@
     "packages/auth",
     "packages/hub",
     "packages/mesh",
+    "packages/verified",
     "packages/client",
     "packages/sdk"
   ],

@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { canonicalJson } from '@mesh2play/core';
+import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
 import { signValue } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
 import type {
@@ -76,7 +76,7 @@ export class HubClient {
     this.f = o.fetch ?? ((...a) => fetch(...a));
     this.refresh = o.refreshToken;
     this.timeoutMs = o.timeoutMs ?? 30_000;
-    this.tab = o.tab ?? Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => x.toString(16).padStart(2, '0')).join('');
+    this.tab = o.tab ?? toHex(crypto.getRandomValues(new Uint8Array(6)));
   }
 
   /** Low-level call. Throws {@link HubError} on non-2xx. */
@@ -713,24 +713,7 @@ export { canonicalJson };
 export function pickEdge(room: string, edges: readonly string[]): string {
   if (!edges.length) throw new Error('pickEdge: no edges');
   const pub = /^pub:([^:]+):/.exec(room);
-  if (pub) room = `pub:${pub[1]}`;
-  let best = edges[0]!, bestScore = -1;
-  for (const e of edges) {
-    // FNV-1a over "room|edge" + finaliser: cheap, stable across platforms.
-    let h = 0x811c9dc5;
-    for (const ch of `${room}|${e}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
-    // Murmur3 finaliser: spreads similar inputs evenly across edges.
-    h ^= h >>> 16;
-    h = Math.imul(h, 0x85ebca6b) >>> 0;
-    h ^= h >>> 13;
-    h = Math.imul(h, 0xc2b2ae35) >>> 0;
-    h = (h ^ (h >>> 16)) >>> 0;
-    if (h > bestScore) {
-      best = e;
-      bestScore = h;
-    }
-  }
-  return best;
+  return rendezvous(pub ? `pub:${pub[1]}` : room, edges, 1, (e) => e)[0]!;
 }
 
 /** A matchmaking ticket, as the hub reports it. */

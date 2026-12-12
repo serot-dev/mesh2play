@@ -1,0 +1,23 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * `@mesh2play/verified`: Verified P2P. Every player is in charge of what it controls and sees it
+ * at once; nobody waits for anybody. The developer says what each thing is; the library chooses
+ * how it is synchronised.
+ * @packageDocumentation
+ */
+export {
+  own,
+  presence,
+  committeeSize,
+  type OwnSpec,
+  type OwnKind,
+  type PresenceSpec,
+  type PresenceKind,
+  type AnyKind,
+  type Action,
+  type StepContext,
+  type Position,
+  type ThingId,
+  type Importance,
+} from './kinds';
+export { VerifiedWorld, type VerifiedWorldOptions, type ThingView, type WorldStats, type Links } from './world';

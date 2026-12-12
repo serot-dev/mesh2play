@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { z } from 'zod';
-import { canonicalJson } from '@mesh2play/core';
+import { canonicalJson, toHex, fromHex, toBase64, toBase64Url, fromBase64 } from '@mesh2play/core';
 import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, verifyPassword, type GoogleIdentity } from '@mesh2play/auth';
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, receiptId, sha256, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
@@ -299,7 +299,7 @@ interface Ticket {
 const MATCH_IDLE = 30_000, MATCH_KEEP = 120_000;
 /** How far apart in skill players may be: 100, widening by 10 per second the oldest has waited. */
 const matchWindow = (waitedMs: number) => 100 + Math.floor(waitedMs / 1000) * 10;
-const randomHex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+const randomHex = (bytes: number) => toHex(crypto.getRandomValues(new Uint8Array(bytes)));
 
 interface Account {
   id: string;
@@ -423,11 +423,8 @@ export const DEFAULT_ICE_SERVERS: readonly { urls: string[] }[] = [
   { urls: ['stun:stun.cloudflare.com:3478'] },
   { urls: ['stun:stun.l.google.com:19302'] },
 ];
-const b64url = (b: Uint8Array | string) =>
-  btoa(typeof b === 'string' ? b : String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const unb64url = (s: string) => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
-const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+/** The text inside a base64url token part. */
+const textOf = (s: string) => new TextDecoder().decode(fromBase64(s));
 
 /**
  * The one email rule of both hubs (after trimming and lower-casing): a
@@ -502,7 +499,7 @@ export function createHub(o: HubOptions) {
   const now = o.now ?? (() => Date.now());
   const ttl = o.sessionTtl ?? 7 * 24 * 3600;
   const key = crypto.subtle.importKey('raw', enc.encode(o.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const hmac = async (msg: string) => hex(await crypto.subtle.sign('HMAC', await key, enc.encode(msg)));
+  const hmac = async (msg: string) => toHex(await crypto.subtle.sign('HMAC', await key, enc.encode(msg)));
   const throttle = new LoginThrottle({ now });
 
   const utf8 = new TextEncoder();
@@ -606,7 +603,7 @@ export function createHub(o: HubOptions) {
   };
 
   async function issue(a: Account) {
-    const payload = b64url(JSON.stringify({ sub: a.id, v: a.sv, exp: Math.floor(now() / 1000) + ttl }));
+    const payload = toBase64Url(JSON.stringify({ sub: a.id, v: a.sv, exp: Math.floor(now() / 1000) + ttl }));
     return `${payload}.${await hmac(`token|${payload}`)}`;
   }
 
@@ -621,7 +618,7 @@ export function createHub(o: HubOptions) {
     if (!payload || !sig || !safeEqual(await hmac(`token|${payload}`), sig)) fail(401, 'unauthorized');
     let claims: { sub: string; v: number; exp: number };
     try {
-      claims = JSON.parse(unb64url(payload!));
+      claims = JSON.parse(textOf(payload!));
     } catch {
       return fail(401, 'unauthorized');
     }
@@ -655,7 +652,7 @@ export function createHub(o: HubOptions) {
   /** Edge ticket: short-lived, stateless proof of "account X owns keys K". */
   async function issueTicket(a: Account) {
     const exp = Math.floor(now() / 1000) + (o.edgeTicketTtl ?? 900);
-    const payload = b64url(JSON.stringify({ t: 'edge', sub: a.id, keys: a.keys, iat: now(), exp, r: a.roles ?? [] }));
+    const payload = toBase64Url(JSON.stringify({ t: 'edge', sub: a.id, keys: a.keys, iat: now(), exp, r: a.roles ?? [] }));
     return { ticket: `${payload}.${await hmac(`edge|${payload}`)}`, expires: exp };
   }
 
@@ -710,7 +707,7 @@ export function createHub(o: HubOptions) {
     if (payload && sig && safeEqual(await hmac(`edge|${payload}`), sig)) {
       let ok: { id: string; keys: string[]; roles: string[] } | undefined;
       try {
-        const c = JSON.parse(unb64url(payload)) as { t: string; sub: string; keys: string[]; iat?: number; exp: number; r?: string[] };
+        const c = JSON.parse(textOf(payload)) as { t: string; sub: string; keys: string[]; iat?: number; exp: number; r?: string[] };
         if (c.t === 'edge' && Array.isArray(c.keys) && c.exp * 1000 >= now()) {
           await pullRevocations();
           const at = revocations.get(c.sub);
@@ -745,7 +742,7 @@ export function createHub(o: HubOptions) {
     if (!payload || !sig || payload.length > 4096) return null;
     if (!safeEqual(await hmac(`token|${payload}`), sig) && !safeEqual(await hmac(`edge|${payload}`), sig)) return null;
     try {
-      const sub = (JSON.parse(unb64url(payload)) as { sub?: unknown }).sub;
+      const sub = (JSON.parse(textOf(payload)) as { sub?: unknown }).sub;
       return typeof sub === 'string' && sub.length <= 64 ? sub : null;
     } catch {
       return null;
@@ -1416,7 +1413,7 @@ export function createHub(o: HubOptions) {
     if (o.turn && turnKey) {
       const username = `${Math.floor(now() / 1000) + turnTtl}:${a.id}`;
       const mac = new Uint8Array(await crypto.subtle.sign('HMAC', await turnKey, enc.encode(username)));
-      iceServers.push({ urls: o.turn.urls, username, credential: btoa(String.fromCharCode(...mac)) });
+      iceServers.push({ urls: o.turn.urls, username, credential: toBase64(mac) });
       ttls.push(turnTtl);
     }
     const provided = await providerTurn(a.id);

@@ -44,4 +44,4 @@ if (found.length) {
   for (const f of found) console.error(`✖ ${f}`);
   process.exit(1);
 }
-console.log(`version ${want} everywhere (12 packages, projects, core, PHP hub, Rust, C#, READMEs, CHANGELOG)`);
+console.log(`version ${want} everywhere (${readdirSync(new URL('packages/', root)).length} packages, projects, core, PHP hub, Rust, C#, READMEs, CHANGELOG)`);

@@ -1,0 +1,245 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { describe, expect, it } from 'vitest';
+import { Rng } from '@mesh2play/core';
+import { VerifiedWorld, committeeSize, own, presence, type Links } from '../src';
+
+/** A network with delay, jitter, loss and cuts, on a clock the test moves. */
+class Net {
+  t = 0;
+  private q: { at: number; from: string; to: string; msg: unknown }[] = [];
+  private readonly fns = new Map<string, (from: string, msg: unknown) => void>();
+  readonly cut = new Set<string>();
+  private readonly rng = new Rng(11);
+  constructor(private readonly o: { delay: number; jitter: number; loss: number }) {}
+  links(me: string): Links {
+    return {
+      broadcast: (msg, opt) => {
+        for (const to of this.fns.keys()) if (to !== me) this.post(me, to, msg, opt?.reliable ?? true);
+      },
+      onMessage: (fn) => (this.fns.set(me, fn), () => this.fns.delete(me)),
+    };
+  }
+  private post(from: string, to: string, msg: unknown, reliable: boolean): void {
+    if (this.cut.has(from) || this.cut.has(to)) return;
+    if (!reliable && this.rng.float() < this.o.loss) return;
+    const at = this.t + this.o.delay + (this.rng.float() * 2 - 1) * this.o.jitter;
+    this.q.push({ at, from, to, msg: structuredClone(msg) });
+  }
+  deliver(now: number): void {
+    this.t = now;
+    const due = this.q.filter((m) => m.at <= now).sort((a, b) => a.at - b.at);
+    this.q = this.q.filter((m) => m.at > now);
+    for (const m of due) this.fns.get(m.to)?.(m.from, m.msg);
+  }
+}
+
+type Runner = { x: number; v: number };
+const runner = own<Runner, number>({
+  idle: 0,
+  spawn: () => ({ x: 0, v: 0 }),
+  step: (r, dir) => {
+    const v = dir ? Math.max(-8, Math.min(8, r.v + dir)) : r.v - Math.sign(r.v);
+    return { x: r.x + v, v };
+  },
+  affect: (r, a) => (a.name === 'push' && typeof a.data === 'number' ? { ...r, x: r.x + a.data } : r),
+  isInput: (v): v is number => v === -1 || v === 0 || v === 1,
+  isState: (v): v is Runner => typeof v === 'object' && v !== null && Number.isFinite((v as Runner).x) && Number.isFinite((v as Runner).v),
+});
+
+/** Four players changing direction now and then; every screen records each owner's true states. */
+interface Sim {
+  worlds: Map<string, VerifiedWorld>;
+  truth: Map<string, Map<number, Runner>>;
+  changed: Map<string, number>;
+}
+
+function race(net: Net, ids: string[], seconds: number, onFrame?: (t: number, sim: Sim) => void, stagger = 0) {
+  const worlds = new Map<string, VerifiedWorld>();
+  const truth = new Map<string, Map<number, Runner>>(ids.map((id) => [id, new Map()]));
+  const changed = new Map<string, number>(ids.map((id) => [id, 0]));
+  const rng = new Rng(5);
+  const ran = new Map<string, number>(ids.map((id) => [id, 0]));
+  let frames = 0;
+  for (let t = 0; t <= seconds * 1000; t += 16) {
+    net.deliver(t);
+    ids.forEach((id, i) => {
+      if (!worlds.has(id) && t >= i * stagger) worlds.set(id, new VerifiedWorld({ me: id, links: net.links(id), things: { runner }, now: () => net.t }));
+    });
+    for (const [id, w] of worlds) {
+      if (rng.int(0, 60) === 0) {
+        w.move(rng.int(-1, 1));
+        changed.set(id, t);
+      }
+      ran.set(id, ran.get(id)! + w.frame(t).ran);
+      const me = w.view<Runner>('runner', t).get(id)!;
+      truth.get(id)!.set(me.tick, me.state);
+    }
+    frames++;
+    onFrame?.(t, { worlds, truth, changed });
+  }
+  return { worlds, truth, changed, ran, frames };
+}
+
+describe('VerifiedWorld', () => {
+  it('nobody ever waits, and the others are predicted exactly between input changes (10 % loss, 100 ± 50 ms)', () => {
+    const net = new Net({ delay: 100, jitter: 50, loss: 0.1 });
+    const ids = ['a', 'b', 'c', 'd'];
+    let checked = 0, exact = 0;
+    const sim = race(net, ids, 20, (t, s) => {
+      if (t < 2000 || t % 160 !== 0) return;
+      for (const [viewer, w] of s.worlds) {
+        for (const [owner, v] of w.view<Runner>('runner', t)) {
+          if (owner === viewer || t - s.changed.get(owner)! < 600) continue;
+          const real = s.truth.get(owner)!.get(v.tick);
+          if (!real) continue;
+          checked++;
+          if (real.x === v.state.x && real.v === v.state.v) exact++;
+        }
+      }
+    }, 700);
+    for (const id of ids) expect(sim.ran.get(id)).toBeGreaterThan(20 * 60 - 0.7 * 3 * 60 - 5); // every tick ran, whatever the network
+    expect(checked).toBeGreaterThan(200);
+    expect(exact / checked).toBeGreaterThan(0.97);
+    for (const w of sim.worlds.values()) expect(w.stats(20_000).waits).toBe(0);
+  });
+
+  it('a player cut off for 5 s moves on as an Echo, the others never stop, and it is exact again soon after', () => {
+    const net = new Net({ delay: 60, jitter: 20, loss: 0 });
+    const ids = ['a', 'b'];
+    let echoSeen = false, againAt = -1;
+    const sim = race(net, ids, 14, (t, s) => {
+      if (t >= 3000 && t < 8000) net.cut.add('b');
+      else net.cut.delete('b');
+      const a = s.worlds.get('a');
+      const vb = a?.view<Runner>('runner', t).get('b');
+      if (!vb) return;
+      if (t > 4000 && t < 8000 && vb.echo) echoSeen = true;
+      if (t > 8000 && againAt < 0 && !vb.echo) {
+        const real = s.truth.get('b')!.get(vb.tick);
+        if (real && real.x === vb.state.x) againAt = t;
+      }
+    });
+    expect(echoSeen).toBe(true);
+    expect(sim.ran.get('a')).toBeGreaterThan(14 * 60 - 10); // never waited for b
+    expect(againAt).toBeGreaterThan(8000);
+    expect(againAt).toBeLessThan(8000 + 1500);
+  });
+
+  it('an action on another player is applied by its owner and seen by everyone', () => {
+    const net = new Net({ delay: 50, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t });
+    let affected = 0;
+    b.on('affected', () => affected++);
+    for (let t = 0; t <= 3000; t += 16) {
+      net.deliver(t);
+      if (t === 1008) a.affect('b', 'push', 500);
+      a.frame(t);
+      b.frame(t);
+    }
+    expect(affected).toBe(1);
+    expect(b.view<Runner>('runner', 3000).get('b')!.state.x).toBe(500);
+    expect(a.view<Runner>('runner', 3000).get('b')!.state.x).toBe(500);
+  });
+
+  it('a player who leaves is removed at once; one who goes silent is dropped after dropAfter', () => {
+    const net = new Net({ delay: 30, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t, dropAfter: 2000 });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t });
+    const c = new VerifiedWorld({ me: 'c', links: net.links('c'), things: { runner }, now: () => net.t });
+    const left: string[] = [];
+    a.on('leave', (p) => left.push(`${p}@${net.t}`));
+    for (let t = 0; t <= 6000; t += 16) {
+      net.deliver(t);
+      if (t === 1008) b.leave();
+      if (t === 1504) net.cut.add('c');
+      a.frame(t);
+      if (t < 1008) b.frame(t);
+      c.frame(t);
+    }
+    expect(left[0]).toMatch(/^b@10[0-9]{2}$/); // within a frame or two of leaving
+    const lost = Number(left[1]!.split('@')[1]);
+    expect(left[1]!.startsWith('c@')).toBe(true);
+    expect(lost).toBeGreaterThan(1504 + 2000 - 300); // its last message may be up to a keepalive before the cut
+    expect(lost).toBeLessThan(1504 + 2000 + 200);
+  });
+
+  it('ignores what does not pass the checks: bad inputs, forged actions, other worlds', () => {
+    const net = new Net({ delay: 0, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t });
+    const evil = net.links('x');
+    let affected = 0;
+    a.on('affected', () => affected++);
+    evil.broadcast({ t: 'm2p.v', w: 'world', o: 's', k: 'runner', n: 5, s: { x: 1, v: 0 }, i: 7 }); // not an input
+    evil.broadcast({ t: 'm2p.v', w: 'world', o: 's', k: 'runner', n: 5, s: { x: 'far' }, i: 0 }); // not a state
+    evil.broadcast({ t: 'm2p.v', w: 'world', o: 'a', to: 'a', k: 'runner', id: 'b:1', a: 'push', d: 9 }); // an id of someone else
+    evil.broadcast({ t: 'm2p.v', w: 'other', o: 's', k: 'runner', n: 5, s: { x: 1, v: 0 }, i: 0 }); // another world
+    net.deliver(0);
+    a.frame(100);
+    expect(a.view('runner', 100).has('x')).toBe(false);
+    expect(affected).toBe(0);
+  });
+
+  it('draws corrections smoothly: never a jump bigger than the fastest move, unless snap says so', () => {
+    const net = new Net({ delay: 120, jitter: 60, loss: 0.05 });
+    let worst = 0, prev: number | undefined;
+    race(net, ['a', 'b'], 12, (t, s) => {
+      const v = s.worlds.get('a')?.view<Runner>('runner', t).get('b');
+      if (!v) return;
+      if (prev !== undefined) worst = Math.max(worst, Math.abs(v.state.x - prev));
+      prev = v.state.x;
+    });
+    // At most 8 units a tick, about one tick a 16 ms frame; a correction adds a little on top.
+    expect(worst).toBeLessThan(30);
+  });
+
+  it('interpolate: drawn a little in the past along a curve, the delay growing with the jitter, never stopping', () => {
+    const glide = own<Runner, number>({ ...runner.spec, display: 'interpolate' });
+    const net = new Net({ delay: 80, jitter: 40, loss: 0.05 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner: glide }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner: glide }, now: () => net.t });
+    b.move(1);
+    let worst = 0, prev: number | undefined, behind = 0;
+    for (let t = 0; t <= 8000; t += 16) {
+      net.deliver(t);
+      a.frame(t);
+      b.frame(t);
+      const v = a.view<Runner>('runner', t).get('b');
+      if (!v || t < 1000) continue;
+      if (prev !== undefined) worst = Math.max(worst, Math.abs(v.state.x - prev));
+      prev = v.state.x;
+      behind = b.tick - v.tick;
+    }
+    expect(worst).toBeLessThan(20);
+    expect(behind).toBeGreaterThan(3);
+    expect(behind).toBeLessThan(40);
+  });
+
+  it('presence: the latest value wins, sent a few times a second at most', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const cursor = presence<{ x: number }>({ rate: 5, isValue: (v): v is { x: number } => typeof (v as { x: number })?.x === 'number' });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { cursor }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { cursor }, now: () => net.t });
+    const before = a.stats(0).sent;
+    for (let t = 0; t <= 1000; t += 16) {
+      net.deliver(t);
+      a.presence<{ x: number }>('cursor').set({ x: t });
+      a.frame(t);
+      b.frame(t);
+    }
+    net.deliver(1100);
+    expect(b.presence<{ x: number }>('cursor').others.get('a')!.x).toBeGreaterThan(700);
+    const pings = 1; // one ping in the first second
+    expect(a.stats(1100).sent - before - pings).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('committeeSize', () => {
+  it('none for ambient, one owner for low, then from the accepted risk, at least 2 and at most the candidates', () => {
+    const c = (importance: 'ambient' | 'low' | 'normal' | 'high' | 'critical', candidates = 12, cheaters = 0.1) => committeeSize({ importance, cheaters, candidates });
+    expect([c('ambient'), c('low'), c('normal'), c('high'), c('critical')]).toEqual([0, 1, 2, 3, 5]);
+    expect(c('high', 2)).toBe(2);
+    expect(c('normal', 12, 0.001)).toBe(2);
+    expect(c('critical', 12, 0.3)).toBe(10);
+  });
+});

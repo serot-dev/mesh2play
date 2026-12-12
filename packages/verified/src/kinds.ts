@@ -1,0 +1,137 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * What each thing of a game is. The developer declares it; the library chooses how it is
+ * synchronised and checked. This release has `own` (what a player controls) and `presence` (what
+ * only matters now); `shared`, `turns`, `doc` and `secret` follow.
+ */
+
+/** A thing's id: its owner's id for `own` things. */
+export type ThingId = string;
+
+/** Where something is, for interest and visibility. */
+export interface Position {
+  readonly x: number;
+  readonly y: number;
+  readonly z?: number;
+}
+
+/** What a rule function may use. Everything here is the same on every device. */
+export interface StepContext {
+  readonly tick: number;
+  /** Seconds per tick. */
+  readonly dt: number;
+  /** Deterministic random for this thing and tick: the same numbers on every device. */
+  random(): number;
+  /** Configuration pinned for the whole match. */
+  readonly config: Readonly<Record<string, unknown>>;
+}
+
+/** Something another player did to a thing; its owner applies it (`OwnSpec.affect`). */
+export interface Action<A> {
+  readonly id: string;
+  readonly by: string;
+  readonly name: string;
+  readonly data: A;
+  readonly tick: number;
+}
+
+/** `own`: what one player controls (a character, a car). Every player has one of each `own` kind. */
+export interface OwnSpec<S, I> {
+  /** The thing when its player arrives. */
+  spawn(owner: ThingId, ctx: StepContext): S;
+  /** One tick. Pure and deterministic: the other screens run it to predict this player exactly. */
+  step(state: S, input: I, ctx: StepContext): S;
+  /** The input for "nothing pressed": an Echo ends on it. */
+  idle: I;
+  /** A smarter Echo (optional): the next input from the last one and the player's guide. */
+  echo?(state: S, last: I, guide: unknown, ctx: StepContext): I;
+  /** What another player did to it (a hit, a spell), applied by its owner and then sent to all. */
+  affect?(state: S, action: Action<unknown>, ctx: StepContext): S;
+  /** Checks a state from the network (recommended: anything else is ignored). */
+  isState?(value: unknown): value is S;
+  /** Checks an input from the network (recommended: anything else is ignored). */
+  isInput?(value: unknown): value is I;
+  /**
+   * How the others are drawn. `predict` (default): where they are now, exactly, between input
+   * changes, with corrections smoothed. `interpolate`: slightly in the past, along a smooth curve
+   * through their recent states, the delay adapting to the network's jitter.
+   */
+  display?: 'predict' | 'interpolate';
+  /** Milliseconds a correction is smoothed over (default 120; 0 draws it at once). */
+  smooth?: number;
+  /** Whether a correction is a jump to draw at once (a respawn) instead of smoothing it. */
+  snap?(from: S, to: S): boolean;
+}
+
+/** `presence`: what only matters now (cursors, who is typing). Last write wins; not checked. */
+export interface PresenceSpec<T> {
+  /** Updates sent per second at most (default 10); the latest value always goes. */
+  rate?: number;
+  /** Checks a value from the network (recommended). */
+  isValue?(value: unknown): value is T;
+}
+
+export interface OwnKind<S, I> {
+  readonly kind: 'own';
+  readonly spec: OwnSpec<S, I>;
+}
+
+export interface PresenceKind<T> {
+  readonly kind: 'presence';
+  readonly spec: PresenceSpec<T>;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- a world mixes kinds of any state */
+/** Any kind a world can hold. */
+export type AnyKind = OwnKind<any, any> | PresenceKind<any>;
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/**
+ * Declares an `own` kind: what one player controls.
+ *
+ * @example
+ * ```ts
+ * const runner = own<{ x: number; vx: number }, number>({
+ *   idle: 0,
+ *   spawn: () => ({ x: 0, vx: 0 }),
+ *   step: (r, dir) => ({ vx: dir * 4, x: r.x + r.vx }),
+ * });
+ * ```
+ */
+export function own<S, I>(spec: OwnSpec<S, I>): OwnKind<S, I> {
+  return { kind: 'own', spec };
+}
+
+/** Declares a `presence` kind: what only matters now. */
+export function presence<T>(spec: PresenceSpec<T> = {}): PresenceKind<T> {
+  return { kind: 'presence', spec };
+}
+
+/**
+ * How much a shared thing is worth. `ambient` has no owner (every screen computes it alike),
+ * `low` has one owner, and the others get a committee sized from the accepted risk.
+ */
+export type Importance = 'ambient' | 'low' | 'normal' | 'high' | 'critical';
+
+/** The risk each importance accepts that every member of its committee cheats. */
+const RISK: Readonly<Record<Importance, number>> = { ambient: 0, low: 0, normal: 1e-2, high: 1e-3, critical: 1e-5 };
+
+/**
+ * Committee size for a shared thing: none for `ambient`, one owner for `low`, and otherwise the
+ * smallest k with cheaters^k at or under the accepted risk (1 in 100, 1 in 1,000, 1 in 100,000),
+ * at least 2 (so a drop pauses nothing) and at most the candidates available.
+ *
+ * @example
+ * ```ts
+ * committeeSize({ importance: 'high', cheaters: 0.1, candidates: 12 }); // 3
+ * ```
+ */
+export function committeeSize(options: { importance: Importance; cheaters: number; candidates: number }): number {
+  const { importance, candidates } = options;
+  const most = Math.max(0, Math.floor(candidates));
+  if (importance === 'ambient') return 0;
+  if (importance === 'low') return Math.min(1, most);
+  const p = Math.min(Math.max(options.cheaters, 1e-9), 0.999);
+  const k = Math.ceil(Math.log(RISK[importance]) / Math.log(p) - 1e-9);
+  return Math.min(most, Math.max(2, k));
+}

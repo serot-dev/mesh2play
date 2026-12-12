@@ -82,6 +82,43 @@ hashState(world.snapshot());   // 32-bit FNV-1a fingerprint
 
 For cryptographic fingerprints use `hashValue` from [`@mesh2play/trust`](/packages/trust).
 
+## Choosing without asking: rendezvous and two choices
+
+Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys. `twoChoices(candidates, load, rng)` takes the less loaded of two drawn at random, which keeps the busiest one far less busy than picking one at random. `rendezvousScore(key, id)` is the 32-bit score behind them (`pickEdge` in the hub uses it).
+
+```ts
+import { Rng, rendezvous, twoChoices } from '@mesh2play/core';
+
+const players = [{ id: 'ana', cap: 3 }, { id: 'ben', cap: 1 }];
+const [owner] = rendezvous('boss-1', players, 1, (p) => p.id, (p) => p.cap);
+const relay = twoChoices(players, (p) => load(p.id), new Rng(42));
+```
+
+## HybridClock: who did it first
+
+A reading close to the wall clock that still orders events by cause, so two screens agree on which of two actions came first even when their clocks disagree. `now()` reads it for a local event, `receive(reading)` takes in another device's, and `HybridClock.compare(a, b)` orders two readings (the device breaks ties).
+
+```ts
+import { HybridClock } from '@mesh2play/core';
+
+const clock = new HybridClock(myId);
+const at = clock.now();            // send it with an action
+clock.receive(theirs);             // when one arrives
+HybridClock.compare(at, theirs);   // < 0: mine came first
+```
+
+## Bytes as text
+
+`toHex` and `fromHex`, `toBase64` and `fromBase64`, and `toBase64Url` (URL-safe, without padding). `fromBase64` reads both forms, with or without padding; strings are encoded as UTF-8; large inputs are fine. Every package uses these, so there is one implementation.
+
+```ts
+import { fromBase64, toBase64Url, toHex } from '@mesh2play/core';
+
+toHex(new Uint8Array([0, 255]));           // '00ff'
+const token = toBase64Url('{"sub":"ana"}');
+new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
+```
+
 ## Other helpers
 
 | Export | What it is for |

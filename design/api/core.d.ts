@@ -4,10 +4,8 @@
  * (hashing, `Rng`, deterministic math, `FixedLoop`, `EventBus`, `VERSION`).
  */
 
-/** A deterministic random source, as `Rng` today. */
+/** A deterministic random source (`Rng`). */
 export interface Random {
-  /** A number in [0, 1). */
-  next(): number;
   /** A whole number in [min, max]. */
   int(min: number, max: number): number;
 }

@@ -1,0 +1,67 @@
+# @mesh2play/verified
+
+Verified P2P: cada jugador ejecuta lo que controla y lo ve al instante; nadie espera a nadie. A los demás se les predice exactamente entre sus cambios de entrada, las correcciones se suavizan y quien se corta sigue moviéndose como un Echo. Forma parte de la arquitectura de la 0.5 ([diseño](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.es.md)); esta versión trae los tipos `own` y `presence`, y después llegan `shared`, `turns`, `doc` y `secret`.
+
+```bash
+npm i @mesh2play/verified
+```
+
+```ts
+import { VerifiedWorld, own, presence } from '@mesh2play/verified';
+
+type Corredor = { x: number; v: number };
+const corredor = own<Corredor, number>({
+  idle: 0,
+  spawn: () => ({ x: 0, v: 0 }),
+  step: (r, dir) => ({ v: dir * 4, x: r.x + r.v }),       // pura y determinista
+  isInput: (v): v is number => v === -1 || v === 0 || v === 1,
+});
+const mundo = new VerifiedWorld({ me, links, things: { corredor, cursor: presence<{ x: number }>() } });
+
+mundo.move(1);        // lo mío: se aplica desde el siguiente tick
+mundo.frame();        // desde el bucle del juego: ejecuta los ticks que tocan, nunca espera
+for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.echo);
+```
+
+`links` es cualquiera de los enlaces de la librería (`PeerLinks`, `Weave`): algo con `broadcast` y `onMessage`.
+
+## Cómo funciona
+
+- **Lo mío, al instante.** Cada tick ejecuta el `step` de este jugador con su entrada; nada espera a nadie.
+- **Los demás, exactos.** Un jugador envía su estado y su entrada cuando la entrada cambia (dos veces, con unos ticks de separación) y un estado completo cada `keepalive` ticks. Los demás ejecutan el mismo `step` con esa entrada, así que entre cambios lo ven exactamente donde está, no una suposición. Cada pantalla estima el reloj de los demás con lo que le llega, así que los aparatos no necesitan un reloj común.
+- **Correcciones suaves.** Cuando un cambio de entrada llega tarde, la diferencia entre lo dibujado y la nueva predicción se desvanece en `smooth` milisegundos (120 por defecto, en cada número del estado) en vez de saltar. `snap(from, to)` marca un salto que se dibuja al momento, como reaparecer.
+- **Echoes.** Un jugador del que no se sabe nada en `silence` ms (600) mantiene su última entrada durante `hold` ticks y después pasa a `idle` (o a lo que decida `echo()` con su `guide`). Su vista dice `echo: true`. Nadie más se para. Tras `dropAfter` (10 s) desaparece; `leave()` quita a un jugador al momento.
+- **Acciones sobre otros.** `affect(player, name, data)` envía una acción a la cosa de otro jugador; su dueño la aplica con `affect` en su especificación, y todos ven el resultado en su siguiente estado. Se ignora una acción cuyo id no creó quien la envía.
+- **Dibujado en el pasado, si se prefiere.** `display: 'interpolate'` envía un estado cada 3 ticks y dibuja a los demás un poco por detrás, sobre una curva Catmull-Rom, con un retraso que sigue al jitter de la red (cuatro desviaciones típicas).
+
+| Especificación `own` | |
+|---|---|
+| `spawn(owner, ctx)`, `step(state, input, ctx)`, `idle` | La cosa, un tick de ella, y "nada pulsado" |
+| `affect(state, action, ctx)` | Lo que otro jugador le hizo, aplicado por su dueño |
+| `echo(state, last, guide, ctx)` | Un Echo más listo (opcional) |
+| `isState`, `isInput` | Comprobaciones de lo que llega (recomendadas; lo demás se ignora) |
+| `display`, `smooth`, `snap` | Cómo se dibujan los demás |
+
+`ctx` trae el `tick`, `dt` (segundos), `random()` (los mismos números en todos los aparatos) y la `config` de la partida.
+
+| `VerifiedWorld` | |
+|---|---|
+| `move(input, kind?)`, `guide(value, kind?)` | La entrada de este jugador y su intención para los Echoes |
+| `affect(player, name, data, kind?)` | Una acción sobre la cosa de otro jugador |
+| `frame(now?)` | Ejecuta los ticks que tocan (como mucho `maxCatchUp`) y devuelve `{ ran, alpha }` |
+| `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick` |
+| `presence(kind)` | `set(value)` y `others` (gana el último valor, como mucho `rate` por segundo) |
+| `on('join' \| 'leave' \| 'affected', fn)` | Jugadores que llegan y se van; acciones aplicadas a las cosas de este jugador |
+| `stats()` | Jugadores, Echoes, correcciones, mensajes, idas y vueltas, y `waits: 0` |
+| `leave()`, `dispose()` | Irse avisando a los demás, o solo parar |
+
+## committeeSize
+
+Cuántos jugadores calculan una cosa compartida, según su importancia: ninguno para `ambient` (todas las pantallas la calculan igual), un dueño para `low`, y si no, el número más pequeño con tramposos^k igual o por debajo del riesgo aceptado (1 entre 100 para `normal`, 1 entre 1.000 para `high`, 1 entre 100.000 para `critical`), como mínimo 2 y como máximo los candidatos.
+
+```ts
+import { committeeSize } from '@mesh2play/verified';
+committeeSize({ importance: 'high', cheaters: 0.1, candidates: 12 }); // 3
+```
+
+[Referencia completa (inglés) →](/api/)

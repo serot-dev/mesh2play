@@ -8,22 +8,11 @@
  * The public keys travel through the hub, which already introduces the players and vouches for who
  * sent each signal; a bridge only ever sees ciphertext.
  */
+import { toBase64, fromBase64 } from '@mesh2play/core';
 const subtle = (): SubtleCrypto => globalThis.crypto.subtle;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
 
 /** A sealed message: a random nonce and the ciphertext, both base64. */
 export interface Sealed {

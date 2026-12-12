@@ -53,6 +53,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
+    "@mesh2play/core": "0.4.0",
     "msgpackr": "^2.1.0",
     "zod": "^4.6.0"
   },

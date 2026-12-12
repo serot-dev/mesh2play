@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { toBase64, toHex } from '@mesh2play/core';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 /** One file of an asset manifest. */
@@ -17,12 +18,6 @@ export interface AssetManifest {
   files: Record<string, AssetEntry>;
 }
 
-const b64 = (bytes: Uint8Array): string => {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-};
-const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
  * Builds a manifest from files (run at build time). File names get a content
@@ -35,15 +30,15 @@ export function buildManifest(version: string, files: Record<string, Uint8Array>
     const data = files[name]!;
     const digest = sha256(data);
     const dot = name.lastIndexOf('.');
-    const url = dot > name.lastIndexOf('/') ? `${name.slice(0, dot)}.${hex(digest).slice(0, 8)}${name.slice(dot)}` : `${name}.${hex(digest).slice(0, 8)}`;
-    out.files[name] = { url, size: data.length, integrity: `sha256-${b64(digest)}` };
+    const url = dot > name.lastIndexOf('/') ? `${name.slice(0, dot)}.${toHex(digest).slice(0, 8)}${name.slice(dot)}` : `${name}.${toHex(digest).slice(0, 8)}`;
+    out.files[name] = { url, size: data.length, integrity: `sha256-${toBase64(digest)}` };
   }
   return out;
 }
 
 /** Checks downloaded bytes against their manifest entry. */
 export function verifyAsset(entry: AssetEntry, data: Uint8Array): boolean {
-  return data.length === entry.size && `sha256-${b64(sha256(data))}` === entry.integrity;
+  return data.length === entry.size && `sha256-${toBase64(sha256(data))}` === entry.integrity;
 }
 
 /** Options for `AssetLoader`. */

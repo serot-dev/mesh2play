@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { toHex, toBase64Url, fromBase64 } from '@mesh2play/core';
 import type { Codec } from './codec';
 import { encodeBytes, jsonCodec } from './codec';
 import { Listeners, type ClientChannel, type ClientStatus, type Connection, type SendOptions, type TransportKind } from './transport';
@@ -70,7 +71,7 @@ export class Negotiator {
   /** The remote description being applied now (the same one arriving twice meanwhile is skipped). */
   private applying: string | null = null;
   /** This connection's id, sent with every signal (see `RtcSignal.sid`). */
-  readonly sid = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  readonly sid = toHex(crypto.getRandomValues(new Uint8Array(6)));
   /** The other side's connection id, from the first of its signals that had one. */
   remoteSid: string | null = null;
 
@@ -355,17 +356,13 @@ export class ManualSignaler implements Signaler {
 
   /** Code to give to the other player (everything sent so far). */
   export(): string {
-    const bytes = new TextEncoder().encode(JSON.stringify(this.outbox));
-    let bin = '';
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return `m2p1.${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    return `m2p1.${toBase64Url(JSON.stringify(this.outbox))}`;
   }
 
   /** Delivers the other player's code. Returns how many new messages it contained. */
   import(code: string): number {
     if (!code.startsWith('m2p1.')) throw new Error('ManualSignaler: not a Mesh2Play code');
-    const bin = atob(code.slice(5).replace(/-/g, '+').replace(/_/g, '/'));
-    const msgs = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))) as RtcSignal[];
+    const msgs = JSON.parse(new TextDecoder().decode(fromBase64(code.slice(5)))) as RtcSignal[];
     if (!Array.isArray(msgs) || msgs.length > 200) throw new Error('ManualSignaler: invalid code');
     let n = 0;
     for (const m of msgs) {

@@ -40,18 +40,29 @@ export interface Action<A> {
   readonly tick: number;
 }
 
-/** `own`: what a player controls (a character, a car). */
+/** `own`: what one player controls (a character, a car). Every player has one of each `own` kind. Built in 0.5 phase 2. */
 export interface OwnSpec<S, I> {
-  spawn(id: ThingId, ctx: StepContext): S;
+  spawn(owner: ThingId, ctx: StepContext): S;
+  /** Pure and deterministic: the other screens run it to predict this player exactly. */
   step(state: S, input: I, ctx: StepContext): S;
   /** The input for "nothing pressed": an Echo ends on it. */
   idle: I;
   /** A smarter Echo (optional): the next input from the last one and the player's guide. */
   echo?(state: S, last: I, guide: unknown, ctx: StepContext): I;
-  /** Where it is, for interest and visibility. */
-  position?(state: S): Position;
-  /** Who may receive it (default: everyone with it in their interest). Against wallhacks. */
+  /** What another player did to it, applied by its owner and then sent to all. */
+  affect?(state: S, action: Action<unknown>, ctx: StepContext): S;
+  isState?(value: unknown): value is S;
+  isInput?(value: unknown): value is I;
+  /** `predict` (default): exact between input changes, corrections smoothed. `interpolate`: slightly behind, on a curve. */
+  display?: 'predict' | 'interpolate';
+  /** Milliseconds a correction is smoothed over (default 120). */
+  smooth?: number;
+  /** Whether a correction is a jump to draw at once (a respawn). */
+  snap?(from: S, to: S): boolean;
+  /** Who may receive it (default: everyone with it in their interest). Against wallhacks. Phase 3. */
   visibleTo?(state: S, viewer: Position): boolean;
+  /** Where it is, for interest. Phase 3. */
+  position?(state: S): Position;
 }
 
 /** `shared`: what is simulated for everybody (a boss, the ball, an NPC). */
@@ -96,9 +107,10 @@ export interface DocSpec {
 }
 
 /** `presence`: what only matters now (cursors, who is typing). Last write wins, not checked. */
-export interface PresenceSpec {
+export interface PresenceSpec<T> {
   /** Updates per second at most (default 10). */
   rate?: number;
+  isValue?(value: unknown): value is T;
 }
 
 /** `secret`: hidden until revealed (cards in hand, fog of war); commit, then reveal. */
@@ -110,7 +122,7 @@ export interface OwnKind<S, I> { readonly kind: 'own'; readonly spec: OwnSpec<S,
 export interface SharedKind<S, A> { readonly kind: 'shared'; readonly spec: SharedSpec<S, A> }
 export interface TurnsKind<S, M> { readonly kind: 'turns'; readonly spec: TurnsSpec<S, M> }
 export interface DocKind { readonly kind: 'doc'; readonly spec: DocSpec }
-export interface PresenceKind<T> { readonly kind: 'presence'; readonly spec: PresenceSpec; readonly sample?: T }
+export interface PresenceKind<T> { readonly kind: 'presence'; readonly spec: PresenceSpec<T> }
 export interface SecretKind<T> { readonly kind: 'secret'; readonly spec: SecretSpec; readonly sample?: T }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- a world mixes kinds of any state */
@@ -127,7 +139,7 @@ export declare function own<S, I>(spec: OwnSpec<S, I>): OwnKind<S, I>;
 export declare function shared<S, A>(spec: SharedSpec<S, A>): SharedKind<S, A>;
 export declare function turns<S, M>(spec: TurnsSpec<S, M>): TurnsKind<S, M>;
 export declare function doc(spec: DocSpec): DocKind;
-export declare function presence<T>(spec?: PresenceSpec): PresenceKind<T>;
+export declare function presence<T>(spec?: PresenceSpec<T>): PresenceKind<T>;
 export declare function secret<T>(spec?: SecretSpec): SecretKind<T>;
 
 /** Lockstep for the whole match: fighting games (rollback) and real-time strategy (orders only). */
@@ -140,3 +152,52 @@ export interface MatchOptions {
  * importance, at least 2 (so a drop pauses nothing) and at most the candidates available.
  */
 export declare function committeeSize(options: { importance: Importance; cheaters: number; candidates: number }): number;
+
+/** What a world needs from the network: any of the library's links. */
+export interface Links {
+  broadcast(msg: unknown, options?: { reliable?: boolean }): unknown;
+  onMessage(fn: (from: string, msg: unknown) => void): () => void;
+}
+
+/** One thing as this screen draws it. */
+export interface ThingView<S> {
+  readonly id: ThingId;
+  readonly kind: string;
+  readonly owner: string;
+  readonly state: S;
+  readonly echo: boolean;
+  readonly tick: number;
+}
+
+/** The runtime under `joinWorld` (built in phase 2 for `own` and `presence`). */
+export declare class VerifiedWorld {
+  constructor(options: {
+    me: string;
+    links: Links;
+    things: Readonly<Record<string, AnyKind>>;
+    match?: string;
+    hz?: number;
+    now?: () => number;
+    config?: Readonly<Record<string, unknown>>;
+    keepalive?: number;
+    silence?: number;
+    hold?: number;
+    dropAfter?: number;
+    maxCatchUp?: number;
+  });
+  readonly me: string;
+  readonly tick: number;
+  readonly players: readonly string[];
+  move(input: unknown, kind?: string): void;
+  guide(value: unknown, kind?: string): void;
+  affect(player: string, name: string, data: unknown, kind?: string): string;
+  /** Runs the ticks due; never waits. */
+  frame(now?: number): { ran: number; alpha: number };
+  view<S>(kind: string, now?: number): ReadonlyMap<string, ThingView<S>>;
+  presence<T>(kind: string): { set(value: T): void; readonly others: ReadonlyMap<string, T> };
+  on(event: 'join' | 'leave', fn: (player: string) => void): () => void;
+  on(event: 'affected', fn: (action: Action<unknown>, kind: string) => void): () => void;
+  stats(now?: number): { players: number; echoes: number; corrections: number; sent: number; received: number; waits: 0; rtt: ReadonlyMap<string, number> };
+  leave(): void;
+  dispose(): void;
+}

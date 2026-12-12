@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { toHex } from '@mesh2play/core';
 import { HubClient, HubError, type AccountView, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type WorldView } from '@mesh2play/hub';
 import { ModeController, type ModeInput, type ModePolicy } from '@mesh2play/mesh';
 import { AttemptChain, generateKeyPair, sealedRng, type AttemptEntry, type KeyPair } from '@mesh2play/trust';
@@ -71,7 +72,7 @@ export interface GameOptions {
  * A random id. `crypto.randomUUID` exists only on HTTPS pages (and localhost): a game served over
  * plain HTTP on a LAN would crash on it; `getRandomValues` works everywhere.
  */
-const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
+const randomId = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
 
 /**
  * One object to start with. Wires the modular packages together with safe

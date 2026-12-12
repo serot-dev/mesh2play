@@ -9,3 +9,6 @@ export { BP, clamp, floorDiv, applyBp, isqrt, ipow, lerpBp, assertInt } from './
 export { EventBus } from './events';
 export { FixedLoop, runLoop, type FixedLoopOptions } from './loop';
 export { canonicalJson, fnv1a, hashState, type Serializable } from './hash';
+export { toHex, fromHex, toBase64, toBase64Url, fromBase64 } from './encoding';
+export { rendezvous, rendezvousScore, twoChoices } from './choose';
+export { HybridClock, type Hlc } from './clock';

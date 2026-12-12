@@ -82,6 +82,43 @@ hashState(world.snapshot());   // huella FNV-1a de 32 bits
 
 Para huellas criptográficas usa `hashValue` de [`@mesh2play/trust`](/es/packages/trust).
 
+## Elegir sin preguntar: rendezvous y dos opciones
+
+Todos los aparatos obtienen la misma respuesta con la misma lista, sin preguntar a nadie. `rendezvous(key, candidates, k, id, weight?)` da los `k` mejores candidatos para una clave; quitar uno solo mueve lo que tenía, repartido entre los demás, y un candidato con el doble de `weight` recibe más o menos el doble de claves. `twoChoices(candidates, load, rng)` coge el menos cargado de dos sacados al azar, y así el más ocupado queda mucho menos ocupado que eligiendo uno al azar. `rendezvousScore(key, id)` es la puntuación de 32 bits que hay detrás (la usa `pickEdge` del hub).
+
+```ts
+import { Rng, rendezvous, twoChoices } from '@mesh2play/core';
+
+const jugadores = [{ id: 'ana', cap: 3 }, { id: 'ben', cap: 1 }];
+const [dueno] = rendezvous('boss-1', jugadores, 1, (p) => p.id, (p) => p.cap);
+const reenvio = twoChoices(jugadores, (p) => carga(p.id), new Rng(42));
+```
+
+## HybridClock: quién lo hizo primero
+
+Una lectura cercana al reloj de pared que aun así ordena los sucesos por causa, para que dos pantallas coincidan en cuál de dos acciones fue antes aunque sus relojes no coincidan. `now()` lo lee para un suceso propio, `receive(lectura)` recibe la de otro aparato y `HybridClock.compare(a, b)` ordena dos lecturas (el aparato desempata).
+
+```ts
+import { HybridClock } from '@mesh2play/core';
+
+const reloj = new HybridClock(miId);
+const cuando = reloj.now();          // se envía con una acción
+reloj.receive(suya);                 // cuando llega una
+HybridClock.compare(cuando, suya);   // < 0: la mía fue antes
+```
+
+## Bytes como texto
+
+`toHex` y `fromHex`, `toBase64` y `fromBase64`, y `toBase64Url` (apto para URL, sin relleno). `fromBase64` lee las dos formas, con o sin relleno; los textos se codifican en UTF-8; las entradas grandes no dan problemas. Todos los paquetes usan estas, así que hay una sola implementación.
+
+```ts
+import { fromBase64, toBase64Url, toHex } from '@mesh2play/core';
+
+toHex(new Uint8Array([0, 255]));            // '00ff'
+const token = toBase64Url('{"sub":"ana"}');
+new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
+```
+
 ## Otras utilidades
 
 | Export | Para qué sirve |
