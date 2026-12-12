@@ -58,6 +58,7 @@ Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v
 | `predict` | la última entrada | Qué suponer mientras no llega la entrada de un jugador. Para movimiento, `() => emptyInput` («se ha parado») evita que un personaje corra más allá de donde su jugador soltó y vuelva de golpe; la última entrada va mejor para acciones sostenidas (carreras, un botón mantenido); entre medias, `(_p, last, ahead) => (ahead <= 6 ? last : emptyInput)` inventa 0,1 s y después supone que se para (`ahead`: ticks desde la última entrada real de ese jugador). Para dibujar a los demás solo como fueron de verdad (nunca se equivoca, llega tarde lo que dure la latencia), lee `play.session.settledState(play.session.confirmedTick + 1)` |
 | `redundancy` | 4 | Entradas repetidas en cada paquete rápido |
 | `match` | `'match'` | Separa varias partidas sobre los mismos enlaces |
+| `maxPrediction` | 12 | Ticks que una pantalla inventa por delante de la última entrada de un jugador antes de esperar. Más aguanta cortes más largos (móviles por wifi) sin pausa, con correcciones más largas |
 | `dropAfter` | 180 | Fotogramas sin noticias antes de expulsar a un jugador (0 = nunca) |
 | `onDrop` | — | `(jugador, tick)` cuando se expulsa a un jugador |
 | `onLeftBehind` | — | `()` cuando quien se cayó fue este jugador y la partida siguió sin él |
@@ -66,7 +67,7 @@ Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v
 | `onDesync` | — | `(tick, jugador)` cuando la pantalla de ese jugador se ha separado de la nuestra. Las pantallas se arreglan solas: el grupo más grande de estados iguales tiene razón, y una pantalla fuera de él toma ese estado y sigue desde ahí |
 | `onResync` | — | `(tick)` en una pantalla que se había separado, cuando ya ha tomado el estado de los demás |
 
-`play.stats` informa de rebobinados, ticks re-simulados y paradas. Sin hub, usa `ManualSignaler` ([Juegos sin servidor](/es/recipes/serverless)).
+`play.stats` informa de rebobinados, ticks re-simulados y paradas. Una pantalla que va por delante de las demás llega una y otra vez al final de lo que puede inventar y espera (el juego va a tirones): `play.advantage` dice cuántos ticks va por delante del jugador más lento, así que ejecuta de vez en cuando un tick menos mientras sea 2 o más. Sin hub, usa `ManualSignaler` ([Juegos sin servidor](/es/recipes/serverless)).
 
 ## Cuando un jugador desaparece
 
@@ -78,6 +79,8 @@ Cada pantalla necesita las entradas de todos los jugadores, así que un jugador 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => aviso(`${nombre(p)} se ha ido`) });
 ```
+
+Nadie tiene que esperar `dropAfter` cuando el juego lo sabe: `play.leave()` (el jugador abandona, se cierra la página) avisa a los demás, que lo expulsan al momento, y `play.suspect(jugador)` (el juego vio cerrarse su enlace) lo expulsa tras un segundo de silencio.
 
 Un jugador aislado de todos (un túnel) expulsa también a los demás, por su cuenta. Cuando vuelve a oírlos, sabe que el que se fue fue él: `onLeftBehind()` salta una vez y ese `Netplay` se detiene, para que el juego diga "te has desconectado" y vuelva a entrar, en vez de seguir jugando solo. Una pantalla que se ha dormido (un móvil bloqueado, una pestaña oculta) no ejecuta fotogramas, así que no expulsa a nadie: los demás le dicen que la han expulsado, y `onLeftBehind()` salta cuando se lo han dicho todos (uno solo no puede echar a nadie). En una partida de dos en la que ambos perdieron la conexión nadie puede saber quién se fue: sigue el jugador con el id más bajo y solo le salta al otro; una pantalla que se ha dormido lo dice, y es ella la que para.
 

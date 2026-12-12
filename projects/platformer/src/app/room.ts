@@ -32,6 +32,7 @@ import { FIGURE, drawFigure, paletteColor, type Look } from './render';
 import { drawMinimap } from './minimap';
 import { bodyName, selectScreen } from './select';
 import { Stage, TICK_MS } from './stage';
+import { runDue } from './pace';
 import { escape, navigable } from './ui';
 import type { RaceOutcome } from './profile';
 import { lang, ordinal, seconds, t } from './i18n';
@@ -203,8 +204,12 @@ interface Race {
   sim: RaceSim;
   play: Netplay<number>;
   track: string;
+  /** Input delay of the race, in ticks. */
+  delay: number;
   startedAt: number;
   ticks: number;
+  /** The tick of the last time sync. */
+  synced: number;
   prev: Map<string, { x: number; y: number }>;
   recorded: boolean;
 }
@@ -247,6 +252,10 @@ export class RoomView {
   /** Test page only: run automatically, add lag, draw the others as they really were. */
   private readonly lab = { auto: false, real: false, lag: { ms: 0 } };
   private readonly info: HTMLElement | null = null;
+  /** The network readout (`?net` in the address, or the test page): how each link goes, waits, guesses. */
+  private readonly netStats: HTMLElement | null = null;
+  private netAt = 0;
+  private netPrev = { stalls: 0, rollbacks: 0 };
 
   constructor(private readonly o: RoomOptions) {
     this.look = o.look;
@@ -273,6 +282,11 @@ export class RoomView {
         this.lab.lag.ms = Number((e.target as HTMLInputElement).value);
         bar.querySelector('.lagv')!.textContent = String(this.lab.lag.ms);
       };
+    }
+    if (o.test || new URLSearchParams(location.search).has('net')) {
+      this.netStats = document.createElement('div');
+      this.netStats.className = 'netstats';
+      this.stage.el.appendChild(this.netStats);
     }
     this.looks.set(o.conn.me, { name: o.name, color: paletteColor(this.look.body, this.look.palette) });
     this.stage.onPause(
@@ -301,7 +315,10 @@ export class RoomView {
         if (this.vote && this.isHost(this.o.conn.me))
           links.send(peer, { t: 'pf.vote', round: this.vote.round, ends: this.vote.ends } satisfies Msg);
       }
-      if (status === 'closed') this.peers.delete(peer);
+      if (status === 'closed') {
+        this.peers.delete(peer);
+        this.race?.play.suspect(peer); // if it stays silent, out of the race in a second, not five
+      }
       this.refresh();
     });
     // A player reachable only through the hub is in the room, but cannot race with this one. Said
@@ -309,6 +326,7 @@ export class RoomView {
     // was reachable for racing in between.
     const told = new Set<string>();
     links.onRoute((peer, route) => {
+      if (route === 'none') this.race?.play.suspect(peer); // if it stays silent, out in a second
       if (route === 'direct' || route === 'bridge' || route === 'network') told.delete(peer);
       else if ((route === 'hub' || route === 'none') && this.peers.has(peer) && !told.has(peer)) {
         told.add(peer);
@@ -887,6 +905,9 @@ export class RoomView {
       // A runner heard from nobody for 5 s is dropped (the default, 3 s, dropped players on phones
       // and relayed connections after a short hiccup).
       dropAfter: 300,
+      // Up to 0.27 s guessed before waiting: a phone on Wi-Fi often has hiccups of 0.1-0.2 s, and
+      // waiting is what makes the race stutter; a guess is corrected without stopping.
+      maxPrediction: 16,
       // A runner who left stops on every screen at the same tick, and the race no longer waits for it.
       leftInput: GONE,
       onDrop: (p) => {
@@ -914,8 +935,10 @@ export class RoomView {
       sim,
       play,
       track: m.track,
+      delay: m.delay,
       startedAt: performance.now(),
       ticks: 0,
+      synced: -1,
       prev: new Map(),
       recorded: false,
     };
@@ -930,12 +953,37 @@ export class RoomView {
    * the host once the others had finished) the vote for the next circuit opened at once.
    */
   private quitRace(): void {
-    this.race?.play.dispose();
+    this.race?.play.leave(); // the others drop this runner at once instead of waiting for its silence
     this.race = null;
     this.ready = !!this.o.test;
     this.stage.sheet('');
     this.hello();
     this.lobby();
+  }
+
+  /**
+   * The network readout, once a second: per player, the way its link goes (TURN shows how this
+   * player reaches the server: over TCP it is choppy) and the round trip; in a race, the input delay,
+   * how far ahead of the others this screen runs, and the waits and corrections of the last second.
+   */
+  private async showNet(): Promise<void> {
+    const { links, direct } = this.o.conn;
+    const lines: string[] = [];
+    const race = this.race;
+    if (race) {
+      const s = race.play.session.stats;
+      lines.push(
+        `delay ${race.delay} · ahead ${race.play.advantage.toFixed(1)} · waits ${s.stalls - this.netPrev.stalls}/s · fixes ${s.rollbacks - this.netPrev.rollbacks}/s`,
+      );
+      this.netPrev = { stalls: s.stalls, rollbacks: s.rollbacks };
+    }
+    for (const peer of links.peers) {
+      const route = links.route(peer);
+      const st = route === 'direct' ? await direct?.stats(peer) : undefined;
+      const way = st ? (st.path === 'turn' ? `TURN/${st.relay ?? '?'}` : st.path) : route;
+      lines.push(`${(this.looks.get(peer)?.name ?? peer.slice(0, 6)).slice(0, 12)}: ${way}${st?.rtt !== undefined ? ` ${st.rtt} ms` : ''}`);
+    }
+    if (this.netStats) this.netStats.textContent = lines.join('\n');
   }
 
   /** Called every animation frame: runs the ticks that are due by the clock, then draws. */
@@ -959,20 +1007,25 @@ export class RoomView {
         this.lobby();
       }
     }
+    if (this.netStats && now - this.netAt >= 1000) {
+      this.netAt = now;
+      void this.showNet();
+    }
     const race = this.race;
     if (!race) return this.idle();
     const { sim, play } = race;
-    const due = Math.floor((now - race.startedAt) / TICK_MS);
-    if (due - race.ticks > 10) race.startedAt = now - race.ticks * TICK_MS; // the tab slept: do not rush to catch up
-    let steps = 0;
-    while (race.ticks < due && steps++ < 4) {
-      race.prev = new Map(
-        sim.state.order.map((id) => [id, { x: sim.state.runners[id]!.x, y: sim.state.runners[id]!.y }]),
-      );
-      const input = this.lab.auto ? autopilot(sim, this.o.conn.me) : this.stage.read();
-      play.tick(sim.state.phase === 'done' ? 0 : input);
-      race.ticks++;
-    }
+    runDue(
+      race,
+      now,
+      () => {
+        race.prev = new Map(
+          sim.state.order.map((id) => [id, { x: sim.state.runners[id]!.x, y: sim.state.runners[id]!.y }]),
+        );
+        const input = this.lab.auto ? autopilot(sim, this.o.conn.me) : this.stage.read();
+        return play.tick(sim.state.phase === 'done' ? 0 : input);
+      },
+      () => play.advantage,
+    );
     for (const e of this.sounds.update(sim, this.o.conn.me)) audio.play(e.id, e.gain);
     const alpha = Math.min(1, (now - race.startedAt) / TICK_MS - race.ticks + 1);
     const session = play.session;
@@ -1125,7 +1178,7 @@ export class RoomView {
   leave(): void {
     if (this.gone) return;
     this.gone = true;
-    this.race?.play.dispose();
+    this.race?.play.leave();
     this.race = null;
     this.o.conn.close();
     this.stage.destroy();

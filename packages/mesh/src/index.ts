@@ -15,7 +15,7 @@ export { CrowdShards, type CrowdShardsOptions, type CrowdLayout } from './crowd'
 export { TimeDilation, type TimeDilationOptions } from './dilation';
 export { buildSimMesh, type SimMesh, type SimMeshOptions } from './bootstrap';
 export { ReceiptBatcher, type ReceiptBatcherOptions, type PendingBatch } from './batcher';
-export { PeerLinks, type PeerLinksOptions, type LinkPath } from './links';
+export { PeerLinks, type PeerLinksOptions, type LinkPath, type LinkStats } from './links';
 export { describeConnections, type DescribeConnectionsOptions } from './connection-info';
 export { WorldLinks, type WorldLinksOptions, type WorldRoom } from './world-links';
 export { Weave, WeaveBridge, WeaveNetwork, weaveCanBridge, WEAVE_QUEUE, SealKeys, type WeaveOptions, type WeaveRoute, type WeaveEnvelope, type WeaveCarrier, type WeaveBridgeOptions, type WeaveNetworkOptions, type WeaveHub, type WeaveRtc, type Sealed } from './weave';

@@ -67,6 +67,12 @@ export interface NetplayOptions<I> {
   /** Clock in ms, to notice a screen that slept between two ticks (default `performance.now`). */
   now?: () => number;
   /**
+   * Ticks a screen may run ahead of a peer's last input, guessing it, before it waits (default
+   * 12, 0.2 s at 60 Hz). Longer rides out bigger network hiccups without a pause, for the price of
+   * longer corrections.
+   */
+  maxPrediction?: number;
+  /**
    * Every this many ticks (default 60; 0 = never), peers compare a hash of the settled state.
    * They must match: if not, the simulation is not deterministic (`Math.random`, the clock,
    * floats that differ between machines, iteration order…) and the screens have drifted apart.
@@ -101,6 +107,12 @@ interface InputPacket<I> {
   gone?: string;
   /** The sender's screen has just slept (it is the one who fell behind, not us). */
   z?: 1;
+  /** The sender's current tick (time sync). */
+  k?: number;
+  /** How many ticks the sender is ahead of each player, as it measures it (time sync). */
+  a?: Record<string, number>;
+  /** "I am leaving the match": the others drop the sender at once. */
+  bye?: 1;
 }
 
 /**
@@ -142,6 +154,16 @@ export class Netplay<I> {
   private sleptUntil = 0;
   private lastTickAt: number | null = null;
   private readonly now: () => number;
+  /** Each peer's latest tick as it said it (`k`). */
+  private readonly theirTick = new Map<string, number>();
+  /** How far ahead of us each peer measures itself (`a`). */
+  private readonly theirLead = new Map<string, number>();
+  /** Players whose link is known to be down (`suspect`), or who said goodbye, and since which frame: dropped sooner. */
+  private readonly quick = new Map<string, number>();
+  /** Players who said goodbye: what still arrives from them (late fast packets) is ignored. */
+  private readonly byes = new Set<string>();
+  /** Others' votes to drop a player this screen still hears: kept until it falls silent here too. */
+  private readonly early = new Map<string, Map<string, number>>();
 
   constructor(private readonly o: NetplayOptions<I>) {
     this.match = o.match ?? 'match';
@@ -151,6 +173,7 @@ export class Netplay<I> {
       local: o.me,
       emptyInput: o.emptyInput,
       inputDelay: o.inputDelay ?? 2,
+      ...(o.maxPrediction !== undefined ? { maxPrediction: o.maxPrediction } : {}),
       ...(o.predict ? { predict: o.predict } : {}),
       // Inputs are kept long enough to roll forward from a resync (a few desync checks back).
       history: Math.max(48, 4 * (o.checkEvery ?? 60)),
@@ -177,7 +200,20 @@ export class Netplay<I> {
         }
         return;
       }
+      if (this.byes.has(from)) return;
+      if (p.bye === 1) {
+        // Leaving on purpose (the menu, a closed page): after its last input, by the reliable lane.
+        // Nobody waits seconds for a silence that is certain: the vote starts now.
+        this.byes.add(from);
+        this.quick.set(from, this.frames);
+        this.heard.set(from, -Infinity);
+        return this.vote(o.me, from, 0);
+      }
       this.heard.set(from, this.frames);
+      // Still heard half a second after it was suspected (not what was already on its way): it is fine.
+      if ((this.quick.get(from) ?? Infinity) < this.frames - 30) this.quick.delete(from);
+      if (Number.isSafeInteger(p.k)) this.theirTick.set(from, p.k!);
+      if (p.a && typeof p.a === 'object' && Number.isFinite(p.a[o.me])) this.theirLead.set(from, Math.max(-600, Math.min(600, p.a[o.me]!)));
       if (p.gone === o.me) return this.goneFrom(from);
       if (typeof p.drop === 'string' && Number.isSafeInteger(p.last)) return this.vote(from, p.drop, p.last!);
       if (p.of === o.me && Number.isSafeInteger(p.need)) return this.resend(from, p.need!);
@@ -216,11 +252,10 @@ export class Netplay<I> {
     if (this.lastTickAt !== null && t - this.lastTickAt > 1000) this.sleptUntil = this.frames + 120;
     this.lastTickAt = t;
     const z = this.frames < this.sleptUntil ? { z: 1 as const } : {};
-    const after = this.o.dropAfter ?? 180;
-    if (after > 0) {
+    if ((this.o.dropAfter ?? 180) > 0) {
       for (const p of this.o.players) {
         if (p === this.o.me || this.dropped.has(p) || this.votes.get(p)?.has(this.o.me)) continue;
-        if (this.frames - (this.heard.get(p) ?? 0) > after) this.vote(this.o.me, p, 0);
+        if (this.frames - (this.heard.get(p) ?? 0) > this.silence(p)) this.vote(this.o.me, p, 0);
       }
     }
     const sent = this.session.addLocalInput(input);
@@ -228,9 +263,12 @@ export class Netplay<I> {
     this.mine.delete(sent.tick - 240);
     this.recent.push([sent.tick, sent.input]);
     if (this.recent.length > (this.o.redundancy ?? 4)) this.recent.shift();
-    const fast: InputPacket<I> = { t: 'm2p.np', m: this.match, i: [...this.recent], ...z };
+    const k = this.session.tick;
+    const fast: InputPacket<I> = { t: 'm2p.np', m: this.match, i: [...this.recent], k, ...z };
     this.o.links.broadcast(fast, { reliable: false }); // low latency, redundant against loss
-    this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: [[sent.tick, sent.input]], ...z }, { reliable: true }); // guaranteed delivery
+    // Every 20 ticks, how far ahead of each player this screen is, for their time sync.
+    const a = this.frames % 20 === 0 ? { a: Object.fromEntries([...this.theirTick].map(([p, t]) => [p, k - t])) } : {};
+    this.o.links.broadcast({ t: 'm2p.np', m: this.match, i: [[sent.tick, sent.input]], k, ...a, ...z }, { reliable: true }); // guaranteed delivery
     const moved = this.session.advance();
     this.check();
     // Stalled on someone's inputs: they were lost (a reconnect drops what was in flight), and
@@ -242,6 +280,48 @@ export class Netplay<I> {
       }
     }
     return moved;
+  }
+
+  /**
+   * How many ticks this screen runs ahead of the slowest player still in the match (time sync).
+   * Each side measures the other's last tick as it arrives, network delay included; half the
+   * difference of the two measures cancels the delay. A screen 2 or more ahead should run a tick
+   * less now and then: otherwise it keeps reaching the end of what it may guess and waits, and
+   * the game stutters.
+   */
+  get advantage(): number {
+    let most = 0;
+    const k = this.session.tick;
+    for (const [p, t] of this.theirTick) {
+      if (this.dropped.has(p)) continue;
+      const theirs = this.theirLead.get(p);
+      if (theirs === undefined) continue;
+      most = Math.max(most, (k - t - theirs) / 2);
+    }
+    return most;
+  }
+
+  /**
+   * The link with `player` is known to be down (the game saw it close): if it goes silent, it is
+   * voted out after a second instead of `dropAfter`. Hearing from it again clears this.
+   */
+  suspect(player: string): void {
+    if (player !== this.o.me && this.o.players.includes(player) && !this.quick.has(player)) this.quick.set(player, this.frames);
+  }
+
+  /**
+   * Leaves the match on purpose (the menu, closing the page): tells the others, who drop this
+   * player at once at the same tick, instead of waiting `dropAfter` for its silence. Then disposes.
+   */
+  leave(): void {
+    if (!this.leftBehind) this.o.links.broadcast({ t: 'm2p.np', m: this.match, bye: 1 }, { reliable: true });
+    this.dispose();
+  }
+
+  /** Frames of silence before a player is voted out: `dropAfter`, or a second for one known gone. */
+  private silence(p: string): number {
+    const after = this.o.dropAfter ?? 180;
+    return this.quick.has(p) ? Math.min(60, after) : after;
   }
 
   /**
@@ -339,8 +419,17 @@ export class Netplay<I> {
   private vote(voter: string, player: string, last: number): void {
     if (!this.o.players.includes(player) || player === this.o.me || this.dropped.has(player)) return;
     // Only for a player that is silent here too: one peer alone cannot kick someone who plays.
-    if (this.frames - (this.heard.get(player) ?? 0) < (this.o.dropAfter ?? 180) / 2) return;
-    const v = this.votes.get(player) ?? new Map<string, number>();
+    // Another's vote that comes first (it heard the goodbye or the silence sooner) is kept for then:
+    // nobody sends it again, and without it the drop would wait forever.
+    if (this.frames - (this.heard.get(player) ?? 0) < this.silence(player) / 2) {
+      if (voter !== this.o.me) {
+        const e = this.early.get(player) ?? new Map<string, number>();
+        this.early.set(player, e.set(voter, last));
+      }
+      return;
+    }
+    const v = this.votes.get(player) ?? new Map<string, number>(this.early.get(player));
+    this.early.delete(player);
     this.votes.set(player, v);
     if (!v.has(this.o.me)) {
       const mine = this.session.knownUntil(player);

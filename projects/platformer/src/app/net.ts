@@ -52,6 +52,8 @@ export interface Connection {
   me: string;
   /** Every other player of the room, by whichever way reaches it (`Weave`). */
   links: Weave;
+  /** The direct links among them, to read how each goes (the network readout). */
+  direct?: PeerLinks;
   /** What this player does in the room (`'host'` or `'client'`), for the hub's staff view: the room sets it. */
   role?: string;
   /** Leaves the room and closes every link. */
@@ -121,6 +123,7 @@ export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: b
     room,
     me,
     links,
+    direct,
     close: () => {
       clearInterval(timer);
       removeEventListener('pagehide', hide);

@@ -4,7 +4,7 @@ import { HubClient, createHub } from '@mesh2play/hub';
 import {
   ElasticSectors, HubSignaler, type MeshNode, ModeController, ReceiptBatcher, TimeDilation, TribunalSession, buildSimMesh, chooseMode,
 } from '@mesh2play/mesh';
-import { pathOf } from '../src/links';
+import { linkStatsOf, pathOf } from '../src/links';
 
 describe('MeshNode overlay', () => {
   it('gossip reaches every node of a 2000-node mesh in few hops', () => {
@@ -720,6 +720,11 @@ describe('how a direct link goes (PeerLinks.path)', () => {
     const r = [{ id: 'X', type: 'candidate-pair', nominated: false, state: 'failed', localCandidateId: 'A', remoteCandidateId: 'B' }, { id: 'P', type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'L', remoteCandidateId: 'R' }, cand('A', 'relay'), cand('B', 'relay'), cand('L', 'host'), cand('R', 'srflx')];
     expect(pathOf(report(r))).toBe('public');
     expect(pathOf(report([cand('L', 'host')]))).toBeUndefined();
+  });
+  it('stats: the round trip in ms, and how a relayed player reaches its TURN server', () => {
+    const r = [{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }, { id: 'P', type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R', currentRoundTripTime: 0.0234 }, { ...cand('L', 'relay'), relayProtocol: 'tcp' }, cand('R', 'host')];
+    expect(linkStatsOf(report(r))).toEqual({ path: 'turn', rtt: 23, relay: 'tcp' });
+    expect(linkStatsOf(report(r.slice(0, 2).concat([cand('L', 'host'), cand('R', 'host')])))).toEqual({ path: 'local', rtt: 23 });
   });
 });
 

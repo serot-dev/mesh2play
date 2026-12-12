@@ -58,6 +58,7 @@ Pass `isInput` to check what arrives from other players (`isInput: (v): v is Inp
 | `predict` | the last input | What to assume while a player's input has not arrived. For movement, `() => emptyInput` ("they stopped") keeps a character from running past where its player let go and jumping back; the last input suits steady actions (racing, a held button); in between, `(_p, last, ahead) => (ahead <= 6 ? last : emptyInput)` guesses for 0.1 s and then assumes a stop (`ahead`: ticks since that player's last real input). To draw the other players only as they really were (never wrong, late by the lag), read `play.session.settledState(play.session.confirmedTick + 1)` |
 | `redundancy` | 4 | Inputs repeated in every fast packet |
 | `match` | `'match'` | Separates several matches over the same links |
+| `maxPrediction` | 12 | Ticks a screen guesses ahead of a player's last input before it waits. More rides out longer hiccups (phones on Wi-Fi) without pausing, with longer corrections |
 | `dropAfter` | 180 | Frames without news before a player is dropped (0 = never) |
 | `onDrop` | — | `(player, tick)` when a player is dropped |
 | `leftInput` | `emptyInput` | A dropped player's input from the tick it left on. One of its own, refused by `isInput`, lets the game tell who left (a race stops waiting for it) |
@@ -66,7 +67,7 @@ Pass `isInput` to check what arrives from other players (`isInput: (v): v is Inp
 | `onDesync` | — | `(tick, player)` when that player's screen has drifted from ours. Screens fix themselves: the largest group of equal states is right, and a screen outside it takes that state and rolls forward |
 | `onResync` | — | `(tick)` on a screen that drifted, once it has taken the others' state |
 
-`play.stats` reports rollbacks, re-simulated ticks and stalls. Without a hub, use `ManualSignaler` ([Games without a server](/recipes/serverless)).
+`play.stats` reports rollbacks, re-simulated ticks and stalls. A screen that runs ahead of the others keeps reaching the end of what it may guess and waiting (the game stutters): `play.advantage` is how many ticks ahead of the slowest player it is, so run a tick less now and then while it is 2 or more. Without a hub, use `ManualSignaler` ([Games without a server](/recipes/serverless)).
 
 ## When a player goes away
 
@@ -78,6 +79,8 @@ Every screen needs every player's inputs, so a player who stops sending pauses t
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, dropAfter: 120, onDrop: (p) => toast(`${playerName(p)} left`) });
 ```
+
+Nobody has to wait `dropAfter` when the game knows: `play.leave()` (the player quits, the page closes) tells the others, who drop it at once, and `play.suspect(player)` (the game saw its link close) drops it after a second of silence.
 
 A player cut off from everyone (a tunnel) drops the others too, on its own. When it hears from them again, it knows it was the one who left: `onLeftBehind()` fires once and that `Netplay` stops, so the game can say "you were disconnected" and rejoin, instead of playing on alone. A screen that slept (a locked phone, a hidden tab) runs no frames, so it drops nobody: the others tell it they dropped it, and `onLeftBehind()` fires once all of them have (one player alone cannot push anyone out). In a two-player match where both lost the connection nobody can tell who left: the player with the lower id plays on and only the other one gets it; a screen that slept says so, and it is the one that stops.
 

@@ -40,6 +40,7 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .sheet table.results th.coins { color: var(--gold); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; color: #a9b4c4; }
 .bar .info { width: 100%; font-size: 12px; }
+.netstats { position: absolute; left: 6px; bottom: 6px; z-index: 5; pointer-events: none; font: 11px/1.35 monospace; color: #cfe3ff; background: #000a; padding: 4px 6px; border-radius: 6px; white-space: pre; }
 
 /* The corner: the settings gear, always there, and a speaker while the browser keeps the game silent. */
 .corner { position: absolute; top: calc(6px + env(safe-area-inset-top)); right: calc(6px + env(safe-area-inset-right)); z-index: 15; display: flex; gap: 6px; }
