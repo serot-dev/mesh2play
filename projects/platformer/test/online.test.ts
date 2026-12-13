@@ -7,6 +7,7 @@ import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import { contacts, runnerKind, type ContactMemo } from '../src/rules/online';
 import { RaceSim, soloStart, standings, type RaceSetup, type RaceState } from '../src/rules/race';
 import { SPRINT } from '../src/tracks/sprint';
+import { Track } from '../src/rules/track';
 import { OnlineRace, type RaceHolder } from '../src/app/online-race';
 
 /** A network on a clock the test moves: delay, jitter, loss on the fast lane, and players cut off. */
@@ -119,18 +120,49 @@ describe('the race online: nobody waits for anybody', () => {
     const players = await room(net, 4);
     const { races, ticks } = await race(net, players, { bots: 1, seconds: 90 });
     for (const r of races) expect(r.state!.phase).toBe('done');
-    const order = standings(races[0]!.state!);
+    // The results come from what each runner's own screen sent: the same places and times everywhere.
+    const order = standings(races[0]!.known!);
     expect(order).toHaveLength(5);
-    for (const r of races) expect(standings(r.state!)).toEqual(order);
-    // Each runner's finish is its own screen's, and every screen has the same.
+    for (const r of races) expect(standings(r.known!)).toEqual(order);
     for (const id of order) {
-      const finishes = new Set(races.map((r) => r.state!.runners[id]!.finish));
+      const finishes = new Set(races.map((r) => r.known!.runners[id]!.finish));
       expect(finishes.size, id).toBe(1);
       expect([...finishes][0]).toBeGreaterThan(0);
     }
     // Every screen ran every tick on time (never held back by anyone): one tick each 16.7 ms.
     for (const tk of ticks) for (let i = 1; i < tk.length; i++) expect(tk[i]! - tk[i - 1]!).toBeLessThanOrEqual(2);
     for (const p of players) expect(p.world.net().waits).toBe(0);
+  }, 120_000);
+
+  it('a runner hit just before the line on its own screen: every screen shows the same results the moment the race ends there', async () => {
+    const net = new Net({ delay: 250, jitter: 100, loss: 0.1 });
+    const players = await room(net, 3);
+    const gates = new Track(SPRINT).gates;
+    const line = gates[gates.length - 1]!.x;
+    const hit = new Set<number>();
+    // What each screen shows as results: taken once, when the race ends on it (as the game does).
+    const shown = new Map<number, string[]>();
+    const { races } = await race(net, players, {
+      seconds: 120,
+      each: (_t, rs) =>
+        rs.forEach((r, i) => {
+          // A fireball reaches each runner a few steps before the line, on its own screen only: the
+          // others learn of it a quarter of a second later.
+          const w = players[i]!.world;
+          const mine = w.view<RaceState>('runner').get(w.me)?.state;
+          const me = mine?.runners[w.me];
+          if (me && !hit.has(i) && me.finish < 0 && me.stun === 0 && me.x + BODIES[me.body].w / 2 >= line - 30) {
+            hit.add(i);
+            w.affect(w.me, 'hit', { kind: 'fireball', vx: -6 }, 'runner');
+          }
+          const s = r.known;
+          if (!shown.has(i) && r.state?.phase === 'done' && s) shown.set(i, standings(s).map((id) => `${id}:${s.runners[id]!.finish}`));
+        }),
+    });
+    expect(hit.size).toBe(3);
+    for (const r of races) expect(r.state!.phase).toBe('done');
+    expect(shown.size).toBe(3);
+    for (const i of [1, 2]) expect(shown.get(i)).toEqual(shown.get(0));
   }, 120_000);
 
   it('a screen cut off for 5 seconds: the others never stop, it races on as an Echo, then it is back', async () => {
@@ -155,8 +187,9 @@ describe('the race online: nobody waits for anybody', () => {
     // The others' ticks went on at the clock's pace all along, cut or not.
     for (const tk of ticks.slice(0, 2)) for (let i = 1; i < tk.length; i++) expect(tk[i]! - tk[i - 1]!).toBeLessThanOrEqual(2);
     for (const r of races) expect(r.state!.phase).toBe('done');
-    const order = standings(races[0]!.state!);
-    for (const r of races) expect(standings(r.state!)).toEqual(order);
+    const order = standings(races[0]!.known!);
+    for (const r of races) expect(standings(r.known!)).toEqual(order);
+    for (const id of order) expect(new Set(races.map((r) => r.known!.runners[id]!.finish)).size, id).toBe(1);
   }, 120_000);
 
   it('a player who leaves is out of every screen at once, and the race ends without waiting for it', async () => {
@@ -175,9 +208,10 @@ describe('the race online: nobody waits for anybody', () => {
     });
     for (const r of races.slice(0, 2)) {
       expect(r.state!.phase).toBe('done');
-      expect(r.state!.runners[leaver]!.gone).toBe(true);
-      expect(r.state!.runners[leaver]!.finish).toBe(-1);
+      expect(r.known!.runners[leaver]!.gone).toBe(true);
+      expect(r.known!.runners[leaver]!.finish).toBe(-1);
     }
+    expect(standings(races[0]!.known!)).toEqual(standings(races[1]!.known!));
   }, 120_000);
 });
 

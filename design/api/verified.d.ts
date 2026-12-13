@@ -166,9 +166,14 @@ export interface ThingView<S> {
   readonly id: ThingId;
   readonly kind: string;
   readonly owner: string;
+  /** '' for a player's own thing, else the name it was spawned with (a bot). */
+  readonly name: string;
   readonly state: S;
   readonly echo: boolean;
   readonly tick: number;
+  /** The last state its owner sent, exact (a little old): what every screen agrees on. */
+  readonly last: S;
+  readonly lastTick: number;
 }
 
 /** The runtime under `joinWorld` (built in phase 2 for `own` and `presence`). */

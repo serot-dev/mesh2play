@@ -336,6 +336,7 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `not_installed` · `php_8.3_required` · `php_64bit_required` | 503 · 500 · 500 | Hub PHP: no se ha ejecutado `install.php` / el PHP del hosting es anterior a 8.3 / el PHP del hosting es de 32 bits (Raspberry Pi OS de 32 bits: usa el de 64) |
 | `unavailable` | 503 · 5xx | Base de datos caída (PHP); `HubClient` también lo usa para un 5xx que no es JSON, como la página 502 de un proxy |
 | `bad_response` | — | Solo `HubClient`: una respuesta 2xx que no es JSON (no ha contestado el hub) |
+| `hub_outdated` | 404 | Solo `HubClient`: el hub no tiene `GET /v1/key` (anterior a la 0.5, sin salas con plazas): actualízalo |
 | `timeout` | — | Solo `HubClient`: sin respuesta en `timeoutMs` (30 s por defecto) |
 
 ## Comprobar cualquier hub: la suite de conformidad

@@ -225,6 +225,11 @@ export function explain(e: unknown): string {
     expired: () => t('That invite link has expired.', 'Ese enlace de invitación ha caducado.'),
     limit_reached: () => t('That invite link has been used up.', 'Ese enlace de invitación ya se ha usado.'),
     not_found: () => t('That room does not exist (any more).', 'Esa sala no existe (o ya no).'),
+    hub_outdated: () =>
+      t(
+        'The game server is out of date: online races need it updated. The time trial still works.',
+        'El servidor del juego está desactualizado: las carreras online necesitan que se actualice. La contrarreloj sigue funcionando.',
+      ),
     guests_disabled: () =>
       t(
         'This hub does not take guests. Create an account or sign in.',

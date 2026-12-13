@@ -51,7 +51,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `spawn(kind, name, state?)`, `despawn(kind, name)` | Other things this player runs for everybody (a bot), seen as `me/name` |
 | `remove(player)` | Forgets a kicked player: its things go and nothing more from it is read |
 | `frame(now?)` | Runs the ticks due (at most `maxCatchUp`) and returns `{ ran, alpha }` |
-| `view(kind)` | What to draw, by owner: `state`, `echo`, `tick` |
+| `view(kind)` | What to draw, by owner: `state`, `echo`, `tick`; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
 | `presence(kind)` | `set(value)` and `others` (latest value wins, `rate` per second at most) |
 | `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Players arriving and leaving; actions applied to this player's things; each tick it ran (to look at the others and react) |
 | `stats()` | Players, Echoes, corrections, messages, round trips, and `waits: 0` |

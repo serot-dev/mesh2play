@@ -39,7 +39,9 @@ export type HubErrorCode =
   /** 503 from the PHP hub when its database is down, or (client side) any 5xx that is not JSON, e.g. a proxy's 502 page: retry later. */
   | 'unavailable'
   /** Client side: a 2xx answer that is not JSON (something other than the hub answered). */
-  | 'bad_response';
+  | 'bad_response'
+  /** Client side: the hub has no `GET /v1/key`, so it has no rooms with seats: it is older than 0.5 and must be updated. */
+  | 'hub_outdated';
 
 /** An account as the hub returns it. */
 export interface AccountView {

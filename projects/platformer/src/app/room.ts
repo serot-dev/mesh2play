@@ -1022,7 +1022,7 @@ export class RoomView {
    */
   private finished(race: Race): void {
     race.recorded = true;
-    const s = race.online.state!;
+    const s = race.online.known!;
     const me = this.me;
     this.lastFinish = standings(s);
     const news = this.o.onRace({
@@ -1082,7 +1082,7 @@ export class RoomView {
 
   /** The results table of the last race. */
   private results(race: Race): string {
-    const s = race.online.state!;
+    const s = race.online.known!;
     const rows = standings(s)
       .map((id, i) => {
         const look = this.looks.get(id) ?? { name: '?', color: '#aaa' };

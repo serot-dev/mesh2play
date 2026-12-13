@@ -588,7 +588,8 @@ export class HubClient {
   async hubKey(): Promise<string> {
     return (this.#hubKey ??= this.call<{ key: string }>('GET', '/key').then((r) => r.key).catch((e: unknown) => {
       this.#hubKey = undefined;
-      throw e;
+      // A hub without this route is one from before rooms with seats: say so, not "not found".
+      throw e instanceof HubError && e.status === 404 ? new HubError('hub_outdated', 404) : e;
     }));
   }
   #hubKey?: Promise<string>;

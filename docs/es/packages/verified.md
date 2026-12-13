@@ -51,7 +51,7 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `spawn(kind, name, state?)`, `despawn(kind, name)` | Otras cosas que este jugador lleva para todos (un bot), vistas como `me/name` |
 | `remove(player)` | Olvida a un jugador expulsado: sus cosas se van y no se lee nada más suyo |
 | `frame(now?)` | Ejecuta los ticks que tocan (como mucho `maxCatchUp`) y devuelve `{ ran, alpha }` |
-| `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick` |
+| `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick`; y `last`, `lastTick`: el último estado que envió su dueño, exacto, para decidir lo que todas las pantallas deben ver igual (quién ganó) |
 | `presence(kind)` | `set(value)` y `others` (gana el último valor, como mucho `rate` por segundo) |
 | `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Jugadores que llegan y se van; acciones aplicadas a las cosas de este jugador; cada tick que ejecutó (para mirar a los demás y reaccionar) |
 | `stats()` | Jugadores, Echoes, correcciones, mensajes, idas y vueltas, y `waits: 0` |

@@ -60,6 +60,12 @@ export interface ThingView<S> {
   readonly echo: boolean;
   /** The owner's tick of `state`. */
   readonly tick: number;
+  /**
+   * The last state its owner sent, exactly as its owner had it at `lastTick` (a little old): what
+   * to decide on when every screen must agree, such as who finished first. Mine: `state` itself.
+   */
+  readonly last: S;
+  readonly lastTick: number;
 }
 
 /** How the world is doing (the `?net` readout). `waits` is always 0: nothing here waits. */
@@ -262,7 +268,7 @@ export class VerifiedWorld {
     for (const m of this.mine.values()) {
       if (m.kind !== kind) continue;
       const id = m.name ? `${this.me}/${m.name}` : this.me;
-      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, echo: false, tick: this.ticks });
+      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, echo: false, tick: this.ticks, last: m.state as S, lastTick: this.ticks });
     }
     for (const [owner, p] of this.peers) {
       const silent = now - p.heard > (this.o.silence ?? 600);
@@ -270,7 +276,7 @@ export class VerifiedWorld {
         if (r.kind !== kind) continue;
         const shown = spec.display === 'interpolate' ? this.between(spec, owner, p, r, now) : this.smoothed(spec, r, now);
         const id = r.name ? `${owner}/${r.name}` : owner;
-        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, echo: silent, tick: shown.tick });
+        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, echo: silent, tick: shown.tick, last: r.base.s as S, lastTick: r.base.n });
       }
     }
     return out;

@@ -597,6 +597,14 @@ export class RaceSim {
       case 'coin':
         if (self) r.coins++;
         return;
+      case 'end':
+        // The race is over for everyone (the last call ran out, or every person finished): this
+        // runner stops where it is, so every screen ranks it from the same place.
+        if (self && r.finish < 0) {
+          s.phase = 'done';
+          s.end = s.tick;
+        }
+        return;
       case 'aim': {
         const k = s.seekers.find((x) => x.n === d.n && x.target === '?');
         if (!self || !k || typeof d.target !== 'string' || d.target.length > 200) return;

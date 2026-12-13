@@ -108,6 +108,19 @@ describe('joinWorld', () => {
     expect(b.net().links).toMatchObject([{ peer: a.me, route: 'direct', echo: false }]);
   });
 
+  it('a hub from before rooms with seats is told apart from a missing room: hub_outdated', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 } });
+    // An old hub: everything as before, but no GET /v1/key.
+    const fetch = ((i: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(i, init);
+      return new URL(req.url).pathname === '/v1/key'
+        ? Promise.resolve(new Response(JSON.stringify({ error: 'not_found' }), { status: 404, headers: { 'content-type': 'application/json' } }))
+        : hub.fetch(req);
+    }) as typeof globalThis.fetch;
+    const session = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch });
+    await expect(joinWorld({ hub: session, game: { id: 'test', version: '1' }, things: { runner }, connect: new Bus().connect, run: false })).rejects.toMatchObject({ code: 'hub_outdated', status: 404 });
+  });
+
   it('ignores anyone without a seat, even introduced by a neighbour', async () => {
     const { bus, join } = setup();
     const a = await join({ room: { create: { type: 'party' } } });

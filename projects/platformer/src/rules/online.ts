@@ -7,7 +7,7 @@
 // need the others (lightning, swap, seeker, comet) are aimed by the screen of whoever used them.
 // The bots are runners too, run by the screen that added them; anyone else predicts them alike,
 // since a bot's buttons come from its own state.
-import { own, type OwnKind, type ThingView } from 'mesh2play';
+import { own, type OwnKind } from 'mesh2play';
 import { autopilot } from './autopilot';
 import { BODIES } from './bodies';
 import {
@@ -45,7 +45,7 @@ function isRace(v: unknown): v is RaceState {
   const r = s.runners?.[s.order[0]];
   if (!r || typeof r !== 'object' || !Object.hasOwn(BODIES, r.body) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) return false;
   for (const k of ['broken', 'boxes', 'enemies', 'mines', 'blasts', 'fireballs', 'seekers', 'comets', 'loose', 'puffs'] as const) if (!Array.isArray(s[k])) return false;
-  return Number.isInteger(s.tick) && s.solo === true && (s.phase === 'countdown' || s.phase === 'race');
+  return Number.isInteger(s.tick) && s.solo === true && (s.phase === 'countdown' || s.phase === 'race' || s.phase === 'done');
 }
 
 /**
@@ -258,15 +258,14 @@ function reach(m: { x: number; y: number }, x: number, y: number, w: number, h: 
 }
 
 /**
- * The whole race as this screen sees it, for drawing, the sounds and the results: every runner from
- * its own race; the boxes, creatures and crates of this screen's runner (`me`); what everyone dropped
- * or threw; and when the race ends, from every runner's finish. `gone`: runners who left, as they last were.
+ * The whole race from every runner's own race: the runners; the boxes, creatures and crates of
+ * this screen's runner (`me`); what everyone dropped or threw. `gone`: runners who left, as they
+ * last were. When the race ends is `ending`'s, not this.
  */
 export function compose(
   me: string,
-  views: Iterable<ThingView<RaceState>>,
+  views: Iterable<{ id: string; state: RaceState }>,
   gone: ReadonlyMap<string, RaceState>,
-  bots: ReadonlySet<string>,
   hidden: ReadonlySet<string> = new Set(),
 ): RaceState | null {
   const all = [...views].map((v) => ({ thing: v.id, state: v.state }));
@@ -276,6 +275,10 @@ export function compose(
   const out: RaceState = {
     ...mine,
     solo: false,
+    phase: mine.phase === 'countdown' ? 'countdown' : 'race',
+    firstFinish: -1,
+    closeAt: -1,
+    end: -1,
     order: [],
     runners,
     mines: [],
@@ -298,7 +301,7 @@ export function compose(
     out.puffs.push(...s.puffs);
     out.loose.push(...s.loose.filter((c) => !hidden.has(`t${thing}:${c.n}`)));
     out.bolt = Math.max(out.bolt, s.bolt);
-    for (const k of s.seekers) out.seekers.push(k);
+    out.seekers.push(...s.seekers);
   }
   out.order = Object.keys(runners).sort();
   // Seekers aimed at someone: drawn flying from where they were thrown to their target.
@@ -309,20 +312,43 @@ export function compose(
     const f = Math.min(1, Math.max(0, (out.tick - k.launch) / Math.max(1, k.hit - k.launch)));
     return { ...k, x: Math.round(k.x + (t.x + b.w / 2 - k.x) * f), y: Math.round(k.y + (t.y + b.h / 3 - k.y) * f) };
   });
-  // When it ends: the last call once the podium is complete (or a minute after the first finisher),
-  // and over when every person still in it has finished or the last call runs out.
-  const inRace = out.order.filter((id) => !runners[id]!.gone);
-  const finishes = inRace.map((id) => runners[id]!.finish).filter((f) => f >= 0).sort((a, b) => a - b);
-  out.firstFinish = finishes[0] ?? -1;
-  const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
-  out.closeAt = out.firstFinish < 0 ? -1 : Math.min(finishes.length >= podium ? finishes[podium - 1]! : Infinity, out.firstFinish + LAST_CALL_AT) + LAST_CALL;
-  const people = inRace.filter((id) => !bots.has(id));
-  const over = (people.length ? people : inRace).every((id) => runners[id]!.finish >= 0) || (out.closeAt >= 0 && out.tick >= out.closeAt);
-  if (over && out.phase === 'race') {
-    out.phase = 'done';
-    out.end = Math.min(out.tick, out.closeAt >= 0 ? out.closeAt : out.tick);
-  }
   return out;
+}
+
+/** When the race ends, the same on every screen. */
+export interface Ending {
+  firstFinish: number;
+  /** When the last call runs out (-1: not yet known). */
+  closeAt: number;
+  /** The race's last tick: the last call, or the moment every person finished (-1: not yet). */
+  end: number;
+  /** Every runner still in it has finished or stopped at `end`: the results can be shown. */
+  over: boolean;
+}
+
+/**
+ * When the race ends, worked out from what every runner's own screen sent (`known`: the runners as
+ * their owners last had them), so every screen gets the same answer: the last call once the podium
+ * is complete (or a minute after the first finisher), or as soon as every person has finished
+ * (nobody waits for a bot). It is over when each runner still in it has finished or has stopped at
+ * the end on its own screen (`stopped`); a runner whose signal is gone (`silent`) is not waited for
+ * more than 3 seconds.
+ */
+export function ending(known: RaceState, bots: ReadonlySet<string>, stopped: ReadonlySet<string>, silent: ReadonlySet<string>, tick: number): Ending {
+  const r = known.runners;
+  const inRace = known.order.filter((id) => !r[id]!.gone);
+  const finishes = inRace.map((id) => r[id]!.finish).filter((f) => f >= 0).sort((a, b) => a - b);
+  const firstFinish = finishes[0] ?? -1;
+  const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
+  const closeAt = firstFinish < 0 ? -1 : Math.min(finishes.length >= podium ? finishes[podium - 1]! : Infinity, firstFinish + LAST_CALL_AT) + LAST_CALL;
+  const people = inRace.filter((id) => !bots.has(id));
+  let end = closeAt;
+  if (people.length && people.every((id) => r[id]!.finish >= 0)) {
+    const last = Math.max(...people.map((id) => r[id]!.finish));
+    end = end < 0 ? last : Math.min(end, last);
+  }
+  const over = end >= 0 && inRace.every((id) => r[id]!.finish >= 0 || stopped.has(id) || (silent.has(id) && tick > end + 3 * HZ));
+  return { firstFinish, closeAt, end, over };
 }
 
 /** This runner's place and how many race, as this screen sees them (it goes with the input). */
