@@ -127,7 +127,9 @@ describe('the race online: nobody waits for anybody', () => {
     for (const id of order) {
       const finishes = new Set(races.map((r) => r.known!.runners[id]!.finish));
       expect(finishes.size, id).toBe(1);
-      expect([...finishes][0]).toBeGreaterThan(0);
+      // Every person finishes; the bot may still be running when the last person finishes (the race
+      // waits for no bot), stopped where it is on every screen alike.
+      if (!id.startsWith('bot-')) expect([...finishes][0], id).toBeGreaterThan(0);
     }
     // Every screen ran every tick on time (never held back by anyone): one tick each 16.7 ms.
     for (const tk of ticks) for (let i = 1; i < tk.length; i++) expect(tk[i]! - tk[i - 1]!).toBeLessThanOrEqual(2);
@@ -151,7 +153,7 @@ describe('the race online: nobody waits for anybody', () => {
           const w = players[i]!.world;
           const mine = w.view<RaceState>('runner').get(w.me)?.state;
           const me = mine?.runners[w.me];
-          if (me && !hit.has(i) && me.finish < 0 && me.stun === 0 && me.x + BODIES[me.body].w / 2 >= line - 30) {
+          if (me && !hit.has(i) && me.finish < 0 && me.x + BODIES[me.body].w / 2 >= line - 40) {
             hit.add(i);
             w.affect(w.me, 'hit', { kind: 'fireball', vx: -6 }, 'runner');
           }

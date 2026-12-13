@@ -1,14 +1,21 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import {
+  BOT_CLOCK_SLACK_MS,
   MAX_PLAYERS,
-  checkBots,
+  botOf,
+  changeBot,
+  checkBotBook,
   checkLoadout,
   drawTrack,
+  fitBots,
   isBotId,
+  liveBots,
+  mergeBots,
   newBot,
   pickHost,
   type Bot,
+  type BotEntry,
 } from '../src/rules/room';
 import { addRace, newProfile, readProfile } from '../src/app/profile';
 import { TRACKS } from '../src/tracks';
@@ -52,22 +59,68 @@ describe('bots in the room', () => {
     expect(newBot(gap, 'hard')).toMatchObject({ id: 'bot-2', n: 2, level: 'hard' });
   });
 
-  it("the host's bot list is used only if every bot is well formed and the list leaves room for a person", () => {
-    const ok = [newBot([], 'easy')];
-    expect(checkBots(ok)).toEqual(ok);
-    expect(checkBots([])).toEqual([]);
+  it('a bot looks the same on every screen from its number alone', () => {
+    expect(botOf(3, 'hard')).toEqual({ ...newBot([botOf(1, 'easy'), botOf(2, 'easy')], 'hard') });
+    expect(botOf(3, 'easy')).toMatchObject({ id: 'bot-3', n: 3, level: 'easy' });
+  });
+
+  it('anyone changes the bots and every screen ends with the same ones, whatever order the changes arrive in', () => {
+    // Ana adds two bots alone; Ben arrives, learns them, takes bot 1 out and raises bot 2; at the same
+    // moment Ana adds a third. Every order of those changes gives the same bots.
+    let ana: BotEntry[] = [];
+    ana = changeBot(ana, 1, { level: 'easy', on: true }, 'ana', 1000);
+    ana = changeBot(ana, 2, { level: 'normal', on: true }, 'ana', 1100);
+    let ben = mergeBots([], ana);
+    ben = changeBot(ben, 1, { level: 'easy', on: false }, 'ben', 2000);
+    ben = changeBot(ben, 2, { level: 'hard', on: true }, 'ben', 2001);
+    const third = changeBot(ana, 3, { level: 'easy', on: true }, 'ana', 2000);
+    const a = mergeBots(third, ben);
+    const b = mergeBots(ben, third);
+    expect(a).toEqual(b);
+    expect(mergeBots(a, a)).toEqual(a); // the same changes twice change nothing
+    expect(liveBots(a).map((x) => `${x.id}:${x.level}`)).toEqual(['bot-2:hard', 'bot-3:easy']);
+    // An "add" from before the "take out", arriving late, does not bring the bot back.
+    expect(liveBots(mergeBots(a, [{ n: 1, level: 'easy', on: true, at: 1000, by: 'ana' }])).map((x) => x.id)).toEqual(['bot-2', 'bot-3']);
+    // The same moment: the higher id wins, on every screen.
+    const same = mergeBots([{ n: 4, level: 'easy', on: true, at: 5, by: 'a' }], [{ n: 4, level: 'hard', on: true, at: 5, by: 'b' }]);
+    expect(same).toEqual(mergeBots([{ n: 4, level: 'hard', on: true, at: 5, by: 'b' }], [{ n: 4, level: 'easy', on: true, at: 5, by: 'a' }]));
+    expect(same[0]!.level).toBe('hard');
+    // A clock a little behind still changes a bot changed "later".
+    expect(liveBots(changeBot(a, 2, { level: 'hard', on: false }, 'cai', 1500))).toHaveLength(1);
+  });
+
+  it('a person arriving in a full room takes the last bot out, the same one on every screen', () => {
+    let book: BotEntry[] = [];
+    for (let n = 1; n <= 3; n++) book = changeBot(book, n, { level: 'easy', on: true }, 'ana', n);
+    const ana = fitBots(book, 2, 'ana', 100);
+    const ben = fitBots(book, 2, 'ben', 90);
+    expect(liveBots(ana).map((b) => b.id)).toEqual(['bot-1', 'bot-2']);
+    expect(mergeBots(ana, ben)).toEqual(mergeBots(ben, ana));
+    expect(liveBots(mergeBots(ana, ben)).map((b) => b.id)).toEqual(['bot-1', 'bot-2']);
+    expect(fitBots(book, 5, 'ana', 100)).toEqual(book); // room enough: nothing changes
+  });
+
+  it("another player's bots are used only if every change is well formed; one dated far ahead is left out", () => {
+    const now = 1_000_000;
+    const ok: BotEntry[] = [{ n: 1, level: 'easy', on: true, at: now, by: 'p-1' }];
+    expect(checkBotBook(ok, now)).toEqual(ok);
+    expect(checkBotBook([], now)).toEqual([]);
+    expect(checkBotBook([{ ...ok[0], at: now + BOT_CLOCK_SLACK_MS + 1 }], now)).toEqual([]);
     const bad: unknown[] = [
       null,
       'bots',
       [{ ...ok[0], level: 'impossible' }],
-      [{ ...ok[0], id: 'p-123' }], // not a bot id: a bot could never take a person's place
-      [{ ...ok[0], n: 7 }], // number and id disagree
-      [{ ...ok[0], body: 'giant' }],
-      [{ ...ok[0], palette: 99 }],
+      [{ ...ok[0], n: 0 }],
+      [{ ...ok[0], n: MAX_PLAYERS + 1 }],
+      [{ ...ok[0], n: 1.5 }],
+      [{ ...ok[0], on: 'yes' }],
+      [{ ...ok[0], at: -1 }],
+      [{ ...ok[0], by: '' }],
+      [{ ...ok[0], by: 'x'.repeat(129) }],
       [ok[0], ok[0]], // the same bot twice
-      Array.from({ length: MAX_PLAYERS }, (_, i) => ({ ...ok[0], id: `bot-${i + 1}`, n: i + 1 })), // no room for a person
+      Array.from({ length: MAX_PLAYERS + 1 }, (_, i) => ({ ...ok[0], n: i + 1 })),
     ];
-    for (const v of bad) expect(checkBots(v), JSON.stringify(v)).toBeNull();
+    for (const v of bad) expect(checkBotBook(v, now), JSON.stringify(v)).toBeNull();
   });
 
   it('a computer hosts before a phone or a tablet, then the lowest id', () => {

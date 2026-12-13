@@ -70,7 +70,7 @@ npm run dev
 
 - **Otro jugador en el mismo ordenador:** abre una ventana privada (u otro navegador) y crea allí una segunda cuenta. Cada ventana es un jugador.
 - **Móviles y otros ordenadores de tu red:** abre `http://<dirección de tu ordenador>:5173` (la terminal del juego la muestra en *Network*). En Windows, deja pasar a Node.js por el cortafuegos la primera vez que lo pida.
-- **Correr solo:** en una sala, el anfitrión puede añadir [bots](#bots); la contrarreloj no necesita hub.
+- **Correr solo:** en una sala, cualquiera puede añadir [bots](#bots); la contrarreloj no necesita hub.
 
 Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha. Si el puerto 5173 está ocupado, Vite usa el siguiente y lo muestra.
 
@@ -168,13 +168,13 @@ Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invita
 2. Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), el anfitrión abre una **votación** de 15 segundos del circuito con el reloj del hub. Más votos hacen un circuito más probable, no seguro; el sorteo sale igual en todas las pantallas. Si alguien deja de estar listo antes de que se cierre (para cambiar de corredor), la carrera le espera.
 3. La **parrilla de salida** es como acabó la carrera anterior: el ganador delante y los recién llegados a la sala detrás.
 4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto, en pequeño en una esquina y en grande los diez últimos segundos (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
-5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1) separadas de las recogidas («5 +12»), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
+5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1) separadas de las recogidas («5 +12»), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, cualquiera pone o quita bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
 
 Quien llega durante una carrera corre en la siguiente. Quien se va (o cierra la página) desaparece de todas las pantallas al instante y la carrera sigue; quien pierde la señal sigue corriendo como un **Eco** (conducido como un bot, sin objetos, marcado «sin señal») y vuelve a donde está de verdad cuando recupera la señal. En una sala caben ocho corredores: el hub reparte las plazas, así que un noveno espera en la cola. Quien está más de 30 s sin señal pierde su plaza, y vuelve a entrar solo si hay sitio. El **anfitrión** abre las votaciones y da la salida (la carrera en sí no lo necesita): un ordenador antes que un móvil o una tablet, que se duermen y cambian de red, y luego el id más bajo; la misma respuesta en todas las pantallas. Si se va, le sustituye el siguiente.
 
 ### Bots
 
-El anfitrión (en salas privadas y públicas) añade bots en la sala de espera con cinco niveles: **Principiante**, **Muy fácil**, **Fácil**, **Normal** y **Difícil**; puede cambiar el nivel de un bot o quitarlo. Los bots siempre están listos, van a por monedas y cajas de objetos (saltando a por las que tienen justo encima si el aterrizaje es seguro), usan sus objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
+Cualquiera en la sala (privada o pública) añade bots en la sala de espera con cinco niveles: **Principiante**, **Muy fácil**, **Fácil**, **Normal** y **Difícil**, y cualquiera puede cambiar el nivel de un bot o quitarlo. Cada pantalla guarda todos los cambios y gana el último de cada bot (con el reloj del hub), así que todos ven los mismos bots, y se quedan aunque se vaya quien los puso. Los bots siempre están listos, van a por monedas y cajas de objetos (saltando a por las que tienen justo encima si el aterrizaje es seguro), usan sus objetos y ganan monedas y puestos como cualquiera. La carrera acaba sin esperarles y, si llega una persona y la sala pasaría de ocho, se va el último bot.
 
 | Nivel | Cómo corre | Tiempo, comparado con Difícil |
 |---|---|---|
@@ -297,7 +297,7 @@ Alrededor de las carreras, los jugadores se mandan mensajes pequeños por las mi
 | Mensaje | De | Qué dice |
 |---|---|---|
 | `pf.hi` | todos | nombre, cuerpo y color, listo o corriendo, ordenador o no |
-| `pf.bots` | el anfitrión | los bots de la sala (en cada cambio y a quien llega) |
+| `pf.bots` | cualquiera | cada cambio a los bots de la sala, gana el último de cada uno (en cada cambio y a quien llega) |
 | `pf.vote` · `pf.cancel` | el anfitrión | se abre una votación, que se cierra a una hora del reloj del hub; o se cancela |
 | `pf.pick` | todos | el voto de un jugador |
 | `pf.ping` · `pf.pong` | el anfitrión · todos | quién contesta: solo ellos corren |

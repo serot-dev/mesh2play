@@ -2,8 +2,9 @@
 // A room, as the player goes through it: choose a runner, the waiting room (who is in, who is
 // ready, the code to invite), the vote for the circuit, the race (with a pause menu), the results,
 // and back to the waiting room. The vote opens by itself once everyone in the room is ready, public
-// or private. Each race starts from how the last one finished; coins for the places. The host can
-// add bots (five levels), run by the host's screen and predicted alike everywhere else.
+// or private. Each race starts from how the last one finished; coins for the places. Anyone in the
+// room adds or takes out bots (five levels); in a race the host's screen runs them, predicted alike
+// everywhere else.
 //
 // Online, nobody waits for anybody: each runner runs on its own screen, the others are predicted
 // from what they send (OnlineRace), and a runner whose signal drops keeps racing as an Echo.
@@ -17,14 +18,21 @@ import {
   MAX_PLAYERS,
   NAME_MAX,
   VOTE_MS,
-  checkBots,
+  botNumber,
+  botOf,
+  changeBot,
+  checkBotBook,
   checkLoadout,
   drawTrack,
+  fitBots,
   isBotId,
   isTrackId,
+  liveBots,
+  mergeBots,
   newBot,
   pickHost,
   type Bot,
+  type BotEntry,
   type Loadout,
 } from '../rules/room';
 import { TRACKS, trackById } from '../tracks';
@@ -73,8 +81,8 @@ type Msg =
   | { t: 'pf.vote'; round: string; ends: number }
   | { t: 'pf.cancel'; round: string }
   | { t: 'pf.pick'; round: string; track: string }
-  /** The host's bots, all of them (sent on every change and to whoever arrives). */
-  | { t: 'pf.bots'; bots: Bot[] }
+  /** The room's bots, every change to them (sent on each change and to whoever arrives). */
+  | { t: 'pf.bots'; bots: BotEntry[] }
   | {
       t: 'pf.start';
       match: string;
@@ -90,8 +98,8 @@ type Msg =
 
 const isId = (v: unknown, max = 128): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
-/** Checks a message from another player before using it: anything else is ignored. */
-function parse(m: unknown): Msg | null {
+/** Checks a message from another player before using it (`now`: the hub's time): anything else is ignored. */
+function parse(m: unknown, now: number): Msg | null {
   const v = m as Record<string, unknown>;
   if (!v || typeof v !== 'object') return null;
   switch (v.t) {
@@ -122,7 +130,7 @@ function parse(m: unknown): Msg | null {
         ? { t: 'pf.pick', round: v.round, track: v.track }
         : null;
     case 'pf.bots': {
-      const bots = checkBots(v.bots);
+      const bots = checkBotBook(v.bots, now);
       return bots ? { t: 'pf.bots', bots } : null;
     }
     case 'pf.start': {
@@ -232,9 +240,11 @@ export class RoomView {
   private look: Loadout;
   /** Ready: has chosen a runner and is waiting in the room. */
   private ready = false;
-  /** The room's bots (the host adds and removes them; the others keep the host's list). */
+  /** Every change to the room's bots (anyone in the room makes them; the latest of each bot wins). */
+  private book: BotEntry[] = [];
+  /** The room's bots now, by number (from `book`). */
   private bots: Bot[] = [];
-  /** The level the host's "Add a bot" button gives. */
+  /** The level this screen's "Add a bot" button gives. */
   private botLevel: BotLevel = 'normal';
   /** How the last race in this room finished (ids, first to last): the next starting grid. */
   private lastFinish: string[] = [];
@@ -315,7 +325,8 @@ export class RoomView {
     this.offs.push(
       world.on('join', (peer) => {
         this.hello(peer);
-        if (this.bots.length && this.isHost(this.me)) world.send({ t: 'pf.bots', bots: this.bots } satisfies Msg, peer);
+        // Everyone tells whoever arrives what it knows of the bots (the same answer twice changes nothing).
+        if (this.book.length) world.send({ t: 'pf.bots', bots: this.book } satisfies Msg, peer);
         // Someone arriving during the vote gets to vote too.
         if (this.vote && this.isHost(this.me)) world.send({ t: 'pf.vote', round: this.vote.round, ends: this.vote.ends } satisfies Msg, peer);
         this.refresh();
@@ -371,9 +382,9 @@ export class RoomView {
 
   /** A message from another player in the room. */
   private receive(from: string, raw: unknown): void {
-    const m = parse(raw);
-    if (!m || this.gone) return;
     const { world } = this.o;
+    const m = parse(raw, world.now());
+    if (!m || this.gone) return;
     switch (m.t) {
       case 'pf.hi':
         this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
@@ -407,11 +418,7 @@ export class RoomView {
         }
         break;
       case 'pf.bots':
-        if (this.isHost(from)) {
-          this.bots = m.bots;
-          this.lookBots();
-          this.refresh();
-        }
+        this.setBots(mergeBots(this.book, m.bots), false);
         break;
       case 'pf.start':
         // The short test circuit is only raced on the test page.
@@ -456,29 +463,36 @@ export class RoomView {
 
   private loadoutOf(id: string): Loadout {
     if (id === this.me) return this.look;
-    return this.peers.get(id)?.look ?? this.bots.find((b) => b.id === id) ?? this.look;
+    return this.peers.get(id)?.look ?? (isBotId(id) ? botOf(botNumber(id), 'normal') : this.look);
   }
 
-  /** Names and colours of the bots, for the waiting room, the race and the results. */
-  private lookBots(): void {
-    for (const b of this.bots)
-      this.looks.set(b.id, { name: botName(b), color: paletteColor(b.body, b.palette) });
+  /** Names and colours of bots (by number: every screen draws a bot alike), for the room, the race and the results. */
+  private lookBots(bots: readonly Bot[]): void {
+    for (const b of bots) this.looks.set(b.id, { name: botName(b), color: paletteColor(b.body, b.palette) });
   }
 
-  /** The host changes the bots: keeps the new list and sends it to everyone. */
-  private setBots(bots: Bot[]): void {
-    if (!this.isHost(this.me)) return;
-    this.bots = bots;
-    this.lookBots();
-    this.o.world.send({ t: 'pf.bots', bots } satisfies Msg);
+  /**
+   * The room's bots change (here: `send` them to everyone; or from another player): keeps every
+   * change and shows the bots that are in.
+   */
+  private setBots(book: BotEntry[], send: boolean): void {
+    if (JSON.stringify(book) === JSON.stringify(this.book)) return;
+    this.book = book;
+    this.bots = liveBots(book);
+    this.lookBots(this.bots);
+    if (send) this.o.world.send({ t: 'pf.bots', bots: book } satisfies Msg);
     this.refresh();
   }
 
-  /** The host makes room for people: while the room and its bots are more than a race holds, the last bot goes. */
+  /** A change to bot `n` made on this screen. */
+  private changeBot(n: number, change: { level: BotLevel; on: boolean }): void {
+    this.setBots(changeBot(this.book, n, change, this.me, this.o.world.now()), true);
+  }
+
+  /** Makes room for people: while the people in the room and its bots are more than a race holds, the last bots go. */
   private fitBots(): void {
-    const room = MAX_PLAYERS - this.roster().length;
-    if (this.isHost(this.me) && this.bots.length > Math.max(0, room))
-      this.setBots(this.bots.slice(0, Math.max(0, room)));
+    const room = MAX_PLAYERS - this.members().length;
+    if (this.bots.length > Math.max(0, room)) this.setBots(fitBots(this.book, room, this.me, this.o.world.now()), true);
   }
 
   /** This device is a computer (see `pf.hi`). */
@@ -615,26 +629,19 @@ export class RoomView {
     }
     el.querySelector<HTMLButtonElement>('[data-ready]')!.onclick = () => this.setReady(!this.ready);
     el.querySelector<HTMLButtonElement>('[data-add-bot]')!.onclick = () => {
-      if (this.field().length < MAX_PLAYERS) this.setBots([...this.bots, newBot(this.bots, this.botLevel)]);
+      if (this.members().length + this.bots.length < MAX_PLAYERS) this.changeBot(newBot(this.bots, this.botLevel).n, { level: this.botLevel, on: true });
     };
     el.querySelector<HTMLSelectElement>('[data-bot-level]')!.onchange = (e) => {
       const v = (e.target as HTMLSelectElement).value;
       if (isBotLevel(v)) this.botLevel = v;
     };
-    // A bot's own buttons (the host's screen): its level, one step at a time, and taking it out.
+    // A bot's own buttons (on every screen): its level, one step at a time, and taking it out.
     el.querySelector<HTMLElement>('.slots')!.onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bot]');
-      if (!b) return;
-      const id = b.dataset.bot!;
-      if (b.dataset.do === 'remove') this.setBots(this.bots.filter((x) => x.id !== id));
-      else
-        this.setBots(
-          this.bots.map((x) =>
-            x.id === id
-              ? { ...x, level: BOT_LEVELS[(BOT_LEVELS.indexOf(x.level) + 1) % BOT_LEVELS.length]! }
-              : x,
-          ),
-        );
+      const bot = b && this.bots.find((x) => x.id === b.dataset.bot);
+      if (!b || !bot) return;
+      if (b.dataset.do === 'remove') this.changeBot(bot.n, { level: bot.level, on: false });
+      else this.changeBot(bot.n, { level: BOT_LEVELS[(BOT_LEVELS.indexOf(bot.level) + 1) % BOT_LEVELS.length]!, on: true });
     };
     const start = el.querySelector<HTMLButtonElement>('[data-start]');
     if (start)
@@ -665,7 +672,7 @@ export class RoomView {
       slot.classList.toggle('bot', !!bot);
       const tools = slot.querySelector<HTMLElement>('.bot-tools')!;
       const toolsHtml =
-        bot && host
+        bot
           ? `<button data-bot="${bot.id}" data-do="level">${t('Level', 'Nivel')}</button><button data-bot="${bot.id}" data-do="remove" aria-label="${t('Remove', 'Quitar')}">✕</button>`
           : '';
       if (tools.innerHTML !== toolsHtml) tools.innerHTML = toolsHtml;
@@ -704,8 +711,7 @@ export class RoomView {
             : t('Choosing…', 'Eligiendo…');
     });
     const everyone = people.every((id) => this.isReady(id));
-    // Only the host adds bots, while there is room for one.
-    el.querySelector<HTMLElement>('[data-bots]')!.hidden = !host;
+    // Anyone adds bots, while there is room for one.
     el.querySelector<HTMLButtonElement>('[data-add-bot]')!.disabled = ids.length >= MAX_PLAYERS;
     const ready = el.querySelector<HTMLButtonElement>('[data-ready]')!;
     ready.textContent = this.ready ? t('Not ready', 'No estoy listo') : t('Ready', 'Listo');
@@ -724,8 +730,8 @@ export class RoomView {
         )
       : ids.length < MIN_PLAYERS
         ? t(
-            'Waiting for more runners. Friends can join with the invite link (or the host can add bots).',
-            'Esperando a más corredores. Tus amigos pueden entrar con el enlace (o el anfitrión puede añadir bots).',
+            'Waiting for more runners. Friends can join with the invite link, or add a bot.',
+            'Esperando a más corredores. Tus amigos pueden entrar con el enlace, o añade un bot.',
           )
         : everyone
           ? t('Everyone is ready: the vote opens now.', 'Todos están listos: ahora se abre la votación.')
@@ -889,6 +895,8 @@ export class RoomView {
   private begin(m: Extract<Msg, { t: 'pf.start' }>, host = false): void {
     const { me } = this;
     this.vote = null;
+    // The race's bots, named and coloured by number (even one this screen has not heard of yet).
+    this.lookBots(m.bots.map((b) => botOf(botNumber(b.id), b.level)));
     if (!m.players.some((p) => p.id === me)) {
       // Not in this one (still choosing, or arrived as the vote closed): wait in the room.
       for (const p of m.players) {
@@ -1037,7 +1045,7 @@ export class RoomView {
     this.ready = !!this.o.test; // the test page races again at once
     this.hello();
     // The results on their own, over the race picture (without its HUD); from them, the waiting room,
-    // where players arrive and leave, the host adds bots, anyone changes runner or colour, and
+    // where players arrive and leave, anyone adds or takes out bots, anyone changes runner or colour, and
     // everyone presses Ready for the next race.
     this.showResults(race);
   }

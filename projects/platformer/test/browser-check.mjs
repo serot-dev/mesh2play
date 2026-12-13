@@ -7,7 +7,8 @@
 //      (choosing the runner with the keys), a friend (another browser profile) joining it through the
 //      invite link, a taken runner name refused, and a third player joining with the room's code;
 //      the vote never opening while someone changes runner, then opening by itself once everyone is
-//      ready, and the race that follows having every runner; one player alone adding two bots
+//      ready, and the race that follows having every runner; a bot added alone that the friend who
+//      arrives sees and takes out, and one the friend adds; one player alone adding two bots
 //      (one hard), pressing Ready and racing them, with the circuit's music, the pause menu and the
 //      sound settings (kept on the device);
 //   1c. on a phone (touch) held upright and then sideways: the race picture whole, the on-screen
@@ -133,6 +134,10 @@ async function pressReady(page) {
   await pressReady(page);
   const code = await text(page, '.lobby .code');
   if (!/^[A-Z0-9]{6}$/.test(code)) failures.push(`game: the room shows no code (${code})`);
+  // Rosa, alone, adds a bot: the friend who arrives sees it too and may take it out (bots are everyone's).
+  await click(page, '[data-add-bot]');
+  if (!(await until(page, () => document.querySelectorAll('.slot.bot').length === 1, 5000)))
+    failures.push('game: a bot added alone in the room is not in the waiting room');
   // The invite link the room's button copies (kept on the room's element as well).
   const invite = await page.evaluate(() => document.querySelector('.player').dataset.invite);
   const other = await newPage(invite, await browser.createBrowserContext());
@@ -155,6 +160,21 @@ async function pressReady(page) {
     ))
   )
     failures.push('game: the room does not show the friend');
+  const bots = (p) => p.evaluate(() => document.querySelectorAll('.slot.bot').length);
+  if (!(await until(other.page, () => document.querySelectorAll('.slot.bot button[data-do=remove]').length === 1, 10000)))
+    failures.push(`game: the friend who arrived does not see the bot, or cannot take it out (${await bots(other.page)} bots)`);
+  else {
+    await click(other.page, '.slot.bot button[data-do=remove]');
+    if (!(await until(page, () => document.querySelectorAll('.slot.bot').length === 0, 10000)))
+      failures.push('game: a bot taken out by the friend is still in the room on the screen that added it');
+    // And the friend adds one: everyone sees it (then it goes, so the race below is the three people).
+    await click(other.page, '[data-add-bot]');
+    if (!(await until(page, () => document.querySelectorAll('.slot.bot').length === 1, 10000)))
+      failures.push('game: a bot added by the friend is not on the other screen');
+    await click(page, '.slot.bot button[data-do=remove]');
+    if (!(await until(other.page, () => document.querySelectorAll('.slot.bot').length === 0, 10000)))
+      failures.push('game: a bot taken out is still on the screen that added it');
+  }
   // The same runner name cannot be taken twice (any case); then another name, and in with the code.
   const third = await newPage(`${online.base}?lang=es`, await browser.createBrowserContext());
   await signUp(third.page, 'rosa');
@@ -901,5 +921,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

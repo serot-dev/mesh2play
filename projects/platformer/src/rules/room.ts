@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Rules of a room between races: what each player brings (body and palette), the bots the host
-// adds, and how the next circuit is chosen. Every value here comes from other players, so each one
+// Rules of a room between races: what each player brings (body and palette), the bots anyone in
+// the room adds or takes out, and how the next circuit is chosen. Every value here comes from other players, so each one
 // is checked before use.
 import { Rng, seedFrom } from '@mesh2play/core';
 import { BODY_IDS, isBodyId, type BodyId } from './bodies';
@@ -34,7 +34,7 @@ export function checkLoadout(v: unknown): Loadout | null {
   return { body: o.body, palette: o.palette! };
 }
 
-/** A bot in the room: a runner the race drives itself, added by the room's host. */
+/** A bot in the room: a runner the race drives itself. */
 export interface Bot extends Loadout {
   /** `bot-1`, `bot-2`…: never a player's id (players' ids come from the hub). */
   id: string;
@@ -48,32 +48,99 @@ const BOT_ID = /^bot-([1-9]\d?)$/;
 /** Whether `id` is a bot's id (players never get one of these). */
 export const isBotId = (id: unknown): id is string => typeof id === 'string' && BOT_ID.test(id);
 
+/** A bot's number from its id (`bot-3` → 3), or 0 for any other id. */
+export const botNumber = (id: string): number => Number(BOT_ID.exec(id)?.[1] ?? 0);
+
 /**
- * Checks the bot list received from the host: at most `MAX_PLAYERS - 1` bots (a race needs a
- * person), each with a bot id matching its number, a known body and palette and a level; no id twice.
+ * Bot number `n`: its runner varies with the number (every body, then every free palette), so a few
+ * bots look different from one another, and every screen draws a bot alike from its number alone.
  */
-export function checkBots(v: unknown): Bot[] | null {
-  if (!Array.isArray(v) || v.length > MAX_PLAYERS - 1) return null;
-  const out: Bot[] = [];
-  for (const b of v as Partial<Bot>[]) {
-    const look = checkLoadout(b);
-    if (!look || !isBotId(b.id) || b.id !== `bot-${b.n}` || !isBotLevel(b.level)) return null;
-    if (out.some((o) => o.id === b.id)) return null;
-    out.push({ id: b.id, n: b.n as number, level: b.level, ...look });
+export function botOf(n: number, level: BotLevel): Bot {
+  const body = BODY_IDS[(n - 1) % BODY_IDS.length]!;
+  const palette = Math.floor((n - 1) / BODY_IDS.length) % FREE_PALETTES; // bots wear the free colours
+  return { id: `bot-${n}`, n, level, body, palette };
+}
+
+/** A new bot for the list: the lowest free number. */
+export function newBot(bots: readonly Bot[], level: BotLevel): Bot {
+  let n = 1;
+  while (bots.some((b) => b.n === n)) n++;
+  return botOf(n, level);
+}
+
+/**
+ * One bot as the room keeps it. Anyone in the room adds one, changes its level or takes it out; the
+ * latest change wins (`at`, then `by`), so every screen ends with the same bots whatever order the
+ * changes reach it in, and nobody's leaving takes the bots with them.
+ */
+export interface BotEntry {
+  /** Its number (1 to `MAX_PLAYERS`): the room's bots are the numbers that are `on`. */
+  n: number;
+  level: BotLevel;
+  /** In the room (false: taken out, kept so an older "add" arriving late does not bring it back). */
+  on: boolean;
+  /** The hub's time of the change, in ms. */
+  at: number;
+  /** Who changed it (a player's id). */
+  by: string;
+}
+
+/** How far ahead of the hub's clock a change may be dated (more: it is ignored, or it could never be undone). */
+export const BOT_CLOCK_SLACK_MS = 10_000;
+
+/** The later of two changes to the same bot: the later time, then the higher player id. */
+const later = (a: BotEntry, b: BotEntry): boolean => a.at > b.at || (a.at === b.at && a.by > b.by);
+
+/**
+ * Checks the room's bots received from another player: at most one entry per number (1 to
+ * `MAX_PLAYERS`), each with a level, a time and an author. A change dated more than
+ * `BOT_CLOCK_SLACK_MS` after `now` is left out.
+ */
+export function checkBotBook(v: unknown, now: number): BotEntry[] | null {
+  if (!Array.isArray(v) || v.length > MAX_PLAYERS) return null;
+  const out: BotEntry[] = [];
+  for (const e of v as Partial<BotEntry>[]) {
+    if (!e || typeof e !== 'object') return null;
+    const { n, level, on, at, by } = e;
+    if (!Number.isInteger(n) || n! < 1 || n! > MAX_PLAYERS || !isBotLevel(level) || typeof on !== 'boolean') return null;
+    if (!Number.isSafeInteger(at) || at! < 0 || typeof by !== 'string' || !by || by.length > 128) return null;
+    if (out.some((o) => o.n === n)) return null;
+    if (at! <= now + BOT_CLOCK_SLACK_MS) out.push({ n: n!, level, on, at: at!, by });
   }
   return out;
 }
 
+/** Both lists of changes together, the later change of each bot kept, by number. */
+export function mergeBots(a: readonly BotEntry[], b: readonly BotEntry[]): BotEntry[] {
+  const by = new Map<number, BotEntry>();
+  for (const e of [...a, ...b]) {
+    const had = by.get(e.n);
+    if (!had || later(e, had)) by.set(e.n, e);
+  }
+  return [...by.values()].sort((x, y) => x.n - y.n);
+}
+
 /**
- * A new bot for the list: the lowest free number, and a runner that varies with it (every body, then
- * every palette), so a few bots look different from one another.
+ * A change to bot `n` by player `by`: dated `now`, or just after the bot's last change if that one
+ * is dated later (a clock a little behind still changes it).
  */
-export function newBot(bots: readonly Bot[], level: BotLevel): Bot {
-  let n = 1;
-  while (bots.some((b) => b.n === n)) n++;
-  const body = BODY_IDS[(n - 1) % BODY_IDS.length]!;
-  const palette = Math.floor((n - 1) / BODY_IDS.length) % FREE_PALETTES; // bots wear the free colours
-  return { id: `bot-${n}`, n, level, body, palette };
+export function changeBot(book: readonly BotEntry[], n: number, change: { level: BotLevel; on: boolean }, by: string, now: number): BotEntry[] {
+  const had = book.find((e) => e.n === n);
+  const at = Math.max(Math.round(now), had ? had.at + 1 : 0);
+  return mergeBots(book, [{ n, ...change, at, by }]);
+}
+
+/** The bots in the room, by number. */
+export const liveBots = (book: readonly BotEntry[]): Bot[] => book.filter((e) => e.on).map((e) => botOf(e.n, e.level));
+
+/**
+ * Makes room for people: with `room` places left for bots, the bots past it are taken out (the
+ * highest numbers first). Every screen that sees the room full takes out the same ones.
+ */
+export function fitBots(book: readonly BotEntry[], room: number, by: string, now: number): BotEntry[] {
+  let out = [...book];
+  for (const b of liveBots(book).slice(Math.max(0, room))) out = changeBot(out, b.n, { level: b.level, on: false }, by, now);
+  return out;
 }
 
 /** Whether `id` names one of the circuits. */

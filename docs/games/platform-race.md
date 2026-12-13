@@ -70,7 +70,7 @@ npm run dev
 
 - **Another player on the same computer:** open a private window (or another browser) and create a second account there. Each window is one player.
 - **Phones and other computers on your network:** open `http://<your computer's address>:5173` (the game's terminal prints the address under *Network*). On Windows, allow Node.js through the firewall the first time it asks.
-- **Racing alone:** in a room, the host can add [bots](#bots); the time trial needs no hub at all.
+- **Racing alone:** in a room, anyone can add [bots](#bots); the time trial needs no hub at all.
 
 If the game says it cannot reach the hub, terminal 1 is not running. If port 5173 is taken, Vite picks the next one and prints it.
 
@@ -168,13 +168,13 @@ Title → **how do you want to play?** (sign in, create an account, or play as a
 2. When everyone in the room is ready (two runners at least, bots included), the host opens a 15-second **vote** for the circuit on the hub's clock. More votes make a circuit more likely, not certain; the draw comes out the same on every screen. If someone stops being ready before it closes (to change runner), the race waits for them.
 3. The **starting grid** is how the last race finished: the winner in front, players new to the room behind.
 4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute, shown small in a corner, and in big letters for the last ten seconds (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
-5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1) shown apart from those picked up ("5 +12"), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
+5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1) shown apart from those picked up ("5 +12"), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, anyone adds or takes out bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
 
 Players who arrive during a race run in the next one. One who leaves (or closes the page) is out of every screen at once and the race goes on; one whose signal drops keeps racing as an **Echo** (driven like a bot, without items, marked "no signal") and is back where it really is when the signal returns. A room holds eight runners: the hub hands out the seats, so a ninth waits in the queue. A runner silent for longer than 30 s loses its seat, and gets back in by itself if a place is free. The **host** opens the votes and starts the races (the race itself needs none): a computer before a phone or a tablet, which sleep and change networks, then the lowest id; the same answer on every screen. When it leaves, the next one takes over.
 
 ### Bots
 
-The host (in private and public rooms) adds bots in the waiting room at five levels: **Beginner**, **Very easy**, **Easy**, **Normal** and **Hard**; it can change a bot's level or take it out. Bots are always ready, go for coins and item boxes (jumping for those just above when the landing is safe), use their items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
+Anyone in the room (private or public) adds bots in the waiting room at five levels: **Beginner**, **Very easy**, **Easy**, **Normal** and **Hard**, and anyone can change a bot's level or take it out. Every screen keeps every change and the latest one of each bot wins (on the hub's clock), so all see the same bots, and they stay when whoever added them leaves. Bots are always ready, go for coins and item boxes (jumping for those just above when the landing is safe), use their items and win coins and places like anyone. The race ends without waiting for them, and when a person arrives and the room would go over eight, the last bot leaves.
 
 | Level | How it runs | Time, compared with Hard |
 |---|---|---|
@@ -297,7 +297,7 @@ Around the races, players exchange small messages over the same links. Each one 
 | Message | From | What it says |
 |---|---|---|
 | `pf.hi` | everyone | name, body and colour, ready or racing, computer or not |
-| `pf.bots` | the host | the room's bots (sent on each change and to whoever arrives) |
+| `pf.bots` | anyone | every change to the room's bots, the latest of each winning (sent on each change and to whoever arrives) |
 | `pf.vote` · `pf.cancel` | the host | a vote opens, closing at a time of the hub's clock; or is cancelled |
 | `pf.pick` | everyone | a player's vote |
 | `pf.ping` · `pf.pong` | the host · everyone | who answers: only they run |
