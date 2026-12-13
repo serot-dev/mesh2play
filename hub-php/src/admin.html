@@ -41,15 +41,15 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     title: 'conectados', load: 'Cargar', token: 'token de admin', player: 'Jugador', device: 'Dispositivo', role: 'Papel',
     links: 'Conexiones', carries: 'Hace de puente', players: 'jugadores', rooms: 'salas', guest: 'invitado',
     m: 'móvil', t: 'tablet', p: 'PC', none: '—', l: 'directa (red local)', s: 'directa (internet)', T: 'directa por TURN',
-    b: 'puente de sala', n: 'puente de red', h: 'por el hub', k: 'conectando', x: 'sin conexión', c: 'en la sala', w: 'de red',
-    noinfo: 'sin datos', bridge: ' (sala de un puente de red)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: ',
+    b: 'por otro jugador', h: 'por el hub', k: 'conectando', x: 'sin conexión', c: 'parejas', e: 'vecinos en la malla',
+    noinfo: 'sin datos', bridge: ' (la malla del juego)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: ',
     ne: 'NAT fácil', nh: 'NAT difícil', nu: 'NAT desconocido', u0: 'UDP bloqueado', v: 'llega a NAT difíciles'
   } : {
     title: 'online', load: 'Load', token: 'admin token', player: 'Player', device: 'Device', role: 'Role',
     links: 'Connections', carries: 'Bridges for others', players: 'players', rooms: 'rooms', guest: 'guest',
     m: 'phone', t: 'tablet', p: 'PC', none: '—', l: 'direct (local network)', s: 'direct (internet)', T: 'direct via TURN',
-    b: 'room bridge', n: 'network bridge', h: 'through the hub', k: 'connecting', x: 'not connected', c: 'in the room', w: 'network',
-    noinfo: 'no data', bridge: ' (a network bridge\'s room)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: ',
+    b: 'through another player', h: 'through the hub', k: 'connecting', x: 'not connected', c: 'pairs', e: 'mesh neighbours',
+    noinfo: 'no data', bridge: ' (the game\'s mesh)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: ',
     ne: 'easy NAT', nh: 'hard NAT', nu: 'NAT unknown', u0: 'UDP blocked', v: 'reaches hard NATs'
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -57,7 +57,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
   $('go').textContent = L.load;
   $('t').placeholder = L.token;
   ['player', 'device', 'role', 'links', 'carries'].forEach(function (k, i) { $('h' + (i + 1)).textContent = L[k]; });
-  var ROUTES = ['l', 's', 't', 'b', 'n', 'h', 'k', 'x'];
+  var ROUTES = ['l', 's', 't', 'b', 'h', 'k', 'x'];
   function parse(info) {
     var o = {};
     (info || '').split(';').forEach(function (kv) {
@@ -107,7 +107,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
       rooms[p.room] = 1;
       if (dev[o.d] !== undefined) dev[o.d]++;
       ROUTES.forEach(function (r) { if (Number(o[r]) > 0) by[r]++; });
-      if (Number(o.c) > 0 || Number(o.w) > 0) carrying++;
+      if (Number(o.c) > 0) carrying++;
       if (o.m === 'h') hard++;
       if (o.u === '0') blocked++;
       if (p.room !== last) {
@@ -116,7 +116,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
         head.className = 'room';
         var td = document.createElement('td');
         td.colSpan = 5;
-        td.textContent = p.room + (p.room.indexOf('pub:w1:') === 0 ? L.bridge : '');
+        td.textContent = p.room + (p.room.indexOf('m:') === 0 ? L.bridge : '');
         head.appendChild(td);
         rows.appendChild(head);
       }
@@ -132,7 +132,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
       cell(tr, p.info ? (links.join(' · ') || L.none) : L.noinfo);
       var carries = [];
       if (Number(o.c) > 0) carries.push(o.c + ' ' + L.c);
-      if (Number(o.w) > 0) carries.push(o.w + ' ' + L.w);
+      if (Number(o.e) > 0) carries.push(o.e + ' ' + L.e);
       if (o.v === '1') carries.push(L.v);
       cell(tr, carries.join(' · ') || L.none);
       rows.appendChild(tr);

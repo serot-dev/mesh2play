@@ -82,7 +82,7 @@ Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de
 
 - **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
 - **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
-- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. El juego usa [Weave Relays](/es/guide/weave): esos jugadores juegan a través de otro jugador de la sala o de un puente de otra parte del juego, y los mensajes de la sala van por el hub cuando no funciona nada más. Para las redes a las que no llega ningún jugador (las que bloquean UDP), y por si no hay ningún puente conectado, añade un **TURN** con TLS en el puerto 443 (ver [TURN para la demo](#turn-para-la-demo)).
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. El juego usa [Weave](/es/guide/weave): esos jugadores juegan a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego), y los mensajes de la sala van por el hub cuando no funciona nada más. Para las redes a las que no llega ningún jugador (las que bloquean UDP), y por si nadie puede llevarlos, añade un **TURN** con TLS en el puerto 443 (ver [TURN para la demo](#turn-para-la-demo)).
 
 ### TURN para la demo
 
@@ -315,7 +315,7 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 | [`@mesh2play/sdk`](/es/packages/sdk) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
 | [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubError` | El hub local (`scripts/hub.ts`, con el tipo de sala `race`); errores legibles (nombre ocupado, sala llena, enlace caducado) |
 | Servicios del hub | salas con plazas firmadas por el hub (`roomTypes`), STUN/TURN (`iceServers`), señalización, invitados, personajes | Que los jugadores se encuentren entre redes distintas, salas, ocho corredores por sala, nombres de corredor |
-| [`@mesh2play/mesh`](/es/packages/mesh) | `weaveCanBridge` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles |
+| [`@mesh2play/mesh`](/es/packages/mesh) | `canCarry` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles, y llevan a otros |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |
 | [`@mesh2play/rules`](/es/packages/rules) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |
 | `@mesh2play/world` | `TileMap` | Las casillas y colisiones de los circuitos |

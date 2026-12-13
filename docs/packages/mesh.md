@@ -33,23 +33,33 @@ await links.stats(peer); // { path: 'local' | 'public' | 'turn', rtt?: ms, relay
 
 Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when.
 
-`probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC); `classifyNat(candidates, servers)` is the rule it applies. `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`).
+`probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC); `classifyNat(candidates, servers)` is the rule it applies. `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`); `canCarry()` is true on computers (and servers), which carry for others and keep more neighbours. `PeerLinks.has(peer)` says whether a link is open or opening; `drop(peer)` closes one on purpose (not a failure: no wait after it).
 
-## Weave Relays
+## Weave and the game's mesh
 
-`Weave` wraps a room's `PeerLinks` with the same surface, so every player reaches every other one: directly, through a third player of the room, through a bridge elsewhere in the game (`WeaveNetwork`, with bridges run by `WeaveBridge` on computers that allow it, `weaveCanBridge()`), and through the hub for room messages. Messages through anyone else are sealed end to end (`SealKeys`). Bridges wait in public rooms of the queue `WEAVE_QUEUE`. See [Weave Relays](/guide/weave).
+`Weave` wraps the `PeerLinks` with the same surface, so every player of a room reaches every other one: directly, through another player linked to both (of the room, or a neighbour on the game's mesh), and through the hub for room messages. Messages through anyone else are sealed end to end (`SealKeys`). See [Weave](/guide/weave).
 
 ```ts
-const weave = new Weave({ links: new PeerLinks({ signaler, me, rtc }), signaler, me, network: new WeaveNetwork({ hub, me, rtc }) });
-weave.connectAll(await signaler.start());
+const signals = new SignalerSet({ fallback: 'mesh' });
+signals.add('room', roomSignaler);
+signals.add('mesh', meshSignaler); // the hub's room m:<game>
+const links = new PeerLinks({ signaler: signals, me, rtc });
+const netmap = new Netmap();
+const weave = new Weave({ links, signaler: signals, me, netmap, nat: probeNat({ iceServers }), member: (p) => inRoom.has(p) });
+const mesh = new GameMesh({ lobby: meshSignaler, links, weave, netmap, me, onPresence: (p) => signals.saw('mesh', p) });
+await mesh.start();
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
 
-Pass `nat: probeNat({ iceServers })` so the neighbours know this player's network (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default), a pair whose direct link goes through TURN is carried by a computer of the room that reaches both without it, when one is not busy and at most 40 ms slower; `turn: 'direct'` turns that off. `computer` overrides `deviceKind() === 'p'`.
+- `Weave`: `member` says who is a player of the room (the others linked are mesh neighbours: they carry and are carried, but never get the room's messages). `nat` (`probeNat`) and `netmap` are told to the neighbours (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default) a pair whose direct link goes through TURN is carried by a computer linked to both without it, not busy and at most 40 ms slower; `detours` (default on) takes a computer much faster than the direct path; after `meetAfterMs` (6 s) with no live way, a player introduces the other to up to two of its neighbours (nearest to both on the Netmap, proven carriers first), who carry the pair. `isMember(peer)`, `inUse(peer)` (a link the room needs), `computer` overrides `canCarry()`, `placeOf` gives a player's Netmap place from its presence note.
+- `GameMesh` keeps the neighbours: the nearest computers on the Netmap from the mesh room's public notes (four on a computer, two on a phone), one at random, a calm swap every 30 s, unused links to players outside the room closed after a minute, `maxLinks`.
+- `Netmap` is this player's place (Vivaldi coordinates with heights): `observe(peer, rtt, theirPlace, theirError)`, `coord`, `error`; `estimate(a, b)` predicts a round trip; `coordText` and `parseCoord` write and read it in a note, `validCoord` checks one told by someone else.
+- `SignalerSet` joins several signalling rooms into one signaller: each signal goes to the room where its addressee was seen (`saw`), else to the `fallback`.
+- `publicNote(note)` is the part of a presence note other players get from the hub (`PUBLIC_NOTE_KEYS`: device, network, proven carrier, place).
 
 ## WorldLinks
 
-A player's connections in a world of sectors: the rooms of its sector and of those it is close to, so the next host is connected before it crosses; one Weave Relays underneath all of them; joins spread over a short random wait for crowds. See [Connecting players to a world](/guide/sectors#connecting-players-to-a-world).
+A player's connections in a world of sectors: the rooms of its sector and of those it is close to, so the next host is connected before it crosses; one `Weave` underneath all of them; joins spread over a short random wait for crowds. See [Connecting players to a world](/guide/sectors#connecting-players-to-a-world).
 
 ```ts
 const world = new WorldLinks({ hub, me, rtc, targets: (room, present) => hostsOf(room, present) });

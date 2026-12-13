@@ -23,11 +23,11 @@ Sea cual sea el modelo, el propio hub limita cada sala de señalización: `maxRo
 ```ts
 const hub = createHub({
   secret,
-  roomLimits: { 'pub:mygame:duel:': 2, 'pub:mygame:race:': 8, 'mygame-br-': 100 },
+  roomLimits: { 'r:': 8, 'm:': 1000, 'mygame-br-': 100 },
 });
 ```
 
-Con sectores, el anfitrión de cada sector y sus jugadores se encuentran en una sala propia (por ejemplo `mygame-br-<partida>-<sector>`), así que el límite protege cada una. Mira [Salas públicas](/es/guide/hub#salas-publicas).
+Con sectores, el anfitrión de cada sector y sus jugadores se encuentran en una sala propia (por ejemplo `mygame-br-<partida>-<sector>`), así que el límite protege cada una. Mira [Salas de señalización](/es/guide/hub#salas-de-senalizacion).
 
 ## Una carrera con 64 corredores
 

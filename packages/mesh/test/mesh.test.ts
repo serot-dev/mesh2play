@@ -538,6 +538,14 @@ describe('PeerLinks', () => {
     me.connectAll(['b']);
     expect(made).toBe(14);
     fail();
+    // A link closed on purpose (a neighbour no longer needed) is not a failure: no wait after it.
+    me.retryNow();
+    me.connectAll(['b']);
+    expect(me.has('b')).toBe(true);
+    me.drop('b');
+    expect(me.has('b')).toBe(false);
+    expect(me.retryAt('b')).toBeUndefined();
+    made--; // (one more link made just above, for this check)
     // A new network: everyone is tried again at once.
     globalThis.dispatchEvent?.(new Event('online'));
     if (typeof globalThis.dispatchEvent === 'function') {

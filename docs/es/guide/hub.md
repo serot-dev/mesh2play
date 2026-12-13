@@ -15,7 +15,7 @@ Habla una API HTTP+JSON versionada (`/v1`). Dos implementaciones pasan **la mism
 | Firmas | libsodium (nativo) | OpenSSL en Node, @noble en navegador/edge |
 | Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, hubs edge, juegos pequeños en un VPS |
 
-**Qué montaje.** Cualquiera de ellos lo hace todo (cuentas, guardados, salas, [Weave Relays](/es/guide/weave)):
+**Qué montaje.** Cualquiera de ellos lo hace todo (cuentas, guardados, salas, [Weave](/es/guide/weave)):
 
 - **Solo PHP**, en un hosting compartido: el más barato. Sin espera larga, los jugadores en salas consultan cada 2 s, así que aguanta unos cientos de jugadores a la vez en salas; el hub no puede llevar el juego en directo (mantén un TURN como último recurso).
 - **Solo Node**, en un VPS o un hosting web que ejecute Node: espera larga, así que miles de jugadores. Su estado vive en memoria y se guarda en un archivo cada pocos segundos: una caída pierde como mucho esos segundos, y es un solo proceso. Para juegos pequeños y medianos.
@@ -100,19 +100,9 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públi
 
 `joinWorld` de `mesh2play` hace todo esto por ti: renueva plazas, comprueba a los demás, lista de espera y expulsiones.
 
-### Salas públicas (señalización)
+### Salas de señalización
 
-Las salas públicas de un juego son salas normales con nombre `pub:<cola>:<id>`; el hub sabe quién está en cada una por la presencia de la señalización y no guarda nada más. Una sala existe mientras hay alguien dentro.
-
-```ts
-const { rooms } = await hub.publicRooms('platformer');      // [{ room, players }], de más llena a menos, 50 como mucho
-const { room } = await hub.quickRoom('platformer', 8);      // la más llena con menos de 8, o una nueva
-// después se entra como en cualquier sala: HubSignaler / announce
-```
-
-`quickRoom` da la misma sala nueva a todos los que piden en los siguientes 15 s, así que los jugadores que pulsan «partida rápida» a la vez se encuentran en vez de esperar cada uno en su sala; nunca da una sala llena.
-
-Toda sala, pública o no, tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits`: pon ahí el tamaño real de tu juego (`{ 'pub:platformer:': 8, 'race-': 8 }`) y el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado. `quickRoom` nunca da más plazas que eso. Un nombre propio `pub:<cola>:<aleatorio>` también abre una sala pública nueva.
+Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). Toda sala de señalización tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits` (`{ 'r:': 8, 'm:': 1000 }`): el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado.
 
 ### Invitados
 
@@ -134,7 +124,7 @@ Los jugadores se conectan entre ellos directamente (WebRTC): el hub los presenta
 | Pieza | Qué hace | ¿Hace falta? | Coste |
 |---|---|---|---|
 | **STUN** | Le dice a cada navegador su dirección pública («así es como te veo»), para que dos jugadores de redes distintas se encuentren. No ve nada de la partida. | **Sí**, para jugar por internet. Sin él los jugadores solo se conectan en la misma red (una wifi de casa), y ni siquiera ahí con algunos routers. | Gratis: servidores STUN públicos |
-| **TURN** | Reenvía el tráfico de las redes que no permiten ninguna conexión directa (algunas operadoras móviles, empresas, universidades y algunos routers de casa). | Opcional: un plan B para esos jugadores, o para ocultar la dirección de todos. Las salas que usan [Weave Relays](/es/guide/weave) solo lo necesitan como último recurso: antes los llevan otros jugadores | El ancho de banda del relé: tu propio coturn o un servicio (hay planes gratuitos, con límites) |
+| **TURN** | Reenvía el tráfico de las redes que no permiten ninguna conexión directa (algunas operadoras móviles, empresas, universidades y algunos routers de casa). | Opcional: un plan B para esos jugadores, o para ocultar la dirección de todos. Con [Weave](/es/guide/weave) va el último: antes los llevan otros jugadores | El ancho de banda del relé: tu propio coturn o un servicio (hay planes gratuitos, con límites) |
 
 **El hub se los entrega al juego.** Cada jugador con sesión recibe la lista de `GET /v1/ice`, así que se configuran en un solo sitio, donde se configura el hub, y el juego no cambia:
 
@@ -179,7 +169,7 @@ const hub = createHub({
 
 **Tres formas de añadir TURN, de la más sencilla a la más segura:** un usuario y una contraseña fijos en `iceServers` (cualquier proveedor; todos los jugadores los ven, así que cualquiera podría gastarte la cuota); tu propio coturn con `turn` (contraseñas que caducan, hechas por el hub); la API de un proveedor con `turnProvider` (contraseñas que caducan, hechas por el proveedor; sin servidor propio). Otro proveedor con API es un adaptador pequeño: en Node, cualquier objeto con `name`, `ttl` y `credentials(account)` es un `TurnProvider` (pasa lo que responda su API por `turnOnly`, que se queda solo con los servidores TURN con usuario y contraseña, comprobados); en PHP, un caso más en `TurnProvider.php`.
 
-**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): con [Weave Relays](/es/guide/weave) (`Weave`), un jugador que no puede conectar con otro pasa por un tercer jugador de la sala, un puente de otra parte del juego o el hub, y TURN es el último recurso.
+**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): con [Weave](/es/guide/weave), un jugador que no puede conectar bien con otro pasa por otro jugador conectado a ambos (de la sala o un vecino de la malla del juego) o por el hub, y TURN es el último recurso.
 
 **Direcciones.** La dirección de un jugador la ven el servidor STUN y los jugadores con los que se conecta (su sala, su sector), como en cualquier conexión directa; [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) explica cómo ocultarla con TURN y `privacy: 'relay'`.
 
@@ -194,14 +184,13 @@ const hub = createHub({
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | Cerrar todas las sesiones de la cuenta; cambiar la contraseña (las demás sesiones se cierran) |
 | `GET /v1/me` | Cuenta actual |
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
-| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada. Solo un jugador que está en la sala puede enviar señales en ella |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador; `announce` da la parte pública de la nota de cada uno); `wait` = espera larga (long-poll) donde esté activada. Solo un jugador que está en la sala puede enviar señales en ella |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
 | `GET /v1/ice` | Los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
 | `GET /v1/key` | La clave pública Ed25519 del hub: con ella se firman plazas y expulsiones |
 | `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Salas con plazas: crear, entrar con código o enlace (o esperar), partida rápida, listar las públicas (filtros `s.<ajuste>=`); mira [Salas con plazas](#salas-con-plazas) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | Una sala para sus miembros: renovar la plaza, salir; lo que hace el dueño; enlaces de invitación |
 | `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Equipo: todas las salas, cerrar una (permiso `rooms`) |
-| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` (`queue`) | Salas públicas de la presencia de señalización; mira [Salas públicas](#salas-publicas-senalizacion) |
 | `POST /v1/signal/attacked` | Un host denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Personajes](/es/recipes/characters) |
@@ -382,7 +371,7 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key })
 
 Puedes montar un hub edge con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub principal (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub principal no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub principal, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
 
-**Salas públicas y Weave Relays en los edges.** Las salas públicas viven en los edges, así que un edge también responde a `publicRooms` y `quickRoom`. `pickEdge` pone todas las salas de una cola en un mismo edge, el de la cola: pide la lista de `race` a `pickEdge('pub:race', edges)`. Los puentes de [Weave Relays](/es/guide/weave) son una cola así: dale a `WeaveBridge` y `WeaveNetwork` el edge de `` pickEdge(`pub:${WEAVE_QUEUE}`, edges) ``, y a `Weave` el edge de la propia sala (su carril por el hub, y el hub como relay en directo en un edge de Node). Los límites de sala, también los de los puentes, se ponen en los edges, donde están las salas.
+**Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<juego>`. Las salas con plazas se quedan en el hub principal, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
 
 **Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 

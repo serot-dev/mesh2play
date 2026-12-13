@@ -3,18 +3,20 @@ import type { ClientStatus, SendOptions, Signaler } from '@mesh2play/net';
 import type { LinkPath, PeerLinks } from '../links';
 import { deviceKind } from '../connection-info';
 import type { NatInfo } from '../nat';
+import { estimate, validCoord, type Coord, type Netmap } from '../netmap';
 import { SealKeys, type Sealed } from './seal';
 
 /**
  * How messages reach a player:
  * - `connecting`: no way yet (a direct link or a bridge may still open);
  * - `direct`: a direct WebRTC link;
- * - `bridge`: through another player of the room, connected to both;
- * - `network`: through a bridge elsewhere in the game (`WeaveNetwork`);
+ * - `bridge`: through another player connected to both (of the room, or a neighbour on the game's
+ *   mesh): when there is no direct link, when the direct link goes through TURN, or when it is a
+ *   detour much faster than the direct link;
  * - `hub`: only through the hub, for room messages (no live play);
  * - `none`: no way at all.
  */
-export type WeaveRoute = 'connecting' | 'direct' | 'bridge' | 'network' | 'hub' | 'none';
+export type WeaveRoute = 'connecting' | 'direct' | 'bridge' | 'hub' | 'none';
 
 /** A sealed message on its way through someone else. `r` = it was sent reliably. */
 export interface WeaveEnvelope extends Sealed {
@@ -24,42 +26,23 @@ export interface WeaveEnvelope extends Sealed {
   r?: 1;
 }
 
-/** Bridges elsewhere in the game (`WeaveNetwork`), as `Weave` uses them. */
-export interface WeaveCarrier {
-  /** Whether a bridge carries messages to `peer` now. */
-  has(peer: string): boolean;
-  /** The bridges carrying messages to `peer` now, in use first (the one in use and the standby). */
-  using(peer: string): string[];
-  /** Hands an envelope to the bridge serving `peer`; false if there is none. */
-  send(peer: string, envelope: WeaveEnvelope, opts?: SendOptions): boolean;
-  /**
-   * Up to `n` bridges with room to spare, best first (this player chooses for the pair), never the
-   * bridges run by the players in `avoid`: the other player of the pair cannot be reached directly,
-   * so neither can its bridge.
-   */
-  pick(n: number, avoid?: readonly string[]): Promise<string[]>;
-  /** Uses these bridges for `peer` (the first one answering carries, the next ones stand by). */
-  use(peer: string, bridges: string[]): void;
-  /** Stops using bridges for `peer`. */
-  drop(peer: string): void;
-  /** Envelopes arriving from bridges, with the player they come from. */
-  onMessage(fn: (from: string, envelope: WeaveEnvelope) => void): () => void;
-  /** Called when a bridge opens or goes. */
-  onChange(fn: () => void): () => void;
-  close(): void;
-}
-
 /** Options for `Weave`. */
 export interface WeaveOptions {
-  /** The room's direct links. `Weave` takes them over: use the `Weave` instead from now on. */
+  /** The direct links (to the room and to the game's mesh). `Weave` takes them over: use the `Weave` instead from now on. */
   links: PeerLinks;
-  /** The room's signaller: it carries the sealing keys and the hub lane. */
+  /** The room's signaller (or a `SignalerSet` with the room in it): it carries the sealing keys and the hub lane. */
   signaler: Signaler;
+  /**
+   * Who is a player of the room (default: anyone linked). The others linked are neighbours on the
+   * game's mesh: they carry messages and get carried, but are never sent the room's messages and
+   * what they send as the room's is dropped.
+   */
+  member?: (peer: string) => boolean;
   /** This player's id (its device public key). */
   me: string;
   /**
-   * Carry messages between two other players of the room who cannot connect to each other (default
-   * true). Costs only their traffic, a few KB/s for a race.
+   * Carry messages between two other players connected to this one who cannot connect well to each
+   * other (default true). Costs only their traffic, a few KB/s for a race.
    */
   bridge?: boolean;
   /** Most bytes a second carried for one pair of other players (default 64,000). */
@@ -72,12 +55,25 @@ export interface WeaveOptions {
    * signals a second per player, never on shared PHP hosting.
    */
   hubLane?: false | { everyMs?: number; live?: boolean };
-  /** Bridges elsewhere in the game, for pairs that find no way in the room (`WeaveNetwork`). */
-  network?: WeaveCarrier;
   /** A player with no live way after this long is `hub` or `none` (default 20,000 ms, as a link's own timeout). */
   failAfterMs?: number;
-  /** How long to wait for a direct link or a room bridge before asking the network for one (default 6,000 ms). */
-  networkAfterMs?: number;
+  /**
+   * How long a player of the room may go without a live way (or only through TURN) before this
+   * player introduces it to a carrier: one of this player's neighbours, a computer that is not busy,
+   * near both on the Netmap, preferably one proven to reach hard networks. The other player links
+   * to it, and it carries the pair (default 6,000 ms; asked again every 15 s while needed).
+   */
+  meetAfterMs?: number;
+  /** This player's place on the Netmap: fed with every link's round trip and told to the neighbours. */
+  netmap?: Netmap;
+  /** Where a player is on the Netmap when there is no link to it (its presence note), to choose carriers near both. */
+  placeOf?: (peer: string) => Coord | undefined;
+  /**
+   * Take a detour (default true): a direct link much slower than going through a computer linked to
+   * both (by 20 ms and a fifth at least, both round trips measured) goes through it. Internet routes
+   * are often not the shortest: a neighbour in between can beat them.
+   */
+  detours?: boolean;
   /** Order of preference among possible room bridges (lower first; default: by id). E.g. not racing first. */
   rank?: (peer: string) => number;
   /**
@@ -107,7 +103,7 @@ function parse(text: string): unknown {
   }
 }
 
-const LIVE: ReadonlySet<WeaveRoute> = new Set(['direct', 'bridge', 'network']);
+const LIVE: ReadonlySet<WeaveRoute> = new Set(['direct', 'bridge']);
 /** What a neighbour tells about itself and its links (`m2p.w.links`). */
 interface Neighbour {
   free: Set<string>;
@@ -115,17 +111,23 @@ interface Neighbour {
   pc: boolean;
   busy: boolean;
   nat?: 'e' | 'h' | 'u';
+  /** It reaches a player on a hard network without TURN. */
+  proven: boolean;
+  /** Its place on the Netmap, and how sure it is. */
+  co?: Coord;
+  err?: number;
 }
 const NAT_CODE = { easy: 'e', hard: 'h', unknown: 'u' } as const;
 /** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
 const LANE = 'm2p.weave';
 
 /**
- * **Weave Relays** for a room: every player reaches every other one, directly when it can, through
- * another player when it cannot (a player of the room connected to both, or a bridge elsewhere in the
- * game), and through the hub for room messages as a last resort. Messages through anyone else are
- * sealed end to end (`SealKeys`). A drop-in for `PeerLinks`: same `send`, `broadcast`, `onMessage`,
- * `onStatus` and `open`, so `Netplay` and `Chat` work over it unchanged.
+ * **Weave** for a room: every player reaches every other one, directly when it can, through another
+ * player when it cannot or when that is much faster (a player of the room, or a neighbour on the
+ * game's mesh, connected to both: `GameMesh` finds them), and through the hub for room messages as a
+ * last resort. Messages through anyone else are sealed end to end (`SealKeys`). A drop-in for
+ * `PeerLinks`: same `send`, `broadcast`, `onMessage`, `onStatus` and `open`, so `Chat` works over it
+ * unchanged.
  *
  * @example
  * ```ts
@@ -163,8 +165,16 @@ export class Weave {
   private readonly carried = new Map<string, number>();
   /** When this player last carried for each pair of other players (`carrying`). */
   private readonly carriedAt = new Map<string, number>();
-  /** When this player last asked the network for a bridge to each player. */
+  /** When this player last introduced each player of the room to carriers, and when a carrier was last suggested to it. */
   private readonly asked = new Map<string, number>();
+  private readonly suggested = new Map<string, number>();
+  /** Since when each player of the room has had no live way (or only TURN). */
+  private readonly stuck = new Map<string, number>();
+  /**
+   * Room messages from a player not known as one of the room yet (its link opened before the room's
+   * presence said so): kept 3 s, delivered if it turns out to be one, dropped otherwise.
+   */
+  private readonly early = new Map<string, { at: number; msgs: unknown[] }>();
   /**
    * Reliable messages sent through someone else and not confirmed yet, per player. A bridge that goes,
    * or the switch to another way, used to lose what was on its way: these are sent again until the
@@ -213,12 +223,6 @@ export class Weave {
       }),
       o.signaler.onMessage((m) => this.fromSignaler(m)),
     );
-    if (o.network) {
-      this.offs.push(
-        o.network.onMessage((from, env) => this.unseal(from, env)),
-        o.network.onChange(() => this.update()),
-      );
-    }
     this.timers.push(
       every(() => this.tick(), 1000),
       // Confirmations go out every 250 ms (or with the hub lane's own pace, if faster), lane or not.
@@ -261,6 +265,24 @@ export class Weave {
     return this.carriedAt.size;
   }
 
+  /** Whether `peer` is a player of the room (`member`), not only a neighbour on the game's mesh. */
+  isMember(peer: string): boolean {
+    return this.o.member?.(peer) ?? true;
+  }
+
+  /**
+   * Whether the link to `peer` is in use for the room: a player of the room, carrying for one, or
+   * carried through by one. A mesh that tidies its links never closes these.
+   */
+  inUse(peer: string): boolean {
+    if (this.known.has(peer)) return true;
+    for (const c of this.avoiding.values()) if (c === peer) return true;
+    for (const p of this.known.keys()) if (this.routes.get(p) === 'bridge' && this.bridgeFor(p) === peer) return true;
+    const since = this.now() - 10_000;
+    for (const [pair, at] of this.carriedAt) if (at >= since && pair.split('|').includes(peer)) return true;
+    return false;
+  }
+
   /** This player's network, as `probeNat` found it (null until known, or without WebRTC). */
   get nat(): NatInfo | null {
     return this.natInfo;
@@ -278,7 +300,6 @@ export class Weave {
   route(peer: string): WeaveRoute {
     if (this.o.links.open.includes(peer)) return this.bridgeFor(peer) ? 'bridge' : 'direct';
     if (this.bridgeFor(peer)) return 'bridge';
-    if (this.o.network?.has(peer)) return 'network';
     const since = this.known.get(peer);
     if (since !== undefined && this.now() - since < (this.o.failAfterMs ?? 20_000)) return 'connecting';
     return this.o.hubLane !== false && this.keys.has(peer) ? 'hub' : 'none';
@@ -289,7 +310,7 @@ export class Weave {
     const route = this.route(peer);
     if (route === 'direct') return this.o.links.send(peer, msg, opts);
     const reliable = opts?.reliable !== false;
-    if (route !== 'bridge' && route !== 'network') {
+    if (route !== 'bridge') {
       // Only through the hub: room messages, and live play only if the lane is `live`.
       const lane = this.o.hubLane;
       if (lane === false || (!reliable && !lane?.live) || !this.keys.has(peer)) return false;
@@ -359,7 +380,6 @@ export class Weave {
     const stop = this.o.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
     for (const h of this.timers) stop(h);
     for (const off of this.offs) off();
-    this.o.network?.close();
     this.o.links.close();
   }
 
@@ -375,47 +395,60 @@ export class Weave {
   }
 
   /**
-   * The player of the room that carries messages to `peer`, if any. With no direct link: one with a
-   * direct link to us and one to `peer`, those without TURN first. With a direct link through TURN
-   * (and `turn: 'last'`): a computer reaching both without TURN, not busy and not much slower.
+   * The player that carries messages to `peer`, if any (a player of the room or a neighbour on the
+   * mesh, connected to both). With no direct link: one with a link to `peer`, those without TURN
+   * first. With a direct link through TURN (`turn: 'last'`): a computer reaching both without TURN,
+   * not busy, at most 40 ms slower (80 to keep carrying). With a direct link that is slow
+   * (`detours`): a computer through which the measured round trip is shorter by 20 ms and a fifth
+   * (kept while it stays 5 ms shorter). The one carrying is kept while it can, so the way does not
+   * flip back and forth.
    */
   private bridgeFor(peer: string): string | undefined {
     const rank = this.o.rank ?? (() => 0);
     const free = (c: string) => this.paths.get(c)?.path !== 'turn' && !!this.nbr.get(c)?.free.has(peer);
     const by = (a: string, b: string) => rank(a) - rank(b) || (a < b ? -1 : 1);
-    if (!this.o.links.open.includes(peer)) {
-      const all = this.o.links.open.filter((c) => c !== peer && this.haves.get(c)?.has(peer));
+    const open = this.o.links.open;
+    if (!open.includes(peer)) {
+      const all = open.filter((c) => c !== peer && this.haves.get(c)?.has(peer));
       return all.filter(free).sort(by)[0] ?? all.sort(by)[0];
     }
-    if ((this.o.turn ?? 'last') !== 'last' || this.paths.get(peer)?.path !== 'turn') {
+    const p = this.paths.get(peer);
+    const turn = p?.path === 'turn';
+    const direct = p?.rtt;
+    if (turn ? (this.o.turn ?? 'last') !== 'last' : this.o.detours === false || direct === undefined) {
       this.avoiding.delete(peer);
       return undefined;
     }
-    const viaTurn = this.paths.get(peer)?.rtt;
     const cost = (c: string) => {
       const a = this.paths.get(c)?.rtt;
       const b = this.nbr.get(c)?.rtt.get(peer);
       return a === undefined || b === undefined ? undefined : a + b;
     };
-    const fits = (c: string, slack: number) => {
+    // Through TURN: an unknown round trip is fine (TURN is the last resort anyway). A detour: only
+    // when both round trips are measured and clearly shorter.
+    const fits = (c: string, keep: boolean) => {
       const via = cost(c);
-      return via === undefined || viaTurn === undefined || via <= viaTurn + slack;
+      if (turn) return via === undefined || direct === undefined || via <= direct + (keep ? 80 : 40);
+      return via !== undefined && via <= direct! - (keep ? 5 : Math.max(20, direct! / 5));
     };
-    // The one carrying already stays while it reaches both without TURN and is at most 80 ms slower
-    // (busy or not: its own pairs make it busy); a new one must be idle and at most 40 ms slower.
+    const ok = (c: string) => c !== peer && open.includes(c) && free(c) && !!this.nbr.get(c)?.pc;
+    // The one carrying already stays while it can (busy or not: its own pairs make it busy).
     const kept = this.avoiding.get(peer);
-    if (kept && this.o.links.open.includes(kept) && free(kept) && this.nbr.get(kept)?.pc && fits(kept, 80)) return kept;
-    const pick = this.o.links.open
-      .filter((c) => c !== peer && free(c) && !!this.nbr.get(c)?.pc && !this.nbr.get(c)?.busy && fits(c, 40))
-      .sort((a, b) => (cost(a) ?? 1e6) - (cost(b) ?? 1e6) || by(a, b))[0];
+    if (kept && ok(kept) && fits(kept, true)) return kept;
+    const pick = open.filter((c) => ok(c) && !this.nbr.get(c)?.busy && fits(c, false)).sort((a, b) => (cost(a) ?? 1e6) - (cost(b) ?? 1e6) || by(a, b))[0];
     // Kept only once its round trip is known: one chosen before is weighed again as new.
-    if (pick && cost(pick) !== undefined && viaTurn !== undefined) this.avoiding.set(peer, pick);
+    if (pick && cost(pick) !== undefined && direct !== undefined) this.avoiding.set(peer, pick);
     else this.avoiding.delete(peer);
     return pick;
   }
 
   private learn(peer: string): void {
-    if (peer === this.o.me || this.known.has(peer)) return;
+    if (peer === this.o.me || this.known.has(peer) || !this.isMember(peer)) return;
+    const early = this.early.get(peer);
+    if (early) {
+      this.early.delete(peer);
+      queueMicrotask(() => early.msgs.forEach((m) => this.deliver(peer, m)));
+    }
     this.known.set(peer, this.now());
     void this.sendKey(peer);
   }
@@ -433,7 +466,8 @@ export class Weave {
     this.seqOut.delete(peer);
     this.keyAt.delete(peer);
     this.acks.delete(peer);
-    this.o.network?.drop(peer);
+    this.stuck.delete(peer);
+    this.asked.delete(peer);
     if (this.routes.get(peer) !== undefined) {
       const was = this.routes.get(peer)!;
       this.routes.delete(peer);
@@ -454,8 +488,9 @@ export class Weave {
    * players spent hundreds of KB a second on it.
    */
   private tellHaves(force = false): void {
-    if (this.o.bridge === false) return;
-    const open = this.o.links.open;
+    // A player that carries for nobody still tells its place and network, with no links to offer.
+    const carries = this.o.bridge !== false;
+    const open = carries ? this.o.links.open : [];
     const free = open.filter((p) => this.paths.get(p)?.path !== 'turn');
     const pc = this.o.computer ?? deviceKind() === 'p';
     const busy = this.carrying >= 4;
@@ -466,11 +501,15 @@ export class Weave {
       if (r !== undefined) rtt[p] = Math.round(r);
     }
     // Round trips count as a change when they move by 20 ms or so (checked every 3 s at most).
-    const sig = `${open.join()}|${free.join()}|${pc}|${busy}|${nat}|${free.map((p) => (rtt[p] === undefined ? '' : Math.round(rtt[p] / 20))).join()}`;
+    const proven = this.reachesHard;
+    const map = this.o.netmap;
+    const co = map ? [map.coord.x, map.coord.y, map.coord.h, map.error].map((n) => Math.round(n * 10) / 10) : undefined;
+    // The place counts as a change when it moves by 10 ms or so.
+    const sig = `${open.join()}|${free.join()}|${pc}|${busy}|${nat}|${proven}|${free.map((p) => (rtt[p] === undefined ? '' : Math.round(rtt[p] / 20))).join()}|${co ? co.slice(0, 3).map((n) => Math.round(n / 10)).join() : ''}`;
     if (!force && sig === this.havesSent) return;
     this.havesSent = sig;
-    const msg = { t: 'm2p.w.links', open, free, rtt, ...(pc ? { pc: 1 } : {}), ...(busy ? { busy: 1 } : {}), ...(nat ? { nat } : {}) };
-    for (const p of open) this.o.links.send(p, msg);
+    const msg = { t: 'm2p.w.links', open, free, rtt, ...(pc ? { pc: 1 } : {}), ...(busy ? { busy: 1 } : {}), ...(nat ? { nat } : {}), ...(proven ? { v: 1 } : {}), ...(co ? { co } : {}) };
+    for (const p of this.o.links.open) this.o.links.send(p, msg);
   }
 
   /** Checks how each direct link goes (through TURN or not, and its round trip): every 3 s. */
@@ -479,14 +518,20 @@ export class Weave {
     const seen = await Promise.all(open.map(async (p) => [p, await this.o.links.stats?.(p)] as const));
     if (this.closed) return;
     for (const p of [...this.paths.keys()]) if (!open.includes(p)) this.paths.delete(p);
-    for (const [p, st] of seen) this.paths.set(p, { path: st?.path, rtt: st?.rtt });
+    for (const [p, st] of seen) {
+      this.paths.set(p, { path: st?.path, rtt: st?.rtt });
+      // Every measured round trip moves this player's place on the Netmap (TURN ones too: they are
+      // the real cost of that pair, but the server's detour would skew the map, so they are left out).
+      const n = this.nbr.get(p);
+      if (st?.rtt !== undefined && st.path !== 'turn' && n?.co) this.o.netmap?.observe(p, st.rtt, n.co, n.err);
+    }
     this.tellHaves();
     this.update();
   }
 
   /**
    * Seals `text` for `peer` and sends it by the way that reaches it when it is sealed: directly (a
-   * message sent again after the link opened), through a room bridge, a network bridge, or the hub.
+   * message sent again after the link opened), through another player linked to both, or the hub.
    * Messages to one player are sealed and sent in order.
    */
   private ship(peer: string, text: string, reliable: boolean, opts?: SendOptions): void {
@@ -498,7 +543,6 @@ export class Weave {
       const route = this.route(peer);
       if (route === 'direct') return void this.o.links.send(peer, env, opts);
       if (route === 'bridge') return void this.o.links.send(this.bridgeFor(peer)!, { ...env, to: peer }, opts);
-      if (route === 'network') return void this.o.network!.send(peer, env, opts);
       if (this.o.hubLane === false) return;
       const q = this.lane.get(peer) ?? [];
       if (q.length < 64) q.push(env); // a burst beyond that waits for the next resend
@@ -560,6 +604,14 @@ export class Weave {
   }
 
   private deliver(from: string, msg: unknown): void {
+    // A neighbour on the game's mesh is not a player of the room: its "room messages" are dropped
+    // (after 3 s, in case it is a newcomer the room's presence has not listed yet).
+    if (!this.isMember(from)) {
+      const e = this.early.get(from) ?? { at: this.now(), msgs: [] };
+      if (e.msgs.length < 32) e.msgs.push(msg);
+      this.early.set(from, e);
+      return;
+    }
     this.learn(from);
     const m = msg as { t?: unknown; id?: unknown } | null;
     if (m?.t === 'm2p.w.ping' && typeof m.id === 'number') return void this.send(from, { t: 'm2p.w.pong', id: m.id }, { reliable: false });
@@ -571,18 +623,22 @@ export class Weave {
     const m = raw as { t?: unknown; to?: unknown; from?: unknown; open?: unknown } | null;
     if (m?.t === 'm2p.w.links') {
       const ids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string').slice(0, 64) : []);
-      const x = raw as { open?: unknown; free?: unknown; rtt?: unknown; pc?: unknown; busy?: unknown; nat?: unknown };
+      const x = raw as { open?: unknown; free?: unknown; rtt?: unknown; pc?: unknown; busy?: unknown; nat?: unknown; v?: unknown; co?: unknown };
       if (Array.isArray(x.open)) this.haves.set(from, ids(x.open));
       const rtt = new Map<string, number>();
       if (x.rtt && typeof x.rtt === 'object')
         for (const [p, ms] of Object.entries(x.rtt as Record<string, unknown>).slice(0, 64))
           if (typeof ms === 'number' && ms >= 0 && ms < 10_000) rtt.set(p, ms);
+      const co = Array.isArray(x.co) && x.co.length === 4 ? { x: x.co[0] as number, y: x.co[1] as number, h: x.co[2] as number } : undefined;
+      const err = Array.isArray(x.co) ? (x.co[3] as number) : undefined;
       this.nbr.set(from, {
         free: ids(x.free),
         rtt,
         pc: x.pc === 1,
         busy: x.busy === 1,
+        proven: x.v === 1,
         ...(x.nat === 'e' || x.nat === 'h' || x.nat === 'u' ? { nat: x.nat } : {}),
+        ...(co && validCoord(co) && typeof err === 'number' && err > 0 && err <= 1.5 ? { co, err } : {}),
       });
       return this.update();
     }
@@ -631,9 +687,15 @@ export class Weave {
       for (const env of d.b.slice(0, 64)) this.unseal(from, env as WeaveEnvelope);
       return;
     }
-    // Only the lower id of a pair chooses its bridges; anyone else's choice is ignored.
-    if (d?.k === 'via' && Array.isArray(d.b) && this.o.network && from < this.o.me) {
-      this.o.network.use(from, d.b.filter((x): x is string => typeof x === 'string').slice(0, 3));
+    // A player of the room introduces carriers (its own neighbours): link to them, and they carry
+    // the pair. At most two each time, every 5 s per player, while this player has few such links.
+    if (d?.k === 'via' && Array.isArray(d.b) && this.known.has(from) && this.now() - (this.suggested.get(from) ?? -Infinity) >= 5000) {
+      this.suggested.set(from, this.now());
+      const extra = this.o.links.open.filter((p) => !this.known.has(p)).length;
+      for (const c of d.b.filter((x): x is string => typeof x === 'string' && /^[\w.:-]{1,128}$/.test(x)).slice(0, 2)) {
+        if (c === this.o.me || c === from || this.o.links.open.includes(c) || extra >= 12) continue;
+        this.o.links.connect(c);
+      }
     }
   }
 
@@ -691,36 +753,54 @@ export class Weave {
       // Tell the receiver not to wait for what was given up, or what came after it would wait for good.
       if (gaveUp) this.ship(peer, JSON.stringify({ b: q.size ? q.keys().next().value! : (this.seqOut.get(peer) ?? 1) }), false, { reliable: false });
     }
+    for (const [p, e] of this.early) if (this.now() - e.at > 3000) this.early.delete(p);
     this.tellHaves(++this.ticks % 15 === 0);
     if (this.ticks % 3 === 0) void this.checkPaths();
-    this.askNetwork();
+    this.introduce();
     this.update();
   }
 
   /**
-   * A pair with no live way after `networkAfterMs` asks for bridges elsewhere in the game. The lower
-   * id chooses (so both use the same ones) and tells the other through the hub; it asks again, at
-   * most every 15 s, while there is still no way.
+   * A player of the room with no live way, or only one through TURN, for `meetAfterMs` is introduced
+   * to carriers: up to two of this player's links that are computers, reach this player without
+   * TURN, are not busy and do not reach that player yet, proven carriers first (they reach hard
+   * networks), then the nearest to both on the Netmap. It links to them (through the hub's mesh room)
+   * and they carry the pair. Asked again every 15 s while it is still needed.
    */
-  private askNetwork(): void {
-    const net = this.o.network;
-    if (!net) return;
-    for (const [peer, since] of this.known) {
-      if (this.o.me > peer || !this.keys.has(peer)) continue;
-      // Ask while there is no live way, or while a network pair has lost its standby: the bridge
-      // carrying it should never be the only one. (The hub lane is not a bridge.)
+  private introduce(): void {
+    for (const peer of this.known.keys()) {
       const route = this.route(peer);
-      if (route === 'direct' || route === 'bridge' || (route === 'network' && net.using(peer).length >= 2)) continue;
-      if (this.now() - since < (this.o.networkAfterMs ?? 6000) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
+      const needs = route === 'connecting' || route === 'hub' || route === 'none' || (route === 'direct' && this.paths.get(peer)?.path === 'turn');
+      if (!needs) {
+        this.stuck.delete(peer);
+        continue;
+      }
+      const since = this.stuck.get(peer) ?? this.now();
+      this.stuck.set(peer, since);
+      if (!this.keys.has(peer) || this.now() - since < (this.o.meetAfterMs ?? 6000) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
+      const via = this.carriersFor(peer);
+      if (!via.length) continue;
       this.asked.set(peer, this.now());
-      const keep = net.using(peer); // a bridge carrying now stays in the plan: only the missing ones are new
-      void net.pick(2, [peer]).then((picked) => {
-        const bridges = [...new Set([...keep, ...picked])].slice(0, 2);
-        if (!bridges.length || this.closed) return;
-        net.use(peer, bridges);
-        this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'via', b: bridges }) });
-      });
+      this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'via', b: via }) });
     }
+  }
+
+  /** The best two carriers to introduce `peer` to (see `introduce`). */
+  private carriersFor(peer: string): string[] {
+    const target = this.o.placeOf?.(peer) ?? this.nbr.get(peer)?.co;
+    const score = (c: string) => {
+      const n = this.nbr.get(c)!;
+      const toMe = this.paths.get(c)?.rtt ?? (n.co && this.o.netmap ? estimate(this.o.netmap.coord, n.co) : 100);
+      const toPeer = n.co && target ? estimate(n.co, target) : 100;
+      return (n.proven ? 0 : 1000) + toMe + toPeer;
+    };
+    return this.o.links.open
+      .filter((c) => {
+        const n = this.nbr.get(c);
+        return c !== peer && !!n && n.pc && !n.busy && !n.free.has(peer) && this.paths.get(c)?.path !== 'turn';
+      })
+      .sort((a, b) => score(a) - score(b) || (a < b ? -1 : 1))
+      .slice(0, 2);
   }
 
   /** Emits route and status changes. */

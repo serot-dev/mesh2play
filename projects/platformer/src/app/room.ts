@@ -8,7 +8,7 @@
 //
 // Online, nobody waits for anybody: each runner runs on its own screen, the others are predicted
 // from what they send (OnlineRace), and a runner whose signal drops keeps racing as an Echo.
-import { weaveCanBridge } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/mesh';
 import type { World } from 'mesh2play';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
 import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings } from '../rules/race';
@@ -363,8 +363,10 @@ export class RoomView {
     const now = performance.now();
     if (now - this.live.at < 500) return this.live.ids;
     const ids: string[] = [];
-    for (const l of this.o.world.net().links) {
-      if (l.route === 'direct' || l.route === 'bridge' || l.route === 'network') {
+    const net = this.o.world.net();
+    this.el.dataset.neighbours = String(net.neighbours); // for the browser check
+    for (const l of net.links) {
+      if (l.route === 'direct' || l.route === 'bridge') {
         ids.push(l.peer);
         this.told.delete(l.peer);
       } else if ((l.route === 'hub' || l.route === 'none') && this.peers.has(l.peer) && !this.told.has(l.peer)) {
@@ -496,7 +498,7 @@ export class RoomView {
   }
 
   /** This device is a computer (see `pf.hi`). */
-  private readonly pc = weaveCanBridge();
+  private readonly pc = canCarry();
 
   /**
    * The room's host opens the votes and starts the races: a computer before a phone or a tablet
@@ -951,7 +953,7 @@ export class RoomView {
     if (this.race) lines.push(`waits 0 · fixes ${net.corrections - this.netPrev.corrections}/s · echoes ${net.links.filter((l) => l.echo).length}`);
     this.netPrev = { corrections: net.corrections };
     // This player's network: who can link with it directly (see probeNat).
-    if (net.nat) lines.push(`NAT ${net.nat.mapping}${net.nat.udp ? '' : ' · UDP blocked'}${net.nat.ipv6 ? ' · IPv6' : ''}`);
+    if (net.nat) lines.push(`NAT ${net.nat.mapping}${net.nat.udp ? '' : ' · UDP blocked'}${net.nat.ipv6 ? ' · IPv6' : ''} · mesh ${net.neighbours}`);
     for (const l of net.links)
       lines.push(`${(this.looks.get(l.peer)?.name ?? l.peer.slice(0, 6)).slice(0, 12)}: ${l.route}${l.rtt !== undefined ? ` ${Math.round(l.rtt)} ms` : ''}${l.echo ? ' · echo' : ''}`);
     if (this.netStats) this.netStats.textContent = lines.join('\n');

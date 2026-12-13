@@ -70,8 +70,8 @@ export interface HubOptions {
   /**
    * Most players present in one signalling room at once (default 64). A player who is not in the room
    * yet is refused with `room_full` (on announce, and on a poll that would bring it back) until
-   * someone leaves; `quickRoom` never hands out more places. `roomLimits` sets other limits by the
-   * start of the room name (the longest prefix wins), e.g. `{ 'pub:platformer:': 8, 'race-': 8 }`.
+   * someone leaves. `roomLimits` sets other limits by the start of the room name (the longest prefix
+   * wins), e.g. `{ 'r:': 8, 'm:': 1000 }` (`m:` is a game's mesh room).
    */
   maxRoomPeers?: number;
   /** Limits by room-name prefix, over `maxRoomPeers`; see there. */
@@ -1369,6 +1369,8 @@ export function createHub(o: HubOptions) {
     mine.set(device, m);
     seats.set(account, mine);
   };
+  /** The part of a presence note other players see: device (`d`), network (`m`, `v`), place on the Netmap (`g`). */
+  const publicNote = (info: string) => info.split(';').filter((kv) => ['d', 'm', 'v', 'g'].includes(kv.split('=')[0]!)).join(';');
   const Tab = z.string().regex(/^[\w-]{1,64}$/);
   /** A player's short note about its device and connections (`describeConnections` in @mesh2play/mesh). */
   const Info = z.string().regex(/^[\w=;.,-]{0,120}$/);
@@ -1385,8 +1387,11 @@ export function createHub(o: HubOptions) {
     presence.set(room, m);
     // Kept only with the presence it describes, so it costs nothing more than presence itself.
     peerInfo.set(`${room}|${peer}`, info ?? '');
-    // Most recently active first (they poll often, so they answer a newcomer fast), as in the PHP hub.
-    return { peers: [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50) };
+    // Most recently active first (they poll often, so they answer a newcomer fast), as in the PHP hub,
+    // with the public part of each one's note (device, network, place on the Netmap): a player
+    // chooses its neighbours before linking. The rest of the note stays for staff.
+    const peers = [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50);
+    return { peers, notes: peers.map((p) => publicNote(peerInfo.get(`${room}|${p}`) ?? '')) };
   });
 
   // Leaving a room: the place is free at once, instead of after 60 s without polling. Only the key's
@@ -1401,24 +1406,6 @@ export function createHub(o: HubOptions) {
     if (!m.size) presence.delete(room);
     return {};
   });
-
-  // ---------- Public rooms ----------
-  // A game's public rooms are rooms named `pub:<queue>:<id>`; who is in each is the signalling
-  // presence above. The hub keeps nothing else about them: a room exists while someone is in it.
-  const Queue = z.string().regex(/^[\w-]{1,32}$/);
-  /** A new room handed out recently, per queue: whoever asks next joins it rather than opening another. */
-  const freshRooms = new Map<string, { room: string; until: number }>();
-  const publicRooms = (queue: string) => {
-    const prefix = `pub:${queue}:`, t = now();
-    const out: { room: string; players: number }[] = [];
-    for (const [room, m] of presence) {
-      if (!room.startsWith(prefix)) continue;
-      let players = 0;
-      for (const exp of m.values()) if (exp >= t) players++;
-      if (players) out.push({ room, players });
-    }
-    return out.sort((x, y) => y.players - x.players || (x.room < y.room ? -1 : 1)).slice(0, 50);
-  };
 
   // ---------- STUN/TURN for the players ----------
   // The servers the game uses for direct connections, so it is configured in one place. A TURN with
@@ -1445,8 +1432,7 @@ export function createHub(o: HubOptions) {
 
   // ---------- Rooms with seats ----------
   // Rooms (rooms.ts): a type set by the game owner, a visibility, an owner, settings, and seats the
-  // hub signs one at a time. `GET /v1/rooms?queue=` and `POST /v1/rooms/quick {queue, max}` still
-  // answer the older public rooms of signalling presence (above).
+  // hub signs one at a time.
   const RoomId = z.string().regex(/^[0-9a-f]{16}$/);
   const RoomAccount = z.string().regex(ROOM_RULES.account);
   const Visibility = z.enum(['public', 'private', 'friends', 'guild', 'invite']);
@@ -1461,12 +1447,6 @@ export function createHub(o: HubOptions) {
   route('GET', '/key', async () => ({ key: publicKeyOf(await hubSeed) }));
 
   route('GET', '/rooms', async (req, url) => {
-    if (!url.searchParams.has('type')) {
-      await signalAuth(req);
-      const queue = Queue.safeParse(url.searchParams.get('queue') ?? '');
-      if (!queue.success) fail(400, 'bad_request');
-      return { rooms: publicRooms(queue.data!) };
-    }
     await caller(req);
     const filter: Record<string, string> = {};
     // Settings to match: `s.mode=ranked&s.map=dunes` (the first of a repeated name, as in the PHP hub).
@@ -1486,31 +1466,10 @@ export function createHub(o: HubOptions) {
   });
 
   route('POST', '/rooms/quick', async (req) => {
-    const b = await body(req, z.union([
-      z.object({ type: RoomTypeName, mode: z.string().max(64).optional(), peer: Peer }),
-      z.object({ queue: Queue, max: z.number().int().min(2).max(64) }),
-    ]));
-    if ('type' in b) {
-      const a = await caller(req);
-      ownsKey(a, b.peer);
-      return roomBook.quick(a, b);
-    }
-    await signalAuth(req);
-    const queue = b.queue;
-    // Never more places than the hub allows in these rooms.
-    const max = Math.min(b.max, roomLimit(`pub:${queue}:`));
-    // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
-    const rooms = publicRooms(queue);
-    const open = rooms.find((r) => r.players < max);
-    if (open) return { room: open.room };
-    const t = now();
-    const fresh = freshRooms.get(queue);
-    // (Only while nobody is in it yet: once someone is, it is in the list above, full or not.)
-    if (fresh && fresh.until > t && !rooms.some((r) => r.room === fresh.room)) return { room: fresh.room };
-    if (freshRooms.size >= 1000) for (const [q, f] of freshRooms) if (f.until <= t) freshRooms.delete(q);
-    const room = `pub:${queue}:${randomHex(8)}`;
-    freshRooms.set(queue, { room, until: t + 15_000 });
-    return { room };
+    const b = await body(req, z.object({ type: RoomTypeName, mode: z.string().max(64).optional(), peer: Peer }));
+    const a = await caller(req);
+    ownsKey(a, b.peer);
+    return roomBook.quick(a, b);
   });
 
   route('POST', '/rooms/join', async (req) => {
@@ -2853,7 +2812,7 @@ export function createHub(o: HubOptions) {
         // Edge hubs also answer /status (they follow the home hub's), or players connected only to
         // an edge would never hear about maintenance or a new version; and public rooms, whose
         // presence lives on the edge (a home hub's list would be empty).
-        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|key$|signal\/|rooms$|rooms\/quick$)/.test(url.pathname)) break;
+        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|key$|signal\/)/.test(url.pathname)) break;
         const m = url.pathname.match(re);
         // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it); the
         // server sends no body for a HEAD.

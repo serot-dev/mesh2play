@@ -183,15 +183,15 @@ flowchart LR
 | Mechanism | What for | Basis |
 |---|---|---|
 | Direct link | WebRTC with free STUN from the hub; a fast lane without resends and a reliable one | Exists (`PeerLinks`, `RtcPeer`) |
-| Netmap | Estimate the round trip between two players without measuring; fed by existing traffic | Vivaldi coordinates with height |
-| Active and reserve neighbours | A few active neighbours and a reserve: when one drops, another takes over at once | HyParView |
+| Netmap | Estimate the round trip between two players without measuring; fed by existing traffic | `Netmap` (Vivaldi coordinates with height) |
+| The game's mesh | Every player of a game keeps a few neighbours, the nearest on the Netmap from the mesh room's public notes, computers first, one at random; rooms are a layer on top | `GameMesh` (the reserve view of HyParView in 3c) |
 | Broadcast tree | Every message reaches everyone at O(n) cost; the tree repairs itself and is built with the Netmap | Plumtree |
 | Who is near in the game | Knowing your cell's neighbours is enough to learn who enters your area | Voronoi overlay (VON) |
 | Interest sets | High rate for the few that matter, low rate for the rest | Donnybrook |
-| Relay by neighbour | A player without a direct link is reached through a neighbour who sees both, sealed end to end | Sealing exists (`SealKeys`) |
+| Relay by neighbour | A player without a good direct link is reached through a neighbour who sees both, sealed end to end: introduced for the pair when there is none, or a detour faster than the direct route | `Weave` (introductions, detours), `SealKeys` |
 | Each player's network | Two STUN answers tell an easy NAT (one public port) from a hard one (a port per destination), and whether UDP is blocked or IPv6 is there | `probeNat` |
 | Proven carriers | A carrier is chosen by results, not by its NAT type: a computer that already links without TURN to players on hard networks | `reachesHard` |
-| Last resort | With no neighbour to relay, the hub: polling in PHP, WebSocket in Node; a Node edge next to a PHP hub gives the fast lane | Exists (the edge for rooms with seats in phase 3b) |
+| Last resort | With no neighbour to relay, the hub: polling in PHP, WebSocket in Node; a Node edge next to a PHP hub gives the fast lane | Exists (the edge as the fast lane next to PHP in phase 3c) |
 
 The ways, best first. A pair goes as high up the list as it can, and a pair that fails tries again less and less often, and at once when the network changes:
 
@@ -487,7 +487,7 @@ Dependencies go one way: `core` ← `weave` ← `verified` ← `proof` ← `mesh
 |---|---|---|
 | 1 · Contract | This page in English and Spanish, the API in `api/`, glossary, packages | It reads clearly; the API and every block here compile |
 | 2 · State without waiting, rooms | `joinWorld`, `own`, `presence`, Echoes, adaptive buffer, Hermite, dead reckoning, lockstep on `RollbackSession`, seats in both hubs, native Ed25519; Platform Race moved over | With 4 players (2 phones, 2 computers) a drop or a leave stops nobody (0 waits in `?net`); simulated networks with 10 % loss, 100 ms jitter and 5 s cuts; seat conformance in both hubs |
-| 3 · Weave and shared things | 3a: each player's network, TURN last, proven carriers, fewer retries of pairs that cannot link. 3b: network bridges on rooms with seats, old public rooms removed, a Node edge next to a PHP hub. 3c: Netmap, active and reserve neighbours, broadcast tree, Voronoi areas, interest sets, budgets, two choices, rendezvous. 3d: committees, aggregation, sleep and wake; `turns`, `doc`, `secret`; the `@mesh2play/weave` package | Every pair reaches each other without direct links; TURN carries only what no player can; a committee member dropping pauses nothing; a whiteboard and a card game work |
+| 3 · Weave and shared things | 3a: each player's network, TURN last, proven carriers, fewer retries of pairs that cannot link. 3b: the game's mesh by latency (Netmap, neighbours, carriers introduced from the mesh, detours), rooms as a layer on top, network bridges and old public rooms removed. 3c: reserve neighbours, broadcast tree, Voronoi areas, interest sets, budgets, a Node edge as the fast lane next to a PHP hub. 3d: committees, aggregation, sleep and wake; `turns`, `doc`, `secret`; the `@mesh2play/weave` package | Every pair reaches each other without direct links; TURN carries only what no player can; a committee member dropping pauses nothing; a whiteboard and a card game work |
 | 4 · Proof-of-Play | Provisional actions, three outcomes, witnesses, outside auditors, hash chain and Merkle, sampling, undo in a chain on the hub, reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | Simulated cheats are undone with everything they caused; 1,000 honest matches with lag give 0 convictions; colluders' winnings are not kept without an outside audit |
 | 5 · Running the game, cleanup, load | Publications, telemetry, Web Push, the full panel; old code removed; full documentation; migration guide; new examples; 0.5.0 | No unused code or undocumented exports; the load test passes the three scenarios without a cascade |
 | 6 · Network of hubs (0.6) | Data spread by rendezvous, heartbeat through the mesh, trades across hubs, merged rankings, federated panel, OpenMetrics | Adding a hub only moves its share; no cross-hub trade creates or loses value, even if a hub falls halfway; the panel shows network totals |

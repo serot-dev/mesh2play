@@ -15,7 +15,7 @@ It speaks a versioned HTTP+JSON API (`/v1`). Two implementations pass the **same
 | Signatures | libsodium (native) | OpenSSL on Node, @noble in browsers/edge |
 | Best for | Cheap, zero-ops deployments | Tests, local dev, edge hubs, small games on a VPS |
 
-**Which set-up.** Each one runs everything (accounts, saves, rooms, [Weave Relays](/guide/weave)):
+**Which set-up.** Each one runs everything (accounts, saves, rooms, [Weave](/guide/weave)):
 
 - **PHP alone**, on shared hosting: the cheapest. Without long-poll, players in rooms poll every 2 s, so it holds a few hundred players at once in rooms; the hub cannot carry live play (keep a TURN for the last resort).
 - **Node alone**, on a VPS or a web host that runs Node: long-poll, so thousands of players. Its state lives in memory and is saved to a file every few seconds: a crash loses at most those seconds, and it is one process. For small and medium games.
@@ -100,19 +100,9 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms
 
 `mesh2play`'s `joinWorld` does all this for you: seats renewed, peers checked, waiting list and kicks.
 
-### Public rooms (signalling)
+### Signalling rooms
 
-A game's public rooms are ordinary rooms named `pub:<queue>:<id>`; the hub knows who is in each from the signalling presence and keeps nothing else. A room exists while someone is in it.
-
-```ts
-const { rooms } = await hub.publicRooms('platformer');      // [{ room, players }], fullest first, at most 50
-const { room } = await hub.quickRoom('platformer', 8);      // the fullest with fewer than 8, or a new one
-// then join it like any room: HubSignaler / announce
-```
-
-`quickRoom` hands the same new room to everyone who asks within 15 s, so players who press "quick race" together meet instead of each waiting in a room of their own; a full room is never handed out.
-
-Every room, public or not, holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits`: set your game's real size there (`{ 'pub:platformer:': 8, 'race-': 8 }`) and the hub itself turns away the next one with `room_full`, whatever a modified client does. `quickRoom` never hands out more places than that. Your own `pub:<queue>:<random>` name opens a new public room too.
+Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). Every signalling room holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits` (`{ 'r:': 8, 'm:': 1000 }`): the hub itself turns away the next one with `room_full`, whatever a modified client does.
 
 ### Guests
 
@@ -134,7 +124,7 @@ Players connect to each other directly (WebRTC): the hub introduces them, and fr
 | Piece | What it does | Needed? | Cost |
 |---|---|---|---|
 | **STUN** | Tells each browser its public address ("this is how I see you"), so two players on different networks can find each other. It sees nothing of the game. | **Yes**, for playing over the internet. Without it players only connect on the same network (a home Wi-Fi), and not even there on some routers. | Free: public STUN servers |
-| **TURN** | Relays the traffic of networks that allow no direct connection at all (some mobile operators, companies, universities, and some home routers). | Optional: a plan B for those players, or to hide every player's address. Rooms using [Weave Relays](/guide/weave) need it only as a last resort: other players carry them first | The relay's bandwidth: your own coturn, or a service (free plans exist, with limits) |
+| **TURN** | Relays the traffic of networks that allow no direct connection at all (some mobile operators, companies, universities, and some home routers). | Optional: a plan B for those players, or to hide every player's address. With [Weave](/guide/weave) it goes last: other players carry them first | The relay's bandwidth: your own coturn, or a service (free plans exist, with limits) |
 
 **The hub hands them to the game.** Every signed-in player gets the list from `GET /v1/ice`, so they are set up in one place, where the hub is set up, and the game never changes:
 
@@ -179,7 +169,7 @@ const hub = createHub({
 
 **Three ways to add TURN, from simplest to safest:** a fixed username and password in `iceServers` (any provider; every player sees them, so anyone could spend your quota); your own coturn with `turn` (passwords that expire, made by the hub); a provider's API with `turnProvider` (passwords that expire, made by the provider; no server of your own). Another provider with an API is one small adapter: in Node, any object with `name`, `ttl` and `credentials(account)` is a `TurnProvider` (pass what its API answers through `turnOnly`, which keeps only TURN servers with a username and password, checked); in PHP, one more case in `TurnProvider.php`.
 
-**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`); with [Weave Relays](/guide/weave) (`Weave`), a player who cannot connect to another goes through a third player of the room, a bridge elsewhere in the game, or the hub, and TURN is the last resort.
+**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`); with [Weave](/guide/weave), a player who cannot connect well to another goes through another player linked to both (of the room, or a neighbour on the game's mesh) or the hub, and TURN is the last resort.
 
 **Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, its sector), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
 
@@ -194,14 +184,13 @@ const hub = createHub({
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
 | `GET /v1/me` | Current account |
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
-| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled. Only a player in the room can send signals in it |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present; `announce` gives the public part of each one's note); `wait` = long-poll where enabled. Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
 | `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/key` | The hub's Ed25519 public key: seats and kicks are signed with it |
 | `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Rooms with seats: create, enter by code or link (or wait), quick play, list public ones (`s.<setting>=` filters); see [Rooms with seats](#rooms-with-seats) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | A room for its members: renew the seat, leave; the owner's actions; invite links |
 | `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Staff: every room, close one (permission `rooms`) |
-| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` (`queue`) | Public rooms of signalling presence; see [Public rooms](#public-rooms-signalling) |
 | `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |
@@ -382,7 +371,7 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key })
 
 Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the home hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the home hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the home hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
 
-**Public rooms and Weave Relays on edges.** Public rooms live on the edges, so an edge answers `publicRooms` and `quickRoom` too. `pickEdge` puts every room of a queue on one edge, the queue's: ask `pickEdge('pub:race', edges)` for the list of `race`. [Weave Relays](/guide/weave)' bridges are such a queue: give `WeaveBridge` and `WeaveNetwork` the edge of `` pickEdge(`pub:${WEAVE_QUEUE}`, edges) ``, and the room's own edge to `Weave` (its hub lane, and the hub as live relay on a Node edge). Room limits, bridges' included, are set on the edges, where the rooms are.
+**Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<game>` too. Rooms with seats stay on the home hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
 
 **Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 

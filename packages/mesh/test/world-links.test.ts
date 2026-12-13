@@ -123,7 +123,6 @@ function world() {
     const w = new WorldLinks({
       hub: {} as never,
       me,
-      network: false,
       staggerMs: o.stagger ?? 2000,
       lingerMs: 10_000,
       random: o.random ?? (() => 0.5),

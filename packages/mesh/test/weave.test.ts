@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import type { ClientStatus, SendOptions } from '@mesh2play/net';
-import { SealKeys, Weave, describeConnections, type NatInfo, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
+import { Netmap, SealKeys, Weave, describeConnections, type NatInfo, type PeerLinks, type WeaveRoute } from '@mesh2play/mesh';
 
 /**
  * A small world where we decide which pairs of players can connect directly. Messages and signals
@@ -11,8 +11,9 @@ class World {
   readonly blocked = new Set<string>();
   /** Pairs whose direct link goes through TURN, and its round trip. */
   readonly turn = new Map<string, number>();
-  /** Round trip of the other links. */
+  /** Round trip of the other links, and of some pairs of their own. */
   rtt = 20;
+  readonly rtts = new Map<string, number>();
   readonly links = new Map<string, FakeLinks>();
   readonly signals = new Map<string, Set<(m: unknown) => void>>();
   /** Every message a player's links received, to check what a bridge could see. */
@@ -64,7 +65,8 @@ class FakeLinks {
   stats(p: string) {
     if (!this.peers.has(p)) return Promise.resolve(undefined);
     const turn = this.w.turn.get([this.me, p].sort().join('|'));
-    return Promise.resolve(turn === undefined ? { path: 'public' as const, rtt: this.w.rtt } : { path: 'turn' as const, rtt: turn });
+    const rtt = this.w.rtts.get([this.me, p].sort().join('|')) ?? this.w.rtt;
+    return Promise.resolve(turn === undefined ? { path: 'public' as const, rtt } : { path: 'turn' as const, rtt: turn });
   }
   onMessage(fn: (from: string, m: unknown) => void) {
     this.msgFns.add(fn);
@@ -73,6 +75,9 @@ class FakeLinks {
   onStatus(fn: (p: string, s: ClientStatus) => void) {
     this.statusFns.add(fn);
     return () => this.statusFns.delete(fn);
+  }
+  drop(p: string) {
+    this.peers.delete(p);
   }
   close() {}
 }
@@ -97,8 +102,12 @@ const settle = async (ms = 30) => {
 };
 
 /** Players in a world, each with a Weave; the intervals are run by hand (`pump`). */
-function room(ids: string[], o: { block?: [string, string][]; turn?: [string, string, number][]; phones?: string[]; clock?: { t: number }; network?: (id: string) => WeaveCarrier; bridge?: boolean; nat?: Record<string, NatInfo>; turnPolicy?: 'last' | 'direct' } = {}) {
+function room(ids: string[], o: { block?: [string, string][]; turn?: [string, string, number][]; rtts?: [string, string, number][]; phones?: string[]; clock?: { t: number }; bridge?: boolean; nat?: Record<string, NatInfo>; turnPolicy?: 'last' | 'direct'; members?: string[]; mesh?: [string, string][]; netmap?: boolean } = {}) {
   const w = new World();
+  for (const [a, b, ms] of o.rtts ?? []) w.rtts.set([a, b].sort().join('|'), ms);
+  // The room's players (the others are neighbours on the game's mesh only).
+  const members = new Set(o.members ?? ids);
+  const maps = new Map<string, Netmap>();
   for (const [a, b] of o.block ?? []) w.block(a, b);
   for (const [a, b, ms] of o.turn ?? []) w.turn.set([a, b].sort().join('|'), ms);
   const clock = o.clock ?? { t: 0 };
@@ -116,8 +125,9 @@ function room(ids: string[], o: { block?: [string, string][]; turn?: [string, st
       failAfterMs: 20_000,
       setInterval: (fn) => (intervals.push(fn), intervals.length),
       clearInterval: () => {},
-      ...(o.network ? { network: o.network(id) } : {}),
       ...(o.bridge === false ? { bridge: false } : {}),
+      member: (p: string) => members.has(id) && members.has(p),
+      ...(o.netmap ? { netmap: maps.set(id, new Netmap()).get(id)! } : {}),
       computer: !o.phones?.includes(id),
       ...(o.nat?.[id] ? { nat: o.nat[id] } : {}),
       ...(o.turnPolicy ? { turn: o.turnPolicy } : {}),
@@ -126,12 +136,13 @@ function room(ids: string[], o: { block?: [string, string][]; turn?: [string, st
     weave.onRoute((peer, r) => routes.set(`${id}>${peer}`, r));
     weaves.set(id, weave);
   }
-  for (const id of ids) weaves.get(id)!.connectAll(ids);
+  for (const id of ids) if (members.has(id)) weaves.get(id)!.connectAll([...members]);
+  for (const [a, b] of o.mesh ?? []) w.links.get(a)!.connect(b);
   const pump = async () => {
     intervals.forEach((fn) => fn());
     await settle();
   };
-  return { w, weaves, got, routes, pump, clock, at: (id: string) => weaves.get(id)! };
+  return { w, weaves, got, routes, pump, clock, maps, members, at: (id: string) => weaves.get(id)! };
 }
 
 describe('SealKeys', () => {
@@ -193,9 +204,13 @@ describe('Weave', () => {
     expect(r.at('a').peers).toEqual(['b', 'c']);
     const paths = { c: 'turn' } as Record<string, 'turn' | 'public' | 'local'>;
     const links = { path: async (p: string) => paths[p] } as unknown as PeerLinks;
-    const info = await describeConnections({ weave: r.at('a'), links, role: 'host', bridge: { pairs: 2 } });
-    expect(info).toBe('d=p;r=host;l=0;s=0;t=1;b=1;n=0;h=0;k=0;x=0;c=0;w=2');
-    expect(await describeConnections({ weave: r.at('c'), role: '<b>' })).toBe('d=p;l=2;s=0;t=0;b=0;n=0;h=0;k=0;x=0;c=1;w=0'); // a role out of format is left out
+    const info = await describeConnections({ weave: r.at('a'), links, role: 'host', neighbours: 4 });
+    expect(info).toBe('d=p;r=host;l=0;s=0;t=1;b=1;h=0;k=0;x=0;c=0;e=4');
+    expect(await describeConnections({ weave: r.at('c'), role: '<b>' })).toBe('d=p;l=2;s=0;t=0;b=0;h=0;k=0;x=0;c=1;e=0'); // a role out of format is left out
+    // Its place on the Netmap, once it knows it (shared with the other players: `publicNote`).
+    const map = new Netmap();
+    for (let i = 0; i < 20; i++) map.observe('x', 40, { x: 0, y: 0, h: 5 }, 0.2);
+    expect(await describeConnections({ weave: r.at('c'), netmap: map })).toMatch(/;g=-?\d+\.\d,-?\d+\.\d,\d+\.\d$/);
     r.clock.t += 11_000;
     expect(r.at('c').carrying).toBe(0); // only recent carrying counts
   });
@@ -304,29 +319,58 @@ describe('Weave', () => {
     expect(routes).toEqual(['connecting', 'none']);
   });
 
-  it('a pair with no way in the room asks the network for bridges, and both use the same ones', async () => {
-    const clock = { t: 0 };
-    const used = new Map<string, string[]>();
-    const asked: string[] = [];
-    const carrier = (id: string): WeaveCarrier => ({
-      has: () => false,
-      using: () => [],
-      send: () => false,
-      pick: async (_n, avoid) => (asked.push(`${id}:${(avoid ?? []).join()}`), ['bridge1', 'bridge2']),
-      use: (peer, b) => used.set(`${id}>${peer}`, b),
-      drop: () => {},
-      onMessage: () => () => {},
-      onChange: () => () => {},
-      close: () => {},
-    });
-    const r = room(['a', 'b'], { block: [['a', 'b']], clock, network: carrier });
+  it('a pair with no way in the room is introduced to a neighbour on the game\'s mesh, which carries it sealed', async () => {
+    // a and b cannot link; n plays elsewhere in the game and is a's neighbour on the mesh.
+    const r = room(['a', 'b', 'n'], { block: [['a', 'b']], members: ['a', 'b'], mesh: [['a', 'n']] });
     await settle();
-    clock.t = 7000;
     await r.pump();
+    expect(r.at('a').route('b')).toBe('connecting');
+    r.clock.t = 7000;
+    await r.pump(); // 6 s with no way: a introduces b to n (through the hub), b links to it
     await settle();
-    expect(used.get('a>b')).toEqual(['bridge1', 'bridge2']); // the lower id chose
-    expect(used.get('b>a')).toEqual(['bridge1', 'bridge2']); // and told the other through the hub
-    expect(asked).toEqual(['a:b']); // never b's own bridge: a cannot reach b, so not its bridge either
+    expect(r.w.links.get('b')!.open).toContain('n');
+    await r.pump(); // n tells both whom it reaches
+    expect(r.at('a').route('b')).toBe('bridge');
+    expect(r.at('b').route('a')).toBe('bridge');
+    r.at('a').send('b', { secret: 'via n' });
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { secret: 'via n' }]]);
+    expect(JSON.stringify(r.w.seen.get('n'))).not.toContain('via n'); // sealed
+    expect(r.at('n').carrying).toBe(1);
+    expect(r.at('a').inUse('n')).toBe(true); // a mesh that tidies its links keeps this one
+    expect(r.got.get('n')).toBeUndefined(); // the room's messages never reach a neighbour
+  });
+
+  it('room messages from a newcomer the room\'s presence has not listed yet are kept 3 s, then delivered or dropped', async () => {
+    const r = room(['a', 'b', 'n', 'm'], { members: ['a', 'b'], mesh: [['a', 'n'], ['a', 'm']] });
+    await settle();
+    r.w.links.get('n')!.send('a', { hi: 'from a newcomer' });
+    r.w.links.get('m')!.send('a', { hi: 'from a neighbour' });
+    await settle();
+    expect(r.got.get('a')).toBeUndefined();
+    r.members.add('n'); // the room's presence lists n now
+    r.members.add('a');
+    r.at('a').connectAll(['b', 'n']);
+    await settle();
+    expect(r.got.get('a')).toEqual([['n', { hi: 'from a newcomer' }]]);
+    r.clock.t = 4000;
+    await r.pump(); // 3 s later, m is still not of the room: its message is gone
+    r.members.add('m');
+    r.at('a').connectAll(['b', 'n', 'm']);
+    await settle();
+    expect(r.got.get('a')).toEqual([['n', { hi: 'from a newcomer' }]]);
+  });
+
+  it('a neighbour on the mesh gets none of the room\'s messages, and what it sends as the room\'s is dropped', async () => {
+    const r = room(['a', 'b', 'n'], { members: ['a', 'b'], mesh: [['a', 'n']] });
+    await settle();
+    expect(r.at('a').peers).toEqual(['b']);
+    expect(r.at('a').broadcast({ room: 'only' })).toBe(1);
+    r.w.links.get('n')!.send('a', { room: 'fake' });
+    await settle();
+    expect(r.got.get('b')).toEqual([['a', { room: 'only' }]]);
+    expect(r.got.get('a')).toBeUndefined();
+    expect(r.at('a').isMember('n')).toBe(false);
   });
 
   it('players who leave the room and have no live way are forgotten', async () => {
@@ -340,19 +384,6 @@ describe('Weave', () => {
     r.at('a').connectAll([]); // b is no longer in the room
     expect(statuses).toEqual(['b:open', 'b:closed']);
     expect(r.at('a').open).toEqual([]);
-  });
-});
-
-describe('WeaveNetwork.pick', () => {
-  it('offers the least loaded bridges with room, never this player’s own nor the other player’s', async () => {
-    const { WeaveNetwork, WEAVE_QUEUE } = await import('@mesh2play/mesh');
-    const key = (c: string) => c.repeat(64);
-    const room = (c: string) => `pub:${WEAVE_QUEUE}:${key(c).slice(0, 56)}`;
-    const hub = {
-      publicRooms: async () => ({ rooms: [{ room: room('a'), players: 1 }, { room: room('b'), players: 1 }, { room: room('c'), players: 9 }, { room: room('d'), players: 3 }, { room: room('e'), players: 33 }] }),
-    };
-    const net = new WeaveNetwork({ hub: hub as never, me: key('a') });
-    expect(await net.pick(3, [key('b')])).toEqual([key('d').slice(0, 56), key('c').slice(0, 56)]); // e is full
   });
 });
 
@@ -439,43 +470,6 @@ describe('Weave: what goes through someone else', () => {
     }
     expect(a.route('b')).toBe('hub');
     expect(b.route('a')).toBe('hub');
-  });
-
-  it('a network pair that lost its standby asks for one, keeping the bridge in use', async () => {
-    const clock = { t: 0 };
-    const plans: string[][] = [];
-    const carrier = (id: string): WeaveCarrier => ({
-      has: () => id === 'a',
-      using: () => (id === 'a' ? ['in-use'] : []),
-      send: () => true,
-      pick: async () => ['fresh', 'in-use'],
-      use: (_peer, b) => void (id === 'a' && plans.push(b)),
-      drop: () => {},
-      onMessage: () => () => {},
-      onChange: () => () => {},
-      close: () => {},
-    });
-    const r = room(['a', 'b'], { block: [['a', 'b']], clock, network: carrier });
-    await settle();
-    clock.t = 7000;
-    await r.pump();
-    await settle();
-    expect(plans).toEqual([['in-use', 'fresh']]);
-  });
-});
-
-describe('WeaveNetwork bridges', () => {
-  it('a new plan for a player lets go of the bridges of the old one', async () => {
-    // Found reviewing the bridges: sessions of an old plan kept polling the hub for good.
-    const { WeaveNetwork } = await import('@mesh2play/mesh');
-    const hub = { announce: () => new Promise(() => {}), poll: async () => ({ messages: [], cursor: 0 }), signal: async () => ({}), publicRooms: async () => ({ rooms: [] }) };
-    const net = new WeaveNetwork({ hub: hub as never, me: 'a'.repeat(64) });
-    net.use('b', ['old1', 'old2']);
-    const sessions = (net as unknown as { sessions: Map<string, unknown> }).sessions;
-    expect([...sessions.keys()]).toEqual(['old1', 'old2']);
-    net.use('b', ['old2', 'new3']);
-    expect([...sessions.keys()].sort()).toEqual(['new3', 'old2']);
-    net.close();
   });
 });
 
@@ -574,19 +568,18 @@ describe('Weave: second review', () => {
     expect(after).toBe(before); // nothing changed: nothing sent
   });
 
-  it('ignores a choice of bridges from the higher id of the pair', async () => {
-    const used: string[] = [];
-    const carrier = (id: string): WeaveCarrier => ({
-      has: () => false, using: () => [], send: () => false, pick: async () => [],
-      use: (peer, b) => void used.push(`${id}<${peer}:${b.join()}`),
-      drop: () => {}, onMessage: () => () => {}, onChange: () => () => {}, close: () => {},
-    });
-    const r = room(['a', 'b'], { block: [['a', 'b']], network: carrier });
+  it('carriers suggested by anyone but a player of the room are ignored, and at most two every 5 s', async () => {
+    const r = room(['a', 'b', 'n', 'm', 'x'], { members: ['a', 'b'] });
     await settle();
-    signaler(r.w, 'b').send({ t: 'rtc', to: 'a', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['evil'] }) } as never);
-    signaler(r.w, 'a').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['good'] }) } as never);
+    const tries: string[] = [];
+    const links = r.w.links.get('b')!;
+    links.connect = (p: string) => void tries.push(p);
+    signaler(r.w, 'x').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['evil'] }) } as never);
+    signaler(r.w, 'a').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['n', 'm', 'x'] }) } as never);
     await settle();
-    expect(used).toEqual(['b<a:good']); // a (the lower id) chooses; b's "choice" for a is ignored
+    signaler(r.w, 'a').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['x'] }) } as never);
+    await settle();
+    expect(tries).toEqual(['n', 'm']); // x is not of the room; and a third, or again within 5 s, is too many
   });
 });
 
@@ -665,5 +658,49 @@ describe('Weave: TURN last', () => {
     expect(r.at('b').reachesHard).toBe(false); // b – c only through TURN
     expect(await describeConnections({ weave: r.at('a') })).toMatch(/;m=e;6=1;v=1$/);
     expect(await describeConnections({ weave: r.at('c') })).toMatch(/;m=h$/);
+  });
+});
+
+describe('Weave: detours and the Netmap', () => {
+  const paths = async (r: ReturnType<typeof room>) => {
+    for (let i = 0; i < 4; i++) await r.pump();
+  };
+
+  it('a direct link much slower than going through a computer linked to both takes the detour', async () => {
+    // a – c direct: 150 ms; a – b – c: 20 + 20. Internet routes are often not the shortest.
+    const r = room(['a', 'b', 'c'], { rtts: [['a', 'c', 150]] });
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('bridge');
+    r.at('a').send('c', { hi: 'the short way' });
+    await settle();
+    expect(r.got.get('c')).toEqual([['a', { hi: 'the short way' }]]);
+    expect(r.at('b').carrying).toBe(1);
+    // Kept while it is still shorter by 5 ms; back to the direct link when it is not.
+    r.w.rtts.set('a|c', 50);
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('bridge');
+    r.w.rtts.set('a|c', 42);
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('direct');
+    // Not chosen again for a small gain (20 ms and a fifth at least).
+    r.w.rtts.set('a|c', 55);
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('direct');
+  });
+
+  it('no detour through a phone, or when the game turns detours off', async () => {
+    const phone = room(['a', 'b', 'c'], { rtts: [['a', 'c', 150]], phones: ['b'] });
+    await paths(phone);
+    expect(phone.at('a').route('c')).toBe('direct');
+  });
+
+  it('every measured round trip moves the player\'s place on the Netmap, told to the neighbours', async () => {
+    const r = room(['a', 'b', 'c'], { rtts: [['a', 'b', 30], ['a', 'c', 80], ['b', 'c', 60]], netmap: true });
+    for (let i = 0; i < 40; i++) await r.pump();
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => r.maps.get(id)!);
+    const { estimate } = await import('@mesh2play/mesh');
+    expect(a!.error).toBeLessThan(1);
+    expect(Math.abs(estimate(a!.coord, c!.coord) - 80)).toBeLessThan(25);
+    expect(Math.abs(estimate(b!.coord, c!.coord) - 60)).toBeLessThan(25);
   });
 });

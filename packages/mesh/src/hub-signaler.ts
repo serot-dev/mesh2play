@@ -85,6 +85,15 @@ export class HubSignaler implements Signaler {
   }
 
   private info = '';
+  private readonly seen = new Map<string, string>();
+
+  /**
+   * The public part of each player's note, from the last `start()` (`publicNote`: device, network,
+   * place on the Netmap), on hubs that give it; empty on older hubs.
+   */
+  get notes(): ReadonlyMap<string, string> {
+    return this.seen;
+  }
 
   /**
    * A short note on this player's device and connections (`describeConnections`), sent with the
@@ -108,8 +117,10 @@ export class HubSignaler implements Signaler {
    */
   async start(): Promise<string[]> {
     this.stopped = false;
-    const { peers } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
+    const { peers, notes } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
     this.inRoom = true;
+    this.seen.clear();
+    if (Array.isArray(notes)) peers.forEach((p, i) => typeof notes[i] === 'string' && this.seen.set(p, notes[i]));
     if (!this.polling) {
       this.polling = true;
       this.schedule(0);

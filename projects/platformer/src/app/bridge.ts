@@ -1,13 +1,13 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Whether this computer helps other players connect (a bridge of Weave Relays): on by default on a
+// Whether this computer helps other players connect (a carrier on the game's mesh): on by default on a
 // computer, never on a phone or a tablet, and the player can turn it off in the settings.
-import { weaveCanBridge } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/mesh';
 
 const KEY = 'pf.bridge';
 
 /** This device may offer to be a bridge, and its player has not turned it off. */
 export function bridgeAllowed(): boolean {
-  if (!weaveCanBridge()) return false;
+  if (!canCarry()) return false;
   try {
     return globalThis.localStorage?.getItem(KEY) !== 'off';
   } catch {

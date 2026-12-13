@@ -205,7 +205,7 @@ const samples = { [candidate]: [await world.ping(candidate) ?? Infinity] };
 const [host, standby] = rankHosts(samples);
 ```
 
-- **One connection per player**, whatever the rooms: a host in two of them is greeted once, and all rooms share one [Weave Relays](/guide/weave) underneath (one set of keys and bridges), so a player who cannot connect directly to a host reaches it through a bridge.
+- **One connection per player**, whatever the rooms: a host in two of them is greeted once, and all rooms share one [Weave](/guide/weave) underneath (one set of keys and carriers), so a player who cannot connect directly to a host reaches it through another player linked to both.
 - **Crowds**: a room is joined after a random wait of up to 2 s (`staggerMs`), so hundreds of players arriving at once (a spawn point, a teleport, an event) spread their handshakes instead of hitting the hub together. Rooms are left 10 s after they stop being wanted (`lingerMs`), so walking along a border does not join and leave over and over.
 - **Hosts**: rank candidates with `rankHosts` over what the sector's players measure with `world.ping`: a candidate reached only through bridges measures slower, and one that someone cannot reach gives no sample.
 - **Spawn points and teleport destinations** gather everyone in one spot: `pin()` them, give them several hosts with [crowd shards](#thousands-in-one-spot-crowd-shards), and expect a burst of handshakes on the hub. A Node edge hub takes it; on shared PHP hosting, keep spawn crowds to a few hundred.

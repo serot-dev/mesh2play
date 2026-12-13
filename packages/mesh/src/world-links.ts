@@ -1,11 +1,15 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import type { HubClient } from '@mesh2play/hub';
-import type { ClientStatus, SendOptions, Signaler } from '@mesh2play/net';
+import type { ClientStatus, RtcPeerOptions, SendOptions, Signaler } from '@mesh2play/net';
 import { Listeners } from '@mesh2play/net';
 import { HubSignaler } from './hub-signaler';
 import { PeerLinks } from './links';
 import { Weave, type WeaveOptions, type WeaveRoute } from './weave/weave';
-import { WeaveNetwork, type WeaveHub, type WeaveRtc } from './weave/network';
+
+/** What `WorldLinks` needs from the hub: signalling (a `HubClient`). */
+export type WorldHub = Pick<HubClient, 'announce' | 'poll' | 'signal'> & Partial<Pick<HubClient, 'leave' | 'status'>>;
+/** WebRTC options for the links (`iceServers`…). */
+export type WorldRtc = Omit<RtcPeerOptions, 'signaler' | 'remote' | 'initiator'>;
 
 /** One signalling room as `WorldLinks` uses it: a signaller that joins, and the links made through it. */
 export interface WorldRoom {
@@ -15,10 +19,10 @@ export interface WorldRoom {
 
 /** Options for `WorldLinks`. */
 export interface WorldLinksOptions {
-  hub: WeaveHub;
+  hub: WorldHub;
   /** This player's id (its device public key). */
   me: string;
-  rtc?: WeaveRtc;
+  rtc?: WorldRtc;
   /** The signalling room of an area (default: the area's name itself, e.g. `eu-sector-12`). */
   roomOf?: (area: string) => string;
   /**
@@ -38,10 +42,8 @@ export interface WorldLinksOptions {
   lingerMs?: number;
   /** How often each room's presence is refreshed (default 15,000 ms). */
   refreshMs?: number;
-  /** Bridges elsewhere in the game (default on). `false`: only direct links, room bridges and the hub. */
-  network?: boolean;
   /** Options for the `Weave` underneath (`bridge`, `hubLane`, `failAfterMs`…). */
-  weave?: Omit<WeaveOptions, 'links' | 'signaler' | 'me' | 'network'>;
+  weave?: Omit<WeaveOptions, 'links' | 'signaler' | 'me'>;
   /** Custom rooms (tests, other transports). Default: `HubSignaler` and `PeerLinks` over WebRTC. */
   createRoom?: (room: string, accept: (remote: string) => boolean) => WorldRoom;
   random?: () => number;
@@ -64,8 +66,8 @@ interface Joined {
 /**
  * The connections of a player in a world of areas (sectors): it is in the room of its area and in
  * those of the areas it is close to, so a host it is about to move to is **already connected when it
- * crosses**, and switching host costs nothing. Every room shares one **Weave Relays** underneath
- * (one set of keys, one set of bridges), so a player met in another room is not greeted again, and
+ * crosses**, and switching host costs nothing. Every room shares one **Weave** underneath
+ * (one set of keys, one set of carriers), so a player met in another room is not greeted again, and
  * the same surface as `PeerLinks` (`send`, `broadcast`, `onMessage`, `onStatus`, `open`) reaches
  * everyone it is connected to, in whichever room. New rooms are joined after a small random wait,
  * so a crowd arriving at once does not flood the hub, and rooms are left a little after they stop
@@ -127,7 +129,6 @@ export class WorldLinks {
       links,
       signaler,
       me: o.me,
-      ...(o.network === false ? {} : { network: new WeaveNetwork({ hub: o.hub, me: o.me, rtc: o.rtc }) }),
     });
     this.timer = (o.setInterval ?? ((fn, ms) => setInterval(fn, ms)))(() => this.refresh(), o.refreshMs ?? 15_000);
     (this.timer as { unref?: () => void })?.unref?.();
@@ -181,7 +182,7 @@ export class WorldLinks {
     return this.linked.size;
   }
 
-  // ---- The PeerLinks surface, through Weave Relays
+  // ---- The PeerLinks surface, through Weave
 
   get open(): string[] {
     return this.weave.open;

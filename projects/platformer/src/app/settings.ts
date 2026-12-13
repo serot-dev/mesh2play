@@ -3,7 +3,7 @@
 // sound, the language, full screen and being a bridge. They open from the small gear in the corner,
 // always there (before signing in too, on phones too), and from the main menu. During a race this
 // player's runner gets no input while they are open, as in the pause menu.
-import { weaveCanBridge } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/mesh';
 import { bridgeAllowed, setBridgeAllowed } from './bridge';
 import { controlsScreen, createControls } from './controls';
 import { navigable } from './ui';
@@ -49,7 +49,7 @@ export function openSettings(game: HTMLElement, o: { language?: boolean; onClose
          <button data-sound><b>${t('Sound', 'Sonido')}</b><small>${t('Music and sound effects', 'Música y efectos de sonido')}</small></button>
          ${full ? `<button data-full><b>${t('Full screen', 'Pantalla completa')}</b><small></small></button>` : ''}
          ${o.language !== false ? `<button data-lang><b>${t('Language', 'Idioma')}</b><small>${lang === 'es' ? 'Español → English' : 'English → Español'}</small></button>` : ''}
-         ${weaveCanBridge() ? `<button data-bridge><b>${t('Help others connect', 'Ayudar a otros a conectarse')}</b><small></small></button>` : ''}
+         ${canCarry() ? `<button data-bridge><b>${t('Help others connect', 'Ayudar a otros a conectarse')}</b><small></small></button>` : ''}
        </div>
        <p class="hint" data-pad></p>
        <div class="row"><button data-back class="main">${t('Back', 'Volver')}</button></div>
@@ -99,7 +99,7 @@ export function openSettings(game: HTMLElement, o: { language?: boolean; onClose
     fullBtn.onclick = () =>
       void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   }
-  // Being a bridge of Weave Relays: two players who cannot connect directly play through this computer.
+  // Being a carrier: two players who cannot connect well directly play through this computer.
   const bridge = layer.querySelector<HTMLButtonElement>('[data-bridge]');
   if (bridge) {
     const showBridge = () => {

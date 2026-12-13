@@ -189,25 +189,13 @@ export class HubClient {
 
   // ---------- Signalling (first contact between peers) ----------
   /**
-   * Enters `room` (or stays in it) and returns who else is there. `info`: a short note on this
-   * player's device and connections, shown to staff only (`describeConnections` in @mesh2play/mesh).
+   * Enters `room` (or stays in it) and returns who else is there, most recently active first (50 at
+   * most), and the public part of each one's note (`notes`, in the same order: device, network and
+   * place on the Netmap). `info`: a short note on this player's device and connections
+   * (`describeConnections` in @mesh2play/mesh); staff see all of it, other players its public part.
    */
   announce(room: string, peer: string, info?: string) {
-    return this.call<{ peers: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab, ...(info ? { info } : {}) });
-  }
-  /**
-   * The public rooms of a game (`queue`) with someone in them, fullest first, at most 50. A public room
-   * is a room named `pub:<queue>:<id>`: join it like any other, with `announce`.
-   */
-  publicRooms(queue: string) {
-    return this.call<{ rooms: { room: string; players: number }[] }>('GET', `/rooms?queue=${encodeURIComponent(queue)}`);
-  }
-  /**
-   * A public room of `queue` to join now: the fullest one with fewer than `max` players, or a new one
-   * (handed to everyone who asks in the next 15 s, so players arriving together meet).
-   */
-  quickRoom(queue: string, max: number) {
-    return this.call<{ room: string }>('POST', '/rooms/quick', { queue, max });
+    return this.call<{ peers: string[]; notes?: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab, ...(info ? { info } : {}) });
   }
   /**
    * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is
@@ -802,10 +790,7 @@ export function verifyRevocation(hubKey: string, r: unknown, room: string): r is
 /**
  * Picks the edge hub responsible for a signalling room (rendezvous hashing).
  * Everyone in the same room reaches the same edge, and adding or removing
- * an edge only moves the rooms that belonged to it. All the public rooms of a
- * queue (`pub:<queue>:…`) go to one edge, the queue's (`pickEdge('pub:<queue>', edges)`),
- * so `publicRooms` and `quickRoom` on that edge see every one of them (Weave
- * Relays' bridges included).
+ * an edge only moves the rooms that belonged to it.
  *
  * @example
  * ```ts
@@ -815,8 +800,7 @@ export function verifyRevocation(hubKey: string, r: unknown, room: string): r is
  */
 export function pickEdge(room: string, edges: readonly string[]): string {
   if (!edges.length) throw new Error('pickEdge: no edges');
-  const pub = /^pub:([^:]+):/.exec(room);
-  return rendezvous(pub ? `pub:${pub[1]}` : room, edges, 1, (e) => e)[0]!;
+  return rendezvous(room, edges, 1, (e) => e)[0]!;
 }
 
 /** A matchmaking ticket, as the hub reports it. */

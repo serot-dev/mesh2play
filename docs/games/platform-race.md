@@ -82,7 +82,7 @@ This is for developers who want to publish the game themselves and see for real 
 
 - **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
 - **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
-- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. The game uses [Weave Relays](/guide/weave): those players play through another player of the room or a bridge elsewhere in the game, and the room's messages go through the hub when nothing else works. For the networks no player can reach (those that block UDP), and in case no bridge is online, add a **TURN** over TLS on port 443 (see [TURN for the demo](#turn-for-the-demo)).
+- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. The game uses [Weave](/guide/weave): those players play through another player linked to both (of the room, or a neighbour on the game's mesh), and the room's messages go through the hub when nothing else works. For the networks no player can reach (those that block UDP), and in case nobody can carry them, add a **TURN** over TLS on port 443 (see [TURN for the demo](#turn-for-the-demo)).
 
 ### TURN for the demo
 
@@ -315,7 +315,7 @@ Accounts and runner names (one per account, unique), the remembered session, the
 | [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
 | [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubError` | The local hub (`scripts/hub.ts`, with the `race` room type); readable errors (a taken name, a full room, an expired link) |
 | Hub services | rooms with seats signed by the hub (`roomTypes`), STUN/TURN (`iceServers`), signalling, guests, characters | Players finding each other across networks, rooms, eight runners per room, runner names |
-| [`@mesh2play/mesh`](/packages/mesh) | `weaveCanBridge` | Whether this device is a computer: computers host the votes before phones |
+| [`@mesh2play/mesh`](/packages/mesh) | `canCarry` | Whether this device is a computer: computers host the votes before phones, and carry for others |
 | [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |
 | [`@mesh2play/rules`](/packages/rules) | `rollDrops`, `DropTableSchema` | The item tables by place |
 | `@mesh2play/world` | `TileMap` | The circuits' tiles and collisions |

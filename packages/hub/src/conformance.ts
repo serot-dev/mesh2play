@@ -52,11 +52,8 @@ export interface ConformanceOptions {
    * then expect `rate_limited`), and the tests reach it from one address.
    */
   guests?: { perIpPerHour: number };
-  /**
-   * The hub limits rooms starting with `prefix`, and the public rooms of `queue`, to `max` players
-   * (`roomLimits: { [prefix]: max, ['pub:' + queue + ':']: max }`, `max` small, e.g. 2).
-   */
-  roomCap?: { prefix: string; queue: string; max: number };
+  /** The hub limits signalling rooms starting with `prefix` to `max` players (`roomLimits: { [prefix]: max }`, `max` small, e.g. 2). */
+  roomCap?: { prefix: string; max: number };
   /**
    * The hub has these room types (`roomTypes` / `room_types`):
    * `duel: { max: 2, spectators: 1, visibility: ['public', 'private', 'friends', 'guild', 'invite'], holdSeconds: 10 }`,
@@ -227,6 +224,18 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     // From outside the room, nobody can fill a player's queue (it buried the real handshake signals).
     const outsider = await user();
     await expectError(outsider.c.signal(room, outsider.k.publicKey, b.k.publicKey, 'junk'), 'forbidden');
+  });
+
+  await check('signalling: the presence gives the public part of each note (device, network, place), never the rest', async () => {
+    const a = await user(), b = await user(), c = await user();
+    const room = `notes-${uniq()}`;
+    await a.c.announce(room, a.k.publicKey, 'd=p;r=host;l=1;s=0;t=1;b=0;h=0;k=0;x=0;c=2;e=4;m=h;u=0;6=1;v=1;g=12.5,-3.0,4.1');
+    await b.c.announce(room, b.k.publicKey);
+    const seen = await c.c.announce(room, c.k.publicKey);
+    assert(Array.isArray(seen.notes) && seen.notes.length === seen.peers.length, 'one note per player');
+    const note = (k: string) => seen.notes![seen.peers.indexOf(k)];
+    assert(note(a.k.publicKey) === 'd=p;m=h;v=1;g=12.5,-3.0,4.1', `the public part only (${note(a.k.publicKey)})`);
+    assert(note(b.k.publicKey) === '', 'no note: empty');
   });
 
   await check('signalling: signals sent at once all arrive, while the other side polls', async () => {
@@ -427,13 +436,6 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(mk(t.ticket.replace(/.$/, (ch) => (ch === '0' ? '1' : '0'))).poll(room, a.k.publicKey), 'unauthorized');
     await expectError(Object.assign(o.client(), { token: t.ticket }).me(), 'unauthorized');
     if (o.edgeClient) await expectError(o.edgeClient(t.ticket).me(), 'not_found');
-    // Public rooms live where their presence is: an edge lists them and finds a place in them.
-    const queue = `e${uniq()}`.slice(0, 32);
-    const { room: pub } = await ea.quickRoom(queue, 4);
-    assert(pub.startsWith(`pub:${queue}:`), `quick room ${pub}`);
-    await ea.announce(pub, a.k.publicKey);
-    const listed = (await eb.publicRooms(queue)).rooms;
-    assert(listed.length === 1 && listed[0]!.room === pub && listed[0]!.players === 1, `public rooms via tickets: ${JSON.stringify(listed)}`);
   });
 
   if (o.edgeClient && o.edgeRevokes && o.adminToken) await check('edge tickets: a ban voids them at once', async () => {
@@ -1463,36 +1465,6 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:5900,b:6000', `best (lowest) time first: ${JSON.stringify(entries)}`);
   });
 
-  await check('public rooms: the fullest with a place, a new one shared by who arrives together, listed while someone is in', async () => {
-    const queue = `q${uniq()}`.slice(0, 32);
-    const [a, b, c] = [await user(), await user(), await user()];
-    const first = (await a.c.quickRoom(queue, 2)).room;
-    assert(first.startsWith(`pub:${queue}:`), `room name ${first}`);
-    assert((await b.c.quickRoom(queue, 2)).room === first, 'two players asking together get the same new room');
-    assert((await a.c.publicRooms(queue)).rooms.length === 0, 'an empty room is not listed');
-    await a.c.announce(first, a.k.publicKey);
-    const listed = (await c.c.publicRooms(queue)).rooms;
-    assert(listed.length === 1 && listed[0]!.room === first && listed[0]!.players === 1, `listed with one player: ${JSON.stringify(listed)}`);
-    assert((await c.c.quickRoom(queue, 2)).room === first, 'the room with a place free');
-    await b.c.announce(first, b.k.publicKey);
-    assert((await c.c.publicRooms(queue)).rooms[0]!.players === 2, 'two players');
-    const other = (await c.c.quickRoom(queue, 2)).room;
-    assert(other !== first && other.startsWith(`pub:${queue}:`), 'a full room is never handed out: a new one');
-    assert((await c.c.quickRoom(queue, 3)).room === first, 'with room for three, the fullest one');
-    assert((await a.c.publicRooms(`o${uniq()}`.slice(0, 32))).rooms.length === 0, 'other games are apart');
-    await expectError(a.c.publicRooms('bad queue!'), 'bad_request');
-    await expectError(a.c.quickRoom(queue, 1), 'bad_request');
-    await expectError(o.client().quickRoom(queue, 2), 'unauthorized');
-    // Leaving: off the list at once, and only the key's own account can take it out.
-    await expectError(c.c.leave(first, a.k.publicKey), 'forbidden');
-    await b.c.leave(first, b.k.publicKey);
-    const after = (await c.c.publicRooms(queue)).rooms.find((r) => r.room === first);
-    assert(after?.players === 1, `one player after one left: ${JSON.stringify(after)}`);
-    await a.c.leave(first, a.k.publicKey);
-    await a.c.leave(first, a.k.publicKey); // twice is fine
-    assert(!(await c.c.publicRooms(queue)).rooms.some((r) => r.room === first), 'an empty room is off the list at once');
-  });
-
   await check('ice: signed-in players get the STUN/TURN servers; TURN passwords are per account and expire', async () => {
     await expectError(o.client().call('GET', '/ice'), 'unauthorized');
     const a = await user();
@@ -1535,8 +1507,8 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(other!.username!.endsWith(`:${b.id}`) && other!.credential !== turn!.credential, 'per account');
   });
 
-  if (o.roomCap) await check('rooms: a full room refuses newcomers (room_full), never those already in; quick rooms respect the limit', async () => {
-    const { prefix, queue, max } = o.roomCap!;
+  if (o.roomCap) await check('rooms: a full signalling room refuses newcomers (room_full), never those already in', async () => {
+    const { prefix, max } = o.roomCap!;
     const room = `${prefix}${uniq()}`.slice(0, 64);
     const inside = [];
     for (let i = 0; i < max; i++) {
@@ -1551,15 +1523,9 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await inside[0]!.c.poll(room, inside[0]!.k.publicKey, 0);
     // Other rooms are not affected.
     await late.c.announce(`free${uniq()}`.slice(0, 64), late.k.publicKey);
-    // A quick room never hands out a full one, even when asked for more places.
-    const first = (await late.c.quickRoom(queue, 8)).room;
-    for (const u of inside) await u.c.announce(first, u.k.publicKey);
-    const next = (await late.c.quickRoom(queue, 8)).room;
-    assert(next !== first, 'a quick room at the hub limit is full');
-    await expectError(late.c.announce(first, late.k.publicKey), 'room_full');
     // Someone leaves: the place is free at once.
-    await inside[0]!.c.leave(first, inside[0]!.k.publicKey);
-    await late.c.announce(first, late.k.publicKey);
+    await inside[0]!.c.leave(room, inside[0]!.k.publicKey);
+    await late.c.announce(room, late.k.publicKey);
   });
 
   const seated = (j: RoomJoin): RoomEntry => {

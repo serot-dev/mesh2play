@@ -171,7 +171,8 @@ async function pressReady(page) {
     await click(other.page, '[data-add-bot]');
     if (!(await until(page, () => document.querySelectorAll('.slot.bot').length === 1, 10000)))
       failures.push('game: a bot added by the friend is not on the other screen');
-    await click(page, '.slot.bot button[data-do=remove]');
+    if (await page.$('.slot.bot button[data-do=remove]')) await click(page, '.slot.bot button[data-do=remove]');
+    else await click(other.page, '.slot.bot button[data-do=remove]');
     if (!(await until(other.page, () => document.querySelectorAll('.slot.bot').length === 0, 10000)))
       failures.push('game: a bot taken out is still on the screen that added it');
   }
@@ -603,6 +604,22 @@ async function pressReady(page) {
   );
   if (!/^[0-9a-f]{16}$/.test(rooms[0] ?? '') || rooms[0] !== rooms[1])
     failures.push(`game: the quick race rooms are not the same public room (${rooms.join(' / ')})`);
+  // The game's mesh: a player alone in a private room of its own links, over WebRTC, to the
+  // racers of another room (its neighbours, found through the hub's mesh room by their notes).
+  {
+    const own = await newPage(`${online.base}?lang=en`, await browser.createBrowserContext());
+    await signUp(own.page, 'Sara');
+    await own.page.waitForSelector('[data-go=private]', { timeout: 10000 });
+    await click(own.page, '[data-go=private]');
+    await own.page.waitForSelector('[data-create]');
+    await click(own.page, '[data-create]');
+    await chooseRunner(own.page);
+    await own.page.waitForSelector('.lobby', { timeout: 10000 });
+    if (!(await until(own.page, () => Number(document.querySelector('.player')?.dataset.neighbours ?? 0) >= 1, 25000)))
+      failures.push(`game: a player in a room of its own got no neighbour on the game's mesh (${await own.page.evaluate(() => document.querySelector('.player')?.dataset.neighbours)})`);
+    if (own.errors.length) failures.push(`game (mesh): page errors: ${own.errors.join(' | ')}`);
+    await own.page.close();
+  }
   // A third player looking at the public rooms sees 2/8; one runner closes the tab: 1/8 within
   // seconds (it leaves the room on the hub; before, its place stayed taken for a minute).
   const watcher = await newPage(`${online.base}?lang=en`, await browser.createBrowserContext());
@@ -720,7 +737,7 @@ async function pressReady(page) {
     failures.push('no hub: the menu does not say how to start a hub');
   await click(page, '[data-go=settings]');
   await page.waitForSelector('[data-controls]');
-  // On a computer, "Help others connect" (being a bridge of Weave Relays): on by default, kept when switched off.
+  // On a computer, "Help others connect" (carrying for others on the game's mesh): on by default, kept when switched off.
   const bridgeText = () => page.evaluate(() => document.querySelector('[data-bridge] small')?.textContent ?? '');
   if (!/^Sí/.test(await bridgeText())) failures.push(`no hub: "help others connect" is not on by default (${await bridgeText()})`);
   await click(page, '[data-bridge]');
@@ -921,5 +938,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a player of another room linked to them on the game mesh, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

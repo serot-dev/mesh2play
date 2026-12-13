@@ -33,23 +33,33 @@ await links.stats(peer); // { path: 'local' | 'public' | 'turn', rtt?: ms, relay
 
 Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo.
 
-`probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC); `classifyNat(candidates, servers)` es la regla que aplica. `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`).
+`probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC); `classifyNat(candidates, servers)` es la regla que aplica. `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`); `canCarry()` es verdadero en ordenadores (y servidores), que llevan a otros y mantienen más vecinos. `PeerLinks.has(peer)` dice si hay una conexión abierta o abriéndose; `drop(peer)` cierra una a propósito (no es un fallo: no hay espera después).
 
-## Weave Relays
+## Weave y la malla del juego
 
-`Weave` envuelve los `PeerLinks` de una sala con la misma interfaz, para que cada jugador llegue a todos los demás: directamente, a través de un tercer jugador de la sala, a través de un puente de otra parte del juego (`WeaveNetwork`, con puentes que ejecuta `WeaveBridge` en los ordenadores que lo permiten, `weaveCanBridge()`) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`). Los puentes esperan en salas públicas de la cola `WEAVE_QUEUE`. Ver [Weave Relays](/es/guide/weave).
+`Weave` envuelve los `PeerLinks` con la misma interfaz, para que cada jugador de una sala llegue a todos los demás: directamente, a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`). Ver [Weave](/es/guide/weave).
 
 ```ts
-const weave = new Weave({ links: new PeerLinks({ signaler, me, rtc }), signaler, me, network: new WeaveNetwork({ hub, me, rtc }) });
-weave.connectAll(await signaler.start());
+const signals = new SignalerSet({ fallback: 'mesh' });
+signals.add('room', roomSignaler);
+signals.add('mesh', meshSignaler); // la sala m:<juego> del hub
+const links = new PeerLinks({ signaler: signals, me, rtc });
+const netmap = new Netmap();
+const weave = new Weave({ links, signaler: signals, me, netmap, nat: probeNat({ iceServers }), member: (p) => inRoom.has(p) });
+const mesh = new GameMesh({ lobby: meshSignaler, links, weave, netmap, me, onPresence: (p) => signals.saw('mesh', p) });
+await mesh.start();
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
 
-Pasa `nat: probeNat({ iceServers })` para que los vecinos sepan la red de este jugador (`weave.nat`, `weave.reachesHard`). Con `turn: 'last'` (por defecto), a una pareja cuya conexión directa va por TURN la lleva un ordenador de la sala que llega a ambos sin él, si hay uno sin saturar y como mucho 40 ms más lento; `turn: 'direct'` lo desactiva. `computer` sustituye a `deviceKind() === 'p'`.
+- `Weave`: `member` dice quién es jugador de la sala (los demás conectados son vecinos de la malla: llevan y son llevados, pero nunca reciben los mensajes de la sala). `nat` (`probeNat`) y `netmap` se cuentan a los vecinos (`weave.nat`, `weave.reachesHard`). Con `turn: 'last'` (por defecto) a una pareja cuya conexión directa va por TURN la lleva un ordenador conectado a ambos sin él, sin saturar y como mucho 40 ms más lento; `detours` (activado por defecto) usa un ordenador mucho más rápido que el camino directo; tras `meetAfterMs` (6 s) sin camino en directo, un jugador le presenta al otro hasta dos de sus vecinos (los más cercanos a ambos en el Netmap, primero los relevos probados), que llevan a la pareja. `isMember(peer)`, `inUse(peer)` (una conexión que la sala necesita), `computer` sustituye a `canCarry()`, `placeOf` da el lugar en el Netmap de un jugador según su nota de presencia.
+- `GameMesh` mantiene los vecinos: los ordenadores más cercanos en el Netmap según las notas públicas de la sala de malla (cuatro en un ordenador, dos en un móvil), uno al azar, un cambio tranquilo cada 30 s, las conexiones sin uso con jugadores de fuera de la sala cerradas al minuto, `maxLinks`.
+- `Netmap` es el lugar de este jugador (coordenadas de Vivaldi con alturas): `observe(peer, rtt, suLugar, suError)`, `coord`, `error`; `estimate(a, b)` predice una ida y vuelta; `coordText` y `parseCoord` lo escriben y lo leen en una nota, `validCoord` comprueba uno que cuenta otro.
+- `SignalerSet` junta varias salas de señalización en un solo señalizador: cada señal va a la sala donde se vio a su destinatario (`saw`), si no a la `fallback`.
+- `publicNote(note)` es la parte de una nota de presencia que los demás jugadores reciben del hub (`PUBLIC_NOTE_KEYS`: dispositivo, red, relevo probado, lugar).
 
 ## WorldLinks
 
-Las conexiones de un jugador en un mundo de sectores: las salas de su sector y de los que tiene cerca, para que el siguiente anfitrión esté conectado antes de cruzar; un único Weave Relays por debajo de todas; las entradas, repartidas en una breve espera aleatoria para las multitudes. Ver [Conectar a los jugadores a un mundo](/es/guide/sectors#conectar-a-los-jugadores-a-un-mundo).
+Las conexiones de un jugador en un mundo de sectores: las salas de su sector y de los que tiene cerca, para que el siguiente anfitrión esté conectado antes de cruzar; un único `Weave` por debajo de todas; las entradas, repartidas en una breve espera aleatoria para las multitudes. Ver [Conectar a los jugadores a un mundo](/es/guide/sectors#conectar-a-los-jugadores-a-un-mundo).
 
 ```ts
 const world = new WorldLinks({ hub, me, rtc, targets: (room, present) => hostsOf(room, present) });

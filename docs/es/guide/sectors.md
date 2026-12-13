@@ -205,7 +205,7 @@ const samples = { [candidate]: [await world.ping(candidate) ?? Infinity] };
 const [host, standby] = rankHosts(samples);
 ```
 
-- **Una conexión por jugador**, sean cuales sean las salas: a un anfitrión que está en dos se le saluda una vez, y todas las salas comparten un [Weave Relays](/es/guide/weave) por debajo (un juego de claves y de puentes), así que un jugador que no puede conectarse directamente a un anfitrión le llega por un puente.
+- **Una conexión por jugador**, sean cuales sean las salas: a un anfitrión que está en dos se le saluda una vez, y todas las salas comparten un [Weave](/es/guide/weave) por debajo (un juego de claves y de relevos), así que un jugador que no puede conectarse directamente a un anfitrión le llega por otro jugador conectado a ambos.
 - **Multitudes**: se entra en una sala tras una espera aleatoria de hasta 2 s (`staggerMs`), así que cientos de jugadores llegando a la vez (un punto de aparición, un teletransporte, un evento) reparten sus saludos en vez de llegar juntos al hub. Las salas se dejan 10 s después de dejar de quererlas (`lingerMs`), así que caminar a lo largo de una frontera no entra y sale una y otra vez.
 - **Anfitriones**: ordena a los candidatos con `rankHosts` según lo que miden los jugadores del sector con `world.ping`: un candidato al que solo se llega por puentes mide más lento, y uno al que alguien no llega no da medida.
 - **Puntos de aparición y destinos de teletransporte** reúnen a todos en un sitio: fíjalos con `pin()`, dales varios anfitriones con [fragmentos de multitud](#miles-en-un-mismo-punto-fragmentos-de-multitud), y cuenta con una ráfaga de saludos en el hub. Un hub edge de Node la aguanta; en un hosting PHP compartido, mantén las multitudes de aparición en unos cientos.

@@ -28,7 +28,7 @@ $c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'ann
 $c['lower_is_better'] = ['laps.*'];
 $c['guild_max_members'] = 3;
 $c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];
-$c['room_limits'] = ['cap-' => 2, 'pub:capq:' => 2];
+$c['room_limits'] = ['cap-' => 2];
 $c['room_types'] = ['duel' => ['max' => 2, 'spectators' => 1, 'visibility' => ['public', 'private', 'friends', 'guild', 'invite'], 'hold_seconds' => 10], 'trio' => ['max' => 3, 'reserved' => 1, 'visibility' => ['private']], 'hall' => ['max' => 20, 'visibility' => ['guild', 'invite'], 'persistent' => true, 'guests' => false]];
 return $c;
 PHP;

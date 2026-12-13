@@ -23,11 +23,11 @@ Whatever the model, the hub itself caps every signalling room: `maxRoomPeers` (6
 ```ts
 const hub = createHub({
   secret,
-  roomLimits: { 'pub:mygame:duel:': 2, 'pub:mygame:race:': 8, 'mygame-br-': 100 },
+  roomLimits: { 'r:': 8, 'm:': 1000, 'mygame-br-': 100 },
 });
 ```
 
-With sectors, each sector's host and its players meet in a room of their own (for example `mygame-br-<match>-<sector>`), so the limit protects each one. See [Public rooms](/guide/hub#public-rooms).
+With sectors, each sector's host and its players meet in a room of their own (for example `mygame-br-<match>-<sector>`), so the limit protects each one. See [Signalling rooms](/guide/hub#signalling-rooms).
 
 ## A race with 64 runners
 

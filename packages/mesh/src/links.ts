@@ -215,6 +215,23 @@ export class PeerLinks {
     else this.retry.delete(peer);
   }
 
+  /** Whether there is a link to `peer`, open or opening. */
+  has(peer: string): boolean {
+    return this.links.has(peer);
+  }
+
+  /**
+   * Closes the link to `peer` (a neighbour no longer needed): not a failure, so nothing waits before
+   * it can be opened again.
+   */
+  drop(peer: string): void {
+    const ch = this.links.get(peer);
+    if (!ch) return;
+    this.links.delete(peer); // first: its 'closed' then counts as nothing
+    this.inbound.delete(peer);
+    ch.close();
+  }
+
   /** When `peer` is tried again after failed tries (undefined: at the next `connectAll`). */
   retryAt(peer: string): number | undefined {
     return this.retry.get(peer)?.at;

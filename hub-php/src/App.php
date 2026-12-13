@@ -230,7 +230,7 @@ final class App
             $ctx = ['raw' => $raw, 'headers' => $headers, 'query' => $query];
             // Edge hubs also answer /status (they follow the home hub's) and public rooms (their
             // presence lives on the edge), as in the Node hub.
-            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|key$|signal/|rooms$|rooms/quick$)#', $path)) {
+            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|key$|signal/)#', $path)) {
                 return $out(404, ['error' => 'not_found']);
             }
             foreach ($this->routes() as [$m, $pattern, $fn]) {
@@ -293,7 +293,7 @@ final class App
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
             ['POST', '/signal/leave', fn ($c) => $this->leaveRoom($c)],
-            ['GET', '/rooms', fn ($c) => array_key_exists('type', $c['query']) ? $this->roomList($c) : $this->publicRoomList($c)],
+            ['GET', '/rooms', fn ($c) => $this->roomList($c)],
             ['GET', '/ice', fn ($c) => $this->ice($c)],
             ['POST', '/rooms/quick', fn ($c) => $this->roomQuick($c)],
             ['GET', '/key', fn () => ['key' => bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()))]],
@@ -1291,9 +1291,17 @@ final class App
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]));
         }
         $this->present($room, $peer, $t, property_exists($b, 'info') ? self::match(self::INFO, $b->info) : '');
-        // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub.
-        $peers = array_column($this->db->all('SELECT peer FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]), 'peer');
-        return ['peers' => $peers];
+        // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub,
+        // with the public part of each one's note (device, network, place on the Netmap): a player
+        // chooses its neighbours before linking. The rest of the note stays for staff.
+        $rows = $this->db->all('SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]);
+        return ['peers' => array_column($rows, 'peer'), 'notes' => array_map(fn ($r) => self::publicNote((string) ($r['info'] ?? '')), $rows)];
+    }
+
+    /** The part of a presence note other players see: device (`d`), network (`m`, `v`), place on the Netmap (`g`). */
+    private static function publicNote(string $info): string
+    {
+        return implode(';', array_values(array_filter(explode(';', $info), fn ($kv) => in_array(explode('=', $kv)[0], ['d', 'm', 'v', 'g'], true))));
     }
 
     /**
@@ -1345,60 +1353,6 @@ final class App
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE room = ? AND peer = ?', [$room, $peer]));
             throw new Fail(409, 'room_full');
         }
-    }
-
-    // ---------------------------------------------------------- public rooms
-    // A game's public rooms are rooms named `pub:<queue>:<id>`; who is in each is the signalling
-    // presence. The hub keeps nothing else about them: a room exists while someone is in it.
-
-    private const QUEUE = '/^[\w-]{1,32}$/D';
-
-    /** Public rooms of a queue with someone in them, fullest first, at most 50. */
-    private function publicRooms(string $queue): array
-    {
-        $like = 'pub:' . strtr($queue, ['!' => '!!', '%' => '!%', '_' => '!_']) . ':%';
-        $rows = $this->db->all(
-            "SELECT room, COUNT(*) AS n FROM m2p_presence WHERE room LIKE ? ESCAPE '!' AND expires >= ? GROUP BY room ORDER BY n DESC, room ASC LIMIT 50",
-            [$like, $this->now()]
-        );
-        return array_map(static fn ($r) => ['room' => (string) $r['room'], 'players' => (int) $r['n']], $rows);
-    }
-
-    private function publicRoomList(array $c): array
-    {
-        $this->signalAuth($c);
-        return ['rooms' => $this->publicRooms(self::match(self::QUEUE, $c['query']['queue'] ?? null))];
-    }
-
-    private function quickRoom(array $c): array
-    {
-        $this->signalAuth($c);
-        $b = $this->json($c);
-        $queue = self::match(self::QUEUE, $b->queue ?? null);
-        $max = $b->max ?? null;
-        if (!is_int($max) || $max < 2 || $max > 64) {
-            throw new Fail(400, 'bad_request');
-        }
-        // Never more places than the hub allows in these rooms.
-        $max = min($max, $this->roomLimit('pub:' . $queue . ':'));
-        // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
-        $rooms = $this->publicRooms($queue);
-        foreach ($rooms as $r) {
-            if ($r['players'] < $max) {
-                return ['room' => $r['room']];
-            }
-        }
-        // A new room handed out recently: whoever asks next joins it rather than opening another.
-        $t = $this->now();
-        $k = 'pubroom:' . $queue;
-        $fresh = json_decode((string) ($this->db->one('SELECT v FROM m2p_kv WHERE k = ?', [$k])['v'] ?? 'null'), true);
-        // (Only while nobody is in it yet: once someone is, it is in the list above, full or not.)
-        if (is_array($fresh) && ($fresh['until'] ?? 0) > $t && !in_array($fresh['room'] ?? '', array_column($rooms, 'room'), true)) {
-            return ['room' => (string) $fresh['room']];
-        }
-        $room = 'pub:' . $queue . ':' . bin2hex(random_bytes(8));
-        $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode(['room' => $room, 'until' => $t + 15000])], ['k']);
-        return ['room' => $room];
     }
 
     // ------------------------------------------------------------------ rooms with seats
@@ -1501,17 +1455,17 @@ final class App
         return $this->rooms()->join($who, ($code !== null ? ['code' => $code] : ['link' => $link]) + ['as' => $as, 'peer' => $peer], fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
     }
 
-    /** Quick play by room type ({type, mode?, peer}), or the older public rooms of a queue ({queue, max}). */
+    /** Quick play by room type ({type, mode?, peer}). */
     private function roomQuick(array $c): array
     {
         $b = $this->json($c);
         $mode = property_exists($b, 'mode') ? $b->mode : null;
-        if (is_string($b->type ?? null) && strlen($b->type) <= 32 && ($mode === null && !property_exists($b, 'mode') || is_string($mode) && mb_strlen($mode) <= 64) && is_string($b->peer ?? null) && preg_match(self::HEX64, $b->peer)) {
-            $who = $this->roomCaller($c);
-            $this->ownsKey($who['row'], $b->peer);
-            return $this->rooms()->quick($who, $b->type, $mode, $b->peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a), $this->guildOf($who['id']));
+        if (!is_string($b->type ?? null) || strlen($b->type) > 32 || !($mode === null && !property_exists($b, 'mode') || is_string($mode) && mb_strlen($mode) <= 64) || !is_string($b->peer ?? null) || !preg_match(self::HEX64, $b->peer)) {
+            throw new Fail(400, 'bad_request');
         }
-        return $this->quickRoom($c);
+        $who = $this->roomCaller($c);
+        $this->ownsKey($who['row'], $b->peer);
+        return $this->rooms()->quick($who, $b->type, $mode, $b->peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a), $this->guildOf($who['id']));
     }
 
     private function roomSeat(array $c, string $id): array

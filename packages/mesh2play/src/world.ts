@@ -39,7 +39,7 @@ export interface JoinOptions {
   run?: boolean;
   /** How the players of a room reach each other (default: WebRTC with Weave and the hub's STUN). */
   connect?: Connect;
-  /** Offer this computer as a bridge for others while in a room (default: on computers). */
+  /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
   /** Milliseconds without news before a player's things move as Echoes, and before it is gone. */
   silence?: number;
@@ -78,6 +78,8 @@ export interface NetReport {
   readonly received: number;
   /** This player's network (`probeNat`): null until known, or with a transport that does not tell. */
   readonly nat: NatInfo | null;
+  /** How many neighbours it has on the game's mesh (0 with a transport that has none). */
+  readonly neighbours: number;
 }
 
 export interface World {
@@ -279,7 +281,7 @@ class WorldImpl implements World, RoomHost {
       await this.hub.leaveRoom(old.id).catch(() => {});
     }
     this.room = room;
-    const links = await (this.o.connect ?? connectWeb)({ hub: this.hub, room: room.id, me: this.me, bridge: this.o.bridge });
+    const links = await (this.o.connect ?? connectWeb)({ hub: this.hub, room: room.id, me: this.me, game: this.o.game.id, ...(this.o.bridge !== undefined ? { bridge: this.o.bridge } : {}) });
     const seated = new SeatedLinks({ links, room: room.id, me: this.me, hubKey: this.hubKey, seat: () => room.seat, now: this.clock });
     this.links = links;
     this.seated = seated;
@@ -358,6 +360,7 @@ class WorldImpl implements World, RoomHost {
       sent: s.sent,
       received: s.received,
       nat: this.links?.nat ?? null,
+      neighbours: this.links?.neighbours?.length ?? 0,
     };
   }
 
