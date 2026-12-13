@@ -20,6 +20,8 @@ export interface StepContext {
   readonly tick: number;
   /** Seconds per tick. */
   readonly dt: number;
+  /** The player that owns the thing (its own screen runs it; the others predict it). */
+  readonly owner: string;
   /** Deterministic random for this thing and tick: the same numbers on every device. */
   random(): number;
   /** Configuration pinned for the whole match. */

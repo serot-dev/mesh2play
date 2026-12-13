@@ -44,6 +44,9 @@ final class App
     private array $cfg;
     private ?array $body = null;
     private ?Economy $economy = null;
+    private ?Rooms $rooms = null;
+    /** The hub's Ed25519 key pair (sodium), made once per request from the secret. */
+    private ?string $hubKeyPair = null;
     /** The client address of the request being handled. */
     private string $ip = '';
 
@@ -74,10 +77,16 @@ final class App
             'turn_provider' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
-            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], 'moderator' => ['ban', 'mute', 'kick', 'flags']],
+            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms']],
+            // Kinds of room players may create (HubOptions.roomTypes); null: one type `default`
+            // (8 players, every visibility). ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 60], …]
+            'room_types' => null,
             'home_url' => '', 'revocation_poll_seconds' => 10, 'signal_wait_max' => 0, 'signal_wait_slots' => 2, 'public_holdings' => 'items', 'public_ledger' => false,
         ];
         $this->checkIce();
+        if ($this->cfg['room_types'] !== null) {
+            Rooms::checkTypes((array) $this->cfg['room_types']); // a mistake fails at once, as in the Node hub
+        }
     }
 
     private const ICE_URL = '/^(stun|stuns|turn|turns):\S{1,250}$/D';
@@ -221,7 +230,7 @@ final class App
             $ctx = ['raw' => $raw, 'headers' => $headers, 'query' => $query];
             // Edge hubs also answer /status (they follow the home hub's) and public rooms (their
             // presence lives on the edge), as in the Node hub.
-            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|signal/|rooms$|rooms/quick$)#', $path)) {
+            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|key$|signal/|rooms$|rooms/quick$)#', $path)) {
                 return $out(404, ['error' => 'not_found']);
             }
             foreach ($this->routes() as [$m, $pattern, $fn]) {
@@ -284,9 +293,21 @@ final class App
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
             ['POST', '/signal/leave', fn ($c) => $this->leaveRoom($c)],
-            ['GET', '/rooms', fn ($c) => $this->publicRoomList($c)],
+            ['GET', '/rooms', fn ($c) => array_key_exists('type', $c['query']) ? $this->roomList($c) : $this->publicRoomList($c)],
             ['GET', '/ice', fn ($c) => $this->ice($c)],
-            ['POST', '/rooms/quick', fn ($c) => $this->quickRoom($c)],
+            ['POST', '/rooms/quick', fn ($c) => $this->roomQuick($c)],
+            ['GET', '/key', fn () => ['key' => bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()))]],
+            ['POST', '/rooms', fn ($c) => $this->roomCreate($c)],
+            ['POST', '/rooms/join', fn ($c) => $this->roomJoin($c)],
+            ['GET', '/rooms/([\w-]{1,36})', fn ($c, $id) => $this->rooms()->get($this->roomCaller($c), self::match(self::ROOM_ID, $id))],
+            ['POST', '/rooms/([\w-]{1,36})/seat', fn ($c, $id) => $this->roomSeat($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/leave', fn ($c, $id) => $this->rooms()->leave($this->roomCaller($c), self::match(self::ROOM_ID, $id))],
+            ['POST', '/rooms/([\w-]{1,36})/kick', fn ($c, $id) => $this->roomKick($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/lock', fn ($c, $id) => $this->roomLock($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/transfer', fn ($c, $id) => $this->roomTransfer($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/settings', fn ($c, $id) => $this->roomSettings($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/invite', fn ($c, $id) => $this->roomInvite($c, $id)],
+            ['POST', '/rooms/([\w-]{1,36})/link', fn ($c, $id) => $this->roomLink($c, $id)],
             ['POST', '/signal/send', fn ($c) => $this->signalSend($c)],
             ['POST', '/signal/attacked', fn ($c) => $this->signalAttacked($c)],
             ['GET', '/signal/poll', fn ($c) => $this->poll($c)],
@@ -416,6 +437,8 @@ final class App
             ['GET', '/admin/flags', fn ($c) => $this->adminFlags($c)],
             ['GET', '/admin/log', fn ($c) => $this->adminLog($c)],
             ['GET', '/admin/online', fn ($c) => $this->adminOnline($c)],
+            ['GET', '/admin/rooms', fn ($c) => $this->adminRooms($c)],
+            ['POST', '/admin/rooms/close', fn ($c) => $this->adminCloseRoom($c)],
             // Your own endpoints (config 'extra_routes'), after every built-in one so they can never
             // shadow it (as in the Node hub): [[method, '/path/(regex)', fn ($ctx, $db, $app, ...$params) => array]]
             ...array_map(fn ($r) => [$r[0], $r[1], fn ($c, ...$p) => ($r[2])($c, $this->db, $this, ...$p)], (array) ($this->cfg['extra_routes'] ?? [])),
@@ -1376,6 +1399,181 @@ final class App
         $room = 'pub:' . $queue . ':' . bin2hex(random_bytes(8));
         $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode(['room' => $room, 'until' => $t + 15000])], ['k']);
         return ['room' => $room];
+    }
+
+    // ------------------------------------------------------------------ rooms with seats
+
+    private const ROOM_ID = '/^[0-9a-f]{16}$/D';
+
+    private function rooms(): Rooms
+    {
+        $r = $this->rooms ??= new Rooms($this->db, $this->cfg['room_types'], fn () => $this->now(), fn (array $v) => bin2hex(sodium_crypto_sign_detached(Canonical::encode(self::toObj($v)), sodium_crypto_sign_secretkey($this->hubKeyPair()))));
+        if (random_int(0, 49) === 0) {
+            $r->sweep(); // lapsed seats, rooms without players and old links, now and then
+        }
+        return $r;
+    }
+
+    /** The hub's Ed25519 key, made from its secret (edge hubs share it), as in the Node hub: seats and kicks are signed with it. */
+    private function hubKeyPair(): string
+    {
+        return $this->hubKeyPair ??= sodium_crypto_sign_seed_keypair(hash_hmac('sha256', 'ed25519|hub-key', (string) $this->cfg['secret'], true));
+    }
+
+    /** Who asks: the account, whether it is a guest, and whether it is staff with `rooms`. */
+    private function roomCaller(array $c): array
+    {
+        $a = $this->authed($c);
+        $p = $this->permsOf(self::rolesOf($a));
+        return ['id' => (string) $a['id'], 'guest' => (bool) (int) ($a['guest'] ?? 0), 'staff' => in_array('*', $p, true) || in_array('rooms', $p, true), 'row' => $a];
+    }
+
+    private function areFriends(string $a, string $b): bool
+    {
+        return (bool) $this->db->one("SELECT 1 FROM m2p_friends WHERE a = ? AND b = ? AND status = 'friends'", [$a, $b]);
+    }
+
+    private function guildOf(string $account): ?string
+    {
+        $g = $this->db->one('SELECT guild FROM m2p_guild_members WHERE account = ?', [$account]);
+        return $g === null ? null : (string) $g['guild'];
+    }
+
+    /** An optional body field: absent → null; present, it must pass `$ok` (null is not absent, as in the Node hub). */
+    private static function opt(\stdClass $b, string $k, callable $ok): mixed
+    {
+        if (!property_exists($b, $k)) {
+            return null;
+        }
+        if (!$ok($b->{$k})) {
+            throw new Fail(400, 'bad_request');
+        }
+        return $b->{$k};
+    }
+
+    private static function between(int $min, int $max): \Closure
+    {
+        return static fn ($v) => is_int($v) && $v >= $min && $v <= $max;
+    }
+
+    private function roomList(array $c): array
+    {
+        $this->roomCaller($c);
+        $filter = [];
+        foreach ($c['query'] as $k => $v) {
+            $k = (string) $k;
+            if (str_starts_with($k, 's.') && strlen($k) > 2 && mb_strlen($k) <= 66 && mb_strlen((string) $v) <= 200) {
+                $filter[substr($k, 2)] = (string) $v;
+            }
+        }
+        return $this->rooms()->list((string) $c['query']['type'], $filter);
+    }
+
+    private function roomCreate(array $c): array
+    {
+        $who = $this->roomCaller($c);
+        $b = $this->json($c);
+        $body = [
+            'type' => self::str($b->type ?? null, 32),
+            'visibility' => self::opt($b, 'visibility', static fn ($v) => in_array($v, Rooms::VISIBILITIES, true)),
+            'max' => self::opt($b, 'max', self::between(1, Rooms::MAX_PLAYERS)),
+            'spectators' => self::opt($b, 'spectators', self::between(0, Rooms::MAX_PLAYERS)),
+            'settings' => self::opt($b, 'settings', static fn ($v) => $v instanceof \stdClass),
+            'invite' => self::opt($b, 'invite', static fn ($v) => is_array($v) && count($v) <= Rooms::MAX_INVITED && !array_filter($v, static fn ($a) => !is_string($a) || !preg_match(Rooms::ACCOUNT, $a))),
+            'peer' => self::match(self::HEX64, $b->peer ?? null),
+        ];
+        $this->ownsKey($who['row'], $body['peer']);
+        return $this->rooms()->create($who, $body, $this->guildOf($who['id']));
+    }
+
+    private function roomJoin(array $c): array
+    {
+        $who = $this->roomCaller($c);
+        $b = $this->json($c);
+        $as = self::opt($b, 'as', static fn ($v) => $v === 'player' || $v === 'spectator') ?? 'player';
+        $peer = self::match(self::HEX64, $b->peer ?? null);
+        $code = is_string($b->code ?? null) && preg_match('/^[A-Za-z0-9]{6}$/D', $b->code) ? $b->code : null;
+        $link = $code === null && is_string($b->link ?? null) && preg_match('/^[0-9a-f]{24}$/D', $b->link) ? $b->link : null;
+        if ($code === null && $link === null) {
+            throw new Fail(400, 'bad_request');
+        }
+        $this->ownsKey($who['row'], $peer);
+        return $this->rooms()->join($who, ($code !== null ? ['code' => $code] : ['link' => $link]) + ['as' => $as, 'peer' => $peer], fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
+    }
+
+    /** Quick play by room type ({type, mode?, peer}), or the older public rooms of a queue ({queue, max}). */
+    private function roomQuick(array $c): array
+    {
+        $b = $this->json($c);
+        $mode = property_exists($b, 'mode') ? $b->mode : null;
+        if (is_string($b->type ?? null) && strlen($b->type) <= 32 && ($mode === null && !property_exists($b, 'mode') || is_string($mode) && mb_strlen($mode) <= 64) && is_string($b->peer ?? null) && preg_match(self::HEX64, $b->peer)) {
+            $who = $this->roomCaller($c);
+            $this->ownsKey($who['row'], $b->peer);
+            return $this->rooms()->quick($who, $b->type, $mode, $b->peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a), $this->guildOf($who['id']));
+        }
+        return $this->quickRoom($c);
+    }
+
+    private function roomSeat(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $peer = self::match(self::HEX64, $this->json($c)->peer ?? null);
+        $this->ownsKey($who['row'], $peer);
+        return $this->rooms()->seat($who, self::match(self::ROOM_ID, $id), $peer);
+    }
+
+    private function roomKick(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $b = $this->json($c);
+        $player = self::str($b->player ?? null, 64);
+        $ban = self::opt($b, 'ban', 'is_bool') ?? false;
+        return $this->rooms()->kick($who, self::match(self::ROOM_ID, $id), $player, $ban);
+    }
+
+    private function roomLock(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $locked = $this->json($c)->locked ?? null;
+        if (!is_bool($locked)) {
+            throw new Fail(400, 'bad_request');
+        }
+        return $this->rooms()->lock($who, self::match(self::ROOM_ID, $id), $locked);
+    }
+
+    private function roomTransfer(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        return $this->rooms()->transfer($who, self::match(self::ROOM_ID, $id), self::str($this->json($c)->player ?? null, 64));
+    }
+
+    private function roomSettings(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $s = $this->json($c)->settings ?? null;
+        if (!$s instanceof \stdClass) {
+            throw new Fail(400, 'bad_request');
+        }
+        return $this->rooms()->settings($who, self::match(self::ROOM_ID, $id), $s);
+    }
+
+    private function roomInvite(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $accounts = $this->json($c)->accounts ?? null;
+        if (!is_array($accounts) || !$accounts || count($accounts) > 100 || array_filter($accounts, static fn ($a) => !is_string($a) || !preg_match(Rooms::ACCOUNT, $a))) {
+            throw new Fail(400, 'bad_request');
+        }
+        return $this->rooms()->invite($who, self::match(self::ROOM_ID, $id), $accounts);
+    }
+
+    private function roomLink(array $c, string $id): array
+    {
+        $who = $this->roomCaller($c);
+        $b = $this->json($c);
+        $uses = self::opt($b, 'uses', self::between(1, Rooms::LINK_MAX_USES));
+        $expiresIn = self::opt($b, 'expiresIn', self::between(60, Rooms::LINK_MAX_SECONDS));
+        return $this->rooms()->link($who, self::match(self::ROOM_ID, $id), $uses, $expiresIn);
     }
 
     private const TAB = '/^[\w-]{1,64}$/D';
@@ -3608,6 +3806,24 @@ final class App
         $this->staff($c, 'flags');
         $rows = $this->db->all('SELECT account, kind, detail, at FROM m2p_flags ORDER BY id DESC LIMIT 500');
         return ['flags' => array_map(static fn ($r) => ['account' => $r['account'], 'kind' => $r['kind'], 'detail' => $r['detail'], 'at' => (int) $r['at']], $rows)];
+    }
+
+    /** Every room on this hub (oldest first, at most 200), for staff. */
+    private function adminRooms(array $c): array
+    {
+        $this->staff($c, 'rooms');
+        $type = $c['query']['type'] ?? null;
+        return $this->rooms()->adminList($type === null ? null : (string) $type);
+    }
+
+    /** Closes a room at once: its members' next renewal answers 404. */
+    private function adminCloseRoom(array $c): array
+    {
+        $who = $this->staff($c, 'rooms');
+        $room = self::match(self::ROOM_ID, $this->json($c)->room ?? null);
+        $this->rooms()->close($room);
+        $this->staffLog($who, 'close_room', $room);
+        return [];
     }
 
     /**

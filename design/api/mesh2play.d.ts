@@ -7,14 +7,14 @@
 import type { NetReport, PlayerId } from '@mesh2play/weave';
 import type { AnyKind, MatchOptions, ThingId } from '@mesh2play/verified';
 import type { ActionId, ActionState } from '@mesh2play/proof';
-import type { RoomSummary, Visibility } from '@mesh2play/hub';
+import type { RoomSummary, Seat, Visibility } from '@mesh2play/hub';
 
 export { own, shared, turns, doc, presence, secret } from '@mesh2play/verified';
 export type { Importance, Position, StepContext } from '@mesh2play/verified';
 export type { PlayerId, NetReport } from '@mesh2play/weave';
 
 export interface JoinOptions {
-  /** The anchor hub. Without one (no-hub mode), `invite` is required and nothing is kept. */
+  /** The anchor hub's address. Without one (no-hub mode), `invite` is required and nothing is kept. */
   hub?: string;
   invite?: string;
   /** The rules version: code and remote configuration; audits replay with it. */
@@ -24,6 +24,10 @@ export interface JoinOptions {
   match?: MatchOptions;
   /** Play as a guest (nothing earned is kept) or with the signed-in account. */
   identity?: 'account' | 'guest';
+  /** Enter a room at once: quick play, a code or link, or a new room. */
+  room?: { quick: { type: string; mode?: string } } | { join: string; as?: 'player' | 'spectator' } | { create: RoomOptions };
+  /** Spawn this player's own things on entering a room (false: only in the matches the game starts). */
+  spawn?: boolean;
   /** Replays every action locally and warns when the game is not deterministic. */
   dev?: boolean;
 }
@@ -87,25 +91,36 @@ export interface Room {
   readonly id: string;
   readonly code: string;
   readonly type: string;
+  readonly visibility: Visibility;
+  /** The owner's key ('' while it is not in a kept room) and account. */
   readonly owner: PlayerId;
+  readonly ownerAccount: string;
   readonly players: readonly PlayerId[];
   readonly spectators: readonly PlayerId[];
+  readonly members: readonly { account: string; player: PlayerId; as: 'player' | 'spectator'; since: number; away: boolean }[];
   readonly settings: Readonly<Record<string, unknown>>;
+  readonly locked: boolean;
+  readonly max: number;
+  /** This player's seat, signed by the hub. */
+  readonly seat: Seat;
   /** An invite link: signed, with an expiry and a number of uses. */
-  link(options?: { uses?: number; expiresIn?: number }): string;
+  link(options?: { uses?: number; expiresIn?: number }): Promise<string>;
   kick(player: PlayerId, options?: { ban?: boolean }): Promise<void>;
   lock(locked?: boolean): Promise<void>;
   transfer(player: PlayerId): Promise<void>;
   update(settings: Readonly<Record<string, unknown>>): Promise<void>;
+  invite(accounts: readonly string[]): Promise<void>;
   leave(): Promise<void>;
   on(event: 'change', fn: (room: Room) => void): () => void;
 }
 
 /** A full room's waiting list. */
 export interface Waiting {
+  readonly room: string;
   readonly position: number;
   readonly ready: Promise<Room>;
   cancel(): void;
+  on(event: 'change', fn: (position: number) => void): () => void;
 }
 
 export interface Rooms {
@@ -113,7 +128,7 @@ export interface Rooms {
   /** A code or a link; when it is full, a place on the waiting list. */
   join(codeOrLink: string, as?: 'player' | 'spectator'): Promise<Room | Waiting>;
   quick(options: { type: string; mode?: string }): Promise<Room>;
-  list(options: { type: string; filter?: Readonly<Record<string, unknown>> }): Promise<readonly RoomSummary[]>;
+  list(options: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]>;
 }
 
 export interface NewsItem {
@@ -143,9 +158,29 @@ export interface Mail {
 
 export interface World {
   readonly me: PlayerId;
+  readonly account: string;
   readonly tick: number;
+  /** The room this player is in, if any. */
+  readonly room: Room | null;
+  /** The players in the room with a valid seat now. */
+  readonly players: readonly PlayerId[];
+  /** The hub's time, ms: the same on every screen. */
+  now(): number;
   /** Input for my own thing of that kind: applied at once, nobody waits. */
-  move(input: unknown, kind?: string): void;
+  move(input: unknown, kind?: string, name?: string): void;
+  /** Where this player heads or whom it chases: its Echo uses it if it drops. */
+  guide(value: unknown, kind?: string, name?: string): void;
+  /** Something done to a player's thing, applied by its owner. */
+  affect(player: PlayerId, action: string, data: unknown, kind?: string, thing?: string): string;
+  /** Another thing this player runs for everybody (a bot), seen as `me/name`. */
+  spawn(kind: string, name: string, state?: unknown): void;
+  despawn(kind: string, name: string): void;
+  /** A new match in the room: tick 0 at `start` on the hub's clock, the same on every screen. */
+  match(id: string, options?: { start?: number; config?: Readonly<Record<string, unknown>>; spawn?: boolean }): void;
+  /** Runs the ticks that are due (the world's timer does it too). */
+  frame(): void;
+  /** A message to the room's players (or one of them). */
+  send(msg: unknown, to?: PlayerId): void;
   /** An action with consequences: provisional until confirmed. */
   act(name: string, data: unknown): ActionRef;
   /** The things this screen has in its interest, to draw. */
@@ -162,6 +197,12 @@ export interface World {
   /** The `?net` readout: every link's route and round trip, the budget, the neighbours. */
   net(): NetReport;
   on(event: 'action', fn: (action: ActionRef) => void): () => void;
+  on(event: 'message', fn: (from: PlayerId, msg: unknown) => void): () => void;
+  on(event: 'join', fn: (player: PlayerId) => void): () => void;
+  on(event: 'leave', fn: (player: PlayerId, why: 'left' | 'kicked') => void): () => void;
+  /** Into a room, or out of it: left, kicked, closed by staff, or lapsed (signal gone longer than the seat is kept, the place taken). */
+  on(event: 'room', fn: (room: Room | null, why?: 'left' | 'kicked' | 'closed' | 'lapsed') => void): () => void;
+  on(event: 'tick', fn: (tick: number) => void): () => void;
   /** Leaves on purpose: the others drop this player at once. */
   leave(): Promise<void>;
 }

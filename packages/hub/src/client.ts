@@ -1,12 +1,13 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
-import { signValue } from '@mesh2play/trust';
+import { signValue, verifyValue } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
 import type {
   ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
+  AdminRoomView, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
 } from './types';
 
 /** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
@@ -112,7 +113,7 @@ export class HubClient {
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
         // Leaving a room is often the last thing a page does: let the browser finish sending it.
-        ...(path === '/signal/leave' ? { keepalive: true } : {}),
+        ...(path === '/signal/leave' || /^\/rooms\/[0-9a-f]{16}\/leave$/.test(path) ? { keepalive: true } : {}),
         ...(ctl ? { signal: ctl.signal } : {}),
       });
       text = await res.text();
@@ -582,6 +583,80 @@ export class HubClient {
   cancelMatch() {
     return this.call<{ ok: true }>('DELETE', '/match');
   }
+  // ---------- Rooms with seats ----------
+  /** The hub's Ed25519 public key (hex), to check seats and kicks with `verifySeat`. Asked once. */
+  async hubKey(): Promise<string> {
+    return (this.#hubKey ??= this.call<{ key: string }>('GET', '/key').then((r) => r.key).catch((e: unknown) => {
+      this.#hubKey = undefined;
+      throw e;
+    }));
+  }
+  #hubKey?: Promise<string>;
+  /** Creates a room of a type the hub allows (`roomTypes`); you are its owner and get the first seat. `peer`: the key you play with. */
+  createRoom(peer: string, o: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: string[] }) {
+    return this.call<RoomEntry>('POST', '/rooms', { ...o, peer });
+  }
+  /**
+   * Enters a room by its code or an invite link's token. When it is full, a place on its waiting
+   * list: ask again every few seconds (the place lapses 20 s after the last ask) until you get a seat.
+   */
+  joinRoom(peer: string, by: { code: string } | { link: string }, as: 'player' | 'spectator' = 'player') {
+    return this.call<RoomJoin>('POST', '/rooms/join', { ...by, as, peer });
+  }
+  /** Quick play: the fullest public room of `type` with a place (and the same `mode` setting), or a new one. */
+  quickPlay(peer: string, type: string, mode?: string) {
+    return this.call<RoomJoin>('POST', '/rooms/quick', { type, peer, ...(mode !== undefined ? { mode } : {}) });
+  }
+  /** Public rooms of `type` with someone in them and not locked, fullest first (at most 50). `filter`: settings that must match. */
+  rooms(type: string, filter: Readonly<Record<string, string | number | boolean>> = {}) {
+    const q = [`type=${encodeURIComponent(type)}`, ...Object.entries(filter).map(([k, v]) => `s.${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)];
+    return this.call<{ rooms: RoomSummary[] }>('GET', `/rooms?${q.join('&')}`);
+  }
+  /** A room you are in. */
+  room(id: string) {
+    return this.call<{ room: RoomView }>('GET', `/rooms/${id}`);
+  }
+  /** Renews your seat (every 20 s): kept while you renew and `holdSeconds` after; 404 once it lapsed or the room closed. */
+  renewSeat(id: string, peer: string) {
+    return this.call<RoomEntry>('POST', `/rooms/${id}/seat`, { peer });
+  }
+  /** Leaves a room at once (or its waiting list): the place is free for the next one. Sent with `keepalive`, so it still goes out while a page closes. */
+  leaveRoom(id: string) {
+    return this.call<Record<string, never>>('POST', `/rooms/${id}/leave`, {});
+  }
+  /** Owner: takes a player out (by its key or account) and voids its seat; pass the revocation on to the others. */
+  kickFromRoom(id: string, player: string, ban = false) {
+    return this.call<{ revoked: Revocation }>('POST', `/rooms/${id}/kick`, { player, ban });
+  }
+  /** Owner: nobody new enters a locked room. */
+  lockRoom(id: string, locked = true) {
+    return this.call<{ room: RoomView }>('POST', `/rooms/${id}/lock`, { locked });
+  }
+  /** Owner: hands the room to another player in it. */
+  transferRoom(id: string, player: string) {
+    return this.call<{ room: RoomView }>('POST', `/rooms/${id}/transfer`, { player });
+  }
+  /** Owner: replaces the room's settings (a JSON object of at most 4 KiB: mode, map, language…). */
+  updateRoom(id: string, settings: Record<string, unknown>) {
+    return this.call<{ room: RoomView }>('POST', `/rooms/${id}/settings`, { settings });
+  }
+  /** Owner: lets these accounts in whatever the visibility, on reserved places too. */
+  inviteToRoom(id: string, accounts: string[]) {
+    return this.call<{ room: RoomView }>('POST', `/rooms/${id}/invite`, { accounts });
+  }
+  /** An invite link's token (any member of a public or private room; the owner of the others). Default: a day, unlimited uses. */
+  roomLink(id: string, o: { uses?: number; expiresIn?: number } = {}) {
+    return this.call<RoomLink>('POST', `/rooms/${id}/link`, o);
+  }
+  /** Every room on the hub, oldest first. Permission `rooms`. */
+  adminRooms(adminToken?: string, type?: string) {
+    return this.call<{ rooms: AdminRoomView[] }>('GET', `/admin/rooms${type ? `?type=${encodeURIComponent(type)}` : ''}`, undefined, adm(adminToken));
+  }
+  /** Closes a room at once. Permission `rooms`. */
+  adminCloseRoom(adminToken: string | undefined, room: string) {
+    return this.call<Record<string, never>>('POST', '/admin/rooms/close', { room }, adm(adminToken));
+  }
+
   /** Invites a friend to a room (only friends; a new invite replaces the previous one; lasts 10 minutes). */
   invite(accountId: string, room: string) {
     return this.call<{ ok: true }>('POST', '/invites', { to: accountId, room });
@@ -695,6 +770,33 @@ export class HubClient {
 
 /** Canonical JSON used for signatures (same algorithm as the PHP hub). */
 export { canonicalJson };
+
+/** How far apart the hub's clock and a player's may be when checking seats (60 s). */
+const SEAT_SKEW_MS = 60_000;
+
+/**
+ * Whether `seat` lets `player` into `room`: signed by the hub with `hubKey`, for that room and
+ * player, and not expired (60 s of clock difference allowed). Players accept only peers that bring
+ * one, so the hub's limits and kicks hold even when a neighbour introduces someone.
+ */
+export function verifySeat(hubKey: string, seat: unknown, room: string, player: string, now = Date.now()): seat is Seat {
+  if (!seat || typeof seat !== 'object') return false;
+  const s = seat as Partial<Seat>;
+  if (s.t !== 'seat' || s.room !== room || s.player !== player || typeof s.sig !== 'string' || typeof s.account !== 'string') return false;
+  if (s.as !== 'player' && s.as !== 'spectator') return false;
+  if (typeof s.at !== 'number' || typeof s.until !== 'number' || s.until + SEAT_SKEW_MS < now || s.at - SEAT_SKEW_MS > now) return false;
+  const { sig, ...body } = s;
+  return verifyValue(hubKey, body, sig);
+}
+
+/** Whether `r` is a kick from `room` signed by the hub: seats of `r.player` issued before `r.before` are void. */
+export function verifyRevocation(hubKey: string, r: unknown, room: string): r is Revocation {
+  if (!r || typeof r !== 'object') return false;
+  const x = r as Partial<Revocation>;
+  if (x.t !== 'revoke' || x.room !== room || typeof x.player !== 'string' || typeof x.before !== 'number' || typeof x.sig !== 'string') return false;
+  const { sig, ...body } = x;
+  return verifyValue(hubKey, body, sig);
+}
 
 /**
  * Picks the edge hub responsible for a signalling room (rendezvous hashing).

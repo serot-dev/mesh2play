@@ -79,7 +79,28 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' si otro d
 
 O el cliente tipado directamente: `new HubClient({ url })`; cada endpoint tiene su método.
 
-### Salas públicas
+### Salas con plazas
+
+Una sala es un grupo con un tipo, una visibilidad, un dueño y unos ajustes. El dueño del juego fija los tipos en el hub (`roomTypes`, `room_types` en PHP); quien crea cada sala elige dentro de ellos. Sin tipos hay uno, `default`: 8 jugadores y todas las visibilidades.
+
+```ts
+const hub = new HubClient({ url: 'https://api.mygame.com' }); // con sesión y una clave de dispositivo `me`
+const { room, seat } = await hub.createRoom(me, { type: 'race', visibility: 'private', settings: { map: 'dunes' } });
+const entry = await hub.joinRoom(me, { code: 'K7MQ2D' });        // una plaza, o { waiting: { position } } si está llena
+const quick = await hub.quickPlay(me, 'race', 'ranked');         // la sala pública más llena con sitio, o una nueva
+const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públicas, de más llena a menos
+```
+
+- **Plazas.** El hub las da de una en una, así que dos jugadores que cogen la última nunca la consiguen los dos; el otro pasa a la lista de espera. Cada plaza va firmada con la clave Ed25519 del hub (`GET /v1/key`): los jugadores solo aceptan a quien trae una (`verifySeat`), le presente quien le presente. Una plaza dura 10 minutos; se renueva cada 20 s (`renewSeat`). Un jugador que deja de renovar aparece como `away` a los 30 s y conserva su plaza `holdSeconds` (60); después entra el primero de la lista de espera.
+- **Visibilidad.** `public`: en la lista y en partida rápida. `private`: con el código o un enlace. `friends` / `guild`: amigos o gremio del dueño. `invite`: solo cuentas invitadas por nombre. Un enlace de invitación (`roomLink`) deja entrar a cualquiera, caduca (un día por defecto) y puede tener un número de usos.
+- **Sitios.** `max` jugadores, `spectators` aparte (miran, no actúan), plazas `reserved` para el equipo del juego y los invitados.
+- **El dueño** expulsa (`kickFromRoom`, con veto si se pide: la respuesta es una revocación firmada para pasar a los demás), cierra la entrada, cede la sala y edita sus ajustes (un objeto JSON de hasta 4 KiB). Si el dueño se va, la sala pasa al jugador que lleva más tiempo. Una sala sin jugadores se cierra, salvo que su tipo sea `persistent`.
+- **El equipo** con el permiso `rooms` lista salas y las cierra (`adminRooms`, `adminCloseRoom`).
+- La revocación de una expulsión se comprueba con `verifyRevocation`. `DEFAULT_ROOM_TYPES` es el tipo que se usa sin `roomTypes`; `ROOM_RULES` reúne los límites que comparten los dos hubs (duración de la plaza, códigos, tamaño de los ajustes).
+
+`joinWorld` de `mesh2play` hace todo esto por ti: renueva plazas, comprueba a los demás, lista de espera y expulsiones.
+
+### Salas públicas (señalización)
 
 Las salas públicas de un juego son salas normales con nombre `pub:<cola>:<id>`; el hub sabe quién está en cada una por la presencia de la señalización y no guarda nada más. Una sala existe mientras hay alguien dentro.
 
@@ -176,7 +197,11 @@ const hub = createHub({
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador); `wait` = espera larga (long-poll) donde esté activada. Solo un jugador que está en la sala puede enviar señales en ella |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
 | `GET /v1/ice` | Los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
-| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Salas públicas: las salas de un juego con alguien dentro, de más llena a menos; o la más llena con sitio, si no una nueva; mira [Salas públicas](#salas-publicas) |
+| `GET /v1/key` | La clave pública Ed25519 del hub: con ella se firman plazas y expulsiones |
+| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Salas con plazas: crear, entrar con código o enlace (o esperar), partida rápida, listar las públicas (filtros `s.<ajuste>=`); mira [Salas con plazas](#salas-con-plazas) |
+| `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | Una sala para sus miembros: renovar la plaza, salir; lo que hace el dueño; enlaces de invitación |
+| `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Equipo: todas las salas, cerrar una (permiso `rooms`) |
+| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` (`queue`) | Salas públicas de la presencia de señalización; mira [Salas públicas](#salas-publicas-senalizacion) |
 | `POST /v1/signal/attacked` | Un host denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Personajes](/es/recipes/characters) |
@@ -271,6 +296,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
+| `roomTypes` (tipos de sala: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; mira [Salas con plazas](#salas-con-plazas)) | `room_types` (`hold_seconds`) | un tipo `default`: 8 jugadores, todas las visibilidades |
 | `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · ninguno |
 | `iceServers` (STUN/TURN para los jugadores, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: tu TURN con contraseñas que caducan, añadido como plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN de la API de un proveedor, por jugador) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | STUN públicos gratuitos (Cloudflare, Google) · ninguno (12 h si se pone) · ninguno (4 h si se pone) |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
@@ -297,7 +323,8 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `invalid_purchase` | 400 · 409 | Compra integrada: la tienda no la confirma (400), o se reembolsó o revocó (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Correo o contraseña incorrectos / token de Google no válido |
 | `email_taken` · `name_taken` | 409 | Ya hay una cuenta con ese correo / un personaje con ese nombre |
-| `room_full` | 409 | La sala ya tiene tantos jugadores como permite el hub (`maxRoomPeers`, `roomLimits`); a los que ya están dentro nunca se les rechaza |
+| `room_full` | 409 | La sala ya tiene tantos jugadores como permite el hub (`maxRoomPeers`, `roomLimits`), o no le quedan sitios de espectador; a los que ya están dentro nunca se les rechaza |
+| `room_locked` · `room_banned` | 403 | El dueño de la sala cerró la entrada · vetó a esta cuenta en ella |
 | `not_guest` | 409 | Conversión: la cuenta ya tiene correo (o el invitado caducó mientras tanto) |
 | `device_limit` · `tab_limit` | 409 | La cuenta ya juega en línea en tantos dispositivos, o en tantas pestañas de este dispositivo, como se permite |
 | `too_large` | 413 | Cuerpo por encima del límite |

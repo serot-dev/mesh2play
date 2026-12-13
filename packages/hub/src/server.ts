@@ -2,10 +2,11 @@
 import { z } from 'zod';
 import { canonicalJson, toHex, fromHex, toBase64, toBase64Url, fromBase64 } from '@mesh2play/core';
 import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, verifyPassword, type GoogleIdentity } from '@mesh2play/auth';
-import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, receiptId, sha256, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
+import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
-import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, WorldConfig } from './types';
+import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RoomType, WorldConfig } from './types';
+import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
 import { ECONOMY_RULES, Economy, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
 import { GooglePlay, verifyAppleJws, verifyAppleTransaction, type VerifiedPurchase } from './iap';
@@ -75,6 +76,13 @@ export interface HubOptions {
   maxRoomPeers?: number;
   /** Limits by room-name prefix, over `maxRoomPeers`; see there. */
   roomLimits?: Record<string, number>;
+  /**
+   * Kinds of room players may create, by name (default: one type `default` with 8 players and every
+   * visibility). Each sets the most players and spectators, the visibilities a creator may pick,
+   * whether guests may enter, how long a dropped player's seat is kept, places reserved for staff and
+   * invited players, and whether it is kept when empty. Same keys in PHP (`room_types`, snake_case).
+   */
+  roomTypes?: Record<string, RoomType>;
   /**
    * STUN and TURN servers for the players' direct (WebRTC) connections, handed to every signed-in
    * player by `GET /v1/ice` so the game is configured in one place, the hub. STUN lets a browser learn
@@ -342,8 +350,8 @@ export interface HubStatus {
 /** Default staff roles and the actions each may perform (`*` = everything). */
 export const DEFAULT_STAFF_ROLES: Record<string, string[]> = {
   admin: ['*'],
-  gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'],
-  moderator: ['ban', 'mute', 'kick', 'flags'],
+  gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
+  moderator: ['ban', 'mute', 'kick', 'flags', 'rooms'],
 };
 /** A role name: lower-case letters, digits, `_` and `-`, up to 24 (same rule in PHP). */
 const ROLE = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -546,6 +554,15 @@ export function createHub(o: HubOptions) {
   const partyInvites = new Map<string, Map<string, number>>(); // account → party → when invited
   const guilds = new Map<string, { id: string; name: string; owner: string; members: string[] }>();
   const guildOf = new Map<string, string>();
+  // The hub's Ed25519 key, made from its secret (edge hubs share it): seats and kicks are signed
+  // with it, so players check them without asking the hub. `GET /v1/key` hands out the public half.
+  const hubSeed = hmac('ed25519|hub-key');
+  const roomBook = new RoomBook({
+    types: o.roomTypes, now, fail,
+    sign: async (v) => signValue(await hubSeed, v),
+    areFriends: (a, b) => friends.get(a)?.get(b) === 'friends',
+    guildOf: (a) => guildOf.get(a),
+  });
   // Messages that wait for their reader: to a friend (box `a:<account>`) or to a guild (box `g:<guild>`).
   const boxes = new Map<string, Mail[]>();
   const mailSeq = { n: 0 };
@@ -805,6 +822,7 @@ export function createHub(o: HubOptions) {
       if (!m.size) partyInvites.delete(to);
     }
     for (const [id, x] of tickets) if (x.room ? x.matchedAt! < t - MATCH_KEEP : x.seen < t - MATCH_IDLE) tickets.delete(id);
+    roomBook.sweep();
     for (const [acc, devices] of seats) {
       for (const [d, tabs] of devices) {
         for (const [x, exp] of tabs) if (exp < t) tabs.delete(x);
@@ -1425,19 +1443,62 @@ export function createHub(o: HubOptions) {
     return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0 };
   });
 
+  // ---------- Rooms with seats ----------
+  // Rooms (rooms.ts): a type set by the game owner, a visibility, an owner, settings, and seats the
+  // hub signs one at a time. `GET /v1/rooms?queue=` and `POST /v1/rooms/quick {queue, max}` still
+  // answer the older public rooms of signalling presence (above).
+  const RoomId = z.string().regex(/^[0-9a-f]{16}$/);
+  const RoomAccount = z.string().regex(ROOM_RULES.account);
+  const Visibility = z.enum(['public', 'private', 'friends', 'guild', 'invite']);
+  const RoomTypeName = z.string().max(32);
+  const As = z.enum(['player', 'spectator']);
+  const caller = async (req: Request): Promise<RoomCaller & { keys: string[] }> => {
+    const a = await authed(req);
+    const p = permsOf(a.roles);
+    return { id: a.id, guest: a.guest === true, staff: p.has('*') || p.has('rooms'), keys: a.keys };
+  };
+
+  route('GET', '/key', async () => ({ key: publicKeyOf(await hubSeed) }));
+
   route('GET', '/rooms', async (req, url) => {
-    await signalAuth(req);
-    const queue = Queue.safeParse(url.searchParams.get('queue') ?? '');
-    if (!queue.success) fail(400, 'bad_request');
-    return { rooms: publicRooms(queue.data!) };
+    if (!url.searchParams.has('type')) {
+      await signalAuth(req);
+      const queue = Queue.safeParse(url.searchParams.get('queue') ?? '');
+      if (!queue.success) fail(400, 'bad_request');
+      return { rooms: publicRooms(queue.data!) };
+    }
+    await caller(req);
+    const filter: Record<string, string> = {};
+    // Settings to match: `s.mode=ranked&s.map=dunes` (the first of a repeated name, as in the PHP hub).
+    for (const [k, v] of url.searchParams) if (k.startsWith('s.') && k.length > 2 && k.length <= 66 && v.length <= 200 && !Object.hasOwn(filter, k.slice(2))) filter[k.slice(2)] = v;
+    return roomBook.list(url.searchParams.get('type') ?? '', filter);
+  });
+
+  route('POST', '/rooms', async (req) => {
+    const a = await caller(req);
+    const b = await body(req, z.object({
+      type: RoomTypeName, visibility: Visibility.optional(), max: z.number().int().min(1).max(ROOM_RULES.maxPlayers).optional(),
+      spectators: z.number().int().min(0).max(ROOM_RULES.maxPlayers).optional(), settings: z.record(z.string(), z.unknown()).optional(),
+      invite: z.array(RoomAccount).max(ROOM_RULES.maxInvited).optional(), peer: Peer,
+    }));
+    ownsKey(a, b.peer);
+    return roomBook.create(a, b);
   });
 
   route('POST', '/rooms/quick', async (req) => {
+    const b = await body(req, z.union([
+      z.object({ type: RoomTypeName, mode: z.string().max(64).optional(), peer: Peer }),
+      z.object({ queue: Queue, max: z.number().int().min(2).max(64) }),
+    ]));
+    if ('type' in b) {
+      const a = await caller(req);
+      ownsKey(a, b.peer);
+      return roomBook.quick(a, b);
+    }
     await signalAuth(req);
-    const asked = await body(req, z.object({ queue: Queue, max: z.number().int().min(2).max(64) }));
-    const queue = asked.queue;
+    const queue = b.queue;
     // Never more places than the hub allows in these rooms.
-    const max = Math.min(asked.max, roomLimit(`pub:${queue}:`));
+    const max = Math.min(b.max, roomLimit(`pub:${queue}:`));
     // The fullest room with a place free, so players meet rather than wait alone in separate rooms.
     const rooms = publicRooms(queue);
     const open = rooms.find((r) => r.players < max);
@@ -1450,6 +1511,66 @@ export function createHub(o: HubOptions) {
     const room = `pub:${queue}:${randomHex(8)}`;
     freshRooms.set(queue, { room, until: t + 15_000 });
     return { room };
+  });
+
+  route('POST', '/rooms/join', async (req) => {
+    const a = await caller(req);
+    const b = await body(req, z.union([
+      z.object({ code: z.string().regex(/^[A-Za-z0-9]{6}$/), as: As.optional(), peer: Peer }),
+      z.object({ link: z.string().regex(/^[0-9a-f]{24}$/), as: As.optional(), peer: Peer }),
+    ]));
+    ownsKey(a, b.peer);
+    return roomBook.join(a, b);
+  });
+
+  route('GET', '/rooms/:id', async (req, _url, [id]) => roomBook.get(await caller(req), RoomId.parse(id)));
+
+  route('POST', '/rooms/:id/seat', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const { peer } = await body(req, z.object({ peer: Peer }));
+    ownsKey(a, peer);
+    return roomBook.seat(a, RoomId.parse(id), peer);
+  });
+
+  route('POST', '/rooms/:id/leave', async (req, _url, [id]) => roomBook.leave(await caller(req), RoomId.parse(id)));
+
+  route('POST', '/rooms/:id/kick', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const b = await body(req, z.object({ player: z.string().max(64), ban: z.boolean().optional() }));
+    return roomBook.kick(a, RoomId.parse(id), b);
+  });
+
+  route('POST', '/rooms/:id/lock', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const { locked } = await body(req, z.object({ locked: z.boolean() }));
+    return roomBook.lock(a, RoomId.parse(id), locked);
+  });
+
+  route('POST', '/rooms/:id/transfer', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const { player } = await body(req, z.object({ player: z.string().max(64) }));
+    return roomBook.transfer(a, RoomId.parse(id), player);
+  });
+
+  route('POST', '/rooms/:id/settings', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const { settings } = await body(req, z.object({ settings: z.record(z.string(), z.unknown()) }));
+    return roomBook.settings(a, RoomId.parse(id), settings);
+  });
+
+  route('POST', '/rooms/:id/invite', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const { accounts } = await body(req, z.object({ accounts: z.array(RoomAccount).min(1).max(100) }));
+    return roomBook.invite(a, RoomId.parse(id), accounts);
+  });
+
+  route('POST', '/rooms/:id/link', async (req, _url, [id]) => {
+    const a = await caller(req);
+    const b = await body(req, z.object({
+      uses: z.number().int().min(1).max(ROOM_RULES.linkMaxUses).optional(),
+      expiresIn: z.number().int().min(60).max(ROOM_RULES.linkMaxSeconds).optional(),
+    }));
+    return roomBook.link(a, RoomId.parse(id), b, randomHex(12));
   });
 
   route('POST', '/signal/send', async (req) => {
@@ -2661,6 +2782,22 @@ export function createHub(o: HubOptions) {
     };
   });
 
+  /** Every room on this hub (oldest first, at most 200), for staff. */
+  route('GET', '/admin/rooms', async (req, url) => {
+    await staff(req, 'rooms');
+    const type = url.searchParams.get('type');
+    return roomBook.adminList(type === null ? undefined : type);
+  });
+
+  /** Closes a room at once: its members' next renewal answers 404 and their game leaves it. */
+  route('POST', '/admin/rooms/close', async (req) => {
+    const who = await staff(req, 'rooms');
+    const { room } = await body(req, z.object({ room: RoomId }));
+    roomBook.close(room);
+    log(who, 'close_room', room);
+    return {};
+  });
+
   // ----- dispatcher -----
   async function fetchHandler(req: Request): Promise<Response> {
     const url = new URL(req.url);
@@ -2716,7 +2853,7 @@ export function createHub(o: HubOptions) {
         // Edge hubs also answer /status (they follow the home hub's), or players connected only to
         // an edge would never hear about maintenance or a new version; and public rooms, whose
         // presence lives on the edge (a home hub's list would be empty).
-        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|signal\/|rooms$|rooms\/quick$)/.test(url.pathname)) break;
+        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|key$|signal\/|rooms$|rooms\/quick$)/.test(url.pathname)) break;
         const m = url.pathname.match(re);
         // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it); the
         // server sends no body for a HEAD.
@@ -2749,7 +2886,7 @@ export function createHub(o: HubOptions) {
   const persistent = () => ({
     accounts, keyOwner, reputation, saves, receipts, loot, offline, boards, friends, guilds, guildOf, flags,
     trusted, reports, revocations, archivedIds, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
-    shared, boxes, mailSeq: mailSeq.n, characters, offlineLen, status, staffLog,
+    shared, boxes, mailSeq: mailSeq.n, characters, offlineLen, status, staffLog, rooms: roomBook.dump(),
   });
   if (o.restore) {
     const s = parseState<ReturnType<typeof persistent> & { v: number; economy: Parameters<Economy['load']>[0] }>(o.restore);
@@ -2762,6 +2899,7 @@ export function createHub(o: HubOptions) {
     if (s.offlineLen) refill(offlineLen, s.offlineLen);
     if (s.status) Object.assign(status, s.status);
     if (s.staffLog) staffLog.push(...s.staffLog);
+    roomBook.load(s.rooms as Parameters<RoomBook['load']>[0]); // older snapshots have none
     refill(ledger.byPlayer, s.ledger);
     ledger.seq = s.ledgerSeq;
     ledger.archivedBefore = s.archivedBefore;

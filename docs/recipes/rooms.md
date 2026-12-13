@@ -1,40 +1,36 @@
 # Rooms with friends
 
-A casual game where one player opens a room and invites friends. The hub only introduces players; the game itself runs between them.
+A game where one player opens a room and invites friends. The hub keeps the room and its seats; the game itself runs between the players.
 
 ## 1. Open a room
 
-A room is just a name. Make it hard to guess, so only people you give it to can find it:
-
 ```ts
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
+import { joinWorld, own } from 'mesh2play';
 
-const code = crypto.randomUUID().slice(0, 8);          // e.g. "3f9a1c2e": show it, or put it in a link
-const room = `room:${code}`;
-const me = (await game.deviceKey()).publicKey;
+const avatar = own<{ x: number }, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (a, dx) => ({ x: a.x + dx }) });
+const world = await joinWorld({ hub: 'https://api.mygame.com', game: { id: 'party', version: '1' }, things: { avatar } });
 
-const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, greeter: true }); // the owner answers fast
-const { iceServers } = await game.hub!.iceServers(); // STUN/TURN from the hub (see the hub guide)
-const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
-links.connectAll(await signaler.start());
+const room = await world.rooms.create({ type: 'party', visibility: 'private' });
+show(room.code);                                   // six characters to type or say
+const link = await room.link({ uses: 5 });         // an invite link: signed, expires in a day
 ```
 
-Friends who join run the same lines with the same `room` (without `greeter`). `signaler.start()` returns who is already there, and `links` connects to each of them. So that players whose networks do not let them connect directly still play together, wrap the links in [Weave Relays](/guide/weave): `const weave = new Weave({ links, signaler, me })`, and use `weave` from then on.
+`type` is one of the hub's room types (`roomTypes`): how many players, spectators, which visibilities, whether guests may enter, how long a seat is kept for someone whose signal drops. Friends enter with the code or the link: `await world.rooms.join(codeOrLink)`. A full room gives a place in its queue (`position`, `ready`, `cancel()`).
 
 ## 2. Invite friends
 
 ```ts
-const { friends } = await game.hub!.friends();
-for (const f of friends.filter((f) => f.status === 'friends')) await game.hub!.invite(f.account, room);
+const { friends } = await world.hub.friends();
+for (const f of friends.filter((f) => f.status === 'friends')) await world.hub.invite(f.account, room.code);
 ```
 
 On the friend's side, check for invites while a menu is open:
 
 ```ts
-const { invites } = await game.hub!.invites();     // newest first: { from, room, at }
+const { invites } = await world.hub.invites();     // newest first: { from, room, at }
 // show them; when the player accepts:
-await game.hub!.dismissInvite(invites[0]!.from);
-joinRoom(invites[0]!.room);
+await world.hub.dismissInvite(invites[0]!.from);
+await world.rooms.join(invites[0]!.room);
 ```
 
 The rules, the same in both hubs:
@@ -43,10 +39,12 @@ The rules, the same in both hubs:
 - One invite per friend: a new one replaces the previous one. Invites last 10 minutes.
 - Unfriending or blocking hides that friend's invites at once.
 
+A `friends` room lets the owner's friends in without an invite; an `invite` room only those invited by name (`room.invite(accounts)`).
+
 ## 3. Play
 
-Use [`Netplay`](/recipes/netplay) over the same `links` for action games, or send messages for turn-based ones. Your game decides the rest: how many players fit, who can kick whom, what happens when the owner leaves (the room keeps working while anyone is in it).
+Every player is in charge of its own things: `world.move(input)`, and `world.view('avatar')` to draw everyone. Room messages (a vote, chat, who is ready) go with `world.send(msg)` and `world.on('message')`. The owner kicks (`room.kick(player)`; the others stop accepting that player at once), locks the room, edits its settings and hands it over; when the owner leaves, the player there longest owns it.
 
 ## What is yours to build
 
-The invite window, the room list, the chat look and the matchmaking rules are game design, so the library leaves them to you. What has to be safe is in the library: who can invite whom, blocks, limits, and identity (the hub stamps who signalled).
+The invite window, the room list, the chat look and the matchmaking rules are game design, so the library leaves them to you. What has to be safe is in the library: seats signed by the hub, who can invite whom, blocks, limits, kicks, and identity.

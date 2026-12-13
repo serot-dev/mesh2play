@@ -10,4 +10,6 @@ import { Rng } from '@mesh2play/core';
 import { World } from '@mesh2play/ecs';
 import { attack } from '@mesh2play/rules';
 import { KeyboardDirection } from '@mesh2play/client';
-(globalThis as Record<string, unknown>).m2p = { Mesh2Play, HubClient, pickEdge, HubSignaler, PeerLinks, MeshNode, ElasticSectors, RtcPeer, msgpackCodec, connectBest, DeltaCodec, RollbackSession, SectorGrid, SectorHandoff, generateKeyPair, verifyValue, Rng, World, attack, KeyboardDirection };
+import { VerifiedWorld, committeeSize } from '@mesh2play/verified';
+import { joinWorld, own, presence } from 'mesh2play';
+(globalThis as Record<string, unknown>).m2p = { Mesh2Play, HubClient, pickEdge, HubSignaler, PeerLinks, MeshNode, ElasticSectors, RtcPeer, msgpackCodec, connectBest, DeltaCodec, RollbackSession, SectorGrid, SectorHandoff, generateKeyPair, verifyValue, Rng, World, attack, KeyboardDirection, VerifiedWorld, committeeSize, joinWorld, own, presence };

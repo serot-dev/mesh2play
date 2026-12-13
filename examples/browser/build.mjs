@@ -11,7 +11,9 @@ import { build } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
-const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk'];
+const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
+/** Every package from its source, `mesh2play` (unscoped) too. */
+const aliases = () => ({ ...Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])), mesh2play: path.join(root, 'packages/mesh2play/src/index.ts') });
 
 const result = await build({
   entryPoints: [path.join(here, 'duel.ts')],
@@ -20,7 +22,7 @@ const result = await build({
   minify: true,
   write: false,
   target: 'es2022',
-  alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+  alias: aliases(),
 });
 const js = result.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
 const html = fs.readFileSync(path.join(here, 'duel.html'), 'utf8').replace('/*BUNDLE*/', () => js);
@@ -47,7 +49,7 @@ for (const [name, r] of Object.entries(runners)) {
     target: 'es2022',
     platform: 'browser',
     define: { 'process.exit': 'globalThis.__m2pExit' },
-    alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+    alias: aliases(),
   });
   const code = b.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
   const page = template.replace('/*META*/', () => JSON.stringify({ en: r.en, es: r.es }).replace(/</g, '\\u003c')).replace('/*BUNDLE*/', () => code);
@@ -69,7 +71,7 @@ for (const name of fs.readdirSync(conceptsDir).filter((d) => fs.existsSync(path.
     write: false,
     target: 'es2022',
     platform: 'browser',
-    alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+    alias: aliases(),
   });
   const meta = fs.readFileSync(path.join(conceptsDir, name, 'meta.json'), 'utf8');
   const code = b.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
@@ -88,7 +90,7 @@ const race = await build({
   write: false,
   target: 'es2022',
   platform: 'browser',
-  alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])),
+  alias: aliases(),
 });
 // PLATFORMER_HUB (an https address): the hub the published game plays on, so its link needs no
 // ?hub=. One variable per game (<GAME>_HUB), so each can play on its own hub or share one.

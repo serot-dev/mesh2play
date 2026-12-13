@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 25; // 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 26; // 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -317,6 +317,14 @@ final class Db
             "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
             "m2p_staff_log (id $auto, at BIGINT NOT NULL, actor VARCHAR(36) NOT NULL, action VARCHAR(16) NOT NULL, target VARCHAR(128) NOT NULL, detail VARCHAR(512) NOT NULL)",
             "m2p_ledger (seq $auto, player VARCHAR(128) NOT NULL, receipt CHAR(64) NOT NULL UNIQUE, at BIGINT NOT NULL)",
+            // Rooms with seats (Rooms.php): a type, a visibility, an owner and settings; members hold seats.
+            "m2p_rooms (id CHAR(16) PRIMARY KEY, code CHAR(6) NOT NULL UNIQUE, rtype VARCHAR(32) NOT NULL, visibility VARCHAR(8) NOT NULL, owner VARCHAR(36) NOT NULL, guild VARCHAR(36) NULL, max_players INT NOT NULL, spectators INT NOT NULL, reserved INT NOT NULL, hold_ms BIGINT NOT NULL, locked INT NOT NULL, persistent INT NOT NULL, settings $text NOT NULL, created BIGINT NOT NULL, rev INT NOT NULL)",
+            "m2p_room_members (room CHAR(16) NOT NULL, account VARCHAR(36) NOT NULL, player CHAR(64) NOT NULL, role VARCHAR(10) NOT NULL, since BIGINT NOT NULL, pos INT NOT NULL, seen BIGINT NOT NULL, PRIMARY KEY (room, account))",
+            "m2p_room_waiting (id $auto, room CHAR(16) NOT NULL, account VARCHAR(36) NOT NULL, player CHAR(64) NOT NULL, seen BIGINT NOT NULL, UNIQUE (room, account))",
+            // Per room: banned (b) and invited (i) accounts.
+            "m2p_room_lists (room CHAR(16) NOT NULL, kind CHAR(1) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (room, kind, account))",
+            "m2p_room_revoked (id $auto, room CHAR(16) NOT NULL, player CHAR(64) NOT NULL, cutoff BIGINT NOT NULL, sig CHAR(128) NOT NULL)",
+            "m2p_room_links (id CHAR(24) PRIMARY KEY, room CHAR(16) NOT NULL, uses INT NULL, expires BIGINT NOT NULL)",
         ];
         foreach ($tables as $t) {
             $this->pdo->exec("CREATE TABLE IF NOT EXISTS $t$suffix");
@@ -406,6 +414,10 @@ final class Db
             // The cleanups of expired signals and presence scanned the whole table (23).
             'm2p_signals_at ON m2p_signals (at)',
             'm2p_presence_expires ON m2p_presence (expires)',
+            'm2p_room_members_account ON m2p_room_members (account)',
+            'm2p_rooms_list ON m2p_rooms (rtype, visibility)',
+            'm2p_room_revoked_room ON m2p_room_revoked (room, id)',
+            'm2p_room_links_room ON m2p_room_links (room)',
         ];
         foreach ($indexes as $i) {
             try {

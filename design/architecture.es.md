@@ -369,9 +369,9 @@ El dueño del juego define tipos de sala en la configuración del hub (mismas op
 
 **Las plazas mantienen el límite.** El hub da las plazas de una en una: si dos cogen la última a la vez, uno entra y el otro pasa a la lista de espera. Los que están dentro solo aceptan a quien trae una plaza válida, aunque llegue presentado por un vecino. En el modo sin hub, la sala es un objeto `shared` y su comité reparte las plazas por orden de reloj lógico.
 
-- **Límites:** `max` jugadores, espectadores aparte (ven, no actúan, no ocupan plaza de jugador), plazas reservadas (grupos de amigos, staff) y lista de espera.
+- **Límites:** `max` jugadores, espectadores aparte (ven, no actúan, no ocupan plaza de jugador), plazas reservadas (staff e invitados por nombre) y lista de espera.
 - **Cortes:** la plaza se guarda un rato (configurable) mientras su Echo sigue en la partida; después entra el primero de la lista de espera.
-- **Sin host del que depender:** la sala vive mientras quede alguien. Su dueño puede expulsar, vetar de la sala, cerrarla a nuevos, cambiar ajustes y cederla; si se va, la propiedad pasa al siguiente por la regla de siempre, sin votar.
+- **Sin host del que depender:** la sala vive mientras quede alguien. Su dueño puede expulsar, vetar de la sala, cerrarla a nuevos, cambiar ajustes y cederla; si se va, la propiedad pasa al jugador que lleva más tiempo, sin votar (una sala persistente conserva su dueño).
 - **Expulsar es retirar la plaza:** el hub la revoca y los demás dejan de aceptar a ese jugador al instante.
 - **Ajustes** (modo, mapa, idioma, reglas): un pequeño documento firmado que solo edita su dueño.
 - **Ciclo de vida:** se crea con el primer jugador y se cierra al quedar vacía; una sala persistente (sede de un gremio, mundo de un jugador) se guarda en el hub.

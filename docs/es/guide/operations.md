@@ -85,11 +85,11 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // una ho
 | Rol | Permisos por defecto |
 |---|---|
 | `admin` | todo (`*`) |
-| `gm` | `grant`, `resolve`, `kick`, `announce`, `maintenance`, `flags` |
-| `moderator` | `ban`, `mute`, `kick`, `flags` |
+| `gm` | `grant`, `resolve`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `moderator` | `ban`, `mute`, `kick`, `flags`, `rooms` |
 | cualquier otro (`tester`, `creator`, `vip`…) | ninguno en el hub; útil para el acceso en mantenimiento y para tu juego |
 
-Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `*`.
+Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
 
 Reglas que mantienen honrado al staff:
 

@@ -33,7 +33,8 @@ const hub = createHub({
   ratePerMinute: 100_000,
   maxCharacters: 1,
   guests: { perIpPerHour: 100 },
-  roomLimits: { 'pub:platformer:': 8, 'race-': 8 },
+  roomTypes: { race: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
+  roomLimits: { 'r:': 8 },
 });
 const toHub = toNodeHandler(hub.fetch);
 /** How many times the game asked the hub for its STUN/TURN servers (GET /v1/ice). */
@@ -578,9 +579,9 @@ async function pressReady(page) {
       ).join(' | ')})`,
     );
   const rooms = await Promise.all(
-    runners.map((r) => r.page.evaluate(() => document.querySelector('.player')?.dataset.invite)),
+    runners.map((r) => r.page.evaluate(() => document.querySelector('.player')?.dataset.room)),
   );
-  if (!rooms[0]?.includes('pub%3Aplatformer%3A') || rooms[0] !== rooms[1])
+  if (!/^[0-9a-f]{16}$/.test(rooms[0] ?? '') || rooms[0] !== rooms[1])
     failures.push(`game: the quick race rooms are not the same public room (${rooms.join(' / ')})`);
   // A third player looking at the public rooms sees 2/8; one runner closes the tab: 1/8 within
   // seconds (it leaves the room on the hub; before, its place stayed taken for a minute).

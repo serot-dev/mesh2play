@@ -3,11 +3,15 @@
 // ready, the code to invite), the vote for the circuit, the race (with a pause menu), the results,
 // and back to the waiting room. The vote opens by itself once everyone in the room is ready, public
 // or private. Each race starts from how the last one finished; coins for the places. The host can
-// add bots (three levels): the race drives them on every screen alike, so they need no network.
-import { Netplay, weaveCanBridge } from '@mesh2play/mesh';
-import type { HubClock } from '@mesh2play/hub';
+// add bots (five levels), run by the host's screen and predicted alike everywhere else.
+//
+// Online, nobody waits for anybody: each runner runs on its own screen, the others are predicted
+// from what they send (OnlineRace), and a runner whose signal drops keeps racing as an Echo.
+import { weaveCanBridge } from '@mesh2play/mesh';
+import type { World } from 'mesh2play';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
-import { GONE, HZ, RaceSim, coinsOf, coinsWon, isInput, raceTime, seedOf, standings } from '../rules/race';
+import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings } from '../rules/race';
+import { START_MARGIN_MS } from '../rules/online';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../rules/bots';
 import {
   MAX_PLAYERS,
@@ -23,16 +27,14 @@ import {
   type Bot,
   type Loadout,
 } from '../rules/room';
-import { autopilot } from '../rules/autopilot';
 import { TRACKS, trackById } from '../tracks';
 import { SPRINT } from '../tracks/sprint';
 import type { TrackData } from '../rules/track';
-import { inviteLink, roomCode, withLag, type Connection } from './net';
+import { OnlineRace, type RaceHolder } from './online-race';
 import { FIGURE, drawFigure, paletteColor, type Look } from './render';
 import { drawMinimap } from './minimap';
 import { bodyName, selectScreen } from './select';
 import { Stage, TICK_MS } from './stage';
-import { runDue } from './pace';
 import { escape, navigable } from './ui';
 import type { RaceOutcome } from './profile';
 import { lang, ordinal, seconds, t } from './i18n';
@@ -40,8 +42,6 @@ import { audio, musicFor } from './audio';
 import { RaceSounds } from './sounds';
 import { placeBadge } from './shop';
 
-/** Input delay never goes above 3 ticks (50 ms): beyond that the game feels slow; rollback covers the rest. */
-const MAX_DELAY = 3;
 /** Everyone has to stay ready this long before the vote opens (a last-moment change of mind fits). */
 const READY_MS = 2000;
 /** Runners needed for a race in a room (a person and a bot will do; alone, there is the time trial). */
@@ -64,7 +64,7 @@ const botName = (b: Bot): string => `Bot ${b.n}`;
 const trackName = (id: string): string =>
   (trackById(id) ?? (id === SPRINT.id ? SPRINT : TRACKS[0]!)).name[lang];
 
-/** Messages between players around the races (the race itself is Netplay's). */
+/** Messages between players around the races (the race itself goes through the world's runners). */
 type Msg =
   /** `pc`: a computer (it hosts before phones and tablets, which sleep and change networks). */
   | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean; pc: boolean }
@@ -80,7 +80,8 @@ type Msg =
       match: string;
       track: string;
       players: { id: string; body: BodyId }[];
-      delay: number;
+      /** The hub's time of tick 0: the countdown starts then on every screen. */
+      at: number;
       /** The starting order the host chose (how the last race finished), front first. */
       grid: string[];
       /** Which of `players` are bots, and how well each runs. */
@@ -127,9 +128,7 @@ function parse(m: unknown): Msg | null {
     case 'pf.start': {
       if (!isId(v.match, 64) || !(isTrackId(v.track) || v.track === SPRINT.id) || !Array.isArray(v.players))
         return null;
-      if (v.players.length < 1 || v.players.length > MAX_PLAYERS) return null;
-      if (!Number.isInteger(v.delay) || (v.delay as number) < 0 || (v.delay as number) > MAX_DELAY)
-        return null;
+      if (v.players.length < 1 || v.players.length > MAX_PLAYERS || !Number.isSafeInteger(v.at)) return null;
       const players = (v.players as { id?: unknown; body?: unknown }[]).filter(
         (p) => isId(p?.id) && BODY_IDS.includes(p.body as BodyId),
       ) as { id: string; body: BodyId }[];
@@ -153,7 +152,7 @@ function parse(m: unknown): Msg | null {
         match: v.match,
         track: v.track as string,
         players,
-        delay: v.delay as number,
+        at: v.at as number,
         grid,
         bots,
       };
@@ -169,8 +168,12 @@ export interface TestOptions {
 }
 
 export interface RoomOptions {
-  conn: Connection;
-  clock: HubClock;
+  /** This player's world, in the room. */
+  world: World;
+  /** The race the world's runner kind steps. */
+  holder: RaceHolder;
+  /** The test page: what arrives from the others is delayed by this many ms (its lag slider). */
+  lag?: { ms: number };
   name: string;
   look: Loadout;
   /** Which gamepad is this player's, or 'any'. */
@@ -183,8 +186,8 @@ export interface RoomOptions {
    * medal colours this race unlocked), one line each.
    */
   onRace: (r: RaceOutcome) => Promise<string[]> | void;
-  /** The player left the room. */
-  onLeave: () => void;
+  /** The player left the room (`note`: why, when it was not its choice: kicked, the room closed). */
+  onLeave: (note?: string) => void;
   /** The colours this player has for a body (bought and earned ones included). */
   palettes?: (body: BodyId) => number[];
   /**
@@ -201,16 +204,13 @@ export interface RoomOptions {
 }
 
 interface Race {
-  sim: RaceSim;
-  play: Netplay<number>;
+  online: OnlineRace;
   track: string;
-  /** Input delay of the race, in ticks. */
-  delay: number;
-  startedAt: number;
-  ticks: number;
-  /** The tick of the last time sync. */
-  synced: number;
+  /** Where each runner was at the tick before the last one and at the last one, and when that ran (to draw in between). */
   prev: Map<string, { x: number; y: number }>;
+  cur: Map<string, { x: number; y: number }>;
+  tick: number;
+  tickAt: number;
   recorded: boolean;
 }
 
@@ -249,46 +249,52 @@ export class RoomView {
   private pings = new Map<string, number[]>();
   /** The sounds of the race on this screen. */
   private readonly sounds = new RaceSounds();
-  /** Test page only: run automatically, add lag, draw the others as they really were. */
-  private readonly lab = { auto: false, real: false, lag: { ms: 0 } };
+  /** Test page only: run automatically. */
+  private readonly lab = { auto: false };
   private readonly info: HTMLElement | null = null;
-  /** The network readout (`?net` in the address, or the test page): how each link goes, waits, guesses. */
+  /** The network readout (`?net` in the address, or the test page): how each link goes, Echoes, corrections. */
   private readonly netStats: HTMLElement | null = null;
   private netAt = 0;
-  private netPrev = { stalls: 0, rollbacks: 0 };
+  private netPrev = { corrections: 0 };
+  /** Players reachable for racing (directly or through a bridge), checked twice a second. */
+  private live: { at: number; ids: string[] } = { at: -Infinity, ids: [] };
+  /** Players told "cannot connect" already (said once). */
+  private readonly told = new Set<string>();
+  private readonly offs: (() => void)[] = [];
 
   constructor(private readonly o: RoomOptions) {
     this.look = o.look;
     this.stage = new Stage(o.pad, o.touch);
     this.el = document.createElement('section');
     this.el.className = 'player';
-    this.el.dataset.invite = inviteLink(o.conn.room);
+    // The room and its invite link (kept on the element for the browser check too).
+    this.el.dataset.room = o.world.room?.id ?? '';
+    void o.world.room?.link().then((l) => (this.el.dataset.invite = l), () => {});
     this.el.appendChild(this.stage.el);
     if (o.test) {
       const bar = document.createElement('div');
       bar.className = 'bar';
       bar.innerHTML = `<b>${escape(o.name)}</b>
         <label><input type="checkbox" class="auto"> ${t('Automatic runner', 'Corredor automático')}</label>
-        <label><input type="checkbox" class="real"> ${t('Others as they really were', 'Los demás como estaban de verdad')}</label>
-        <label>${t('Lag', 'Latencia')} <b class="lagv">0</b> ms <input type="range" class="lag" min="0" max="250" step="10" value="0"></label>
+        ${o.lag ? `<label>${t('Lag', 'Latencia')} <b class="lagv">0</b> ms <input type="range" class="lag" min="0" max="250" step="10" value="0"></label>` : ''}
         <span class="info"></span>`;
       this.el.appendChild(bar);
       this.info = bar.querySelector('.info');
       bar.querySelector<HTMLInputElement>('.auto')!.onchange = (e) =>
         (this.lab.auto = (e.target as HTMLInputElement).checked);
-      bar.querySelector<HTMLInputElement>('.real')!.onchange = (e) =>
-        (this.lab.real = (e.target as HTMLInputElement).checked);
-      bar.querySelector<HTMLInputElement>('.lag')!.oninput = (e) => {
-        this.lab.lag.ms = Number((e.target as HTMLInputElement).value);
-        bar.querySelector('.lagv')!.textContent = String(this.lab.lag.ms);
-      };
+      const lag = bar.querySelector<HTMLInputElement>('.lag');
+      if (lag && o.lag)
+        lag.oninput = () => {
+          o.lag!.ms = Number(lag.value);
+          bar.querySelector('.lagv')!.textContent = String(o.lag!.ms);
+        };
     }
     if (o.test || new URLSearchParams(location.search).has('net')) {
       this.netStats = document.createElement('div');
       this.netStats.className = 'netstats';
       this.stage.el.appendChild(this.netStats);
     }
-    this.looks.set(o.conn.me, { name: o.name, color: paletteColor(this.look.body, this.look.palette) });
+    this.looks.set(o.world.me, { name: o.name, color: paletteColor(this.look.body, this.look.palette) });
     this.stage.onPause(
       () => this.racingNow && !this.stage.layer.childElementCount,
       () => this.stage.pause({ label: t('Leave the race', 'Abandonar carrera'), run: () => this.quitRace() }),
@@ -305,50 +311,69 @@ export class RoomView {
   // ---- The players in the room
 
   private listen(): void {
-    const { links } = this.o.conn;
-    links.onStatus((peer, status) => {
-      if (status === 'open') {
+    const { world } = this.o;
+    this.offs.push(
+      world.on('join', (peer) => {
         this.hello(peer);
-        if (this.bots.length && this.isHost(this.o.conn.me))
-          links.send(peer, { t: 'pf.bots', bots: this.bots } satisfies Msg);
+        if (this.bots.length && this.isHost(this.me)) world.send({ t: 'pf.bots', bots: this.bots } satisfies Msg, peer);
         // Someone arriving during the vote gets to vote too.
-        if (this.vote && this.isHost(this.o.conn.me))
-          links.send(peer, { t: 'pf.vote', round: this.vote.round, ends: this.vote.ends } satisfies Msg);
-      }
-      if (status === 'closed') {
+        if (this.vote && this.isHost(this.me)) world.send({ t: 'pf.vote', round: this.vote.round, ends: this.vote.ends } satisfies Msg, peer);
+        this.refresh();
+      }),
+      world.on('leave', (peer) => {
         this.peers.delete(peer);
-        this.race?.play.suspect(peer); // if it stays silent, out of the race in a second, not five
-      }
-      this.refresh();
-    });
-    // A player reachable only through the hub is in the room, but cannot race with this one. Said
-    // once (the way can switch back and forth while a bridge is found), and again only if the player
-    // was reachable for racing in between.
-    const told = new Set<string>();
-    links.onRoute((peer, route) => {
-      if (route === 'none') this.race?.play.suspect(peer); // if it stays silent, out in a second
-      if (route === 'direct' || route === 'bridge' || route === 'network') told.delete(peer);
-      else if ((route === 'hub' || route === 'none') && this.peers.has(peer) && !told.has(peer)) {
-        told.add(peer);
+        this.refresh();
+      }),
+      world.on('message', (from, raw) => this.receive(from, raw)),
+      // Kicked, or the room closed: back to the menu, saying why.
+      world.on('room', (room, why) => {
+        if (room || this.gone) return;
+        const note = {
+          kicked: t('You were removed from the room.', 'Te han sacado de la sala.'),
+          closed: t('The room was closed.', 'La sala se ha cerrado.'),
+          lapsed: t('Your connection was gone too long and someone else took your place.', 'Tu conexión estuvo caída demasiado tiempo y otro ocupó tu sitio.'),
+          left: undefined,
+        }[why ?? 'left'];
+        this.leave(note, false);
+      }),
+    );
+  }
+
+  /** This player's id: its key. */
+  private get me(): string {
+    return this.o.world.me;
+  }
+
+  /**
+   * Players reachable for racing: directly or through a bridge. One reachable only through the hub
+   * is in the room but cannot race with this one: said once (and again if it was reachable in between).
+   */
+  private reachable(): string[] {
+    const now = performance.now();
+    if (now - this.live.at < 500) return this.live.ids;
+    const ids: string[] = [];
+    for (const l of this.o.world.net().links) {
+      if (l.route === 'direct' || l.route === 'bridge' || l.route === 'network') {
+        ids.push(l.peer);
+        this.told.delete(l.peer);
+      } else if ((l.route === 'hub' || l.route === 'none') && this.peers.has(l.peer) && !this.told.has(l.peer)) {
+        this.told.add(l.peer);
         this.note(
-          `${this.looks.get(peer)?.name ?? '?'}: ${t('cannot connect to you for races (your networks do not let you meet, and nobody could carry it).', 'no puede conectarse contigo para correr (vuestras redes no os dejan, y nadie ha podido hacer de puente).')}`,
+          `${this.looks.get(l.peer)?.name ?? '?'}: ${t('cannot connect to you for races (your networks do not let you meet, and nobody could carry it).', 'no puede conectarse contigo para correr (vuestras redes no os dejan, y nadie ha podido hacer de puente).')}`,
         );
       }
-      this.refresh();
-    });
-    // The simulated lag (a test option) applies to these messages too, so the host measures it.
-    links.onMessage((from, raw) =>
-      this.lab.lag.ms > 0
-        ? setTimeout(() => this.receive(from, raw), this.lab.lag.ms)
-        : this.receive(from, raw),
-    );
+    }
+    const changed = ids.join() !== this.live.ids.join();
+    this.live = { at: now, ids };
+    if (changed) queueMicrotask(() => this.refresh()); // someone became reachable (or not): the room changed
+    return ids;
   }
 
   /** A message from another player in the room. */
   private receive(from: string, raw: unknown): void {
     const m = parse(raw);
     if (!m || this.gone) return;
-    const { links } = this.o.conn;
+    const { world } = this.o;
     switch (m.t) {
       case 'pf.hi':
         this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
@@ -356,14 +381,14 @@ export class RoomView {
         this.refresh();
         break;
       case 'pf.ping':
-        links.send(from, { t: 'pf.pong', n: m.n });
+        world.send({ t: 'pf.pong', n: m.n } satisfies Msg, from);
         break;
       case 'pf.pong':
         this.pings.get(from)?.push(performance.now() - m.n);
         break;
       case 'pf.vote':
         // Only the host opens votes; a vote too far in the future is not believed.
-        if (this.isHost(from) && m.ends < this.o.clock.now() + VOTE_MS * 2 && this.vote?.round !== m.round) {
+        if (this.isHost(from) && m.ends < world.now() + VOTE_MS * 2 && this.vote?.round !== m.round) {
           this.vote = { round: m.round, ends: m.ends, picks: new Map() };
           this.showVote();
         }
@@ -376,7 +401,7 @@ export class RoomView {
         }
         break;
       case 'pf.pick':
-        if (this.vote?.round === m.round && this.o.clock.now() < this.vote.ends) {
+        if (this.vote?.round === m.round && world.now() < this.vote.ends) {
           this.vote.picks.set(from, m.track);
           this.updateVote();
         }
@@ -405,20 +430,17 @@ export class RoomView {
       ready: this.ready,
       pc: this.pc,
     };
-    if (to) this.o.conn.links.send(to, msg);
-    else this.o.conn.links.broadcast(msg);
+    this.o.world.send(msg, to);
   }
 
   /** Everyone this screen can race with (this player included), sorted: reachable for live play. */
   private roster(): string[] {
-    const { me, links } = this.o.conn;
-    return [me, ...links.live.filter((p) => this.peers.has(p))].sort();
+    return [this.me, ...this.reachable().filter((p) => this.peers.has(p))].sort();
   }
 
   /** Everyone in the room this screen knows (this player included), sorted, those it cannot race with too. */
   private members(): string[] {
-    const { me, links } = this.o.conn;
-    return [me, ...links.open.filter((p) => this.peers.has(p))].sort();
+    return [this.me, ...this.o.world.players.filter((p) => this.peers.has(p))].sort();
   }
 
   /** Everyone in the room and its bots: people first (sorted), then the bots in the host's order. */
@@ -428,12 +450,12 @@ export class RoomView {
 
   /** Whether `id` is ready for the next race (bots always are). */
   private isReady(id: string): boolean {
-    if (id === this.o.conn.me) return this.ready;
+    if (id === this.me) return this.ready;
     return isBotId(id) ? this.bots.some((b) => b.id === id) : !!this.peers.get(id)?.ready;
   }
 
   private loadoutOf(id: string): Loadout {
-    if (id === this.o.conn.me) return this.look;
+    if (id === this.me) return this.look;
     return this.peers.get(id)?.look ?? this.bots.find((b) => b.id === id) ?? this.look;
   }
 
@@ -445,17 +467,17 @@ export class RoomView {
 
   /** The host changes the bots: keeps the new list and sends it to everyone. */
   private setBots(bots: Bot[]): void {
-    if (!this.isHost(this.o.conn.me)) return;
+    if (!this.isHost(this.me)) return;
     this.bots = bots;
     this.lookBots();
-    this.o.conn.links.broadcast({ t: 'pf.bots', bots } satisfies Msg);
+    this.o.world.send({ t: 'pf.bots', bots } satisfies Msg);
     this.refresh();
   }
 
   /** The host makes room for people: while the room and its bots are more than a race holds, the last bot goes. */
   private fitBots(): void {
     const room = MAX_PLAYERS - this.roster().length;
-    if (this.isHost(this.o.conn.me) && this.bots.length > Math.max(0, room))
+    if (this.isHost(this.me) && this.bots.length > Math.max(0, room))
       this.setBots(this.bots.slice(0, Math.max(0, room)));
   }
 
@@ -468,11 +490,11 @@ export class RoomView {
    * screen. The races themselves need no host: every runner sends its own inputs to the others.
    */
   private isHost(id: string): boolean {
-    return pickHost(this.roster(), (p) => (p === this.o.conn.me ? this.pc : !!this.peers.get(p)?.pc)) === id;
+    return pickHost(this.roster(), (p) => (p === this.me ? this.pc : !!this.peers.get(p)?.pc)) === id;
   }
 
   private get racingNow(): boolean {
-    return !!this.race && this.race.sim.state.phase !== 'done';
+    return !!this.race && this.race.online.state?.phase !== 'done';
   }
 
   /** Whether someone in the room is in a race this player is not in (it arrived late). */
@@ -482,6 +504,7 @@ export class RoomView {
 
   /** Something about the room changed: update what is on screen. */
   private refresh(): void {
+    if (this.gone) return;
     this.fitBots();
     this.el.dataset.players = String(this.roster().length);
     this.el.dataset.bots = String(this.bots.length);
@@ -504,7 +527,7 @@ export class RoomView {
       if (this.gone) return;
       if (worn.body !== this.look.body || worn.palette !== this.look.palette) {
         this.look = worn;
-        this.looks.set(this.o.conn.me, { name: this.o.name, color: paletteColor(worn.body, worn.palette) });
+        this.looks.set(this.me, { name: this.o.name, color: paletteColor(worn.body, worn.palette) });
         this.o.onLook(worn);
         this.hello();
       }
@@ -525,7 +548,7 @@ export class RoomView {
       back: () => (this.race ? this.lobby() : this.leave()),
       done: (look) => {
         this.look = look;
-        this.looks.set(this.o.conn.me, { name: this.o.name, color: paletteColor(look.body, look.palette) });
+        this.looks.set(this.me, { name: this.o.name, color: paletteColor(look.body, look.palette) });
         this.o.onLook(look);
         // Back in the waiting room, not ready yet: the player presses Ready there.
         this.ready = !!this.o.test;
@@ -551,11 +574,12 @@ export class RoomView {
     if (this.gone) return;
     audio.music('menu');
     this.stage.sheet('');
-    const code = roomCode(this.o.conn.room);
+    const room = this.o.world.room;
+    const code = room && room.visibility !== 'public' ? room.code : '';
     this.stage.layer.innerHTML = `<div class="screen lobby">
       <header class="top">
         <h2>${code ? `${t('Private room', 'Sala privada')} <span class="code">${code}</span>` : t('Public room', 'Sala pública')}</h2>
-        <span class="row">${this.race?.sim.state.phase === 'done' ? `<button data-results>${t('Results', 'Resultados')}</button>` : ''}<button data-invite>${t('Copy invite link', 'Copiar enlace')}</button></span>
+        <span class="row">${this.race?.online.state?.phase === 'done' ? `<button data-results>${t('Results', 'Resultados')}</button>` : ''}<button data-invite>${t('Copy invite link', 'Copiar enlace')}</button></span>
       </header>
       <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small><span class="bot-tools"></span></div>').join('')}</div>
       <div class="row bots" data-bots>
@@ -574,10 +598,12 @@ export class RoomView {
     const el = this.stage.layer.firstElementChild as HTMLElement;
     const invite = el.querySelector<HTMLButtonElement>('[data-invite]')!;
     invite.onclick = () =>
-      void navigator.clipboard?.writeText(inviteLink(this.o.conn.room)).then(
-        () => (invite.textContent = t('Link copied', 'Enlace copiado')),
-        () => prompt(t('Invite link', 'Enlace de invitación'), inviteLink(this.o.conn.room)),
-      );
+      void (this.o.world.room?.link() ?? Promise.reject(new Error('no room'))).then((link) =>
+        navigator.clipboard?.writeText(link).then(
+          () => (invite.textContent = t('Link copied', 'Enlace copiado')),
+          () => prompt(t('Invite link', 'Enlace de invitación'), link),
+        ),
+      ).catch(() => this.note(t('Could not make an invite link.', 'No se pudo crear el enlace.')));
     el.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
     el.querySelector<HTMLButtonElement>('[data-change]')!.onclick = () => this.choose();
     const shop = el.querySelector<HTMLButtonElement>('[data-shop]');
@@ -626,9 +652,8 @@ export class RoomView {
     if (!el) return;
     const ids = [...this.members(), ...this.bots.map((b) => b.id)].slice(0, MAX_PLAYERS);
     const people = this.roster();
-    const me = this.o.conn.me;
+    const me = this.me;
     const host = this.isHost(me);
-    this.o.conn.role = host ? 'host' : 'client';
     el.querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
       const id = ids[i];
       const canvas = slot.querySelector('canvas')!;
@@ -717,7 +742,7 @@ export class RoomView {
   private maybeOpenVote(): void {
     const ids = this.roster();
     const can =
-      this.isHost(this.o.conn.me) &&
+      this.isHost(this.me) &&
       !this.vote &&
       !this.racingNow &&
       !this.busy &&
@@ -741,11 +766,11 @@ export class RoomView {
 
   /** The host opens the vote for the next circuit; it closes at the same hub time on every screen. */
   private openVote(): void {
-    if (this.gone || !this.isHost(this.o.conn.me) || this.vote || this.racingNow) return;
+    if (this.gone || !this.isHost(this.me) || this.vote || this.racingNow) return;
     const msg: Msg = {
       t: 'pf.vote',
       round: crypto.randomUUID(),
-      ends: Math.round(this.o.clock.now() + VOTE_MS),
+      ends: Math.round(this.o.world.now() + VOTE_MS),
     };
     this.vote = {
       round: msg.round,
@@ -753,7 +778,7 @@ export class RoomView {
       picks: new Map(),
       players: this.roster().filter((id) => this.isReady(id)),
     };
-    this.o.conn.links.broadcast(msg);
+    this.o.world.send(msg);
     this.showVote();
   }
 
@@ -781,7 +806,7 @@ export class RoomView {
     const v = this.vote;
     if (!v) return;
     const box = this.stage.el.querySelector('.overlay .sheet')!;
-    const mine = v.picks.get(this.o.conn.me);
+    const mine = v.picks.get(this.me);
     for (const b of box.querySelectorAll<HTMLButtonElement>('button[data-track]')) {
       const n = [...v.picks.values()].filter((p) => p === b.dataset.track).length;
       b.classList.toggle('on', mine === b.dataset.track);
@@ -792,27 +817,25 @@ export class RoomView {
 
   /** This player votes for a circuit (it can change its mind until the vote closes). */
   private pick(track: string): void {
-    if (!this.vote || this.o.clock.now() >= this.vote.ends) return;
-    this.vote.picks.set(this.o.conn.me, track);
-    this.o.conn.links.broadcast({ t: 'pf.pick', round: this.vote.round, track } satisfies Msg);
+    if (!this.vote || this.o.world.now() >= this.vote.ends) return;
+    this.vote.picks.set(this.me, track);
+    this.o.world.send({ t: 'pf.pick', round: this.vote.round, track } satisfies Msg);
     this.updateVote();
   }
 
   // ---- The race
 
   /**
-   * The host measures the round trip to each player and picks the input delay from the slowest one:
-   * about the one-way time, at most 3 ticks (50 ms). Rollback hides the rest. The starting grid is
-   * drawn from the match id, so it is random and the same on every screen. Only players who are
-   * ready run.
+   * The host starts a race: the players who are ready and answer, then its bots while there is room.
+   * The starting grid is how the last race finished; tick 0 is a moment ahead on the hub's clock, so
+   * the start reaches every screen before the countdown begins there. The host runs the bots.
    */
   private async start(track: string): Promise<void> {
     if (this.starting) return;
     this.starting = true;
     try {
-      const { me, links } = this.o.conn;
-      // The starting grid is how the last race finished: the winner in front. Players who did not run
-      // it go behind (the race draws their order).
+      const { me } = this;
+      const { world } = this.o;
       // People first, then bots while there is room.
       let players = [
         ...this.roster().filter((id) => this.isReady(id) && !(id !== me && this.peers.get(id)?.racing)),
@@ -823,49 +846,48 @@ export class RoomView {
         return i < 0 ? MAX_PLAYERS : i;
       };
       players.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
-      const others = players.filter((p) => p !== me);
+      const others = players.filter((p) => p !== me && !isBotId(p));
       this.pings = new Map(others.map((p) => [p, []]));
       for (let i = 0; i < 3 && others.length; i++) {
-        for (const p of others) links.send(p, { t: 'pf.ping', n: performance.now() } satisfies Msg);
-        await new Promise((r) => setTimeout(r, 120 + this.lab.lag.ms * 2));
+        for (const p of others) world.send({ t: 'pf.ping', n: performance.now() } satisfies Msg, p);
+        await new Promise((r) => setTimeout(r, 120 + (this.o.lag?.ms ?? 0) * 2));
       }
       // Only players who answer run: a link that looks open but carries nothing (a phone that just
-      // changed networks) used to put a runner in the race who never got the start, and the others
-      // waited for it, then raced against it standing still. A slow one gets up to a second more.
-      const silent = (): string[] => others.filter((p) => !this.bots.some((b) => b.id === p) && !this.pings.get(p)?.length);
+      // changed networks) would put a runner on the grid who never got the start. A slow one gets up
+      // to a second more.
+      const silent = (): string[] => others.filter((p) => !this.pings.get(p)?.length);
       for (let waited = 0; silent().length && waited < 1000; waited += 100) await new Promise((r) => setTimeout(r, 100));
       const out = new Set(silent());
       if (out.size) players = players.filter((p) => !out.has(p));
       if (players.length < MIN_PLAYERS) {
         // Nobody left to race with: back to the room, where the vote opens again when all are ready.
-        if (this.vote) links.broadcast({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
+        if (this.vote) world.send({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
         this.vote = null;
         if (this.ready) this.lobby();
         return;
       }
-      const rtt = Math.max(
-        0,
-        ...[...this.pings.values()].map((v) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1]! : 0)),
-      );
       const msg: Msg = {
         t: 'pf.start',
         match: crypto.randomUUID(),
         track,
         players: players.map((id) => ({ id, body: this.loadoutOf(id).body })),
-        delay: Math.max(1, Math.min(MAX_DELAY, Math.ceil(rtt / 2 / TICK_MS))),
+        at: Math.round(world.now() + START_MARGIN_MS),
         grid: players.filter((id) => this.lastFinish.includes(id)),
         bots: this.bots.filter((b) => players.includes(b.id)).map((b) => ({ id: b.id, level: b.level })),
       };
-      links.broadcast(msg);
-      this.begin(msg);
+      world.send(msg);
+      this.begin(msg, true);
     } finally {
       this.starting = false;
     }
   }
 
-  /** Starts a race on this screen, the same setup as on every other screen. */
-  private begin(m: Extract<Msg, { t: 'pf.start' }>): void {
-    const { me } = this.o.conn;
+  /**
+   * Starts a race on this screen, the same setup as on every other screen. This runner runs here at
+   * once; the others are predicted from what they send, and nobody ever waits for anybody.
+   */
+  private begin(m: Extract<Msg, { t: 'pf.start' }>, host = false): void {
+    const { me } = this;
     this.vote = null;
     if (!m.players.some((p) => p.id === me)) {
       // Not in this one (still choosing, or arrived as the vote closed): wait in the room.
@@ -876,84 +898,33 @@ export class RoomView {
       if (this.ready) this.lobby();
       return;
     }
-    this.race?.play.dispose();
+    this.race?.online.dispose();
     this.stage.painter.reset();
     this.sounds.reset();
     this.stage.layer.innerHTML = '';
     audio.music(musicFor(m.track));
     const track: TrackData = trackById(m.track) ?? SPRINT;
-    const sim = new RaceSim({
-      track,
-      players: m.players,
-      seed: seedOf(m.match),
-      grid: m.grid, // the host's, so every screen starts the same grid
-      bots: m.bots, // driven by the race itself, the same on every screen
-    });
-    const play = new Netplay<number>({
-      links: withLag(this.o.conn.links, this.lab.lag),
-      me,
-      // Only people send inputs; the bots' come from the race.
-      players: m.players.filter((p) => !isBotId(p.id)).map((p) => p.id),
-      sim,
-      emptyInput: 0,
-      isInput,
-      inputDelay: m.delay,
+    const online = new OnlineRace({
+      world: this.o.world,
+      holder: this.o.holder,
       match: m.match,
-      // While another runner's input is on its way: keep pressing what it pressed for a few ticks
-      // (0.13 s), then assume it let go. A runner never runs on for the whole lag.
-      predict: (_p, last, ahead) => (ahead <= 8 ? last : 0),
-      // A runner heard from nobody for 5 s is dropped (the default, 3 s, dropped players on phones
-      // and relayed connections after a short hiccup).
-      dropAfter: 300,
-      // Up to 0.27 s guessed before waiting: a phone on Wi-Fi often has hiccups of 0.1-0.2 s, and
-      // waiting is what makes the race stutter; a guess is corrected without stopping.
-      maxPrediction: 16,
-      // A runner who left stops on every screen at the same tick, and the race no longer waits for it.
-      leftInput: GONE,
-      onDrop: (p) => {
-        // Not racing any more for this screen either: its room would wait for that race to end
-        // (until the player came back and said so) before the next vote.
-        const peer = this.peers.get(p);
-        if (peer) peer.racing = false;
-        this.note(`${this.looks.get(p)?.name ?? '?'} ${t('left the race.', 'ha salido de la carrera.')}`);
-      },
-      onLeftBehind: () => {
-        this.race?.play.dispose();
-        this.race = null;
-        this.ready = !!this.o.test; // back in the room, it presses Ready for the next race
-        this.hello(); // not racing any more: the others' rooms must not wait for this player
-        this.lobby();
-        this.stage.message(
-          t(
-            'You were disconnected (or the game was in the background) and the race went on without you. You will run in the next one.',
-            'Te desconectaste (o el juego quedó en segundo plano) y la carrera siguió sin ti. Correrás en la siguiente.',
-          ),
-        );
-      },
+      setup: { track, players: m.players, seed: seedOf(m.match), grid: m.grid, bots: m.bots },
+      start: m.at,
+      runs: true,
+      bots: host ? m.bots.map((b) => b.id) : [], // the host runs the bots
     });
-    this.race = {
-      sim,
-      play,
-      track: m.track,
-      delay: m.delay,
-      startedAt: performance.now(),
-      ticks: 0,
-      synced: -1,
-      prev: new Map(),
-      recorded: false,
-    };
+    this.race = { online, track: m.track, prev: new Map(), cur: new Map(), tick: -1, tickAt: performance.now(), recorded: false };
     this.stage.sheet('');
     this.hello();
     this.stage.el.focus();
   }
 
   /**
-   * Leaves the race in the middle (the pause menu): the others go on; this player waits in the room,
-   * not ready, until it presses Ready for the next one. It stayed ready, and alone with bots (or as
-   * the host once the others had finished) the vote for the next circuit opened at once.
+   * Leaves the race in the middle (the pause menu): the others drop this runner at once and go on;
+   * this player waits in the room, not ready, until it presses Ready for the next one.
    */
   private quitRace(): void {
-    this.race?.play.leave(); // the others drop this runner at once instead of waiting for its silence
+    this.race?.online.leave();
     this.race = null;
     this.ready = !!this.o.test;
     this.stage.sheet('');
@@ -962,27 +933,17 @@ export class RoomView {
   }
 
   /**
-   * The network readout, once a second: per player, the way its link goes (TURN shows how this
-   * player reaches the server: over TCP it is choppy) and the round trip; in a race, the input delay,
-   * how far ahead of the others this screen runs, and the waits and corrections of the last second.
+   * The network readout, once a second: per player, the way its link goes and the round trip, and
+   * whether it moves as an Echo (its signal dropped); in a race, the corrections of the last second.
+   * Nothing ever waits.
    */
-  private async showNet(): Promise<void> {
-    const { links, direct } = this.o.conn;
+  private showNet(): void {
+    const net = this.o.world.net();
     const lines: string[] = [];
-    const race = this.race;
-    if (race) {
-      const s = race.play.session.stats;
-      lines.push(
-        `delay ${race.delay} · ahead ${race.play.advantage.toFixed(1)} · waits ${s.stalls - this.netPrev.stalls}/s · fixes ${s.rollbacks - this.netPrev.rollbacks}/s`,
-      );
-      this.netPrev = { stalls: s.stalls, rollbacks: s.rollbacks };
-    }
-    for (const peer of links.peers) {
-      const route = links.route(peer);
-      const st = route === 'direct' ? await direct?.stats(peer) : undefined;
-      const way = st ? (st.path === 'turn' ? `TURN/${st.relay ?? '?'}` : st.path) : route;
-      lines.push(`${(this.looks.get(peer)?.name ?? peer.slice(0, 6)).slice(0, 12)}: ${way}${st?.rtt !== undefined ? ` ${st.rtt} ms` : ''}`);
-    }
+    if (this.race) lines.push(`waits 0 · fixes ${net.corrections - this.netPrev.corrections}/s · echoes ${net.links.filter((l) => l.echo).length}`);
+    this.netPrev = { corrections: net.corrections };
+    for (const l of net.links)
+      lines.push(`${(this.looks.get(l.peer)?.name ?? l.peer.slice(0, 6)).slice(0, 12)}: ${l.route}${l.rtt !== undefined ? ` ${Math.round(l.rtt)} ms` : ''}${l.echo ? ' · echo' : ''}`);
     if (this.netStats) this.netStats.textContent = lines.join('\n');
   }
 
@@ -992,70 +953,67 @@ export class RoomView {
     this.maybeOpenVote();
     // The vote has closed: the host (whoever it is by then) draws the circuit and starts, unless someone
     // who was in the vote is no longer ready (changing runner): then no race goes on without them.
-    if (this.vote && this.o.clock.now() >= this.vote.ends) {
-      if (this.isHost(this.o.conn.me)) {
+    if (this.vote && this.o.world.now() >= this.vote.ends) {
+      if (this.isHost(this.me)) {
         const ids = this.roster();
         const dropped = (this.vote.players ?? ids).some((id) => ids.includes(id) && !this.isReady(id));
         if (dropped) {
-          this.o.conn.links.broadcast({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
+          this.o.world.send({ t: 'pf.cancel', round: this.vote.round } satisfies Msg);
           this.vote = null;
           if (this.ready) this.lobby();
         } else if (!this.starting)
           void this.start(drawTrack(Object.fromEntries(this.vote.picks), this.vote.round));
-      } else if (this.o.clock.now() > this.vote.ends + 10_000) {
+      } else if (this.o.world.now() > this.vote.ends + 10_000) {
         this.vote = null; // no race came: the host left; the next host opens a new vote
         this.lobby();
       }
     }
     if (this.netStats && now - this.netAt >= 1000) {
       this.netAt = now;
-      void this.showNet();
+      this.showNet();
     }
     const race = this.race;
     if (!race) return this.idle();
-    const { sim, play } = race;
-    runDue(
-      race,
-      now,
-      () => {
-        race.prev = new Map(
-          sim.state.order.map((id) => [id, { x: sim.state.runners[id]!.x, y: sim.state.runners[id]!.y }]),
-        );
-        const input = this.lab.auto ? autopilot(sim, this.o.conn.me) : this.stage.read();
-        return play.tick(sim.state.phase === 'done' ? 0 : input);
-      },
-      () => play.advantage,
-    );
-    for (const e of this.sounds.update(sim, this.o.conn.me)) audio.play(e.id, e.gain);
-    const alpha = Math.min(1, (now - race.startedAt) / TICK_MS - race.ticks + 1);
-    const session = play.session;
-    const settled =
-      this.lab.real && session.confirmedTick + 1 < session.tick
-        ? (session.settledState(session.confirmedTick + 1) ?? null)
-        : null;
+    const { online } = race;
+    online.input(this.lab.auto ? online.auto() : this.stage.read());
+    const state = online.frame();
+    if (!state) return this.idle();
+    // Drawn between the last two ticks, so the picture moves smoothly at any screen rate.
+    if (state.tick !== race.tick) {
+      race.prev = race.cur;
+      race.cur = new Map(state.order.map((id) => [id, { x: state.runners[id]!.x, y: state.runners[id]!.y }]));
+      race.tick = state.tick;
+      race.tickAt = now;
+    }
+    for (const e of this.sounds.update(online.display, this.me)) audio.play(e.id, e.gain);
+    // A runner whose signal dropped races on as a stand-in (an Echo): said next to its name.
+    const echoes = online.echoes();
+    const looks = echoes.size
+      ? new Map([...this.looks].map(([id, l]) => [id, echoes.has(id) ? { ...l, name: `${l.name} · ${t('no signal', 'sin señal')}` } : l]))
+      : this.looks;
     this.stage.painter.draw({
-      sim,
-      me: this.o.conn.me,
-      looks: this.looks,
+      sim: online.display,
+      me: this.me,
+      looks,
       prev: race.prev,
-      alpha,
-      settled: settled as typeof sim.state | null,
+      alpha: Math.min(1, (now - race.tickAt) / TICK_MS),
+      settled: null,
       actionKey: this.stage.actionKey,
-      preview: sim.state.phase === 'done', // over: the picture alone behind the results and the room
+      preview: state.phase === 'done', // over: the picture alone behind the results and the room
     });
     // What the browser check reads: this runner's position, the race phase and how many run.
-    const mine = sim.state.runners[this.o.conn.me];
+    const mine = state.runners[this.me];
     if (mine)
       Object.assign(this.el.dataset, {
         x: String(mine.x),
-        phase: sim.state.phase,
-        runners: String(sim.state.order.length),
+        phase: state.phase,
+        runners: String(state.order.length),
       });
     if (this.info) {
-      const st = play.stats;
-      this.info.textContent = `tick ${sim.state.tick} · rollbacks ${st.rollbacks} · ${t('replayed', 'rehechos')} ${st.resimulatedTicks} · ${t('waits', 'esperas')} ${st.stalls}`;
+      const net = this.o.world.net();
+      this.info.textContent = `tick ${state.tick} · ${t('waits', 'esperas')} 0 · ${t('fixes', 'correcciones')} ${net.corrections} · echoes ${net.links.filter((l) => l.echo).length}`;
     }
-    if (sim.state.phase === 'done' && !race.recorded) this.finished(race);
+    if (state.phase === 'done' && !race.recorded) this.finished(race);
   }
 
   /**
@@ -1064,8 +1022,8 @@ export class RoomView {
    */
   private finished(race: Race): void {
     race.recorded = true;
-    const s = race.sim.state;
-    const me = this.o.conn.me;
+    const s = race.online.state!;
+    const me = this.me;
     this.lastFinish = standings(s);
     const news = this.o.onRace({
       track: race.track,
@@ -1124,14 +1082,14 @@ export class RoomView {
 
   /** The results table of the last race. */
   private results(race: Race): string {
-    const s = race.sim.state;
+    const s = race.online.state!;
     const rows = standings(s)
       .map((id, i) => {
         const look = this.looks.get(id) ?? { name: '?', color: '#aaa' };
         const time = raceTime(s, id);
         // Coins: those for the place, then those picked up on the way ("5 +12").
         const c = coinsOf(s, id);
-        return `<tr${id === this.o.conn.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
+        return `<tr${id === this.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
       })
       .join('');
     return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table class="results"><thead><tr><th></th><th>${t('Runner', 'Corredor')}</th><th></th><th>${t('Time', 'Tiempo')}</th><th class="coins">${t('Coins: place +picked up', 'Monedas: puesto +recogidas')}</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -1152,7 +1110,7 @@ export class RoomView {
       };
     this.stage.painter.draw({
       sim: this.preview.sim,
-      me: this.o.conn.me,
+      me: this.me,
       looks: this.looks,
       prev: new Map(),
       alpha: 1,
@@ -1171,18 +1129,22 @@ export class RoomView {
   tickClock(): void {
     const el = this.stage.el.querySelector('[data-left]');
     if (el && this.vote)
-      el.textContent = `${Math.max(0, Math.ceil((this.vote.ends - this.o.clock.now()) / 1000))} s`;
+      el.textContent = `${Math.max(0, Math.ceil((this.vote.ends - this.o.world.now()) / 1000))} s`;
   }
 
-  /** Leaves the room (the race goes on without this player on the other screens). */
-  leave(): void {
+  /**
+   * Leaves the room (the race goes on without this player on the other screens). `note`: why, shown
+   * in the menu; `hub`: also give the place back to the hub (not when the hub already took it).
+   */
+  leave(note?: string, hub = true): void {
     if (this.gone) return;
     this.gone = true;
-    this.race?.play.leave();
+    this.race?.online.leave();
     this.race = null;
-    this.o.conn.close();
+    for (const off of this.offs.splice(0)) off();
+    if (hub) void this.o.world.room?.leave();
     this.stage.destroy();
     this.el.remove();
-    this.o.onLeave();
+    this.o.onLeave(note);
   }
 }

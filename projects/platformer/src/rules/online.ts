@@ -1,0 +1,336 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+// The race online, with nobody waiting for anybody (Verified P2P). Each runner is a race of its own
+// (`soloStart`): its screen runs it at once with its buttons, and the others predict it exactly from
+// the buttons it sends. What runners do to each other is worked out by the screen of whoever it
+// happens to, from what that screen sees (`contacts`): a fireball or a mine that reaches it, a push,
+// a dropped coin it runs into (asked from its owner, so two runners never both get it). Items that
+// need the others (lightning, swap, seeker, comet) are aimed by the screen of whoever used them.
+// The bots are runners too, run by the screen that added them; anyone else predicts them alike,
+// since a bot's buttons come from its own state.
+import { own, type OwnKind, type ThingView } from 'mesh2play';
+import { autopilot } from './autopilot';
+import { BODIES } from './bodies';
+import {
+  BUTTONS,
+  COMET_DELAY,
+  HZ,
+  LAST_CALL,
+  LAST_CALL_AT,
+  MINE_BLAST,
+  MINE_TRIGGER,
+  PODIUM,
+  RaceSim,
+  SEEKER_FLIGHT,
+  isInput,
+  soloStart,
+  standings,
+  type RaceSetup,
+  type RaceState,
+  type Runner,
+} from './race';
+
+/** Seconds after the start message before the race's tick 0: everyone has it by then. */
+export const START_MARGIN_MS = 1500;
+
+/** The runner a thing is: a player's own runner is the player's key; a bot's, its name (`owner/bot-1` → `bot-1`). */
+export const runnerOf = (thing: string): string => thing.slice(thing.indexOf('/') + 1);
+
+const overlap = (ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) =>
+  ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+
+/** Shape check of a runner's race from the network (anything else is ignored). */
+function isRace(v: unknown): v is RaceState {
+  const s = v as RaceState;
+  if (!s || typeof s !== 'object' || !Array.isArray(s.order) || s.order.length !== 1 || typeof s.order[0] !== 'string') return false;
+  const r = s.runners?.[s.order[0]];
+  if (!r || typeof r !== 'object' || !Object.hasOwn(BODIES, r.body) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) return false;
+  for (const k of ['broken', 'boxes', 'enemies', 'mines', 'blasts', 'fireballs', 'seekers', 'comets', 'loose', 'puffs'] as const) if (!Array.isArray(s[k])) return false;
+  return Number.isInteger(s.tick) && s.solo === true && (s.phase === 'countdown' || s.phase === 'race');
+}
+
+/**
+ * The runner kind of the world: `race()` is the race being run (the same setup on every screen,
+ * set before `world.match`). One `RaceSim` per race steps any runner's state.
+ */
+export function runnerKind(race: () => RaceSetup | null): OwnKind<RaceState, number> {
+  let cached: { setup: RaceSetup; sim: RaceSim } | null = null;
+  const sim = (): RaceSim => {
+    const setup = race();
+    if (!setup) throw new Error('Platform Race: no race is on');
+    if (cached?.setup !== setup) cached = { setup, sim: new RaceSim(setup) };
+    return cached.sim;
+  };
+  return own<RaceState, number>({
+    idle: 0,
+    spawn: (thing) => soloStart(race()!, runnerOf(thing)),
+    step: (state, input) => {
+      const s = sim();
+      s.restore(state);
+      s.step({ [state.order[0]!]: input });
+      return s.state;
+    },
+    affect: (state, action, ctx) => {
+      const s = sim();
+      s.restore(state);
+      s.apply(action.name, action.data, action.by, action.by === ctx.owner);
+      return s.state;
+    },
+    // Someone who drops keeps racing on the others' screens, driven like a bot without items, until it
+    // is back or the race ends.
+    echo: (state, last) => {
+      const s = sim();
+      s.restore(state);
+      return (autopilot(s, state.order[0]!, { items: false }) & BUTTONS) | (last & ~BUTTONS);
+    },
+    isInput,
+    isState: isRace,
+    smooth: 120,
+    // A fall back to a checkpoint, a passage or a swap: drawn at once, not slid across the screen.
+    snap: (a, b) => {
+      const ra = a.runners[a.order[0]!], rb = b.runners[b.order[0]!];
+      return !ra || !rb || Math.abs(ra.x - rb.x) > 160 || Math.abs(ra.y - rb.y) > 160;
+    },
+  });
+}
+
+/** Something one screen sends because of what it saw: to a thing of a player (`thing`: '' or a bot's name). */
+export interface Contact {
+  /** To this screen's own thing (it decided it). */
+  self: boolean;
+  player: string;
+  thing: string;
+  action: string;
+  data: Record<string, unknown>;
+}
+
+/** What a screen has already handled for one of its runners: blasts, coins asked for and given, aimed items. */
+export type ContactMemo = Set<string>;
+
+/** Another runner as this screen sees it. */
+export interface Seen {
+  thing: string;
+  owner: string;
+  name: string;
+  state: RaceState;
+}
+
+/**
+ * What happens to this screen's runner `mine` (a thing of `owner` named `name`) because of the
+ * others, as this screen sees them, and the items it used that need them. Pure: the same views give
+ * the same contacts.
+ */
+export function contacts(
+  me: { thing: string; owner: string; name: string; state: RaceState },
+  others: readonly Seen[],
+  order: readonly string[],
+  memo: ContactMemo,
+): Contact[] {
+  const out: Contact[] = [];
+  const s = me.state;
+  const id = s.order[0]!;
+  const r = s.runners[id]!;
+  const { w, h } = BODIES[r.body];
+  const self = (action: string, data: Record<string, unknown>) => out.push({ self: true, player: me.owner, thing: me.name, action, data });
+  const to = (o: Seen, action: string, data: Record<string, unknown>) => out.push({ self: false, player: o.owner, thing: o.name, action, data });
+  if (s.phase !== 'race') return out;
+  const byRunner = new Map(others.map((o) => [o.state.order[0]!, o]));
+
+  // Items this runner used that need the others: aimed from the order as this screen sees it.
+  const racing = order.filter((p) => p === id || (byRunner.get(p)?.state.runners[p]?.finish ?? 0) < 0);
+  const ahead = racing.slice(0, racing.indexOf(id));
+  for (const c of s.casts ?? []) {
+    const key = `c${c.n}`;
+    if (memo.has(key)) continue;
+    memo.add(key);
+    const just = byRunner.get(ahead.at(-1) ?? '');
+    if (c.item === 'bolt') for (const p of ahead) {
+      const o = byRunner.get(p);
+      if (o) to(o, 'bolt', {});
+    }
+    if (c.item === 'comet') {
+      const leader = byRunner.get(racing.find((p) => p !== id) ?? '');
+      if (leader) to(leader, 'comet', { at: c.tick + COMET_DELAY });
+    }
+    if (c.item === 'seeker') {
+      if (!just) self('aim', { n: c.n, target: '' }); // the leader's flies straight on
+      else {
+        self('aim', { n: c.n, target: just.state.order[0], hit: c.tick + SEEKER_FLIGHT });
+        to(just, 'seeker', { at: c.tick + SEEKER_FLIGHT });
+      }
+    }
+    if (c.item === 'swap' && just) {
+      const o = just.state.runners[just.state.order[0]!]!;
+      if (o.respawn > 0 || o.pipe > 0 || r.respawn > 0 || r.pipe > 0) continue;
+      const b = BODIES[o.body];
+      const of = (x: Runner, wd: number, ht: number) => ({ x: x.x + wd / 2, y: x.y + ht, vx: x.vx, vy: x.vy, gate: x.gate, on: x.on, launch: x.launch, coyote: x.coyote, ground: x.ground, bounce: x.bounce });
+      self('swap', of(o, b.w, b.h));
+      to(just, 'swap', of(r, w, h));
+    }
+  }
+
+  // Credited coins: someone this runner asked gave it one.
+  for (const o of others) {
+    for (const g of o.state.gave ?? []) {
+      const key = `g${o.thing}:${g.n}`;
+      if (g.to === me.thing && !memo.has(key)) {
+        memo.add(key);
+        self('coin', {});
+      }
+    }
+  }
+
+  if (r.respawn > 0 || r.pipe > 0 || r.finish >= 0) return out;
+  const cx = r.x + w / 2;
+  for (const o of others) {
+    const os = o.state;
+    const oid = os.order[0]!;
+    // Fireballs and the leader's seekers that reach this runner: hit, and gone for everyone.
+    for (const f of os.fireballs) {
+      const key = `f${o.thing}:${f.n}`;
+      if (r.safe === 0 && !memo.has(key) && overlap(r.x, r.y, w, h, f.x - 15, f.y - 15, 30, 30)) {
+        memo.add(key);
+        self('hit', { kind: 'fireball', vx: Math.sign(f.vx) * 6 });
+        to(o, 'gone', { what: 'fireball', n: f.n });
+      }
+    }
+    for (const k of os.seekers) {
+      const key = `s${o.thing}:${k.n}`;
+      if (k.target === '' && !memo.has(key) && overlap(r.x, r.y, w, h, k.x - 20, k.y - 20, 40, 40)) {
+        memo.add(key);
+        self('hit', { kind: 'seeker', vx: Math.sign(cx - k.x) * 8 || 8, vy: -16 });
+        to(o, 'gone', { what: 'seeker', n: k.n });
+      }
+    }
+    // A mine this runner comes close to goes off (its blast reaches it), and someone else's blast.
+    for (const m of os.mines) {
+      const key = `b${o.thing}:${m.n}`;
+      if (m.falling || os.tick < m.armed || memo.has(key)) continue;
+      if (reach(m, r.x, r.y, w, h) <= MINE_TRIGGER) {
+        memo.add(key);
+        to(o, 'boom', { n: m.n });
+        self('hit', { kind: 'mine', vx: cx < m.x ? -8 : 8, vy: -24 });
+      }
+    }
+    for (const b of os.blasts) {
+      const key = `b${o.thing}:${b.n}`;
+      if (!memo.has(key) && os.tick - b.at < 10 && reach(b, r.x, r.y, w, h) <= MINE_BLAST) {
+        memo.add(key);
+        self('hit', { kind: 'mine', vx: cx < b.x ? -8 : 8, vy: -24 });
+      }
+    }
+    // A coin someone dropped: asked from its owner (the first to ask gets it).
+    if (r.stun === 0)
+      for (const c of os.loose) {
+        const key = `t${o.thing}:${c.n}`;
+        if (!memo.has(key) && overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
+          memo.add(key);
+          to(o, 'take', { n: c.n, to: me.thing });
+        }
+      }
+    // Pushes: the lighter runner moves more; landing on someone's head stands you on it.
+    const p = os.runners[oid];
+    if (!p || p.respawn > 0 || p.pipe > 0 || p.finish >= 0) continue;
+    const B = BODIES[p.body];
+    const A = BODIES[r.body];
+    const ox = Math.min(r.x + A.w, p.x + B.w) - Math.max(r.x, p.x);
+    const oy = Math.min(r.y + A.h, p.y + B.h) - Math.max(r.y, p.y);
+    if (ox <= 0 || oy <= 0) continue;
+    if (oy < ox) {
+      if (r.y + A.h / 2 < p.y + B.h / 2 && r.vy >= 0) self('push', { y: p.y - A.h });
+      continue;
+    }
+    const left = r.x * 2 + A.w < p.x * 2 + B.w || (r.x * 2 + A.w === p.x * 2 + B.w && id < oid);
+    const [L, R] = left ? [A, B] : [B, A];
+    const total = L.weight + R.weight;
+    const moveL = Math.floor((ox * R.weight) / total);
+    const closing = left ? r.vx - p.vx : p.vx - r.vx;
+    const dvx = closing > 0 ? (left ? -Math.trunc((closing * R.weight) / total) : Math.trunc((closing * L.weight) / total)) : 0;
+    self('push', { dx: left ? -moveL : ox - moveL, dvx });
+  }
+  return out;
+}
+
+/** From a point on the ground to the nearest point of a runner's box, in whole units. */
+function reach(m: { x: number; y: number }, x: number, y: number, w: number, h: number): number {
+  const dx = Math.max(x - m.x, 0, m.x - (x + w));
+  const dy = Math.max(y - m.y, 0, m.y - (y + h));
+  return Math.floor(Math.sqrt(dx * dx + dy * dy));
+}
+
+/**
+ * The whole race as this screen sees it, for drawing, the sounds and the results: every runner from
+ * its own race; the boxes, creatures and crates of this screen's runner (`me`); what everyone dropped
+ * or threw; and when the race ends, from every runner's finish. `gone`: runners who left, as they last were.
+ */
+export function compose(
+  me: string,
+  views: Iterable<ThingView<RaceState>>,
+  gone: ReadonlyMap<string, RaceState>,
+  bots: ReadonlySet<string>,
+  hidden: ReadonlySet<string> = new Set(),
+): RaceState | null {
+  const all = [...views].map((v) => ({ thing: v.id, state: v.state }));
+  const mine = all.find((v) => v.thing === me)?.state ?? all[0]?.state ?? [...gone.values()][0];
+  if (!mine) return null;
+  const runners: Record<string, Runner> = Object.create(null) as Record<string, Runner>;
+  const out: RaceState = {
+    ...mine,
+    solo: false,
+    order: [],
+    runners,
+    mines: [],
+    blasts: [],
+    fireballs: [],
+    seekers: [],
+    comets: [],
+    loose: [],
+    puffs: [],
+    bolt: -1,
+  };
+  for (const [id, s] of gone) if (!all.some((v) => v.state.order[0] === id)) runners[id] = { ...s.runners[id]!, gone: true };
+  for (const { thing, state: s } of all) {
+    const id = s.order[0]!;
+    runners[id] = s.runners[id]!;
+    out.mines.push(...s.mines);
+    out.blasts.push(...s.blasts);
+    out.fireballs.push(...s.fireballs);
+    out.comets.push(...s.comets);
+    out.puffs.push(...s.puffs);
+    out.loose.push(...s.loose.filter((c) => !hidden.has(`t${thing}:${c.n}`)));
+    out.bolt = Math.max(out.bolt, s.bolt);
+    for (const k of s.seekers) out.seekers.push(k);
+  }
+  out.order = Object.keys(runners).sort();
+  // Seekers aimed at someone: drawn flying from where they were thrown to their target.
+  out.seekers = out.seekers.map((k) => {
+    const t = runners[k.target];
+    if (!t || k.launch === undefined || k.hit === undefined) return k;
+    const b = BODIES[t.body];
+    const f = Math.min(1, Math.max(0, (out.tick - k.launch) / Math.max(1, k.hit - k.launch)));
+    return { ...k, x: Math.round(k.x + (t.x + b.w / 2 - k.x) * f), y: Math.round(k.y + (t.y + b.h / 3 - k.y) * f) };
+  });
+  // When it ends: the last call once the podium is complete (or a minute after the first finisher),
+  // and over when every person still in it has finished or the last call runs out.
+  const inRace = out.order.filter((id) => !runners[id]!.gone);
+  const finishes = inRace.map((id) => runners[id]!.finish).filter((f) => f >= 0).sort((a, b) => a - b);
+  out.firstFinish = finishes[0] ?? -1;
+  const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
+  out.closeAt = out.firstFinish < 0 ? -1 : Math.min(finishes.length >= podium ? finishes[podium - 1]! : Infinity, out.firstFinish + LAST_CALL_AT) + LAST_CALL;
+  const people = inRace.filter((id) => !bots.has(id));
+  const over = (people.length ? people : inRace).every((id) => runners[id]!.finish >= 0) || (out.closeAt >= 0 && out.tick >= out.closeAt);
+  if (over && out.phase === 'race') {
+    out.phase = 'done';
+    out.end = Math.min(out.tick, out.closeAt >= 0 ? out.closeAt : out.tick);
+  }
+  return out;
+}
+
+/** This runner's place and how many race, as this screen sees them (it goes with the input). */
+export function placeOf(state: RaceState | null, id: string): { place: number; racers: number } {
+  if (!state) return { place: 1, racers: 1 };
+  const order = standings(state).filter((p) => !state.runners[p]!.gone);
+  return { place: Math.max(1, order.indexOf(id) + 1), racers: order.length };
+}
+
+/** Ticks per second of the race (the world runs at this rate). */
+export { HZ };

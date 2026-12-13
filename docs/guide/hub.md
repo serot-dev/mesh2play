@@ -79,7 +79,28 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' if anothe
 
 Or the typed client directly: `new HubClient({ url })` — every endpoint has a method.
 
-### Public rooms
+### Rooms with seats
+
+A room is a group with a type, a visibility, an owner and settings. The game owner sets the types in the hub (`roomTypes`, `room_types` in PHP); each room's creator chooses within them. Without types, there is one, `default`: 8 players and every visibility.
+
+```ts
+const hub = new HubClient({ url: 'https://api.mygame.com' }); // signed in, with a device key `me`
+const { room, seat } = await hub.createRoom(me, { type: 'race', visibility: 'private', settings: { map: 'dunes' } });
+const entry = await hub.joinRoom(me, { code: 'K7MQ2D' });        // a seat, or { waiting: { position } } when full
+const quick = await hub.quickPlay(me, 'race', 'ranked');         // the fullest public room with a place, or a new one
+const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms, fullest first
+```
+
+- **Seats.** The hub hands them out one at a time, so two players taking the last one never both get it; the other goes on the waiting list. Each seat is signed with the hub's Ed25519 key (`GET /v1/key`): players accept only peers that bring one (`verifySeat`), whoever introduces them. A seat lasts 10 minutes; renew it every 20 s (`renewSeat`). A player that stops renewing shows as `away` after 30 s and keeps its seat `holdSeconds` (60), then the first one waiting gets in.
+- **Visibility.** `public`: listed and in quick play. `private`: with the code or a link. `friends` / `guild`: the owner's friends or guild. `invite`: only accounts invited by name. An invite link (`roomLink`) lets anyone in, expires (a day by default) and can have a number of uses.
+- **Places.** `max` players, `spectators` apart (they watch, they do not act), `reserved` places for staff and invited players.
+- **The owner** kicks (`kickFromRoom`, with a ban if asked: the answer is a signed revocation to pass on to the others), locks, hands the room over and edits its settings (a JSON object up to 4 KiB). When the owner leaves, the player there longest owns it. A room without players closes, unless its type is `persistent`.
+- **Staff** with the `rooms` permission list rooms and close them (`adminRooms`, `adminCloseRoom`).
+- A kick's revocation is checked with `verifyRevocation`. `DEFAULT_ROOM_TYPES` is the type used without `roomTypes`; `ROOM_RULES` holds the limits both hubs share (seat length, codes, settings size).
+
+`mesh2play`'s `joinWorld` does all this for you: seats renewed, peers checked, waiting list and kicks.
+
+### Public rooms (signalling)
 
 A game's public rooms are ordinary rooms named `pub:<queue>:<id>`; the hub knows who is in each from the signalling presence and keeps nothing else. A room exists while someone is in it.
 
@@ -176,7 +197,11 @@ const hub = createHub({
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present); `wait` = long-poll where enabled. Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
 | `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
-| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` | Public rooms: a game's rooms with someone in them, fullest first; or the fullest with a place, else a new one; see [Public rooms](#public-rooms) |
+| `GET /v1/key` | The hub's Ed25519 public key: seats and kicks are signed with it |
+| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Rooms with seats: create, enter by code or link (or wait), quick play, list public ones (`s.<setting>=` filters); see [Rooms with seats](#rooms-with-seats) |
+| `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | A room for its members: renew the seat, leave; the owner's actions; invite links |
+| `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Staff: every room, close one (permission `rooms`) |
+| `GET /v1/rooms?queue=` · `POST /v1/rooms/quick` (`queue`) | Public rooms of signalling presence; see [Public rooms](#public-rooms-signalling) |
 | `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |
@@ -271,6 +296,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
+| `roomTypes` (kinds of room: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; see [Rooms with seats](#rooms-with-seats)) | `room_types` (`hold_seconds`) | one type `default`: 8 players, every visibility |
 | `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
 | `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN from a provider's API, per player) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | free public STUN (Cloudflare, Google) · none (12 h when set) · none (4 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
@@ -297,7 +323,8 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Wrong email or password / Google sign-in token not valid |
 | `email_taken` · `name_taken` | 409 | An account already uses that email / a character already has that name |
-| `room_full` | 409 | The room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`); those inside are never refused |
+| `room_full` | 409 | The room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`), or has no spectator place left; those inside are never refused |
+| `room_locked` · `room_banned` | 403 | The room's owner locked it · banned this account from it |
 | `not_guest` | 409 | Upgrade: the account already has an email (or the guest expired meanwhile) |
 | `device_limit` · `tab_limit` | 409 | The account already plays online on as many devices, or as many tabs of this device, as allowed |
 | `too_large` | 413 | Body over the limit |

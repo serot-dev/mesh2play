@@ -23,6 +23,7 @@ const names = [
   'auth',
   'hub',
   'mesh',
+  'verified',
   'client',
   'sdk',
 ];
@@ -45,10 +46,13 @@ export default defineConfig({
   plugins: [builtHub()],
   resolve: {
     alias: inRepo
-      ? names.map((n) => ({
-          find: new RegExp(`^@mesh2play/${n}$`),
-          replacement: `${packages}/${n}/src/index.ts`,
-        }))
+      ? [
+          ...names.map((n) => ({
+            find: new RegExp(`^@mesh2play/${n}$`),
+            replacement: `${packages}/${n}/src/index.ts`,
+          })),
+          { find: /^mesh2play$/, replacement: `${packages}/mesh2play/src/index.ts` },
+        ]
       : [],
   },
   // `host`: reachable from phones and other computers on your network. `/v1` goes to the hub of

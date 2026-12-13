@@ -2,7 +2,7 @@
 
 Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh2Play](https://serot-dev.github.io/mesh2play/es/). Desarrollado por Serot.Dev · Licencia MIT · [English](README.md)
 
-Todos los jugadores corren la misma carrera determinista (enteros a 60 ticks por segundo) y solo viajan las entradas, de jugador a jugador por WebRTC, con rollback: tu corredor responde al instante y los demás se predicen y se corrigen. El hub guarda las cuentas y presenta a los jugadores; nunca ejecuta la carrera.
+Nadie espera a nadie: tu corredor va en tu pantalla al instante, y los demás se predicen exactamente a partir de los botones que envían, de jugador a jugador por WebRTC (la carrera es determinista: enteros a 60 ticks por segundo). Quien pierde la señal sigue corriendo como un Eco; quien se va desaparece de todas las pantallas al instante. El hub guarda las cuentas y las salas con sus plazas, y presenta a los jugadores; nunca ejecuta la carrera.
 
 > **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, cinco circuitos completos, los bots y la tienda de colores. La fase 5 ha empezado: la demo de la documentación juega en un hub en internet. Después vienen las clasificaciones.
 
@@ -63,7 +63,7 @@ Un **invitado** corre en línea como todos (partida rápida, salas públicas y p
 
 El anfitrión de la sala puede llenar los huecos libres con **bots**: **Añadir bot** en la sala de espera, con el nivel elegido justo antes (**Principiante**, **Muy fácil**, **Fácil**, **Normal** o **Difícil**). En la pantalla del anfitrión cada bot tiene un botón **Nivel** (pasa al siguiente) y **✕** (lo quita). Funciona en salas privadas y públicas; solo el anfitrión ve estos botones. Los bots siempre están listos, así que una persona y un bot ya pueden correr; todos van a por monedas y cajas de objetos (saltando a por las que tienen justo encima), usan sus objetos y ganan monedas y puestos en los resultados como cualquiera; Normal y Difícil además cruzan el barro a saltos. La carrera acaba cuando han llegado todas las personas, sin esperar a los bots que sigan corriendo. Si llega alguien y la sala pasaría de ocho corredores, el último bot se va para dejarle sitio.
 
-Los bots no necesitan conexión: los mueve la propia carrera, igual en todas las pantallas, también en los rollbacks. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil y Principiante son más lentos y torpes aún, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
+Los bots los lleva la pantalla de quien los añade; sus botones salen de su propio estado, así que las demás pantallas los predicen igual, y siguen corriendo si ese jugador se va. Difícil corre a tope y usa cada objeto en cuanto lo tiene; Normal va algo más despacio en terreno despejado y guarda los objetos un momento; Fácil va más despacio aún, se para de vez en cuando y a veces falla un salto; Muy fácil y Principiante son más lentos y torpes aún, para quien empieza. Cerca de agujeros y obstáculos todos corren a máxima velocidad, así que ninguno se queda atascado.
 
 ## Publicarlo
 

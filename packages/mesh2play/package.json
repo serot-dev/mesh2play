@@ -1,0 +1,58 @@
+{
+  "name": "mesh2play",
+  "version": "0.4.0",
+  "description": "Mesh2Play: online games and collaborative apps without a game server. One call, joinWorld: rooms with seats signed by the hub, every player in charge of what it controls, nobody waits.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/mesh2play",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/mesh2play"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "gamedev",
+    "multiplayer",
+    "p2p",
+    "webrtc",
+    "netcode",
+    "rooms",
+    "matchmaking",
+    "mesh2play",
+    "anchored-mesh",
+    "verified-p2p",
+    "game"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "@mesh2play/core": "0.4.0",
+    "@mesh2play/verified": "0.4.0",
+    "@mesh2play/hub": "0.4.0",
+    "@mesh2play/mesh": "0.4.0",
+    "@mesh2play/sdk": "0.4.0"
+  }
+}

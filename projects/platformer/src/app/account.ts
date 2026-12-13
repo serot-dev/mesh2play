@@ -220,6 +220,11 @@ export function explain(e: unknown): string {
         'The room is full. Try another one, or a quick race.',
         'La sala está llena. Prueba otra, o una partida rápida.',
       ),
+    room_locked: () => t('The room is closed to newcomers.', 'La sala no admite a nadie más.'),
+    room_banned: () => t('You cannot enter that room.', 'No puedes entrar en esa sala.'),
+    expired: () => t('That invite link has expired.', 'Ese enlace de invitación ha caducado.'),
+    limit_reached: () => t('That invite link has been used up.', 'Ese enlace de invitación ya se ha usado.'),
+    not_found: () => t('That room does not exist (any more).', 'Esa sala no existe (o ya no).'),
     guests_disabled: () =>
       t(
         'This hub does not take guests. Create an account or sign in.',

@@ -21,7 +21,7 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
+const packages = ['mesh2play', 'core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
 
 function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
   const p = lang === 'en' ? '' : '/es';
@@ -179,7 +179,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     [`${p}/examples/`]: examples,
     [`${p}/games/`]: examples,
     [`${p}/packages/`]: [
-      { text: t('Packages', 'Paquetes'), items: packages.map((n) => ({ text: `@mesh2play/${n}`, link: `${p}/packages/${n}` })) },
+      { text: t('Packages', 'Paquetes'), items: packages.map((n) => ({ text: n === 'mesh2play' ? n : `@mesh2play/${n}`, link: `${p}/packages/${n}` })) },
     ],
     ...(lang === 'en' ? { '/api/': [{ text: 'API reference', items: apiSidebar }] } : {}),
   };

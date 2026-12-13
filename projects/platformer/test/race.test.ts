@@ -4,7 +4,6 @@ import { hashState } from '@mesh2play/core';
 import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import {
   ACTION,
-  GONE,
   LAST_CALL,
   LAST_CALL_AT,
   COUNTDOWN,
@@ -24,6 +23,7 @@ import {
   isInput,
   raceTime,
   standings,
+  withPlace,
   type RaceSetup,
 } from '../src/rules/race';
 import { autopilot } from '../src/rules/autopilot';
@@ -279,12 +279,17 @@ describe('the race', () => {
     // the race waited two more minutes for them, standing still, before the results.
     const sim = new RaceSim({ track: ATHLETICS, players: ['a', 'b', 'c'].map((id) => ({ id, body: 'short' as const })), seed: 1, grid: ['a'] });
     let t = 0;
-    while (sim.state.phase !== 'done' && t++ < 200 * HZ) run(sim, 1, (id) => (id === 'a' ? autopilot(sim, 'a') : t > 5 * HZ ? GONE : 0));
+    while (sim.state.phase !== 'done' && t++ < 200 * HZ) {
+      if (t === 5 * HZ) for (const id of ['b', 'c']) sim.state.runners[id]!.gone = true; // they left
+      run(sim, 1, (id) => (id === 'a' ? autopilot(sim, 'a') : 0));
+    }
     expect(sim.state.runners.a!.finish).toBeGreaterThanOrEqual(0);
     expect(sim.state.phase).toBe('done');
     expect(sim.state.end).toBe(sim.state.runners.a!.finish); // at once, not after the last call
-    expect(sim.state.runners.b!.gone && sim.state.runners.c!.gone).toBe(true);
-    expect(isInput(GONE)).toBe(false); // nobody can send it
+    // Inputs from the network: the four buttons, a place and a field size; nothing else.
+    expect(isInput(withPlace(RIGHT | JUMP, 3, 8))).toBe(true);
+    expect(isInput(16)).toBe(false);
+    expect(isInput(1 << 16)).toBe(false);
   }, 30_000);
 
   it('mud: a jump from it is a little over half as high as one from firm ground', () => {

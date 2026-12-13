@@ -27,7 +27,8 @@
     "packages/mesh",
     "packages/verified",
     "packages/client",
-    "packages/sdk"
+    "packages/sdk",
+    "packages/mesh2play"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

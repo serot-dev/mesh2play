@@ -369,9 +369,9 @@ The game owner sets room types in the hub configuration (same options in PHP and
 
 **Seats keep the limit.** The hub hands out seats one at a time: when two take the last one at once, one gets in and the other joins the waiting list. Players inside only accept whoever brings a valid seat, even when a neighbour introduces them. In no-hub mode the room is a `shared` thing and its committee hands out seats in logical clock order.
 
-- **Limits:** `max` players, spectators apart (they watch, do not act, take no player seat), reserved seats (groups of friends, staff) and a waiting list.
+- **Limits:** `max` players, spectators apart (they watch, do not act, take no player seat), reserved seats (staff and players invited by name) and a waiting list.
 - **Drops:** the seat is kept for a while (configurable) while the Echo stays in the match; then the first one waiting gets in.
-- **No host to depend on:** the room lives while anyone is in it. Its owner can kick, ban from the room, lock it, change settings and hand it over; when the owner leaves, ownership passes to the next by the usual rule, without a vote.
+- **No host to depend on:** the room lives while anyone is in it. Its owner can kick, ban from the room, lock it, change settings and hand it over; when the owner leaves, ownership passes to the player there longest, without a vote (a persistent room keeps its owner).
 - **Kicking is revoking the seat:** the hub revokes it and the others stop accepting that player at once.
 - **Settings** (mode, map, language, rules): a small signed document only its owner edits.
 - **Lifetime:** created with the first player, closed when empty; a persistent room (a guild hall, a player's world) is kept on the hub.

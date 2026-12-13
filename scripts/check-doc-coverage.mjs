@@ -16,7 +16,8 @@ for (const p of fs.readdirSync('packages')) {
   }
   const dts = fs.readFileSync(`packages/${p}/dist/index.d.ts`, 'utf8');
   const names = new Set();
-  for (const m of dts.matchAll(/export \{([^}]+)\}/g)) {
+  // (Names passed on from another package, `export { … } from '…'`, are explained with that package.)
+  for (const m of dts.matchAll(/export \{([^}]+)\}(?!\s*from)/g)) {
     for (const n of m[1].split(',')) {
       if (n.trim().startsWith('type ')) continue;
       const x = n.trim().split(/\s+as\s+/).pop().trim();

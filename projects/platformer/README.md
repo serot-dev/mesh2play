@@ -2,7 +2,7 @@
 
 A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https://serot-dev.github.io/mesh2play/). Developed by Serot.Dev · MIT License · [Español](README.es.md)
 
-Every player runs the same deterministic race (integers at 60 ticks a second) and only inputs travel, player to player over WebRTC, with rollback: your own runner answers at once, the others are predicted and corrected. The hub keeps the accounts and introduces the players; it never runs the race.
+Nobody waits for anybody: your runner runs on your screen at once, and the others are predicted exactly from the buttons they send, player to player over WebRTC (the race is deterministic: integers at 60 ticks a second). A runner whose signal drops keeps racing as an Echo; one who leaves is gone from every screen at once. The hub keeps the accounts and the rooms with their seats and introduces the players; it never runs the race.
 
 > **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five full circuits, bots and the colour shop. Phase 5 has begun: the documentation's demo plays on a hub on the internet. Rankings come next.
 
@@ -63,7 +63,7 @@ A **guest** races online like everyone (quick race, public and private rooms, th
 
 The room's host can fill the empty places with **bots**: **Add a bot** in the waiting room, at the level chosen just before it (**Beginner**, **Very easy**, **Easy**, **Normal** or **Hard**). On the host's screen each bot has a **Level** button (to the next level) and **✕** (to take it out). This works in private and public rooms; only the host sees these buttons. Bots are always ready, so one person and a bot can race; they all go for coins and item boxes (jumping for those just above), use their items and win coins and places in the results like anyone else; Normal and Hard also hop across mud. The race ends when every person has finished, without waiting for bots still running. When someone arrives and the room would hold more than eight runners, the last bot leaves to make room.
 
-Bots need no connection: the race itself drives them, the same way on every screen, through the rollbacks too. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy and Beginner are slower and clumsier still, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
+Bots are run by the screen of whoever added them; their buttons come from their own state, so every other screen predicts them alike, and they race on if that player goes. Hard runs flat out with every item at once; Normal cruises a little slower on open ground and keeps its items a moment; Easy is slower still, stops now and then and sometimes misses a jump; Very easy and Beginner are slower and clumsier still, for those just starting. Near holes and obstacles they all run at full speed, so none of them gets stuck.
 
 ## Put it online
 

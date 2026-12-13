@@ -117,7 +117,7 @@ One machine serves the page and the hub on the same address, so there is nothing
 ### Option B: the page on GitHub Pages, the hub somewhere else
 
 1. **The hub**, on an address of its own (for example `https://api.example.com`):
-   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and races of eight (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`).
+   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and race rooms of eight (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`).
    - **Node** (any server, as in option A): `npm run hub` with `HOST=127.0.0.1` behind an HTTPS proxy, and `HUB_ORIGINS=https://you.github.io` so the page may use it.
 2. **Check it:** `https://api.example.com/v1/health` answers `{"ok":true,…}`.
 3. **Tell the page where its hub is.** In your repository on GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, named **`PLATFORMER_HUB`**, with the hub's address. There is one variable per game (`<GAME>_HUB`), so each game can play on its own hub or several can share one.
@@ -155,7 +155,7 @@ Someone who only wants to try it at home does not need any of this: `npm run hub
 ## The game
 
 - **For whom:** players who want a quick race with friends in the browser, on a computer or a phone; and developers who want to see Mesh2Play in a finished game.
-- **What it shows:** rooms and quick matches, rollback at 60 ticks a second with up to 8 players, random items that come out the same on every screen, bots that need no network, accounts, guests, cloud saves, keyboard, gamepad and touch controls, any screen size, music and sound.
+- **What it shows:** rooms with seats and quick matches, up to 8 players where nobody waits for anybody (each runner runs on its own screen, the others are predicted exactly from their buttons), Echoes for runners whose signal drops, random items that come out the same on every screen, bots, accounts, guests, cloud saves, keyboard, gamepad and touch controls, any screen size, music and sound.
 - **Originality:** characters, graphics and names are the project's own.
 
 ### Screens
@@ -170,7 +170,7 @@ Title → **how do you want to play?** (sign in, create an account, or play as a
 4. The **race**. Once the podium is complete (three runners at the finish; in a race of two or three, all but the last), a **last call** starts: the rest have one minute, shown small in a corner, and in big letters for the last ten seconds (beeps in the last five). If a minute after the first finisher the podium is still not complete (players who stopped playing), the last call starts anyway. The race ends when every person has finished (nobody waits for a bot) or the last call runs out; whoever has not finished is ranked by how far they got.
 5. The **results**, with coins for the places (10, 8, 6, 5, 4, 3, 2, 1) shown apart from those picked up ("5 +12"), on their own over the finished race (without the race's on-screen display). **Continue to the room** goes to the **waiting room**: players arrive and leave, the host adds bots, anyone changes runner or colour, and the next vote opens when everyone has pressed **Ready**; the results can be seen again from there. Runners past the finish are see-through and stand in nobody's way.
 
-Players who arrive during a race run in the next one; players who leave are dropped on every screen and the race goes on. A room holds eight runners: the hub itself turns away a ninth. The **host** opens the votes and starts the races (the race itself needs none): a computer before a phone or a tablet, which sleep and change networks, then the lowest id; the same answer on every screen. When it leaves, the next one takes over.
+Players who arrive during a race run in the next one. One who leaves (or closes the page) is out of every screen at once and the race goes on; one whose signal drops keeps racing as an **Echo** (driven like a bot, without items, marked "no signal") and is back where it really is when the signal returns. A room holds eight runners: the hub hands out the seats, so a ninth waits in the queue. A runner silent for longer than 30 s loses its seat, and gets back in by itself if a place is free. The **host** opens the votes and starts the races (the race itself needs none): a computer before a phone or a tablet, which sleep and change networks, then the lowest id; the same answer on every screen. When it leaves, the next one takes over.
 
 ### Bots
 
@@ -277,15 +277,17 @@ Every player runs the same race on its own screen. Only **inputs** travel, playe
 | `src/tracks/` | The five circuits, built from stretches (`course.ts`), plus a short test circuit | Data checked by tests (a flat athletics track, coin groups, spread boxes) |
 | `src/app/` | The page: screens, accounts, profile and settings, the room and its races over the network, the time trial, music and sound effects (`audio.ts`, and `sounds.ts`, which turns what happens in the race into sounds), the layout for any screen (`layout.ts`), drawing (circuits, scenery, miniatures), controls | Everything received from another player is checked before use |
 | `scripts/hub.ts` | A hub for your network, saved to `.hub/` | Listens on 127.0.0.1; the game's server passes `/v1` on to it |
-| `test/` | Determinism, physics, items, circuits, balance, bots, room rules, the profile, 8 players over a bad network, and a check in real Chrome | Run by the repository's CI |
+| `test/` | Determinism, physics, items, circuits, balance, bots, room rules, the profile, the race online (four screens and a bot over a bad network, a screen cut off, one leaving; what runners do to each other), and a check in real Chrome | Run by the repository's CI |
 
 ### The race over the network
 
-- **Rollback.** `Netplay` runs `RaceSim` with an input delay the host picks from the measured round trip (at most 3 ticks, 50 ms). A player's own runner answers at once; the others are predicted (the last input held for a few ticks, then released) and corrected when the real input arrives, by going back and replaying.
-- **The same state everywhere.** The race uses only integers and the seed of the match; items, the grid draw and the bots' "mistakes" come from `Rng` seeded with it. Tests compare the state hash of every screen tick by tick, with lag, jitter and loss.
-- **Bots** are computed inside `RaceSim.step()` from the state and the seed, so they need no network and replay identically in a rollback.
-- **Leaving the race** (the pause menu): back in the room, not ready, until the player presses Ready for the next race.
-- **Dropped.** A player not heard from for 5 seconds is dropped on every screen at the same tick, stops, and the race no longer waits for it. A player whose connection came back after that, or whose phone was locked or tab hidden meanwhile, is told the race went on and runs in the next one. Only players who answer the host's pings start a race.
+Nobody waits for anybody ([Verified P2P](/packages/verified), through `joinWorld` of [`mesh2play`](/packages/mesh2play)):
+
+- **Each runner is a race of its own** (`soloStart`): its screen runs it at once with its buttons, at 60 ticks a second from a start time on the hub's clock, so every screen's ticks line up. The others are predicted exactly from the buttons it sends (a state goes when they change, twice, and every quarter of a second); a correction that arrives late fades out instead of jumping.
+- **What runners do to each other** is worked out by the screen of whoever it happens to, from what it sees (`contacts` in `online.ts`): a fireball, a seeker or a mine that reaches its runner, a push (the lighter runner moves more), a dropped coin (asked from its owner, so two runners never both get it). Items that need the others (lightning, swap, seeker, comet) are aimed by the screen of whoever used them, from the order it sees. The input carries the runner's place, so the item boxes give the same item on every screen.
+- **Bots** are runners too, run by the host's screen; their buttons come from their own state, so the others predict them alike, and they race on if the host goes.
+- **Echoes.** A runner silent for 0.6 s races on, on the others' screens, driven like a bot without items, until its signal is back. Nothing stops: the network readout (`?net`) always shows `waits 0`.
+- **Leaving the race** (the pause menu): the others drop this runner at once; back in the room, not ready, until the player presses Ready for the next race. Only players who answer the host's pings start a race.
 
 ### The room protocol
 
@@ -297,34 +299,34 @@ Around the races, players exchange small messages over the same links. Each one 
 | `pf.bots` | the host | the room's bots (sent on each change and to whoever arrives) |
 | `pf.vote` · `pf.cancel` | the host | a vote opens, closing at a time of the hub's clock; or is cancelled |
 | `pf.pick` | everyone | a player's vote |
-| `pf.ping` · `pf.pong` | the host · everyone | the round trip, to pick the input delay |
-| `pf.start` | the host | the match id, circuit, runners, input delay, starting grid and bots: every screen starts the same race |
+| `pf.ping` · `pf.pong` | the host · everyone | who answers: only they run |
+| `pf.start` | the host | the match id, circuit, runners, the hub time of the start, starting grid and bots: every screen starts the same race at the same moment |
 
 ### What the hub keeps
 
-Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times, colours bought, best place per body and circuit; written over the version read, so a change from another device is never lost), guests, and who is in each room right now (public rooms are named `pub:platformer:<id>`). Nothing about a race.
+Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times, colours bought, best place per body and circuit; written over the version read, so a change from another device is never lost), guests, and the rooms with their seats (type `race`: eight places, public or private, a seat kept 30 s for a runner whose signal drops). Nothing about a race.
 
 ## Mesh2Play systems it uses
 
 | Package | Pieces | What the game does with them |
 |---|---|---|
+| [`mesh2play`](/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | This player's world: rooms with seats (quick race, public list, private rooms with a code and an invite link, the queue of a full room), the links to the others (WebRTC with the hub's STUN, through another player or a bridge when there is no direct link), each runner as an `own` thing, Echoes, the network readout |
 | [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
-| [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubClock`, `HubError` | The local hub (`scripts/hub.ts`); the vote closing at the same moment on every screen; readable errors (a taken name, a full room) |
-| Hub services | the STUN/TURN servers (`iceServers`), presence and signalling, public rooms (`quickRoom`, `publicRooms`), room limits, leaving a room, guests, characters | Players finding each other across networks, rooms, the quick race, the public room list, eight runners per room, runner names |
-| [`@mesh2play/mesh`](/packages/mesh) | `HubSignaler`, `PeerLinks`, `Weave`, `WeaveNetwork`, `WeaveBridge`, `Netplay` | The links between the players of a room, with [Weave Relays](/guide/weave) for those who cannot connect directly (and this computer as a bridge, unless the settings say no); the race with rollback |
-| [`@mesh2play/sync`](/packages/sync) | `RollbackSim` | The shape `RaceSim` follows so `Netplay` can save, restore and replay it |
+| [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubError` | The local hub (`scripts/hub.ts`, with the `race` room type); readable errors (a taken name, a full room, an expired link) |
+| Hub services | rooms with seats signed by the hub (`roomTypes`), STUN/TURN (`iceServers`), signalling, guests, characters | Players finding each other across networks, rooms, eight runners per room, runner names |
+| [`@mesh2play/mesh`](/packages/mesh) | `weaveCanBridge` | Whether this device is a computer: computers host the votes before phones |
 | [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |
 | [`@mesh2play/rules`](/packages/rules) | `rollDrops`, `DropTableSchema` | The item tables by place |
 | `@mesh2play/world` | `TileMap` | The circuits' tiles and collisions |
 | [`@mesh2play/client`](/packages/client) | `ActionInput` | Keyboard, gamepad and touch buttons as four actions, with rebinding |
 
-Further reading: [Determinism](/guide/determinism), [Online as easy as local](/recipes/netplay), [The player mesh](/guide/mesh-network), [Rooms with friends](/recipes/rooms) and [The hub](/guide/hub).
+Further reading: [Determinism](/guide/determinism), [`mesh2play`](/packages/mesh2play), [Verified P2P](/packages/verified), [Rooms with friends](/recipes/rooms) and [The hub](/guide/hub).
 
 ## Phases
 
 Six phases, each one playable when it ends.
 
-1. **Engine and controls** *(done)*: the race for 1 to 8 players, the three bodies, pushes, checkpoints, rollback, drawing, `ActionInput`.
+1. **Engine and controls** *(done)*: the race for 1 to 8 players, the three bodies, pushes, checkpoints, drawing, `ActionInput`; online with nobody waiting (Mesh2Play 0.5).
 2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
 3. **Boxes, items and coins** *(done)*: the thirteen items, coins on the track and for the places, hits that drop coins.
 4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, bots, and the colour shop with its medal colours.
@@ -336,8 +338,8 @@ Six phases, each one playable when it ends.
 - One player per screen, like any online game; the page with several players side by side (`?test=N`) is only for tests and CI.
 - Each race is independent; the prize is coins, spent on colours. The medal colours (bronze, silver, gold) are never sold: they are won on every circuit.
 - Until phase 5, the coins are added by each player's own game to its cloud save, so a modified game could give itself coins. Colours change only the look, so nothing in a race is at stake; with results signed by the players, the coins will come from the hub.
-- Eight players with rollback load the simulation: it is kept light, with small snapshots, and measured with 8 players over a bad network in the tests.
-- Pushes look odd with a lot of lag: corrections are smoothed on screen.
+- Each screen predicts up to seven other runners every tick: a runner's race is small (one runner and what it threw), and the tests measure four screens and a bot over a bad network.
+- Pushes and hits are decided by the screen of whoever is pushed or hit, from what it sees: with a lot of lag two screens can see a near miss differently. Corrections are smoothed on screen, and coins are only given by their owner.
 - The time trial has no ranking because nobody checks it; rankings come with results signed by the players (phase 5).
 - Waiting for everyone lets one player who walks away hold the room forever; ending soon after the winner cuts off the newest players. The last call after the podium (with a one-minute limit) keeps both away.
 - Sound never touches the race: it only reads what happened, so it cannot make screens disagree.

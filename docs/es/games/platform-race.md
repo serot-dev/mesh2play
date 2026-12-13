@@ -117,7 +117,7 @@ Una sola máquina sirve la página y el hub en la misma dirección, así que no 
 ### Opción B: la página en GitHub Pages y el hub en otro sitio
 
 1. **El hub**, en una dirección propia (por ejemplo `https://api.ejemplo.com`):
-   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y carreras de ocho (`'room_limits' => ['pub:platformer:' => 8, 'race-' => 8]`).
+   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y salas de carrera de ocho (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`).
    - **Node** (cualquier servidor, como en la opción A): `npm run hub` con `HOST=127.0.0.1` detrás de un proxy HTTPS, y `HUB_ORIGINS=https://tu-usuario.github.io` para que la página pueda usarlo.
 2. **Compruébalo:** `https://api.ejemplo.com/v1/health` responde `{"ok":true,…}`.
 3. **Dile a la página dónde está su hub.** En tu repositorio de GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, llamada **`PLATFORMER_HUB`**, con la dirección del hub. Hay una variable por juego (`<JUEGO>_HUB`), así cada juego puede usar su propio hub o compartir uno.
@@ -155,7 +155,7 @@ Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `np
 ## El juego
 
 - **Para quién:** jugadores que quieren una carrera rápida con amigos en el navegador, en el ordenador o en el móvil; y desarrolladores que quieren ver Mesh2Play en un juego terminado.
-- **Qué demuestra:** salas y partidas rápidas, rollback a 60 ticks por segundo con hasta 8 jugadores, objetos aleatorios que salen iguales en todas las pantallas, bots que no necesitan red, cuentas, invitados, guardado en la nube, teclado, mando y controles táctiles, cualquier tamaño de pantalla, y música y sonido.
+- **Qué demuestra:** salas con plazas y partidas rápidas, hasta 8 jugadores donde nadie espera a nadie (cada corredor va en su propia pantalla y los demás se predicen exactamente a partir de sus botones), Ecos para quien pierde la señal, objetos aleatorios que salen iguales en todas las pantallas, bots, cuentas, invitados, guardado en la nube, teclado, mando y controles táctiles, cualquier tamaño de pantalla, y música y sonido.
 - **Originalidad:** personajes, gráficos y nombres son propios del proyecto.
 
 ### Pantallas
@@ -170,7 +170,7 @@ Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invita
 4. La **carrera**. Cuando el podio está completo (tres corredores en la meta; en una carrera de dos o tres, todos menos el último) empieza la **cuenta final**: los demás tienen un minuto, en pequeño en una esquina y en grande los diez últimos segundos (pitidos en los cinco últimos). Si un minuto después del primero el podio sigue sin completarse (jugadores que han dejado de jugar), la cuenta final empieza igualmente. La carrera acaba cuando han llegado todas las personas (nadie espera a un bot) o se acaba la cuenta final; quien no ha llegado queda clasificado por lo que avanzó.
 5. Los **resultados**, con monedas por puesto (10, 8, 6, 5, 4, 3, 2, 1) separadas de las recogidas («5 +12»), solos sobre la carrera terminada (sin los indicadores de la carrera). **Continuar a la sala** lleva a la **sala de espera**: entran y salen jugadores, el anfitrión añade bots, cada uno cambia de corredor o de color, y la siguiente votación se abre cuando todos han pulsado **Listo**; desde allí se pueden volver a ver los resultados. Los corredores que ya han llegado se ven transparentes y no estorban a nadie.
 
-Quien llega durante una carrera corre en la siguiente; quien se va desaparece en todas las pantallas y la carrera sigue. En una sala caben ocho corredores: el propio hub rechaza al noveno. El **anfitrión** abre las votaciones y da la salida (la carrera en sí no lo necesita): un ordenador antes que un móvil o una tablet, que se duermen y cambian de red, y luego el id más bajo; la misma respuesta en todas las pantallas. Si se va, le sustituye el siguiente.
+Quien llega durante una carrera corre en la siguiente. Quien se va (o cierra la página) desaparece de todas las pantallas al instante y la carrera sigue; quien pierde la señal sigue corriendo como un **Eco** (conducido como un bot, sin objetos, marcado «sin señal») y vuelve a donde está de verdad cuando recupera la señal. En una sala caben ocho corredores: el hub reparte las plazas, así que un noveno espera en la cola. Quien está más de 30 s sin señal pierde su plaza, y vuelve a entrar solo si hay sitio. El **anfitrión** abre las votaciones y da la salida (la carrera en sí no lo necesita): un ordenador antes que un móvil o una tablet, que se duermen y cambian de red, y luego el id más bajo; la misma respuesta en todas las pantallas. Si se va, le sustituye el siguiente.
 
 ### Bots
 
@@ -277,15 +277,17 @@ Cada jugador ejecuta la misma carrera en su pantalla. Solo viajan las **entradas
 | `src/tracks/` | Los cinco circuitos, hechos por tramos (`course.ts`), y un circuito corto de pruebas | Datos comprobados por tests (pista de atletismo llana, grupos de monedas, cajas repartidas) |
 | `src/app/` | La página: pantallas, cuentas, perfil y ajustes, la sala y sus carreras por red, la contrarreloj, la música y los efectos de sonido (`audio.ts`, y `sounds.ts`, que convierte lo que pasa en la carrera en sonidos), la colocación para cualquier pantalla (`layout.ts`), el dibujo (circuitos, decorado, miniaturas), los controles | Todo lo que llega de otro jugador se comprueba antes de usarlo |
 | `scripts/hub.ts` | Un hub para tu red, guardado en `.hub/` | Escucha en 127.0.0.1; el servidor del juego le pasa `/v1` |
-| `test/` | Determinismo, física, objetos, circuitos, equilibrio, bots, reglas de la sala, el perfil, 8 jugadores con mala red y una prueba en Chrome real | Los ejecuta el CI del repositorio |
+| `test/` | Determinismo, física, objetos, circuitos, equilibrio, bots, reglas de la sala, el perfil, la carrera en línea (cuatro pantallas y un bot con mala red, una pantalla cortada, uno que se va; lo que se hacen los corredores) y una prueba en Chrome real | Los ejecuta el CI del repositorio |
 
 ### La carrera por la red
 
-- **Rollback.** `Netplay` ejecuta `RaceSim` con un retardo de entrada que elige el anfitrión según la ida y vuelta medida (como mucho 3 ticks, 50 ms). El corredor propio responde al instante; los demás se predicen (se mantiene su última entrada unos ticks y luego se suelta) y se corrigen al llegar la entrada real, volviendo atrás y repitiendo.
-- **El mismo estado en todas partes.** La carrera usa solo enteros y la semilla de la partida; los objetos, el sorteo de la parrilla y los «errores» de los bots salen de `Rng` con esa semilla. Los tests comparan el hash del estado de cada pantalla tick a tick, con lag, variaciones y pérdidas.
-- **Los bots** se calculan dentro de `RaceSim.step()` a partir del estado y la semilla, así que no necesitan red y se repiten igual en un rollback.
-- **Abandonar la carrera** (el menú de pausa): de vuelta en la sala, sin estar listo, hasta que el jugador pulse Listo para la siguiente.
-- **Expulsado.** Un jugador del que no llega nada en 5 segundos sale en todas las pantallas en el mismo tick, se para y la carrera ya no lo espera. Si su conexión vuelve después, o si mientras tanto bloqueó el móvil u ocultó la pestaña, se le avisa de que la carrera siguió y corre en la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
+Nadie espera a nadie ([Verified P2P](/es/packages/verified), con `joinWorld` de [`mesh2play`](/es/packages/mesh2play)):
+
+- **Cada corredor es una carrera propia** (`soloStart`): su pantalla la ejecuta al instante con sus botones, a 60 ticks por segundo desde una hora de salida del reloj del hub, así que los ticks de todas las pantallas coinciden. Los demás se predicen exactamente a partir de los botones que envía (manda su estado cuando cambian, dos veces, y cada cuarto de segundo); una corrección que llega tarde se difumina en vez de saltar.
+- **Lo que los corredores se hacen** lo decide la pantalla de a quien le pasa, con lo que ve (`contacts` en `online.ts`): una bola de fuego, un buscador o una mina que alcanza a su corredor, un empujón (el más ligero se mueve más), una moneda caída (se pide a su dueño, así que dos corredores nunca se la llevan a la vez). Los objetos que necesitan a los demás (rayo, intercambio, buscador, cometa) los apunta la pantalla de quien los usa, con el orden que ve. La entrada lleva el puesto del corredor, así que las cajas dan el mismo objeto en todas las pantallas.
+- **Los bots** también son corredores, llevados por la pantalla del anfitrión; sus botones salen de su propio estado, así que los demás los predicen igual, y siguen corriendo si el anfitrión se va.
+- **Ecos.** Un corredor del que no llega nada en 0,6 s sigue corriendo en las demás pantallas, conducido como un bot sin objetos, hasta que vuelve su señal. Nada se para: la lectura de red (`?net`) siempre marca `waits 0`.
+- **Abandonar la carrera** (el menú de pausa): los demás quitan a este corredor al instante; de vuelta en la sala, sin estar listo, hasta que el jugador pulse Listo para la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
 
 ### El protocolo de la sala
 
@@ -297,34 +299,34 @@ Alrededor de las carreras, los jugadores se mandan mensajes pequeños por las mi
 | `pf.bots` | el anfitrión | los bots de la sala (en cada cambio y a quien llega) |
 | `pf.vote` · `pf.cancel` | el anfitrión | se abre una votación, que se cierra a una hora del reloj del hub; o se cancela |
 | `pf.pick` | todos | el voto de un jugador |
-| `pf.ping` · `pf.pong` | el anfitrión · todos | la ida y vuelta, para elegir el retardo |
-| `pf.start` | el anfitrión | id de la partida, circuito, corredores, retardo, parrilla y bots: todas las pantallas empiezan la misma carrera |
+| `pf.ping` · `pf.pong` | el anfitrión · todos | quién contesta: solo ellos corren |
+| `pf.start` | el anfitrión | id de la partida, circuito, corredores, la hora del hub de la salida, parrilla y bots: todas las pantallas empiezan la misma carrera en el mismo momento |
 
 ### Qué guarda el hub
 
-Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos, colores comprados, mejor puesto por cuerpo y circuito; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados y quién está ahora en cada sala (las salas públicas se llaman `pub:platformer:<id>`). Nada de las carreras.
+Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos, colores comprados, mejor puesto por cuerpo y circuito; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados y las salas con sus plazas (tipo `race`: ocho sitios, pública o privada, una plaza guardada 30 s para quien pierde la señal). Nada de las carreras.
 
 ## Sistemas de Mesh2Play que usa
 
 | Paquete | Piezas | Para qué las usa el juego |
 |---|---|---|
+| [`mesh2play`](/es/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | El mundo de este jugador: salas con plazas (carrera rápida, lista pública, salas privadas con código y enlace de invitación, la cola de una sala llena), las conexiones con los demás (WebRTC con el STUN del hub, a través de otro jugador o de un puente si no hay enlace directo), cada corredor como cosa `own`, Ecos, la lectura de red |
 | [`@mesh2play/sdk`](/es/packages/sdk) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
-| [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubClock`, `HubError` | El hub local (`scripts/hub.ts`); que la votación se cierre a la vez en todas las pantallas; errores legibles (nombre ocupado, sala llena) |
-| Servicios del hub | los servidores STUN/TURN (`iceServers`), presencia y señalización, salas públicas (`quickRoom`, `publicRooms`), límites de sala, salir de una sala, invitados, personajes | Que los jugadores se encuentren entre redes distintas, las salas, la partida rápida, la lista de salas públicas, ocho corredores por sala, los nombres de corredor |
-| [`@mesh2play/mesh`](/es/packages/mesh) | `HubSignaler`, `PeerLinks`, `Weave`, `WeaveNetwork`, `WeaveBridge`, `Netplay` | Los enlaces entre los jugadores de una sala, con [Weave Relays](/es/guide/weave) para los que no pueden conectarse directamente (y este ordenador como puente, salvo que los ajustes digan que no); la carrera con rollback |
-| [`@mesh2play/sync`](/es/packages/sync) | `RollbackSim` | La forma que sigue `RaceSim` para que `Netplay` pueda guardarla, restaurarla y repetirla |
+| [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubError` | El hub local (`scripts/hub.ts`, con el tipo de sala `race`); errores legibles (nombre ocupado, sala llena, enlace caducado) |
+| Servicios del hub | salas con plazas firmadas por el hub (`roomTypes`), STUN/TURN (`iceServers`), señalización, invitados, personajes | Que los jugadores se encuentren entre redes distintas, salas, ocho corredores por sala, nombres de corredor |
+| [`@mesh2play/mesh`](/es/packages/mesh) | `weaveCanBridge` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |
 | [`@mesh2play/rules`](/es/packages/rules) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |
 | `@mesh2play/world` | `TileMap` | Las casillas y colisiones de los circuitos |
 | [`@mesh2play/client`](/es/packages/client) | `ActionInput` | Teclado, mando y botones táctiles como cuatro acciones, con teclas configurables |
 
-Para saber más: [Determinismo](/es/guide/determinism), [Online como en local](/es/recipes/netplay), [La red de jugadores](/es/guide/mesh-network), [Salas con amigos](/es/recipes/rooms) y [El hub](/es/guide/hub).
+Para saber más: [Determinismo](/es/guide/determinism), [`mesh2play`](/es/packages/mesh2play), [Verified P2P](/es/packages/verified), [Salas con amigos](/es/recipes/rooms) y [El hub](/es/guide/hub).
 
 ## Fases
 
 Seis fases, cada una jugable al terminar.
 
-1. **Motor y controles** *(hecha)*: la carrera de 1 a 8 jugadores, los tres cuerpos, empujones, checkpoints, rollback, dibujo, `ActionInput`.
+1. **Motor y controles** *(hecha)*: la carrera de 1 a 8 jugadores, los tres cuerpos, empujones, checkpoints, dibujo, `ActionInput`; en línea sin que nadie espere (Mesh2Play 0.5).
 2. **El juego de verdad** *(hecha)*: cuentas e invitados, el perfil en la nube, salas públicas y privadas, la sala de espera, la votación, jugadores que entran y salen.
 3. **Cajas, objetos y monedas** *(hecha)*: los trece objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
 4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos, los bots y la tienda de colores con sus colores de medalla.
@@ -336,8 +338,8 @@ Seis fases, cada una jugable al terminar.
 - Un jugador por pantalla, como cualquier juego online; la página con varios jugadores a la vez (`?test=N`) es solo para pruebas y para el CI.
 - Cada carrera es independiente; el premio son monedas, que se gastan en colores. Los colores de medalla (bronce, plata, oro) nunca se venden: se ganan en todos los circuitos.
 - Hasta la fase 5, las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Los colores solo cambian el aspecto, así que en la carrera no hay nada en juego; con los resultados firmados por los jugadores, las monedas vendrán del hub.
-- Ocho jugadores con rollback cargan la simulación: se mantiene ligera, con instantáneas pequeñas, y se mide en los tests con 8 jugadores y mala red.
-- Los empujones se ven raros con mucho lag: las correcciones se suavizan en pantalla.
+- Cada pantalla predice hasta siete corredores más en cada tick: la carrera de un corredor es pequeña (un corredor y lo que ha lanzado), y los tests miden cuatro pantallas y un bot con mala red.
+- Los empujones y los golpes los decide la pantalla de quien los recibe, con lo que ve: con mucho lag dos pantallas pueden ver distinto un roce. Las correcciones se suavizan en pantalla, y las monedas solo las da su dueño.
 - La contrarreloj no tiene ranking porque nadie la comprueba; los rankings llegan con los resultados firmados por los jugadores (fase 5).
 - Esperar a todos deja que un jugador que se va retenga la sala para siempre; acabar poco después del ganador deja fuera a los más nuevos. La cuenta final tras el podio (con un límite de un minuto) evita las dos cosas.
 - El sonido nunca toca la carrera: solo lee lo que ha pasado, así que no puede hacer que las pantallas difieran.

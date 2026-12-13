@@ -232,6 +232,87 @@ describe('VerifiedWorld', () => {
     const pings = 1; // one ping in the first second
     expect(a.stats(1100).sent - before - pings).toBeLessThanOrEqual(6);
   });
+  it('a player runs extra things (a bot) that every screen predicts; despawned, they go everywhere', () => {
+    const net = new Net({ delay: 60, jitter: 10, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t });
+    a.spawn('runner', 'bot-1', { x: 100, v: 0 });
+    const truth = new Map<number, Runner>();
+    let exact = 0, checked = 0;
+    for (let t = 0; t <= 6000; t += 16) {
+      net.deliver(t);
+      if (t === 1600) a.move(1, 'runner', 'bot-1');
+      if (t === 3200) a.move(-1, 'runner', 'bot-1');
+      a.frame(t);
+      b.frame(t);
+      const mine = a.view<Runner>('runner', t).get('a/bot-1')!;
+      truth.set(mine.tick, mine.state);
+      const seen = b.view<Runner>('runner', t).get('a/bot-1');
+      if (seen && t > 2400 && (t < 3200 || t > 4000)) {
+        checked++;
+        if (truth.get(seen.tick)?.x === seen.state.x) exact++;
+      }
+    }
+    expect(b.view<Runner>('runner').get('a/bot-1')).toMatchObject({ owner: 'a', name: 'bot-1', echo: false });
+    expect(exact / checked).toBeGreaterThan(0.95);
+    expect(() => a.spawn('runner', 'bad/name')).toThrow();
+    a.despawn('runner', 'bot-1');
+    for (let t = 6016; t <= 7000; t += 16) {
+      net.deliver(t);
+      a.frame(t);
+      b.frame(t);
+    }
+    expect(b.view<Runner>('runner').has('a/bot-1')).toBe(false);
+    expect(b.view<Runner>('runner').has('a')).toBe(true);
+  });
+
+  it('a shared start lines the ticks up; nothing runs before it; each tick can react; self-affects apply next tick', () => {
+    const net = new Net({ delay: 40, jitter: 0, loss: 0 });
+    const start = 1000;
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t, start });
+    const ticks: number[] = [];
+    a.on('tick', (n) => {
+      ticks.push(n);
+      if (n === 10) a.affect('a', 'push', 7);
+    });
+    net.deliver(0);
+    a.frame(0);
+    expect(a.tick).toBe(0);
+    for (let t = 0; t <= start + 300; t += 16) {
+      net.deliver(t);
+      a.frame(t);
+    }
+    expect(ticks[0]).toBe(1);
+    expect(a.tick).toBe(Math.floor((1296 - start) / (1000 / 60))); // the last frame was at 1296
+    expect(a.view<Runner>('runner').get('a')!.state.x).toBe(7); // pushed at tick 11, nothing else moved it
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t, start, spawn: false });
+    b.frame(start + 400);
+    expect(b.view<Runner>('runner').has('b')).toBe(false); // a spectator controls nothing
+  });
+
+  it('a removed (kicked) player disappears at once, and what still arrives from it is ignored', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t });
+    const left: string[] = [];
+    a.on('leave', (p) => left.push(p));
+    for (let t = 0; t <= 500; t += 16) {
+      net.deliver(t);
+      a.frame(t);
+      b.frame(t);
+    }
+    expect(a.players).toEqual(['b']);
+    a.remove('b');
+    expect(left).toEqual(['b']);
+    for (let t = 516; t <= 1500; t += 16) {
+      net.deliver(t);
+      a.frame(t);
+      b.frame(t); // b goes on sending
+    }
+    expect(a.view('runner').has('b')).toBe(false);
+    expect(a.players).toEqual([]);
+  });
+
 });
 
 describe('committeeSize', () => {

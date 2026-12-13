@@ -11,6 +11,7 @@ export default defineConfig({
     alias: [
       { find: /^@mesh2play\/hub\/iap$/, replacement: src('hub/src/iap.ts') },
       ...pkgs.map((p) => ({ find: new RegExp(`^@mesh2play/${p}$`), replacement: src(`${p}/src/index.ts`) })),
+      { find: /^mesh2play$/, replacement: src('mesh2play/src/index.ts') },
     ],
   },
   test: {

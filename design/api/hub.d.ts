@@ -24,19 +24,33 @@ export interface RoomType {
   persistent?: boolean;
 }
 
-/** A seat in a room, signed by the hub; peers only accept players who bring a valid one. */
+/** A seat in a room, signed by the hub (Ed25519, `GET /v1/key`); peers only accept players who bring a valid one. */
 export interface Seat {
+  readonly t: 'seat';
   readonly room: string;
+  readonly account: string;
   readonly player: PlayerId;
   readonly as: 'player' | 'spectator';
+  readonly at: number;
   readonly until: number;
+  readonly sig: string;
+}
+
+/** A kick: seats of `player` issued before `before` are void. Signed by the hub; peers pass it on. */
+export interface Revocation {
+  readonly t: 'revoke';
+  readonly room: string;
+  readonly player: PlayerId;
+  readonly before: number;
   readonly sig: string;
 }
 
 export interface RoomSummary {
   readonly id: string;
+  readonly code: string;
   readonly type: string;
   readonly players: number;
+  readonly spectators: number;
   readonly max: number;
   readonly settings: Readonly<Record<string, unknown>>;
 }

@@ -1,9 +1,11 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// The race itself: a deterministic step(inputs) that every screen runs with the same inputs and
-// gets the same result. Integers only, players in a fixed order, no clock, no Math.random: that is
-// what lets rollback rewind and replay a few ticks and every screen agree.
+// The race itself: a deterministic step(inputs). Integers only, runners in a fixed order, no clock,
+// no Math.random, so a screen that knows a runner's state and buttons gets exactly what the runner's
+// own screen gets. On one screen (the time trial, the title) every runner is in one race. Online each
+// runner is a race of its own (`soloStart`): its screen runs it and the others predict it from its
+// buttons (Verified P2P, see online.ts). What runners do to each other (a hit, a push, a swap, a
+// coin taken) arrives as an action, applied by the screen of whoever it happens to (`apply`).
 import { Rng, seedFrom } from '@mesh2play/core';
-import type { RollbackSim } from '@mesh2play/sync';
 import { BODIES, type BodyId } from './bodies';
 import { botInput, type BotLevel } from './bots';
 import { bucketOf, rollItem, type ItemId } from './items';
@@ -23,17 +25,23 @@ export const JUMP = 4;
  * second up, so no button is needed to choose between them.
  */
 export const ACTION = 8;
-/**
- * Not a button: the input of a person who left the race (Netplay's `leftInput`), on every screen
- * from the same tick. Never accepted from the network (`isInput`).
- */
-export const GONE = 16;
 /** The actions in bit order, for `ActionInput`. */
 export const ACTIONS = ['left', 'right', 'jump', 'action'] as const;
+/** The buttons' bits. */
+export const BUTTONS = 15;
+/**
+ * Online, the input also carries the runner's place (bits 8–11) and how many race (bits 12–15), as
+ * its screen sees them: the items a box gives depend on the place, and the others must roll the same.
+ */
+export const PLACE_SHIFT = 8;
+export const RACERS_SHIFT = 12;
+/** The input with a place and the number of runners. */
+export const withPlace = (buttons: number, place: number, racers: number): number =>
+  (buttons & BUTTONS) | (Math.min(15, Math.max(0, place)) << PLACE_SHIFT) | (Math.min(15, Math.max(0, racers)) << RACERS_SHIFT);
 
-/** Whether a value from the network is a valid input: a whole number using only our four bits. */
+/** Whether a value from the network is a valid input: a whole number using only these bits. */
 export const isInput = (v: unknown): v is number =>
-  Number.isInteger(v) && (v as number) >= 0 && (v as number) < 16;
+  Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1 << 16 && ((v as number) & 0xf0) === 0;
 
 /** Units per tick² pulling down. */
 const GRAVITY = 2;
@@ -102,6 +110,8 @@ export const BLAST_TIME = 30;
 const SEEKER_VX = 20;
 const SEEKER_VY = 10;
 const SEEKER_LIFE = 8 * HZ;
+/** Online: how long a seeker aimed at someone takes to reach it (its screen cannot follow the target tick by tick). */
+export const SEEKER_FLIGHT = 90;
 const SEEKER_STUN = 60;
 /** Coins dropped by a hit: they fly out, can be picked up by anyone, and vanish after `LOOSE_LIFE`. */
 export const LOOSE_LIFE = 5 * HZ;
@@ -114,7 +124,7 @@ const SHIELD_GUARD = HZ;
 const FIREBALL_SPEED = 16;
 const FIREBALL_LIFE = 3 * HZ;
 const FIREBALL_STUN = HZ;
-const COMET_DELAY = 2 * HZ;
+export const COMET_DELAY = 2 * HZ;
 const COMET_STUN = 90;
 const COINS_ITEM = 3;
 /** The magnet: how long it lasts, and how far (from the runner's middle) it pulls coins in. */
@@ -140,6 +150,14 @@ const ENEMY_STUN = 45;
 const HURT_SAFE = HZ;
 /** Coins lost by each hit (as many as the runner has, at most). */
 const DROP = { enemy: 2, mine: 3, fireball: 2, seeker: 3, comet: 4 } as const;
+/** Online: what each kind of hit does (ticks stunned, coins dropped), applied by the runner's own screen. */
+const HITS: Readonly<Record<string, readonly [number, number]>> = {
+  enemy: [ENEMY_STUN, DROP.enemy],
+  mine: [MINE_STUN, DROP.mine],
+  fireball: [FIREBALL_STUN, DROP.fireball],
+  seeker: [SEEKER_STUN, DROP.seeker],
+  comet: [COMET_STUN, DROP.comet],
+};
 /** Coins for each place at the finish (1st to 8th), on top of the coins picked up. */
 export const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
 
@@ -207,6 +225,8 @@ export interface Runner {
  * not hit by its own mine the moment it drops it).
  */
 export interface Mine {
+  /** Its number among what its owner dropped (online: the others name it by this). */
+  n?: number;
   x: number;
   y: number;
   owner: string;
@@ -222,20 +242,28 @@ export interface Mine {
 }
 /** A mine going off (drawn for `BLAST_TIME` ticks). */
 export interface Blast {
+  /** The number of the mine that went off. */
+  n?: number;
   x: number;
   y: number;
   at: number;
 }
 /** The seeker: flies after the runner just ahead of whoever threw it, through anything. */
 export interface Seeker {
+  n?: number;
   x: number;
   y: number;
   owner: string;
+  /** Online: '?' until its screen names the target (the runner just ahead; '' for the leader's, which flies straight on). */
   target: string;
   life: number;
+  /** Online: the tick it was thrown and the tick it reaches its target (drawn flying between the two). */
+  launch?: number;
+  hit?: number;
 }
 /** A coin dropped by a hit, bouncing on the ground until someone takes it or it vanishes. */
 export interface LooseCoin {
+  n?: number;
   x: number;
   y: number;
   vx: number;
@@ -246,6 +274,7 @@ export interface LooseCoin {
 }
 /** A fireball bouncing along. */
 export interface Fireball {
+  n?: number;
   x: number;
   y: number;
   vx: number;
@@ -296,6 +325,26 @@ export interface RaceState {
   puffs: Puff[];
   /** Tick of the last lightning (-1 = none), for the flash on every screen. */
   bolt: number;
+  /** Online: this race holds one runner, run by its own screen (see `soloStart`). */
+  solo?: boolean;
+  /** Online: the next number for what this runner drops or throws. */
+  next?: number;
+  /** Online: the runner's place and how many race, as its screen sees them (from its input). */
+  place?: number;
+  racers?: number;
+  /** Online: items used that need the others (lightning, swap, seeker, comet), for its screen to aim. */
+  casts?: Cast[];
+  /** Online: coins this runner dropped that someone took (the taker counts them once it sees this). */
+  gave?: { n: number; to: string; tick: number }[];
+  /** Online: seekers on their way to this runner (`at`: the tick they hit). */
+  incoming?: { at: number; by: string }[];
+}
+
+/** An item used online that needs the others: its screen picks the target and sends the effect. */
+export interface Cast {
+  n: number;
+  item: 'bolt' | 'swap' | 'seeker' | 'comet';
+  tick: number;
 }
 
 /** Who races, with which body, on which circuit, and the race's random seed. Every screen gets the same setup. */
@@ -337,8 +386,11 @@ const reach = (m: { x: number; y: number }, x: number, y: number, w: number, h: 
   return Math.floor(Math.sqrt(dx * dx + dy * dy));
 };
 
-/** The race as a rollback simulation (`Netplay` drives it). */
-export class RaceSim implements RollbackSim<RaceState, number> {
+/**
+ * The race. On one screen it holds every runner; online, one (`soloStart`), and `apply` brings in
+ * what the others did to it.
+ */
+export class RaceSim {
   readonly track: Track;
   readonly seed: number;
   /** The bots in this race (their ids and levels). */
@@ -438,16 +490,24 @@ export class RaceSim implements RollbackSim<RaceState, number> {
 
   step(given: Readonly<Record<string, number>>): void {
     const s = this.state;
-    // The bots' buttons, from the state as it is before this tick (as a player's would be).
+    // The bots' buttons, from the state as it is before this tick (as a player's would be). Online a
+    // bot's input brings only its place: the race works out its buttons, the same on every screen.
     let inputs = given;
     if (this.bots.length) {
       const all: Record<string, number> = { ...given };
-      for (const b of this.bots) all[b.id] = botInput(this, b.id, b.level, this.seed);
+      for (const b of this.bots)
+        if (s.runners[b.id]) all[b.id] = botInput(this, b.id, b.level, this.seed) | ((given[b.id] ?? 0) & ~BUTTONS);
       inputs = all;
     }
     s.tick++;
     if (s.phase === 'done') return;
-    for (const id of s.order) if ((inputs[id] ?? 0) & GONE) s.runners[id]!.gone = true;
+    if (s.solo) {
+      const input = inputs[s.order[0]!] ?? 0;
+      s.place = (input >> PLACE_SHIFT) & 15;
+      s.racers = (input >> RACERS_SHIFT) & 15;
+      s.casts = (s.casts ?? []).filter((c) => s.tick - c.tick < 2 * HZ);
+      s.gave = (s.gave ?? []).filter((g) => s.tick - g.tick < 3 * HZ);
+    }
     if (s.phase === 'countdown') {
       // Holding a button through the countdown must not act at the start: only a new press does.
       for (const id of s.order) {
@@ -460,11 +520,12 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     }
     for (const id of s.order) {
       const r = s.runners[id]!;
-      this.run(id, r, r.finish >= 0 || r.gone ? 0 : (inputs[id] ?? 0));
+      this.run(id, r, r.finish >= 0 || r.gone ? 0 : (inputs[id] ?? 0) & BUTTONS);
     }
     this.pushes();
     for (const id of s.order) this.touch(id, s.runners[id]!);
     this.projectiles();
+    if (s.solo) return; // online, when the race ends is worked out from every runner (see online.ts)
     // The last call: once the podium is complete, or a minute after the first finisher at the latest.
     // Runners who left count as out: a race of three where one left has a podium of two.
     const inRace = s.order.filter((id) => !s.runners[id]!.gone);
@@ -502,6 +563,90 @@ export class RaceSim implements RollbackSim<RaceState, number> {
   /** Whether enemy `i` is walking (not stomped on), where, and whether its spikes are out. */
   enemyNow(i: number): { x: number; y: number; face: number; spikes: boolean } | null {
     return this.state.enemies[i]! > this.state.tick ? null : enemyAt(this.track.enemies[i]!, this.state.tick);
+  }
+
+  /**
+   * Online: something done to this race's runner (see `soloStart`), applied by the runner's own
+   * screen. `self`: its screen decided it (a hit it ran into, a push, a coin given to it, where its
+   * seeker goes, its side of a swap); everything else comes from another runner and is checked first.
+   */
+  apply(name: string, data: unknown, by: string, self: boolean): void {
+    const s = this.state;
+    if (!s.solo || s.phase !== 'race') return;
+    const id = s.order[0]!;
+    const r = s.runners[id]!;
+    const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    const int = (v: unknown, max: number): v is number => Number.isInteger(v) && Math.abs(v as number) <= max;
+    const busy = r.respawn > 0 || r.pipe > 0;
+    switch (name) {
+      case 'hit': {
+        const hit = typeof d.kind === 'string' && Object.hasOwn(HITS, d.kind) ? HITS[d.kind]! : null;
+        if (self && hit && !busy) this.hurt(id, r, hit[0], hit[1], int(d.vx, 40) ? d.vx : 0, int(d.vy, 40) ? d.vy : 0);
+        return;
+      }
+      case 'push':
+        if (!self || busy || r.finish >= 0) return;
+        if (int(d.dx, 200) && d.dx !== 0) this.moveX(r, d.dx, true);
+        if (int(d.dvx, 40)) r.vx += d.dvx;
+        if (int(d.y, 1e7) && r.vy >= 0) {
+          r.y = d.y;
+          r.vy = 0;
+          r.ground = true;
+        }
+        return;
+      case 'coin':
+        if (self) r.coins++;
+        return;
+      case 'aim': {
+        const k = s.seekers.find((x) => x.n === d.n && x.target === '?');
+        if (!self || !k || typeof d.target !== 'string' || d.target.length > 200) return;
+        k.target = d.target;
+        if (int(d.hit, 1e9)) k.hit = d.hit;
+        return;
+      }
+      case 'swap': {
+        // Feet where the other's were, centred on the same spot, with its speed and checkpoint.
+        const { w, h } = BODIES[r.body];
+        const gates = this.track.gates.length, movers = this.track.movers.length;
+        if (busy || r.finish >= 0 || !int(d.x, 1e7) || !int(d.y, 1e7) || !int(d.vx, 60) || !int(d.vy, 60)) return;
+        if (!int(d.gate, gates) || d.gate < 0 || d.gate >= gates - 1 || !int(d.on, movers) || d.on < -1 || d.on >= movers) return;
+        if (!int(d.launch, LAUNCH) || d.launch < 0 || !int(d.coyote, COYOTE) || d.coyote < 0 || typeof d.ground !== 'boolean' || typeof d.bounce !== 'boolean') return;
+        s.puffs.push({ x: r.x + w / 2, y: r.y + h / 2, at: s.tick });
+        Object.assign(r, { x: d.x - w / 2, y: d.y - h, vx: d.vx, vy: d.vy, gate: d.gate, on: d.on, launch: d.launch, coyote: d.coyote, ground: d.ground, bounce: d.bounce });
+        r.safe = Math.max(r.safe, SWAP_SAFE);
+        return;
+      }
+      case 'bolt':
+        if (r.finish >= 0 || s.tick < r.starUntil || this.shielded(r)) return;
+        r.slowUntil = s.tick + BOLT_TIME;
+        r.vx = r.vx >> 1;
+        return;
+      case 'comet':
+        if (int(d.at, 1e9) && d.at >= s.tick && d.at <= s.tick + COMET_DELAY + HZ && s.comets.length < 8)
+          s.comets.push({ owner: by, target: id, hit: d.at });
+        return;
+      case 'seeker':
+        if (int(d.at, 1e9) && d.at >= s.tick && d.at <= s.tick + SEEKER_FLIGHT + HZ && (s.incoming ??= []).length < 8)
+          s.incoming.push({ at: d.at, by });
+        return;
+      case 'take': {
+        // Someone took a coin this runner dropped: the first one to ask gets it.
+        const c = s.loose.find((x) => x.n === d.n);
+        if (!c || typeof d.to !== 'string' || d.to.length > 200) return;
+        s.loose = s.loose.filter((x) => x !== c);
+        (s.gave ??= []).push({ n: c.n!, to: d.to, tick: s.tick });
+        return;
+      }
+      case 'gone':
+        if (d.what === 'fireball') s.fireballs = s.fireballs.filter((f) => f.n !== d.n);
+        if (d.what === 'seeker') s.seekers = s.seekers.filter((k) => k.n !== d.n);
+        return;
+      case 'boom': {
+        const m = s.mines.find((x) => x.n === d.n && !x.falling && s.tick >= x.armed);
+        if (m) this.explode(m);
+        return;
+      }
+    }
   }
 
   /** One runner's tick: running, jumping, items, gravity, walls and floors. */
@@ -852,9 +997,11 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         overlap(r.x, r.y, w, h, b.x - 40, b.y - 40, 80, 80)
       ) {
         s.boxes[i] = s.tick + BOX_RESPAWN;
-        const place = standings(s).indexOf(id) + 1;
+        // Online the place and the field come with the runner's input (its screen sees everyone).
+        const place = s.solo ? Math.max(1, s.place ?? 1) : standings(s).indexOf(id) + 1;
+        const racers = s.solo ? Math.max(place, s.racers ?? 1) : s.order.length;
         if (!r.items.length) r.itemSince = s.tick;
-        r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, s.order.length), place));
+        r.items.push(rollItem(this.seed, i, s.tick, id, bucketOf(place, racers), place));
       }
     });
     // Dropped coins: anyone takes them (whoever dropped them, only after a second).
@@ -915,7 +1062,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
   private explode(m: Mine): void {
     const s = this.state;
     s.mines = s.mines.filter((x) => x !== m);
-    s.blasts.push({ x: m.x, y: m.y, at: s.tick });
+    s.blasts.push({ n: m.n, x: m.x, y: m.y, at: s.tick });
     for (const id of s.order) {
       const r = s.runners[id]!;
       if (r.respawn > 0 || r.pipe > 0) continue;
@@ -946,6 +1093,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     const { w, h } = BODIES[r.body];
     for (let k = 0; k < n; k++)
       s.loose.push({
+        n: this.num(),
         x: r.x + w / 2,
         y: r.y + h / 3,
         vx: (2 * k - (n - 1)) * 3 || 4,
@@ -987,6 +1135,22 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     Object.assign(m, { y: spot.y, on: spot.on, dx: spot.dx, falling: false, vy: 0 });
   }
 
+  /** Online: the next number for something this runner drops or throws (the others name it by it). */
+  private num(): number | undefined {
+    const s = this.state;
+    if (!s.solo) return undefined;
+    s.next = (s.next ?? 1) + 1;
+    return s.next - 1;
+  }
+
+  /** Online: an item that needs the others, for this runner's screen to aim (see online.ts). */
+  private cast(item: Cast['item']): number {
+    const s = this.state;
+    const n = this.num()!;
+    (s.casts ??= []).push({ n, item, tick: s.tick });
+    return n;
+  }
+
   /** Uses an item. */
   private use(id: string, r: Runner, item: ItemId): void {
     const s = this.state;
@@ -1000,6 +1164,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         // it meets: the ground, a platform, or a moving platform, which then carries it.
         const x = r.x + w / 2 - r.face * (w / 2 + 40);
         const m: Mine = {
+          n: this.num(),
           x,
           y: r.y + h,
           owner: id,
@@ -1020,6 +1185,7 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         break;
       case 'fireball':
         s.fireballs.push({
+          n: this.num(),
           x: r.x + w / 2 + r.face * (w / 2 + 20),
           y: r.y + h / 2,
           vx: r.face * FIREBALL_SPEED,
@@ -1034,6 +1200,12 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         break;
       case 'seeker': {
         // After whoever is just ahead; the leader's flies straight on and hits the first it meets.
+        // Online the runner's screen names the target (it sees everyone), right after.
+        if (s.solo) {
+          const n = this.cast('seeker');
+          s.seekers.push({ n, x: r.x + w / 2 + r.face * (w / 2 + 20), y: r.y + h / 3, owner: id, target: '?', life: SEEKER_LIFE, launch: s.tick });
+          break;
+        }
         const order = standings(s).filter((p) => s.runners[p]!.finish < 0);
         const ahead = order[order.indexOf(id) - 1] ?? '';
         s.seekers.push({
@@ -1061,6 +1233,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
         // Everyone ahead still racing runs at half speed for a moment; a star is untouched, a shield
         // takes it and breaks.
         s.bolt = s.tick;
+        if (s.solo) {
+          this.cast('bolt');
+          break;
+        }
         const order = standings(s);
         for (const p of order.slice(0, order.indexOf(id))) {
           const o = s.runners[p]!;
@@ -1073,6 +1249,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       case 'swap': {
         // Places with whoever is just ahead and still racing (not falling or in a passage): where each
         // is, how fast, and the checkpoint each passed.
+        if (s.solo) {
+          this.cast('swap');
+          break;
+        }
         const order = standings(s).filter((p) => s.runners[p]!.finish < 0);
         const other = s.runners[order[order.indexOf(id) - 1] ?? ''];
         if (!other || other.respawn > 0 || other.pipe > 0 || r.respawn > 0 || r.pipe > 0) break;
@@ -1100,6 +1280,10 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       }
       case 'comet': {
         // At whoever leads (if that is you, the next one), unless they already finished.
+        if (s.solo) {
+          this.cast('comet');
+          break;
+        }
         const target = standings(s).find((p) => p !== id && s.runners[p]!.finish < 0);
         if (target) s.comets.push({ owner: id, target, hit: s.tick + COMET_DELAY });
         break;
@@ -1128,6 +1312,8 @@ export class RaceSim implements RollbackSim<RaceState, number> {
     s.puffs = s.puffs.filter((p) => s.tick - p.at < PUFF_TIME);
     s.seekers = s.seekers.filter((k) => {
       if (--k.life <= 0) return false;
+      // Online a seeker aimed at someone is drawn flying to it and hits it at `hit` on its own screen.
+      if (s.solo && k.target !== '') return k.hit === undefined || s.tick < k.hit;
       const target = s.runners[k.target];
       if (k.target && (!target || target.finish >= 0)) return false;
       if (target && target.respawn === 0 && target.pipe === 0) {
@@ -1198,6 +1384,16 @@ export class RaceSim implements RollbackSim<RaceState, number> {
       if (r && r.finish < 0) this.hurt(c.target, r, COMET_STUN, DROP.comet, 0, -18);
       return false;
     });
+    // Online: seekers on their way to this runner hit when due.
+    if (s.incoming?.length) {
+      const id = s.order[0]!;
+      const r = s.runners[id]!;
+      s.incoming = s.incoming.filter((k) => {
+        if (s.tick < k.at) return true;
+        if (r.respawn === 0 && r.pipe === 0 && r.finish < 0) this.hurt(id, r, SEEKER_STUN, DROP.seeker, 8 * (r.face || 1) * -1, -16);
+        return false;
+      });
+    }
   }
 
   /**
@@ -1302,6 +1498,17 @@ export function coinsOf(state: RaceState, id: string): { place: number; picked: 
   if (!r || state.order.length < 2) return { place: 0, picked: 0 };
   const place = standings(state).indexOf(id);
   return { place: r.finish >= 0 ? (PLACE_COINS[place] ?? 0) : 0, picked: r.coins };
+}
+
+/**
+ * Online: the race of one runner at the start, the same on every screen: its place on the grid
+ * (from the whole field), and the circuit's boxes and creatures as new.
+ */
+export function soloStart(setup: RaceSetup, id: string): RaceState {
+  const all = new RaceSim(setup).state;
+  const r = all.runners[id];
+  if (!r) throw new Error(`soloStart: '${id}' is not in the race`);
+  return { ...all, order: [id], runners: { [id]: r }, solo: true, next: 1, casts: [], gave: [], incoming: [], place: 0, racers: 0 };
 }
 
 /** The race's seed from a match id (the host's random id), the same on every screen. */

@@ -38,13 +38,23 @@ export interface VerifiedWorldOptions {
   dropAfter?: number;
   /** Ticks one frame may run to catch up (default 8). */
   maxCatchUp?: number;
+  /**
+   * When tick 0 is, in `now()` time (default: when the world is made). Give every player the same
+   * one (from a shared clock, such as the hub's) and their ticks line up: a race starts for all at once.
+   */
+  start?: number;
+  /** Spawn this player's own things at once (default true; false for a spectator, who controls nothing). */
+  spawn?: boolean;
 }
 
 /** One thing as this screen draws it. */
 export interface ThingView<S> {
+  /** The owner's id for a player's own thing; `owner/name` for another thing it runs (a bot). */
   readonly id: ThingId;
   readonly kind: string;
   readonly owner: string;
+  /** '' for the player's own thing, else the name it was spawned with. */
+  readonly name: string;
   readonly state: S;
   /** Moved by an Echo: its player has gone silent. */
   readonly echo: boolean;
@@ -70,6 +80,8 @@ type Spec = OwnSpec<any, any>;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 interface Mine {
+  kind: string;
+  name: string;
   state: unknown;
   input: unknown;
   guide: unknown;
@@ -87,6 +99,8 @@ interface Snap {
 }
 
 interface Remote {
+  kind: string;
+  name: string;
   base: Snap & { g: unknown };
   cur: unknown;
   curTick: number;
@@ -112,6 +126,10 @@ interface Peer {
 type Msg = Record<string, unknown>;
 const TAG = 'm2p.v';
 const isObj = (v: unknown): v is Msg => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A thing's key inside one owner: its kind, and its name ('' for the player's own). */
+const keyOf = (kind: string, name: string) => (name ? `${kind}/${name}` : kind);
+/** Names of extra things: short, without '/'. */
+const NAME = /^[\w.:-]{1,64}$/;
 /** States sent every this many ticks by an `interpolate` kind. */
 const EVERY = 3;
 
@@ -138,10 +156,17 @@ export class VerifiedWorld {
   private readonly peers = new Map<string, Peer>();
   private readonly values = new Map<string, { v: unknown; sentAt: number; dirty: boolean }>();
   private readonly seen = new Set<string>();
+  /** Players who said goodbye or were removed: what still arrives from them (late, out of order) is ignored. */
+  private readonly left = new Set<string>();
   private seq = 0;
   private pingAt = -Infinity;
   private counts = { corrections: 0, sent: 0, received: 0 };
-  private readonly handlers: { join: ((p: string) => void)[]; leave: ((p: string) => void)[]; affected: ((a: Action<unknown>, kind: string) => void)[] } = { join: [], leave: [], affected: [] };
+  private readonly handlers: {
+    join: ((p: string) => void)[];
+    leave: ((p: string) => void)[];
+    affected: ((a: Action<unknown>, kind: string, name: string) => void)[];
+    tick: ((tick: number) => void)[];
+  } = { join: [], leave: [], affected: [], tick: [] };
   private readonly off: () => void;
   private closed = false;
 
@@ -150,22 +175,30 @@ export class VerifiedWorld {
     this.me = options.me;
     this.dt = 1000 / (options.hz ?? 60);
     this.now = options.now ?? (() => performance.now());
-    this.epoch = this.now();
-    for (const [name, k] of Object.entries(options.things)) {
-      if (k.kind !== 'own') continue;
-      const spec = k.spec as Spec;
-      this.mine.set(name, {
-        state: spec.spawn(this.me, this.ctx(0, `${name}/${this.me}`)),
-        input: spec.idle,
-        guide: undefined,
-        sentInput: '',
-        sentTick: -Infinity,
-        repeatAt: -1,
-        force: true,
-        affects: [],
-      });
-    }
+    this.epoch = options.start ?? this.now();
+    if (options.spawn !== false) for (const [kind, k] of Object.entries(options.things)) if (k.kind === 'own') this.spawn(kind);
     this.off = options.links.onMessage((from, msg) => this.receive(from, msg));
+  }
+
+  /**
+   * Starts running a thing of an `own` kind: this player's own (no `name`), or another one it runs
+   * for everybody, such as a bot (`name`: letters, digits, `_ . : -`). The others see it as
+   * `owner/name`. `state` defaults to the kind's `spawn`.
+   */
+  spawn(kind: string, name = '', state?: unknown): void {
+    const spec = this.spec(kind);
+    if (!spec) throw new Error(`VerifiedWorld: '${kind}' is not an own kind`);
+    if (name && !NAME.test(name)) throw new Error(`VerifiedWorld: bad name '${name}'`);
+    const id = name ? `${this.me}/${name}` : this.me;
+    this.mine.set(keyOf(kind, name), {
+      kind, name, state: state ?? spec.spawn(id, this.ctx(this.ticks, `${kind}/${id}`, this.me)), input: spec.idle, guide: undefined,
+      sentInput: '', sentTick: -Infinity, repeatAt: -1, force: true, affects: [],
+    });
+  }
+
+  /** Stops running a thing this player spawned; it disappears from every screen. */
+  despawn(kind: string, name = ''): void {
+    if (this.mine.delete(keyOf(kind, name))) this.send({ o: 'rm', k: kind, ...(name ? { x: name } : {}) }, true);
   }
 
   /** This player's current tick. */
@@ -174,21 +207,35 @@ export class VerifiedWorld {
   }
 
   /** The input of this player's thing of `kind` (the only `own` kind when there is one), from the next tick. */
-  move(input: unknown, kind?: string): void {
-    this.own(kind).input = input;
+  move(input: unknown, kind?: string, name = ''): void {
+    this.own(kind, name).input = input;
   }
 
   /** What this player is aiming at (where it heads, whom it chases): Echoes use it if it drops. */
-  guide(value: unknown, kind?: string): void {
-    this.own(kind).guide = value;
+  guide(value: unknown, kind?: string, name = ''): void {
+    this.own(kind, name).guide = value;
   }
 
-  /** Does something to another player's thing (a hit, a spell); its owner applies it with `affect`. */
-  affect(player: string, name: string, data: unknown, kind?: string): string {
+  /**
+   * Does something to a player's thing (a hit, a spell): its owner applies it with the kind's
+   * `affect` at its next tick, and the result reaches everyone with its state. To one of this
+   * player's own things it applies here, at the next tick. `thing`: the name of an extra thing (a bot).
+   */
+  affect(player: string, action: string, data: unknown, kind?: string, thing = ''): string {
     const k = kind ?? this.onlyOwn();
     const id = `${this.me}:${++this.seq}`;
-    this.send({ o: 'a', to: player, k, id, a: name, d: data }, true);
+    if (player === this.me) {
+      this.mine.get(keyOf(k, thing))?.affects.push({ id, by: this.me, name: action, data, tick: this.ticks });
+      return id;
+    }
+    this.send({ o: 'a', to: player, k, ...(thing ? { x: thing } : {}), id, a: action, d: data }, true);
     return id;
+  }
+
+  /** Forgets a player at once (it was kicked): its things go and nothing more from it is read in this match. */
+  remove(player: string): void {
+    this.left.add(player);
+    this.drop(player);
   }
 
   /** Runs the ticks due by `now` (a few a frame at most) and brings the others up to date. Never waits. */
@@ -207,19 +254,24 @@ export class VerifiedWorld {
     return { ran, alpha: Math.min(1, Math.max(0, (now - this.epoch) / this.dt - this.ticks)) };
   }
 
-  /** The things of `kind` to draw, by owner: this player's as they are, the others predicted or interpolated. */
+  /** The things of `kind` to draw, by id: this player's as they are, the others predicted or interpolated. */
   view<S>(kind: string, now: number = this.now()): ReadonlyMap<string, ThingView<S>> {
     const out = new Map<string, ThingView<S>>();
-    const m = this.mine.get(kind);
-    if (m) out.set(this.me, { id: this.me, kind, owner: this.me, state: m.state as S, echo: false, tick: this.ticks });
     const spec = this.spec(kind);
     if (!spec) return out;
-    for (const [id, p] of this.peers) {
-      const r = p.things.get(kind);
-      if (!r) continue;
+    for (const m of this.mine.values()) {
+      if (m.kind !== kind) continue;
+      const id = m.name ? `${this.me}/${m.name}` : this.me;
+      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, echo: false, tick: this.ticks });
+    }
+    for (const [owner, p] of this.peers) {
       const silent = now - p.heard > (this.o.silence ?? 600);
-      const shown = spec.display === 'interpolate' ? this.between(spec, kind, id, p, r, now) : this.smoothed(spec, r, now);
-      out.set(id, { id, kind, owner: id, state: shown.state as S, echo: silent, tick: shown.tick });
+      for (const r of p.things.values()) {
+        if (r.kind !== kind) continue;
+        const shown = spec.display === 'interpolate' ? this.between(spec, owner, p, r, now) : this.smoothed(spec, r, now);
+        const id = r.name ? `${owner}/${r.name}` : owner;
+        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, echo: silent, tick: shown.tick });
+      }
     }
     return out;
   }
@@ -237,10 +289,14 @@ export class VerifiedWorld {
     };
   }
 
-  /** Listens for players arriving, leaving (or lost), and for actions applied to this player's things. */
+  /**
+   * Listens for players arriving, leaving (or lost), actions applied to this player's things, and
+   * each tick this player runs (after its things moved: the place to look at the others and react).
+   */
   on(event: 'join' | 'leave', fn: (player: string) => void): () => void;
-  on(event: 'affected', fn: (action: Action<unknown>, kind: string) => void): () => void;
-  on(event: 'join' | 'leave' | 'affected', fn: (...args: never[]) => void): () => void {
+  on(event: 'affected', fn: (action: Action<unknown>, kind: string, name: string) => void): () => void;
+  on(event: 'tick', fn: (tick: number) => void): () => void;
+  on(event: 'join' | 'leave' | 'affected' | 'tick', fn: (...args: never[]) => void): () => void {
     const list = this.handlers[event] as unknown[];
     list.push(fn);
     return () => {
@@ -286,21 +342,21 @@ export class VerifiedWorld {
 
   private runTick(): void {
     const t = ++this.ticks;
-    for (const [kind, m] of this.mine) {
-      const spec = this.spec(kind)!;
-      const key = `${kind}/${this.me}`;
+    for (const m of this.mine.values()) {
+      const spec = this.spec(m.kind)!;
+      const key = `${m.kind}/${m.name ? `${this.me}/${m.name}` : this.me}`;
       for (const a of m.affects.splice(0)) {
         if (!spec.affect) continue;
-        m.state = spec.affect(m.state, { ...a, tick: t }, this.ctx(t, key));
+        m.state = spec.affect(m.state, { ...a, tick: t }, this.ctx(t, key, this.me));
         m.force = true;
-        for (const fn of this.handlers.affected) fn({ ...a, tick: t }, kind);
+        for (const fn of this.handlers.affected) fn({ ...a, tick: t }, m.kind, m.name);
       }
-      m.state = spec.step(m.state, m.input, this.ctx(t, key));
+      m.state = spec.step(m.state, m.input, this.ctx(t, key, this.me));
       const input = JSON.stringify(m.input);
       const every = spec.display === 'interpolate' ? EVERY : (this.o.keepalive ?? 15);
       const changed = input !== m.sentInput;
       if (changed || m.force || t - m.sentTick >= every || t === m.repeatAt) {
-        this.send({ o: 's', k: kind, n: t, s: m.state, i: m.input, ...(m.guide !== undefined ? { g: m.guide } : {}) }, false);
+        this.send({ o: 's', k: m.kind, ...(m.name ? { x: m.name } : {}), n: t, s: m.state, i: m.input, ...(m.guide !== undefined ? { g: m.guide } : {}) }, false);
         // A change goes twice (a few ticks apart) so one lost packet costs nothing.
         if (changed || m.force) m.repeatAt = t + 3;
         m.sentInput = input;
@@ -308,27 +364,33 @@ export class VerifiedWorld {
         m.force = false;
       }
     }
+    for (const fn of this.handlers.tick) fn(t);
   }
 
-  private own(kind?: string): Mine {
-    const m = this.mine.get(kind ?? this.onlyOwn());
-    if (!m) throw new Error(`VerifiedWorld: no own kind '${kind}'`);
+  private own(kind: string | undefined, name: string): Mine {
+    const k = kind ?? this.onlyOwn();
+    const m = this.mine.get(keyOf(k, name));
+    if (!m) throw new Error(`VerifiedWorld: no own thing '${keyOf(k, name)}'`);
     return m;
   }
 
   private onlyOwn(): string {
-    if (this.mine.size !== 1) throw new Error('VerifiedWorld: say which own kind');
-    return [...this.mine.keys()][0]!;
+    const kinds = new Set([...this.mine.values()].map((m) => m.kind));
+    if (kinds.size !== 1) throw new Error('VerifiedWorld: say which own kind');
+    return [...kinds][0]!;
   }
 
   // ------------------------------------------------------------------ the others
 
   private receive(from: string, raw: unknown): void {
-    if (this.closed || from === this.me || !isObj(raw) || raw.t !== TAG || raw.w !== (this.o.match ?? 'world')) return;
+    if (this.closed || from === this.me || this.left.has(from) || !isObj(raw) || raw.t !== TAG || raw.w !== (this.o.match ?? 'world')) return;
     if (raw.to !== undefined && raw.to !== this.me) return;
     const now = this.now();
     this.counts.received++;
-    if (raw.o === 'bye') return this.drop(from);
+    if (raw.o === 'bye') {
+      this.left.add(from);
+      return this.drop(from);
+    }
     let p = this.peers.get(from);
     if (!p) {
       p = { heard: now, lags: [], transit: [], rtts: [], leadAt: now, things: new Map(), values: new Map() };
@@ -351,9 +413,14 @@ export class VerifiedWorld {
         p.values.set(k as string, raw.v);
         return;
       }
+      case 'rm': {
+        const name = typeof raw.x === 'string' ? raw.x : '';
+        if (typeof raw.k === 'string') p.things.delete(keyOf(raw.k, name));
+        return;
+      }
       case 'a': {
         const kind = typeof raw.k === 'string' ? raw.k : '';
-        const m = this.mine.get(kind);
+        const m = this.mine.get(keyOf(kind, typeof raw.x === 'string' ? raw.x : ''));
         if (!m || typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id) || !raw.id.startsWith(`${from}:`)) return;
         this.seen.add(raw.id);
         if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
@@ -367,22 +434,25 @@ export class VerifiedWorld {
 
   private state(from: string, p: Peer, raw: Msg, now: number): void {
     const kind = typeof raw.k === 'string' ? raw.k : '';
+    const name = raw.x === undefined ? '' : typeof raw.x === 'string' && NAME.test(raw.x) ? raw.x : null;
     const spec = this.spec(kind);
     const n = raw.n;
-    if (!spec || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return;
+    if (!spec || name === null || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return;
+    if (name && !p.things.has(keyOf(kind, name)) && p.things.size >= 64) return; // a player runs a few things, not thousands
     if (spec.isState && !spec.isState(raw.s)) return;
     if (spec.isInput && !spec.isInput(raw.i)) return;
     const mineNow = (now - this.epoch) / this.dt;
     p.lags = [...p.lags.filter((l) => now - l.at < 3000), { at: now, lag: n - mineNow }];
     p.transit = [...p.transit.slice(-31), now - n * this.dt];
-    let r = p.things.get(kind);
+    const key = keyOf(kind, name);
+    let r = p.things.get(key);
     if (r && n <= r.base.n) return; // old or repeated
     const base = { n, s: raw.s, i: raw.i, g: raw.g };
     if (!r) {
-      r = { base, cur: raw.s, curTick: n, offset: undefined, offsetAt: 0, snaps: [] };
-      p.things.set(kind, r);
+      r = { kind, name, base, cur: raw.s, curTick: n, offset: undefined, offsetAt: 0, snaps: [] };
+      p.things.set(key, r);
       r.snaps = [{ n, s: raw.s, i: raw.i }];
-      this.catchUp(from, p, kind, spec, r, now, 240);
+      this.catchUp(from, p, spec, r, now, 240);
       return;
     }
     r.snaps = [...r.snaps.filter((s) => s.n < n).slice(-15), { n, s: raw.s, i: raw.i }];
@@ -392,14 +462,14 @@ export class VerifiedWorld {
     r.base = base;
     r.cur = raw.s;
     r.curTick = n;
-    this.catchUp(from, p, kind, spec, r, now, 240, shown.tick);
+    this.catchUp(from, p, spec, r, now, 240, shown.tick);
     if (spec.display !== 'interpolate' && r.curTick === shown.tick && JSON.stringify(shown.state) !== JSON.stringify(r.cur)) {
       this.counts.corrections++;
       const jump = spec.snap?.(shown.state, r.cur) ?? false;
       r.offset = jump || (spec.smooth ?? 120) <= 0 ? undefined : difference(shown.state, r.cur);
       r.offsetAt = now;
     }
-    this.catchUp(from, p, kind, spec, r, now, 240);
+    this.catchUp(from, p, spec, r, now, 240);
   }
 
   /**
@@ -422,20 +492,20 @@ export class VerifiedWorld {
   }
 
   private advance(id: string, p: Peer, now: number): void {
-    for (const [kind, r] of p.things) {
-      const spec = this.spec(kind);
-      if (spec) this.catchUp(id, p, kind, spec, r, now, this.o.maxCatchUp ?? 8);
+    for (const r of p.things.values()) {
+      const spec = this.spec(r.kind);
+      if (spec) this.catchUp(id, p, spec, r, now, this.o.maxCatchUp ?? 8);
     }
   }
 
-  private catchUp(id: string, p: Peer, kind: string, spec: Spec, r: Remote, now: number, most: number, upTo?: number): void {
+  private catchUp(owner: string, p: Peer, spec: Spec, r: Remote, now: number, most: number, upTo?: number): void {
     const target = upTo ?? Math.floor(this.theirTick(p, now));
     const silent = now - p.heard > (this.o.silence ?? 600);
     const hold = this.o.hold ?? 30;
     let steps = 0;
     while (r.curTick < target && steps++ < most) {
       const t = r.curTick + 1;
-      const ctx = this.ctx(t, `${kind}/${id}`);
+      const ctx = this.ctx(t, `${r.kind}/${r.name ? `${owner}/${r.name}` : owner}`, owner);
       const input = !silent || t - r.base.n <= hold ? r.base.i : spec.echo ? spec.echo(r.cur, r.base.i, r.base.g, ctx) : spec.idle;
       r.cur = spec.step(r.cur, input, ctx);
       r.curTick = t;
@@ -454,7 +524,7 @@ export class VerifiedWorld {
   }
 
   /** `interpolate`: slightly in the past, on a curve through the last states; the delay follows the jitter. */
-  private between(spec: Spec, kind: string, id: string, p: Peer, r: Remote, now: number): { state: unknown; tick: number } {
+  private between(spec: Spec, owner: string, p: Peer, r: Remote, now: number): { state: unknown; tick: number } {
     const tr = p.transit;
     const mean = tr.reduce((a, b) => a + b, 0) / Math.max(1, tr.length);
     const sd = Math.sqrt(tr.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, tr.length));
@@ -474,7 +544,7 @@ export class VerifiedWorld {
     let state = last.s;
     const silent = now - p.heard > (this.o.silence ?? 600);
     for (let t = last.n + 1; t <= Math.floor(d) && t - last.n <= 240; t++) {
-      const ctx = this.ctx(t, `${kind}/${id}`);
+      const ctx = this.ctx(t, `${r.kind}/${r.name ? `${owner}/${r.name}` : owner}`, owner);
       const input = !silent || t - last.n <= (this.o.hold ?? 30) ? last.i : spec.idle;
       state = spec.step(state, input, ctx);
     }
@@ -517,12 +587,13 @@ export class VerifiedWorld {
     return k?.kind === 'own' ? (k.spec as Spec) : undefined;
   }
 
-  private ctx(tick: number, key: string): StepContext {
+  private ctx(tick: number, key: string, owner: string): StepContext {
     let rng: Rng | undefined;
     const match = this.o.match ?? 'world';
     return {
       tick,
       dt: this.dt / 1000,
+      owner,
       random: () => (rng ??= new Rng(seedFrom(match, key, tick))).float(),
       config: this.o.config ?? {},
     };

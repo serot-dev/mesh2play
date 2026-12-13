@@ -7,7 +7,7 @@
 //
 // `?test=N` is a hidden page for the tests: N players side by side, each a complete client with its
 // own account, talking over real WebRTC through a hub that runs inside the page.
-import { HubClock, HubError } from '@mesh2play/hub';
+import type { Room, Waiting, World } from 'mesh2play';
 import { BODY_IDS } from './rules/bodies';
 import { MAX_PLAYERS, type Loadout } from './rules/room';
 import { Account, explain, type HubAccess } from './app/account';
@@ -28,8 +28,9 @@ import {
 import { toast } from './app/ui';
 import { installCorner, openSettings } from './app/settings';
 import { bodyName, selectScreen } from './app/select';
-import { findHub, isRoom, joinRoom, newPublicRoom, newRoom, pageHub, roomOf, QUEUE } from './app/net';
+import { ROOM_TYPE, findHub, isCode, openWorld, pageHub } from './app/net';
 import { RoomView } from './app/room';
+import type { RaceHolder } from './app/online-race';
 import { TrialView } from './app/trial';
 import { addStyles } from './app/style';
 import { t } from './app/i18n';
@@ -59,12 +60,16 @@ document.documentElement.lang = t('en', 'es');
 document.title = t('Platform Race · Mesh2Play', 'Carrera de plataformas · Mesh2Play');
 requestAnimationFrame(loop);
 
-/** Removes the `room` from the address once used, so reloading the page does not join it again. */
+/** Removes the invite from the address once used, so reloading the page does not join it again. */
 function forgetRoom(): void {
   const url = new URL(location.href);
   url.searchParams.delete('room');
+  url.searchParams.delete('join');
   history.replaceState(null, '', url);
 }
+
+/** How to get into a room. */
+type Way = { quick: true } | { join: string } | { create: 'public' | 'private' };
 
 /** The normal game: one player on this device. */
 async function play(): Promise<void> {
@@ -82,17 +87,28 @@ async function play(): Promise<void> {
   app.innerHTML = `<div class="screen clear"><div class="spinner"></div></div>`;
   const hub = await findHub();
   let account: Account | null = null;
-  let clock: HubClock | null = null;
   if (hub) {
     try {
       account = await Account.open(hub, true);
-      clock = new HubClock(account.game.hub!);
-      await clock.sync().catch(() => {});
     } catch {
       account = null;
     }
   }
-  let invited = isRoom(q.get('room')) ? q.get('room') : null;
+  // An invite link (`?join=<token>`, signed by the hub) or a room code (`?room=<code>`).
+  const code = q.get('room')?.toUpperCase() ?? '';
+  let invited = q.get('join') ?? (isCode(code) ? code : null);
+  /** This player's world (rooms and races), made once signed in; a new one after signing in as someone else. */
+  const holder: RaceHolder = { setup: null };
+  let world: { account: string; world: Promise<World> } | null = null;
+  const theWorld = (): Promise<World> => {
+    const id = account!.game.account!.id;
+    if (world?.account !== id) {
+      void world?.world.then((w) => w.leave()).catch(() => {});
+      world = { account: id, world: openWorld(account!.game, holder) };
+      world.world.catch(() => (world = null)); // try again next time
+    }
+    return world.world;
+  };
   /** Playing without an account on a hub that has no guests: only what needs no hub (the time trial). */
   let offlineGuest = false;
   /** The runner and colour last chosen: the profile's, or this device's when offline. */
@@ -170,17 +186,17 @@ async function play(): Promise<void> {
             publicScreen(
               app,
               {
-                list: async () => (await online.game.hub!.publicRooms(QUEUE)).rooms,
-                join: (room) => void enter(room),
-                create: () => void enter(newPublicRoom()),
+                list: async () => (await (await theWorld()).rooms.list({ type: ROOM_TYPE })).map((r) => ({ room: r.code, players: r.players })),
+                join: (room) => void enter({ join: room }),
+                create: () => void enter({ create: 'public' }),
                 back: menu,
               },
               MAX_PLAYERS,
             ),
           private: () =>
             privateScreen(app, {
-              create: () => void enter(newRoom()),
-              join: (code) => void enter(roomOf(code)),
+              create: () => void enter({ create: 'private' }),
+              join: (code) => void enter({ join: code }),
               back: menu,
             }),
           trial: () => trial(),
@@ -230,7 +246,7 @@ async function play(): Promise<void> {
     const room = invited;
     invited = null;
     forgetRoom();
-    void enter(room);
+    void enter({ join: room });
   };
 
   /** Quick race: choose the runner, then into the fullest public room with a place, ready. */
@@ -242,28 +258,31 @@ async function play(): Promise<void> {
       back: () => menu(),
       done: (l) => {
         keepLook(l);
-        app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Looking for a room…', 'Buscando sala…')}</p></div>`;
-        account!.game.hub!.quickRoom(QUEUE, MAX_PLAYERS).then(
-          ({ room }) => enter(room, true),
-          () => {
-            menu();
-            toast(
-              app.firstElementChild as HTMLElement,
-              t('Could not reach the hub. Try again.', 'No se pudo contactar con el hub. Prueba otra vez.'),
-            );
-          },
-        );
+        void enter({ quick: true }, true);
       },
     });
 
-  /** Into a room; back to the menu on leaving. `chosen`: the runner is already chosen (quick race). */
-  const enter = async (room: string, chosen = false, retried = false): Promise<void> => {
-    app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${t('Joining the room…', 'Entrando en la sala…')}</p></div>`;
+  /**
+   * Into a room (a quick race, a code or link, or a new one); back to the menu on leaving. A full room
+   * gives a place in its queue: the room opens by itself when a place frees. `chosen`: the runner is
+   * already chosen (quick race).
+   */
+  const enter = async (way: Way, chosen = false): Promise<void> => {
+    const wait = (text: string) =>
+      (app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${text}</p></div>`);
+    wait('quick' in way ? t('Looking for a room…', 'Buscando sala…') : t('Joining the room…', 'Entrando en la sala…'));
     try {
-      const conn = await joinRoom(account!.game, room);
+      const w = await theWorld();
+      // The room becomes the world's room (world.room) as soon as this player has its seat.
+      if ('quick' in way) await w.rooms.quick({ type: ROOM_TYPE });
+      else if ('create' in way) await w.rooms.create({ type: ROOM_TYPE, visibility: way.create });
+      else {
+        const r = await w.rooms.join(way.join);
+        if ('ready' in r) await queue(r);
+      }
       const view = new RoomView({
-        conn,
-        clock: clock!,
+        world: w,
+        holder,
         name: account!.runnerName!,
         look,
         chosen,
@@ -287,35 +306,38 @@ async function play(): Promise<void> {
             ),
           );
         },
-        onLeave: () => {
+        onLeave: (note) => {
           live.delete(view);
           menu();
+          if (note) toast(app.firstElementChild as HTMLElement, note);
         },
       });
       playing(true);
       app.replaceChildren(view.el);
       live.add(view);
     } catch (e) {
-      // A quick race that lost the last place to someone arriving at the same instant: another room.
-      if (
-        chosen &&
-        e instanceof HubError &&
-        e.code === 'room_full' &&
-        room.startsWith(`pub:${QUEUE}:`) &&
-        !retried
-      )
-        return void account!.game.hub!.quickRoom(QUEUE, MAX_PLAYERS).then(
-          ({ room: next }) => enter(next, true, true),
-          () => menu(),
-        );
-      const why =
-        e instanceof HubError && e.code === 'room_full'
-          ? explain(e)
-          : t('Could not join the room.', 'No se pudo entrar en la sala.');
-      app.innerHTML = `<div class="screen"><p class="error">${why}</p></div>`;
+      if (e instanceof Error && e.message === 'left the queue') return menu();
+      app.innerHTML = `<div class="screen"><p class="error">${explain(e)}</p></div>`;
       setTimeout(menu, 2500);
     }
   };
+
+  /** A full room: this player's place in its queue, until a place frees (or it gives up). */
+  const queue = (w: Waiting): Promise<Room> =>
+    new Promise((resolve, reject) => {
+      const show = (n: number) => {
+        app.innerHTML = `<div class="screen"><div class="spinner"></div>
+          <p class="hint">${t(`The room is full. You are number ${n} in the queue: you go in when a place frees.`, `La sala está llena. Eres el número ${n} de la cola: entras cuando quede un sitio.`)}</p>
+          <div class="row center"><button data-cancel>${t('Leave the queue', 'Salir de la cola')}</button></div></div>`;
+        app.querySelector<HTMLButtonElement>('[data-cancel]')!.onclick = () => {
+          w.cancel();
+          reject(new Error('left the queue'));
+        };
+      };
+      show(w.position);
+      w.on('change', show);
+      w.ready.then(resolve, reject);
+    });
 
   const trial = (): void => {
     const view = new TrialView({
@@ -345,7 +367,7 @@ async function testPage(count: number): Promise<void> {
   document.body.innerHTML = `<main id="players" style="--n:${Math.min(count, 2)}"></main>`;
   const app = document.getElementById('players')!;
   const hub: HubAccess = pageHub();
-  const room = newRoom();
+  let code = '';
   const names = ['Ana', 'Ben', 'Cai', 'Dan', 'Eva', 'Fer', 'Gal', 'Hugo'];
   const track = q.get('track') ?? undefined;
   for (let i = 0; i < count; i++) {
@@ -355,11 +377,16 @@ async function testPage(count: number): Promise<void> {
       crypto.randomUUID(),
       names[i]!,
     );
-    const clock = new HubClock(account.game.hub!);
-    await clock.sync();
-    const view = new RoomView({
-      conn: await joinRoom(account.game, room, { bridge: false }),
-      clock,
+    // Each player its own world, on real WebRTC inside the page; the lag slider delays what it receives.
+    const holder: RaceHolder = { setup: null };
+    const lag = { ms: 0 };
+    const world = await openWorld(account.game, holder, { bridge: false, lag });
+    if (!code) code = (await world.rooms.create({ type: ROOM_TYPE, visibility: 'private' })).code;
+    else await world.rooms.join(code);
+    const view: RoomView = new RoomView({
+      world,
+      holder,
+      lag,
       name: names[i]!,
       look: { body: BODY_IDS[i % BODY_IDS.length]!, palette: Math.floor(i / BODY_IDS.length) % 3 },
       chosen: true,

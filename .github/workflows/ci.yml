@@ -98,6 +98,7 @@ jobs:
           php -d error_reporting=-1 hub-php/tests/guests.php /tmp/hub/config.php   # guests away for ttl_days are deleted and free their names; upgraded ones stay
           php -d error_reporting=-1 hub-php/tests/bad-ice.php /tmp/hub/config.php   # a TURN that looks wrong is left out and logged; the hub goes on
           php -d error_reporting=-1 hub-php/tests/holdings.php /tmp/hub/config.php   # holdings hidden: neither others' items nor what is inside their containers
+          php -d error_reporting=-1 hub-php/tests/rooms.php /tmp/hub/config.php   # rooms over time: seats kept while away, waiting places lapse, links expire
           php -d error_reporting=-1 hub-php/tests/turn-provider.php http://127.0.0.1:8799/cloudflare   # TURN from a provider: checked, cached per account, STUN only while it fails
           PHP_CLI_SERVER_WORKERS=4 M2P_CONFIG=/tmp/hub/config.php php -d error_reporting=-1 -d log_errors=1 -d display_errors=0 -S 127.0.0.1:8787 hub-php/public/index.php > /tmp/hub/server.log 2>&1 &
           # An edge hub next to it (signalling and public rooms only, SQLite), sharing the secret.
@@ -120,6 +121,7 @@ jobs:
           M2P_PHP_GUILD_CAP: '3'
           M2P_PHP_GUESTS: '4'
           M2P_PHP_ROOMCAP: '1'
+          M2P_PHP_ROOMS: '1'
           M2P_PHP_TURN: turn-secret-0123456789
           M2P_PHP_TURN_PROVIDER: '1'
       - name: Concurrency storms and economy invariants against the PHP hub

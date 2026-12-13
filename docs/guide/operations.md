@@ -85,11 +85,11 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | Role | Permissions by default |
 |---|---|
 | `admin` | everything (`*`) |
-| `gm` | `grant`, `resolve`, `kick`, `announce`, `maintenance`, `flags` |
-| `moderator` | `ban`, `mute`, `kick`, `flags` |
+| `gm` | `grant`, `resolve`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `moderator` | `ban`, `mute`, `kick`, `flags`, `rooms` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
 
 Rules that keep staff honest:
 

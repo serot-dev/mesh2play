@@ -23,7 +23,7 @@ mundo.frame();        // desde el bucle del juego: ejecuta los ticks que tocan, 
 for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.echo);
 ```
 
-`links` es cualquiera de los enlaces de la librería (`PeerLinks`, `Weave`): algo con `broadcast` y `onMessage`.
+`links` es cualquiera de los enlaces de la librería (`PeerLinks`, `Weave`): algo con `broadcast` y `onMessage`. `start` pone el tick 0 en una hora de un reloj compartido (el del hub), así que los ticks de todos los jugadores coinciden; `spawn: false` es un espectador. `joinWorld` de `mesh2play` lo prepara todo.
 
 ## Cómo funciona
 
@@ -42,16 +42,18 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `isState`, `isInput` | Comprobaciones de lo que llega (recomendadas; lo demás se ignora) |
 | `display`, `smooth`, `snap` | Cómo se dibujan los demás |
 
-`ctx` trae el `tick`, `dt` (segundos), `random()` (los mismos números en todos los aparatos) y la `config` de la partida.
+`ctx` trae el `tick`, `dt` (segundos), el `owner` de la cosa, `random()` (los mismos números en todos los aparatos) y la `config` de la partida.
 
 | `VerifiedWorld` | |
 |---|---|
-| `move(input, kind?)`, `guide(value, kind?)` | La entrada de este jugador y su intención para los Echoes |
-| `affect(player, name, data, kind?)` | Una acción sobre la cosa de otro jugador |
+| `move(input, kind?, name?)`, `guide(value, kind?, name?)` | La entrada de este jugador y su intención para los Echoes |
+| `affect(player, action, data, kind?, thing?)` | Una acción sobre la cosa de un jugador; a una de este jugador, aplicada aquí en el siguiente tick |
+| `spawn(kind, name, state?)`, `despawn(kind, name)` | Otras cosas que este jugador lleva para todos (un bot), vistas como `me/name` |
+| `remove(player)` | Olvida a un jugador expulsado: sus cosas se van y no se lee nada más suyo |
 | `frame(now?)` | Ejecuta los ticks que tocan (como mucho `maxCatchUp`) y devuelve `{ ran, alpha }` |
 | `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick` |
 | `presence(kind)` | `set(value)` y `others` (gana el último valor, como mucho `rate` por segundo) |
-| `on('join' \| 'leave' \| 'affected', fn)` | Jugadores que llegan y se van; acciones aplicadas a las cosas de este jugador |
+| `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Jugadores que llegan y se van; acciones aplicadas a las cosas de este jugador; cada tick que ejecutó (para mirar a los demás y reaccionar) |
 | `stats()` | Jugadores, Echoes, correcciones, mensajes, idas y vueltas, y `waits: 0` |
 | `leave()`, `dispose()` | Irse avisando a los demás, o solo parar |
 

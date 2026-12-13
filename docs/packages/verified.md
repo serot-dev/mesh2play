@@ -23,7 +23,7 @@ world.frame();        // from the game loop: runs the ticks due, never waits
 for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 ```
 
-`links` is any of the library's links (`PeerLinks`, `Weave`): something with `broadcast` and `onMessage`.
+`links` is any of the library's links (`PeerLinks`, `Weave`): something with `broadcast` and `onMessage`. `start` puts tick 0 at a time of a shared clock (the hub's), so every player's ticks line up; `spawn: false` is a spectator. `mesh2play`'s `joinWorld` sets all this up.
 
 ## How it works
 
@@ -42,16 +42,18 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `isState`, `isInput` | Checks for what arrives (recommended; anything else is ignored) |
 | `display`, `smooth`, `snap` | How the others are drawn |
 
-`ctx` has the `tick`, `dt` (seconds), `random()` (the same numbers on every device) and the match's `config`.
+`ctx` has the `tick`, `dt` (seconds), the thing's `owner`, `random()` (the same numbers on every device) and the match's `config`.
 
 | `VerifiedWorld` | |
 |---|---|
-| `move(input, kind?)`, `guide(value, kind?)` | This player's input, and its aim for Echoes |
-| `affect(player, name, data, kind?)` | An action on another player's thing |
+| `move(input, kind?, name?)`, `guide(value, kind?, name?)` | This player's input, and its aim for Echoes |
+| `affect(player, action, data, kind?, thing?)` | An action on a player's thing; to this player's own, applied here at the next tick |
+| `spawn(kind, name, state?)`, `despawn(kind, name)` | Other things this player runs for everybody (a bot), seen as `me/name` |
+| `remove(player)` | Forgets a kicked player: its things go and nothing more from it is read |
 | `frame(now?)` | Runs the ticks due (at most `maxCatchUp`) and returns `{ ran, alpha }` |
 | `view(kind)` | What to draw, by owner: `state`, `echo`, `tick` |
 | `presence(kind)` | `set(value)` and `others` (latest value wins, `rate` per second at most) |
-| `on('join' \| 'leave' \| 'affected', fn)` | Players arriving and leaving; actions applied to this player's things |
+| `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Players arriving and leaving; actions applied to this player's things; each tick it ran (to look at the others and react) |
 | `stats()` | Players, Echoes, corrections, messages, round trips, and `waits: 0` |
 | `leave()`, `dispose()` | Leave telling the others, or just stop |
 

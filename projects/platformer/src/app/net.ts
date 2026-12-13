@@ -1,11 +1,12 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Finding the hub and getting into a room: direct WebRTC links to everyone else in it. The hub only
-// introduces the players; the race itself goes player to player.
-import type { Mesh2Play } from '@mesh2play/sdk';
-import { DEFAULT_ICE_SERVERS, createHub } from '@mesh2play/hub';
-import { HubSignaler, PeerLinks, describeConnections, Weave, WeaveBridge, WeaveNetwork, type NetplayLinks } from '@mesh2play/mesh';
+// Finding the hub and this player's world: rooms with seats, and links to everyone else in a room.
+// The hub only introduces the players and keeps the rooms; the race itself goes player to player.
+import { createHub } from '@mesh2play/hub';
+import { connectWeb, joinWorld, type Connect, type Mesh2Play, type RoomLinks, type World } from 'mesh2play';
+import { runnerKind } from '../rules/online';
 import { bridgeAllowed } from './bridge';
 import type { HubAccess } from './account';
+import type { RaceHolder } from './online-race';
 
 /**
  * Which hub the game uses: `?hub=<url>` if the link names one, else the one the page was built for
@@ -37,6 +38,7 @@ export function pageHub(): HubAccess {
     bcryptCost: 4,
     ratePerMinute: 1e6,
     iceServers: [], // everyone is on this page: no STUN needed
+    roomTypes: { [ROOM_TYPE]: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
   });
   return {
     url: 'https://hub.in-this-page',
@@ -44,95 +46,34 @@ export function pageHub(): HubAccess {
   };
 }
 
-/** A player in a room, connected. */
-export interface Connection {
-  /** The room's name: the invite link carries it. */
-  room: string;
-  /** This player's id in the room: its device public key. */
-  me: string;
-  /** Every other player of the room, by whichever way reaches it (`Weave`). */
-  links: Weave;
-  /** The direct links among them, to read how each goes (the network readout). */
-  direct?: PeerLinks;
-  /** What this player does in the room (`'host'` or `'client'`), for the hub's staff view: the room sets it. */
-  role?: string;
-  /** Leaves the room and closes every link. */
-  close: () => void;
-}
+/** The hub's kind of room for races (its `roomTypes` must have it: up to 8 runners, public or private). */
+export const ROOM_TYPE = 'race';
+/** The rules version: a race only meets players of the same version. */
+export const GAME = { id: 'platform-race', version: '1' };
 
 /**
- * Joins a room with a signed-in account and connects to everyone in it. Players who arrive later
- * connect to us themselves (their signals reach us through the signaler's polling); asking the hub
- * for the room's players again every 15 s only repairs a link that failed on both sides.
+ * This player's world: rooms with seats signed by the hub, and its runner in each race, run here at
+ * once while the others are predicted from what they send (nobody waits for anybody). The world's
+ * runners are the races' (`holder`), so nothing spawns until a race starts.
  *
- * Everyone in a room greets (`greeter`, a poll every 2 s while idle): a newcomer's offer must be read
- * within seconds, and a link that is not open in 20 s gives up. With the default idle pace (25 s, on
- * a hub without long-poll) the offer often waited longer than that and the players never met. A
- * waiting player costs the hub 30 polls a minute, within the default rate limit (120).
- *
- * The links are **Weave Relays** (`Weave`): two players who cannot connect directly reach each
- * other through a third player of the room, or through a bridge elsewhere in the game that the hub
- * introduces (`WeaveNetwork`), and room messages also go through the hub when nothing else does. On
- * a computer whose player allows it (`bridgeAllowed`), the game also offers itself as a bridge
- * (`WeaveBridge`) while it is in a room. The STUN/TURN servers come from the hub (`GET /v1/ice`):
- * STUN lets players on different networks find each other, TURN (if the hub has one) is the last
- * resort. A hub too old to answer gets the free public STUN servers.
- *
- * `bridge: false` (the test page, where every player of the page would be one) never offers a bridge.
+ * The links go player to player over WebRTC with the hub's STUN; two players who cannot connect
+ * directly reach each other through a third player of the room or a bridge elsewhere in the game,
+ * and room messages also go through the hub. On a computer whose player allows it (`bridgeAllowed`),
+ * the game also offers itself as a bridge while in a room. `bridge: false` (the test page, where
+ * every player of the page would be one) never does. `lag` delays what arrives (the test page).
  */
-export async function joinRoom(game: Mesh2Play, room: string, opts: { bridge?: boolean } = {}): Promise<Connection> {
-  const me = (await game.deviceKey()).publicKey;
-  const iceServers = await game.hub!.iceServers().then(
-    (r) => r.iceServers,
-    () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
-  );
-  const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
-  const rtc = { iceServers };
-  const direct = new PeerLinks({ signaler, me, rtc });
-  const links = new Weave({
-    links: direct,
-    signaler,
-    me,
-    network: new WeaveNetwork({ hub: game.hub!, me, rtc }),
+export function openWorld(game: Mesh2Play, holder: RaceHolder, o: { bridge?: boolean; lag?: { ms: number } } = {}): Promise<World> {
+  return joinWorld({
+    hub: game,
+    game: GAME,
+    things: { runner: runnerKind(() => holder.setup) },
+    spawn: false,
+    bridge: o.bridge !== false && bridgeAllowed(),
+    // A runner silent for this long moves as an Echo; one silent for 2 minutes has left for good.
+    silence: 600,
+    dropAfter: 120_000,
+    connect: o.lag ? lagged(connectWeb, o.lag) : undefined,
   });
-  links.connectAll(await signaler.start());
-  const bridge = opts.bridge !== false && bridgeAllowed() ? new WeaveBridge({ hub: game.hub!, me, rtc }) : null;
-  // Each announce also tells the hub's staff view how this player is connected (a few bytes).
-  const timer = setInterval(
-    () =>
-      void describeConnections({ weave: links, links: direct, role: conn.role, bridge })
-        .then(
-          (info) => signaler.setInfo(info),
-          () => {},
-        )
-        .then(() => signaler.start())
-        .then(
-          (peers) => links.connectAll(peers),
-          () => {},
-        ),
-    15_000,
-  );
-  void bridge?.start().catch(() => {}); // the hub may have bridges turned off: the game goes on
-  // Closing the tab leaves the room too, so its place is free and the room lists are right at once.
-  const hide = () => {
-    signaler.stop();
-    bridge?.stop();
-  };
-  addEventListener('pagehide', hide);
-  const conn: Connection = {
-    room,
-    me,
-    links,
-    direct,
-    close: () => {
-      clearInterval(timer);
-      removeEventListener('pagehide', hide);
-      links.close();
-      bridge?.stop();
-      signaler.stop();
-    },
-  };
-  return conn;
 }
 
 /** Room codes: six letters and digits that cannot be mistaken for each other (no 0/O, 1/I). */
@@ -140,47 +81,18 @@ export const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const isCode = (s: string): boolean => new RegExp(`^[${CODE_CHARS}]{6}$`).test(s);
 
 /**
- * A new private room. Its code (six characters, a billion possibilities) is what friends type or
- * what the invite link carries; the hub limits how fast anyone can try codes.
- */
-export function newRoom(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return roomOf([...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join(''));
-}
-/** The game's name for the hub's public rooms: they are named `pub:platformer:<id>`. */
-export const QUEUE = 'platformer';
-/** A new public room (the hub lists it once someone is in it). */
-export function newPublicRoom(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return `pub:${QUEUE}:${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
-}
-/** The room of a code. */
-export const roomOf = (code: string): string => `race-${code}`;
-/** The code of a private room, or '' (a public room has none). */
-export const roomCode = (room: string): string => /^race-([A-Z0-9]{6})$/.exec(room)?.[1] ?? '';
-/** Room names as the hub accepts them (letters, digits, `_ . : -`, up to 64). */
-export const isRoom = (s: string | null): s is string => !!s && /^[\w.:-]{1,64}$/.test(s);
-
-/** The link that brings a friend into the room. */
-export function inviteLink(room: string): string {
-  const url = new URL(location.href);
-  url.search = '';
-  for (const k of ['hub', 'lang']) {
-    const v = new URLSearchParams(location.search).get(k);
-    if (v) url.searchParams.set(k, v);
-  }
-  url.searchParams.set('room', room);
-  return url.href;
-}
-
-/**
  * The links with an extra delay on everything that arrives, like a slow connection. Only for trying
- * rollback on the test page: a real game uses the links as they are.
+ * the race on the test page: a real game uses the links as they are.
  */
-export function withLag(links: NetplayLinks, lag: { ms: number }): NetplayLinks {
-  return {
-    broadcast: (msg, opts) => links.broadcast(msg, opts),
-    onMessage: (fn) =>
-      links.onMessage((from, msg) => (lag.ms > 0 ? setTimeout(() => fn(from, msg), lag.ms) : fn(from, msg))),
+function lagged(connect: Connect, lag: { ms: number }): Connect {
+  return async (o) => {
+    const links: RoomLinks = await connect(o);
+    return {
+      ...links,
+      get peers() {
+        return links.peers;
+      },
+      onMessage: (fn) => links.onMessage((from, msg) => (lag.ms > 0 ? setTimeout(() => fn(from, msg), lag.ms) : fn(from, msg))),
+    };
   };
 }

@@ -17,7 +17,7 @@ for (const dir of readdirSync(new URL('packages/', root))) {
   const p = JSON.parse(read(`packages/${dir}/package.json`));
   expect(`packages/${dir}/package.json`, p.version);
   for (const [name, range] of Object.entries({ ...p.dependencies, ...p.peerDependencies })) {
-    if (name.startsWith('@mesh2play/')) expect(`packages/${dir} → ${name}`, range);
+    if (name.startsWith('@mesh2play/') || name === 'mesh2play') expect(`packages/${dir} → ${name}`, range);
   }
 }
 // The complete projects (projects/<name>): their version, and the npm packages they use when downloaded.
@@ -25,7 +25,7 @@ for (const dir of readdirSync(new URL('projects/', root))) {
   const p = JSON.parse(read(`projects/${dir}/package.json`));
   expect(`projects/${dir}/package.json`, p.version);
   for (const [name, range] of Object.entries(p.dependencies ?? {})) {
-    if (name.startsWith('@mesh2play/')) expect(`projects/${dir} → ${name}`, range.replace(/^\^/, ''));
+    if (name.startsWith('@mesh2play/') || name === 'mesh2play') expect(`projects/${dir} → ${name}`, range.replace(/^\^/, ''));
   }
 }
 expect('packages/core/src/version.ts', /VERSION = '([^']+)'/.exec(read('packages/core/src/version.ts'))?.[1]);

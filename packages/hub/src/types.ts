@@ -30,8 +30,10 @@ export type HubErrorCode =
   | 'too_low'
   /** Guests (`HubOptions.guests`): 400 not enabled on this hub, 503 the hub has as many as it allows, 403 a guest cannot do this (it keeps nothing until it upgrades), 409 upgrading an account that is not a guest. */
   | 'guests_disabled' | 'guests_full' | 'guest' | 'not_guest'
-  /** The signalling room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`). */
+  /** The signalling room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`), or a room has no spectator place left. */
   | 'room_full'
+  /** 403: the room's owner locked it, or banned this account from it. */
+  | 'room_locked' | 'room_banned'
   /** Client side (status 0): the hub did not answer within `HubClientOptions.timeoutMs`. */
   | 'timeout'
   /** 503 from the PHP hub when its database is down, or (client side) any 5xx that is not JSON, e.g. a proxy's 502 page: retry later. */
@@ -378,4 +380,123 @@ export interface OrderView {
   amount: number;
   currency: string;
   created: number;
+}
+
+/** Who may enter a room: anyone (`public`), whoever has its code or a link (`private`), the owner's friends, the owner's guild, or only those invited by name. */
+export type RoomVisibility = 'public' | 'private' | 'friends' | 'guild' | 'invite';
+
+/** A kind of room, set by the game owner (`HubOptions.roomTypes`, `room_types` in PHP). Room creators choose within it. */
+export interface RoomType {
+  /** Most players (1 to 10,000). */
+  max: number;
+  /** Most spectators, apart from the players (default 0). Spectators watch: they do not act. */
+  spectators?: number;
+  /** Visibilities a creator may pick; the first is the default. */
+  visibility: readonly RoomVisibility[];
+  /** Guests without an account may enter (default true). */
+  guests?: boolean;
+  /** Seconds a seat is kept for a player who stopped renewing it (default 60, 5 to 3600). */
+  holdSeconds?: number;
+  /** Player places kept for staff and players invited by name (default 0). */
+  reserved?: number;
+  /** Kept on the hub when empty, with its owner, settings and bans (a guild hall, a player's world). */
+  persistent?: boolean;
+}
+
+/**
+ * Permission to be in a room, signed by the hub with its Ed25519 key (`GET /v1/key`). Players in a
+ * room accept only whoever brings a valid one (`verifySeat`). Valid 10 minutes; renewed every 20 s.
+ */
+export interface Seat {
+  t: 'seat';
+  room: string;
+  account: string;
+  /** The player's key: its id in the mesh. */
+  player: string;
+  as: 'player' | 'spectator';
+  at: number;
+  until: number;
+  sig: string;
+}
+
+/** A kicked player's seats issued before `before` are void. Signed by the hub; peers pass it on. */
+export interface Revocation {
+  t: 'revoke';
+  room: string;
+  player: string;
+  before: number;
+  sig: string;
+}
+
+export interface RoomMember {
+  account: string;
+  player: string;
+  as: 'player' | 'spectator';
+  since: number;
+  /** Has not renewed its seat for 30 s: reconnecting, its seat kept for `holdSeconds`. */
+  away: boolean;
+}
+
+/** A room as its members see it. */
+export interface RoomView {
+  id: string;
+  /** Six characters to type or say (no 0/O, 1/I). */
+  code: string;
+  type: string;
+  visibility: RoomVisibility;
+  /** The owner's account: kicks, locks, edits settings, hands the room over. */
+  owner: string;
+  max: number;
+  spectators: number;
+  reserved: number;
+  locked: boolean;
+  persistent: boolean;
+  settings: Record<string, unknown>;
+  /** Raised on every change. */
+  rev: number;
+  /** Oldest first. */
+  members: RoomMember[];
+  invited: string[];
+  /** Players on the waiting list. */
+  waiting: number;
+  /** Recent kicks, to pass on to peers. */
+  revoked: Revocation[];
+}
+
+/** A public room in `GET /v1/rooms?type=…`. */
+export interface RoomSummary {
+  id: string;
+  code: string;
+  type: string;
+  players: number;
+  spectators: number;
+  max: number;
+  settings: Record<string, unknown>;
+}
+
+/** Inside a room: what it looks like and this player's seat. */
+export interface RoomEntry {
+  room: RoomView;
+  seat: Seat;
+}
+
+/** Joining a room: a seat, or a place on its waiting list (ask again every few seconds). */
+export type RoomJoin = RoomEntry | { waiting: { room: string; position: number } };
+
+/** An invite link's token: put it in your game's address; `rooms.join` takes it. */
+export interface RoomLink {
+  link: string;
+  until: number;
+  /** Uses left; null: unlimited until it expires. */
+  uses: number | null;
+}
+
+/** A room as staff see it in `GET /v1/admin/rooms`. */
+export interface AdminRoomView extends RoomSummary {
+  visibility: RoomVisibility;
+  owner: string;
+  locked: boolean;
+  persistent: boolean;
+  created: number;
+  waiting: number;
 }

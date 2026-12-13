@@ -53,8 +53,11 @@ const hub = createHub({
   // Guests race online with only a runner name; the hub keeps none of their progress (it stays on
   // their device) until they add an email and a password. An unused guest is deleted after 7 days.
   guests: { ttlDays: 7 },
-  // A race holds 8 runners: the hub itself turns away a ninth, in public and private rooms alike.
-  roomLimits: { 'pub:platformer:': 8, 'race-': 8 },
+  // Race rooms: 8 runners, public or private. The hub hands out the seats and signs them, so a ninth
+  // waits in the queue; a runner who loses its signal keeps its seat for 30 s.
+  roomTypes: { race: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
+  // Signalling rooms of the races: never more than the room's players.
+  roomLimits: { 'r:': 8 },
   // STUN/TURN for the players (GET /v1/ice). The default, free public STUN, is enough on your own
   // network and for most players over the internet; TURN_URLS and TURN_SECRET add your own TURN
   // (coturn with use-auth-secret) for the few networks that allow no direct connection.

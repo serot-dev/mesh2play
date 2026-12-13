@@ -25,6 +25,8 @@ export interface StepContext {
   readonly tick: number;
   /** Seconds per tick. */
   readonly dt: number;
+  /** The player that owns the thing (its own screen runs it; the others predict it). */
+  readonly owner: string;
   /** Deterministic random for this thing and tick. */
   random(): number;
   /** Remote configuration, pinned for the whole match. */
@@ -184,19 +186,29 @@ export declare class VerifiedWorld {
     hold?: number;
     dropAfter?: number;
     maxCatchUp?: number;
+    /** When tick 0 is, in `now()` time: the same for every player on a shared clock. */
+    start?: number;
+    /** False for a spectator: this player controls nothing. */
+    spawn?: boolean;
   });
   readonly me: string;
   readonly tick: number;
   readonly players: readonly string[];
-  move(input: unknown, kind?: string): void;
+  move(input: unknown, kind?: string, name?: string): void;
+  /** Another thing this player runs for everybody (a bot), seen as `me/name`. */
+  spawn(kind: string, name?: string, state?: unknown): void;
+  despawn(kind: string, name?: string): void;
+  /** Forgets a kicked player: nothing more from it is read in this match. */
+  remove(player: string): void;
   guide(value: unknown, kind?: string): void;
-  affect(player: string, name: string, data: unknown, kind?: string): string;
+  affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string;
   /** Runs the ticks due; never waits. */
   frame(now?: number): { ran: number; alpha: number };
   view<S>(kind: string, now?: number): ReadonlyMap<string, ThingView<S>>;
   presence<T>(kind: string): { set(value: T): void; readonly others: ReadonlyMap<string, T> };
   on(event: 'join' | 'leave', fn: (player: string) => void): () => void;
-  on(event: 'affected', fn: (action: Action<unknown>, kind: string) => void): () => void;
+  on(event: 'affected', fn: (action: Action<unknown>, kind: string, name: string) => void): () => void;
+  on(event: 'tick', fn: (tick: number) => void): () => void;
   stats(now?: number): { players: number; echoes: number; corrections: number; sent: number; received: number; waits: 0; rtt: ReadonlyMap<string, number> };
   leave(): void;
   dispose(): void;
