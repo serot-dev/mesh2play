@@ -51,11 +51,27 @@ await mesh.start();
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
 
-- `Weave`: `member` dice quién es jugador de la sala (los demás conectados son vecinos de la malla: llevan y son llevados, pero nunca reciben los mensajes de la sala). `nat` (`probeNat`) y `netmap` se cuentan a los vecinos (`weave.nat`, `weave.reachesHard`). Con `turn: 'last'` (por defecto) a una pareja cuya conexión directa va por TURN la lleva un ordenador conectado a ambos sin él, sin saturar y como mucho 40 ms más lento; `detours` (activado por defecto) usa un ordenador mucho más rápido que el camino directo; tras `meetAfterMs` (6 s) sin camino en directo, un jugador le presenta al otro hasta dos de sus vecinos (los más cercanos a ambos en el Netmap, primero los relevos probados), que llevan a la pareja. `isMember(peer)`, `inUse(peer)` (una conexión que la sala necesita), `computer` sustituye a `canCarry()`, `placeOf` da el lugar en el Netmap de un jugador según su nota de presencia.
+- `Weave`: `member` dice quién es jugador de la escena (los demás conectados son vecinos de la malla: llevan y son llevados, pero nunca reciben los mensajes de la escena); `pass` deja pasar, venga de quien venga, los mensajes de una capa de encima (un recién llegado que pide su sitio en el mundo abierto). `connect(peer)` y `release(peer)` mantienen a un jugador más o dejan de mantenerlo (un vecino de zona); `tidy()` olvida a los que ya no son miembros tras un cambio de escena y los devuelve. `nat` (`probeNat`) y `netmap` se cuentan a los vecinos (`weave.nat`, `weave.reachesHard`). Con `turn: 'last'` (por defecto) a una pareja cuya conexión directa va por TURN la lleva un ordenador conectado a ambos sin él, sin saturar y como mucho 40 ms más lento; `detours` (activado por defecto) usa un ordenador mucho más rápido que el camino directo; tras `meetAfterMs` (6 s) sin camino en directo, un jugador le presenta al otro hasta dos de sus vecinos (los más cercanos a ambos en el Netmap, primero los relevos probados), que llevan a la pareja. `isMember(peer)`, `inUse(peer)` (una conexión que la sala necesita), `computer` sustituye a `canCarry()`, `placeOf` da el lugar en el Netmap de un jugador según su nota de presencia.
 - `GameMesh` mantiene los vecinos: los ordenadores más cercanos en el Netmap según las notas públicas de la sala de malla (cuatro en un ordenador, dos en un móvil), uno al azar, un cambio tranquilo cada 30 s, las conexiones sin uso con jugadores de fuera de la sala cerradas al minuto, `maxLinks`.
 - `Netmap` es el lugar de este jugador (coordenadas de Vivaldi con alturas): `observe(peer, rtt, suLugar, suError)`, `coord`, `error`; `estimate(a, b)` predice una ida y vuelta; `coordText` y `parseCoord` lo escriben y lo leen en una nota, `validCoord` comprueba uno que cuenta otro.
-- `SignalerSet` junta varias salas de señalización en un solo señalizador: cada señal va a la sala donde se vio a su destinatario (`saw`), si no a la `fallback`.
+- `SignalerSet` junta varias salas de señalización en un solo señalizador: cada señal va a la sala donde se vio a su destinatario (`saw`), si no a la `fallback`; `remove(name)` deja de usar una.
 - `publicNote(note)` es la parte de una nota de presencia que los demás jugadores reciben del hub (`PUBLIC_NOTE_KEYS`: dispositivo, red, relevo probado, lugar).
+
+## Areas: quién está cerca en un mundo abierto
+
+`Areas` encuentra a los jugadores cercanos sin salas, sectores ni servidores: cada jugador es un punto, el mapa se reparte en celdas alrededor de los jugadores (Voronoi) y cada uno solo se conecta con aquellos cuyas celdas tocan la suya y con los que tiene a la vista. Un vecino que ve acercarse a alguien lo presenta. Un recién llegado pregunta su sitio a cualquier jugador del mundo abierto (`contacts`); la pregunta pasa a quien esté más cerca de ese sitio hasta que nadie lo está más, y ese jugador lo recibe con los jugadores de alrededor. Los sitios van con su velocidad, así que andar en línea recta cuesta un mensaje por segundo. Ver [El mundo abierto](/es/guide/open-world).
+
+```ts
+const areas = new Areas({ me, links, contacts: () => worldPlayers });
+areas.onSight((peer, seen, why) => console.log(peer, seen, why)); // why: 'far' o 'left'
+// en cada fotograma, y pásale cada mensaje con la etiqueta AREA_TAG:
+areas.place({ x: hero.x, y: hero.y }, 300);
+areas.tick();
+for (const w of areas.audience()) links.send(w.id, myState); // w.full: lo está mirando
+areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; areas.where(peer);
+```
+
+`links` necesita `send`, `connect` y `release` (cualquier transporte; `mesh2play` usa el suyo). `audience()` es quién ve a este jugador (cada uno con su alcance); `full` lo marcan quienes lo miran: sus 6 más cercanos (`nearest`), `focus` y aquellos con los que tuvo que ver en los últimos 5 s (`touch`). `leave()` avisa a los vecinos al momento. `delaunayNeighbours(points)` da los vecinos de las celdas por índice.
 
 ## WorldLinks
 

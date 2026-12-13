@@ -1,5 +1,9 @@
 # Sectors in practice
 
+::: tip 0.5
+In 0.5, [the open world](/guide/open-world) replaces sectors: each player links with the players near it and nobody hosts an area.
+:::
+
 A **sector** is the area of the world simulated by one host (or one tribunal). It is how a world grows: a quiet forest and a busy city do not cost the same host anything. This page covers what can go wrong with sectors and how Mesh2Play handles it. Every number here comes from `npx tsx examples/bench/stress-sectors.ts`.
 
 ## How big is a sector?

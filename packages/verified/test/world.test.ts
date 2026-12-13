@@ -11,11 +11,22 @@ class Net {
   readonly cut = new Set<string>();
   private readonly rng = new Rng(11);
   constructor(private readonly o: { delay: number; jitter: number; loss: number }) {}
-  links(me: string): Links {
+  /** What was handed to the links: by whom, to whom ('*' for all), and how. */
+  readonly log: { from: string; to: string; msg: Record<string, unknown>; opt?: { reliable?: boolean; urgent?: boolean; key?: string } }[] = [];
+  links(me: string, one = false): Links {
     return {
       broadcast: (msg, opt) => {
+        this.log.push({ from: me, to: '*', msg: msg as Record<string, unknown>, ...(opt ? { opt } : {}) });
         for (const to of this.fns.keys()) if (to !== me) this.post(me, to, msg, opt?.reliable ?? true);
       },
+      ...(one
+        ? {
+            send: (to: string, msg: unknown, opt?: { reliable?: boolean }) => {
+              this.log.push({ from: me, to, msg: msg as Record<string, unknown>, ...(opt ? { opt } : {}) });
+              this.post(me, to, msg, opt?.reliable ?? true);
+            },
+          }
+        : {}),
       onMessage: (fn) => (this.fns.set(me, fn), () => this.fns.delete(me)),
     };
   }
@@ -313,6 +324,93 @@ describe('VerifiedWorld', () => {
     expect(a.players).toEqual([]);
   });
 
+});
+
+describe('VerifiedWorld: shots and interest', () => {
+  type Walker = { x: number; hp: number };
+  const seenBy: { seen?: number; then?: Walker }[] = [];
+  const walker = own<Walker, number>({
+    idle: 0,
+    spawn: () => ({ x: 0, hp: 100 }),
+    step: (w, dx) => ({ ...w, x: w.x + dx }),
+    rewind: 200,
+    affect: (w, a, ctx) => {
+      const then = a.seen === undefined ? undefined : ctx.at(a.seen);
+      seenBy.push({ ...(a.seen !== undefined ? { seen: a.seen } : {}), ...(then ? { then } : {}) });
+      return then && Math.abs(then.x - (a.data as number)) <= 2 ? { ...w, hp: w.hp - 25 } : w;
+    },
+  });
+
+  it('a shot goes only to its target, carries what the shooter saw, and is checked against the target then', () => {
+    const net = new Net({ delay: 80, jitter: 0, loss: 0 });
+    const w = (id: string) => new VerifiedWorld({ me: id, links: net.links(id, true), things: { walker }, now: () => net.t });
+    const [a, b, c] = [w('a'), w('b'), w('c')];
+    b.move(1); // b walks right all along
+    let shot = '';
+    for (let t = 0; t <= 2000; t += 16) {
+      net.deliver(t);
+      if (t === 1008) {
+        const v = a.view<Walker>('walker', t).get('b')!;
+        shot = JSON.stringify(v);
+        a.affect('b', 'shoot', v.state.x);
+      }
+      for (const x of [a, b, c]) x.frame(t);
+    }
+    const v = JSON.parse(shot) as { tick: number; state: Walker };
+    expect(seenBy).toEqual([{ seen: v.tick, then: v.state }]); // exactly what a's screen showed of b
+    expect(b.mine<Walker>('walker')!.hp).toBe(75);
+    expect(c.view<Walker>('walker', 2000).get('b')!.state.hp).toBe(75); // the result reached everyone
+    expect(net.log.filter((m) => m.msg.o === 'a').map((m) => m.to)).toEqual(['b']); // the shot itself only b
+    expect(net.log.filter((m) => m.msg.o === 'pong').every((m) => m.to !== '*')).toBe(true);
+    // A shot claiming to have seen b long ago (more than its 200 ms of past): nothing to check it against, a miss.
+    seenBy.length = 0;
+    net.links('a', true).send!('b', { t: 'm2p.v', w: 'world', o: 'a', to: 'b', k: 'walker', id: 'a:99', a: 'shoot', d: 0, v: 3 });
+    for (let t = 2016; t <= 2300; t += 16) {
+      net.deliver(t);
+      for (const x of [a, b, c]) x.frame(t);
+    }
+    expect(seenBy).toEqual([{ seen: 3 }]);
+    expect(b.mine<Walker>('walker')!.hp).toBe(75);
+  });
+
+  it('says what may come less often: each thing by its key, a hit and what is reliable at once', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a', true), things: { walker, cursor: presence<number>() }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b', true), things: { walker, cursor: presence<number>() }, now: () => net.t });
+    a.presence<number>('cursor').set(3);
+    for (let t = 0; t <= 1000; t += 16) {
+      net.deliver(t);
+      if (t === 496) b.affect('a', 'shoot', 999); // a miss, but a state goes out anyway
+      a.frame(t);
+      b.frame(t);
+    }
+    const mine = net.log.filter((m) => m.from === 'a' && m.to === '*');
+    const states = mine.filter((m) => m.msg.o === 's');
+    expect(states[0]!.opt).toEqual({ reliable: false, urgent: true, key: 'walker' }); // spawned: everyone at once
+    expect(states.slice(1).filter((m) => m.opt!.urgent)).toHaveLength(1); // only the one after the hit
+    expect(states.every((m) => m.opt!.key === 'walker')).toBe(true);
+    expect(mine.find((m) => m.msg.o === 'p')!.opt).toMatchObject({ urgent: false, key: 'p:cursor' });
+    a.despawn('walker');
+    expect(net.log.at(-1)!.opt).toMatchObject({ reliable: true, urgent: true });
+  });
+
+  it('a player out of sight is forgotten at once and comes back with its next state', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const a = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { walker }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { walker }, now: () => net.t });
+    const run = (from: number, to: number) => {
+      for (let t = from; t <= to; t += 16) {
+        net.deliver(t);
+        a.frame(t);
+        b.frame(t);
+      }
+    };
+    run(0, 500);
+    a.forget('b');
+    expect(a.view('walker').has('b')).toBe(false);
+    run(516, 1200); // b's keepalives bring it back (unlike `remove`)
+    expect(a.view('walker').has('b')).toBe(true);
+  });
 });
 
 describe('committeeSize', () => {

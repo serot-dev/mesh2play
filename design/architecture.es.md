@@ -186,8 +186,8 @@ flowchart LR
 | Netmap | Estimar la ida y vuelta entre dos jugadores sin medirla; se alimenta del tráfico que ya hay | `Netmap` (coordenadas Vivaldi con altura) |
 | La malla del juego | Cada jugador de un juego mantiene unos pocos vecinos, los más cercanos en el Netmap según las notas públicas de la sala de malla, primero ordenadores, uno al azar; las salas son una capa por encima | `GameMesh` (la reserva de HyParView en la 3c) |
 | Difusión en árbol | Cada mensaje llega a todos con coste O(n); el árbol se repara solo y se construye con el Netmap | Plumtree |
-| Quién está cerca en el juego | Conocer a los vecinos de tu celda basta para enterarte de quién entra en tu zona | Voronoi (VON) |
-| Conjuntos de interés | Alta frecuencia para los pocos que importan, baja para el resto | Donnybrook |
+| Quién está cerca en el juego | Conocer a los vecinos de tu celda basta para enterarte de quién entra en tu zona; la pregunta de un recién llegado pasa a quien esté más cerca de su sitio; los sitios van con su velocidad | `Areas` (un overlay de Voronoi, VON) |
+| Conjuntos de interés | Ritmo completo para quienes mira un jugador (sus más cercanos, su foco, con quienes tuvo que ver), cada 200 ms para el resto | `Areas` (como en Donnybrook) |
 | Reenvío por vecino | A quien no tiene una buena conexión directa se le llega por un vecino que ve a ambos, sellado de extremo a extremo: presentado para la pareja cuando no hay ninguno, o un desvío más rápido que la ruta directa | `Weave` (presentaciones, desvíos), `SealKeys` |
 | La red de cada jugador | Dos respuestas de STUN distinguen un NAT fácil (un solo puerto público) de uno difícil (un puerto por destino), y si el UDP está bloqueado o hay IPv6 | `probeNat` |
 | Relevos probados | El relevo se elige por resultados, no por su tipo de NAT: un ordenador que ya conecta sin TURN con jugadores de redes difíciles | `reachesHard` |
@@ -222,7 +222,7 @@ Cada jugador manda sobre lo que controla y lo ve al instante; a los demás los v
 - **Echoes:** por defecto siguen haciendo lo último y frenan, con las reglas del juego. Con guía, cada jugador manda unas pocas veces por segundo su intención (hacia dónde va, a quién persigue). Una función `echo()` propia es opcional. Un Echo nunca ataca, recoge ni comercia.
 - **Acumulador de prioridad:** con un presupuesto de bytes, va primero lo importante y cercano, y nada espera para siempre.
 - **Visibilidad:** cada jugador solo envía su posición a quien puede verle (`visibleTo`). Ahorra datos y frena los wallhacks.
-- **Rebobinado:** un golpe se comprueba contra lo que veía el atacante, con un límite (`History`, ya existe).
+- **Rebobinado:** un golpe se comprueba contra lo que veía el atacante, con un límite: la acción lleva el tick que vio el atacante y el dueño guarda sus últimos `rewind` ms (`AffectContext.at`).
 
 ### `shared`
 
@@ -362,7 +362,7 @@ Reglas desde ya, para no cerrar la puerta: toda identidad y plaza va firmada con
 
 ## Salas
 
-Una sala es una capa configurable sobre la malla: un grupo con nombre más plazas, visibilidad, dueño de sala y ajustes. La misma sala sirve para 2 o para 2.000; a partir de cierto tamaño la malla pasa sola a conjuntos de interés.
+Una sala es una capa configurable sobre la malla: un grupo con nombre más plazas, visibilidad, dueño de sala y ajustes. Sin sala, un jugador está en el mundo abierto del juego: cada uno se conecta con los jugadores cercanos (`Areas`). La misma sala sirve para 2 o para 2.000; a partir de cierto tamaño la malla pasa sola a conjuntos de interés.
 
 | Visibilidad | Quién entra |
 |---|---|
@@ -487,7 +487,7 @@ Las dependencias van en una sola dirección: `core` ← `weave` ← `verified` �
 |---|---|---|
 | 1 · Contrato | Esta página en inglés y español, la API de `api/`, glosario, paquetes | Se entiende con claridad; la API y cada bloque de aquí compilan |
 | 2 · Estado sin esperas, salas | `joinWorld`, `own`, `presence`, Echoes, colchón adaptativo, Hermite, dead reckoning, lockstep sobre `RollbackSession`, plazas en los dos hubs, Ed25519 nativo; Platform Race migrada | Con 4 jugadores (2 móviles, 2 ordenadores) un corte o una salida no para a nadie (0 esperas en `?net`); redes simuladas con 10 % de pérdidas, 100 ms de jitter y cortes de 5 s; conformidad de plazas en los dos hubs |
-| 3 · Weave y lo compartido | 3a: la red de cada jugador, TURN el último, relevos probados, menos reintentos de parejas que no conectan. 3b: la malla del juego por latencia (Netmap, vecinos, relevos presentados desde la malla, desvíos), las salas como capa por encima, fuera los puentes de red y las salas públicas antiguas. 3c: vecinos de reserva, difusión en árbol, zonas de Voronoi, conjuntos de interés, presupuestos, un borde Node como carril rápido junto a un hub PHP. 3d: comités, agregación, dormir y despertar; `turns`, `doc`, `secret`; el paquete `@mesh2play/weave` | Todos los pares se llegan sin conexión directa; el TURN solo lleva lo que ningún jugador puede; la caída de un miembro de comité no pausa nada; funcionan una pizarra y un juego de cartas |
+| 3 · Weave y lo compartido | 3a: la red de cada jugador, TURN el último, relevos probados, menos reintentos de parejas que no conectan. 3b: la malla del juego por latencia (Netmap, vecinos, relevos presentados desde la malla, desvíos), las salas como capa por encima, fuera los puentes de red y las salas públicas antiguas. 3c-1: las conexiones del juego abiertas una vez por `joinWorld`, las salas como una escena, el mundo abierto (zonas de Voronoi, conjuntos de interés, disparos comprobados contra lo que vio el tirador). 3c-2: vecinos de reserva, difusión en árbol, salas grandes que pasan a zonas, presupuestos, un borde Node como carril rápido junto a un hub PHP. 3d: comités, agregación, dormir y despertar; `turns`, `doc`, `secret`; el paquete `@mesh2play/weave` | Todos los pares se llegan sin conexión directa; el TURN solo lleva lo que ningún jugador puede; la caída de un miembro de comité no pausa nada; funcionan una pizarra y un juego de cartas |
 | 4 · Proof-of-Play | Acciones provisionales, tres resultados, testigos, auditores externos, cadena de hashes y Merkle, muestreo, deshacer en cadena en el hub, reputación, apelaciones, veredictos y denuncias en el panel, listas negras firmadas en la malla | Las trampas simuladas se deshacen con todo lo que causaron; 1.000 partidas honradas con lag dan 0 condenas; lo ganado por compinches no se guarda sin auditoría externa |
 | 5 · Operación, limpieza, carga | Publicaciones, telemetría, Web Push, el panel completo; se borra lo antiguo; documentación completa; guía de migración; ejemplos nuevos; 0.5.0 | No queda código sin usar ni exportaciones sin documentar; la prueba de carga pasa los tres escenarios sin cascada |
 | 6 · Red de hubs (0.6) | Datos repartidos por rendezvous, latido por la malla, comercio entre hubs, rankings fusionados, panel federado, OpenMetrics | Añadir un hub solo mueve su parte; ningún intercambio entre hubs crea ni pierde valor, aunque un hub caiga a mitad; el panel muestra los totales de la red |

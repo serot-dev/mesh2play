@@ -40,6 +40,14 @@ export interface Action<A> {
   readonly name: string;
   readonly data: A;
   readonly tick: number;
+  /** The thing's tick as the actor's screen showed it: a shot is checked against where it was then. */
+  readonly seen?: number;
+}
+
+/** What `affect` may use: the rule context, and the thing a moment ago. */
+export interface AffectContext<S> extends StepContext {
+  /** The thing as it was at `tick` (its owner keeps the last `rewind` ms); undefined when older. */
+  at(tick: number): S | undefined;
 }
 
 /** `own`: what one player controls (a character, a car). Every player has one of each `own` kind. Built in 0.5 phase 2. */
@@ -52,7 +60,9 @@ export interface OwnSpec<S, I> {
   /** A smarter Echo (optional): the next input from the last one and the player's guide. */
   echo?(state: S, last: I, guide: unknown, ctx: StepContext): I;
   /** What another player did to it, applied by its owner and then sent to all. */
-  affect?(state: S, action: Action<unknown>, ctx: StepContext): S;
+  affect?(state: S, action: Action<unknown>, ctx: AffectContext<S>): S;
+  /** Milliseconds of its own past its owner keeps for `AffectContext.at` (default 250). */
+  rewind?: number;
   isState?(value: unknown): value is S;
   isInput?(value: unknown): value is I;
   /** `predict` (default): exact between input changes, corrections smoothed. `interpolate`: slightly behind, on a curve. */
@@ -63,7 +73,7 @@ export interface OwnSpec<S, I> {
   snap?(from: S, to: S): boolean;
   /** Who may receive it (default: everyone with it in their interest). Against wallhacks. Phase 3. */
   visibleTo?(state: S, viewer: Position): boolean;
-  /** Where it is, for interest. Phase 3. */
+  /** Where it is: with it (and a sight), a player out of any room is in the game's open world. */
   position?(state: S): Position;
 }
 

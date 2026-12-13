@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { createHub } from '@mesh2play/hub';
-import { Mesh2Play, joinWorld, type Connect, type RoomLinks, type World } from 'mesh2play';
+import { Mesh2Play, joinWorld, type Connect, type GameLinks, type World } from 'mesh2play';
 import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import { contacts, runnerKind, type ContactMemo } from '../src/rules/online';
 import { RaceSim, soloStart, standings, type RaceSetup, type RaceState } from '../src/rules/race';
@@ -28,7 +28,8 @@ class Net {
       this.q.push({ at: this.t + this.o.delay + (this.rng.float() * 2 - 1) * this.o.jitter, from: me, to, msg: structuredClone(msg) });
       return true;
     };
-    const links: RoomLinks = {
+    // Every test plays in one room: the whole game is that room's players.
+    const links: GameLinks = {
       send,
       broadcast: (msg, opt) => others().filter((id) => send(id, msg, opt)).length,
       onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
@@ -37,6 +38,10 @@ class Net {
         return others();
       },
       route: () => 'direct',
+      enter: async () => {},
+      contacts: [],
+      connect: () => {},
+      release: () => {},
       close: () => void this.members.delete(me),
     };
     return links;

@@ -19,6 +19,8 @@ export { PeerLinks, type PeerLinksOptions, type LinkPath, type LinkStats } from 
 export { describeConnections, deviceKind, canCarry, publicNote, PUBLIC_NOTE_KEYS, type DescribeConnectionsOptions } from './connection-info';
 export { Netmap, estimate, coordText, parseCoord, validCoord, type Coord, type NetmapOptions } from './netmap';
 export { SignalerSet } from './signaler-set';
+export { Areas, AREA_TAG, type AreaLinks, type AreasOptions, type Place, type Watcher } from './areas';
+export { delaunayNeighbours, type Point } from './delaunay';
 export { probeNat, classifyNat, type NatInfo, type ProbeNatOptions } from './nat';
 export { WorldLinks, type WorldLinksOptions, type WorldRoom, type WorldHub, type WorldRtc } from './world-links';
 export { Weave, GameMesh, SealKeys, type WeaveOptions, type WeaveRoute, type WeaveEnvelope, type GameMeshOptions, type MeshLobby, type Sealed } from './weave';

@@ -6,7 +6,7 @@
  * by the hub) is passed on to everyone.
  */
 import { verifyRevocation, verifySeat, type Revocation, type Seat } from '@mesh2play/hub';
-import type { RoomLinks } from './transport';
+import type { GameLinks } from './transport';
 
 const SEAT = 'm2p.seat';
 const WHO = 'm2p.who';
@@ -23,7 +23,7 @@ export interface Seated {
 }
 
 export interface SeatedLinksOptions {
-  links: RoomLinks;
+  links: GameLinks;
   room: string;
   me: string;
   hubKey: string;

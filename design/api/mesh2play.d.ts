@@ -26,6 +26,8 @@ export interface JoinOptions {
   identity?: 'account' | 'guest';
   /** Enter a room at once: quick play, a code or link, or a new room. */
   room?: { quick: { type: string; mode?: string } } | { join: string; as?: 'player' | 'spectator' } | { create: RoomOptions };
+  /** How far this player sees in the open world, in the units of `position`: a player out of any room is in it. */
+  sight?: number;
   /** Spawn this player's own things on entering a room (false: only in the matches the game starts). */
   spawn?: boolean;
   /** Replays every action locally and warns when the game is not deterministic. */
@@ -162,7 +164,13 @@ export interface World {
   readonly tick: number;
   /** The room this player is in, if any. */
   readonly room: Room | null;
-  /** The players in the room with a valid seat now. */
+  /** In a room, in the open world, or alone. */
+  readonly scene: 'room' | 'world' | 'alone';
+  /** How far this player sees in the open world from now on (a scope). */
+  sight(distance: number): void;
+  /** Players to get at full rate besides the nearest. */
+  focus(players: readonly PlayerId[]): void;
+  /** The players in the room with a valid seat now, or in sight in the open world. */
   readonly players: readonly PlayerId[];
   /** The hub's time, ms: the same on every screen. */
   now(): number;
@@ -199,7 +207,7 @@ export interface World {
   on(event: 'action', fn: (action: ActionRef) => void): () => void;
   on(event: 'message', fn: (from: PlayerId, msg: unknown) => void): () => void;
   on(event: 'join', fn: (player: PlayerId) => void): () => void;
-  on(event: 'leave', fn: (player: PlayerId, why: 'left' | 'kicked') => void): () => void;
+  on(event: 'leave', fn: (player: PlayerId, why: 'left' | 'kicked' | 'far') => void): () => void;
   /** Into a room, or out of it: left, kicked, closed by staff, or lapsed (signal gone longer than the seat is kept, the place taken). */
   on(event: 'room', fn: (room: Room | null, why?: 'left' | 'kicked' | 'closed' | 'lapsed') => void): () => void;
   on(event: 'tick', fn: (tick: number) => void): () => void;

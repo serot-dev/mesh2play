@@ -1,0 +1,71 @@
+# The open world
+
+One world for the whole game, with no rooms and no sectors: each player sees what is near it, and its device's work depends on what it sees, not on how many play. A shooter, an MMO, a social space.
+
+```ts
+type Hero = { x: number; y: number };
+const hero = own<Hero, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0 }),
+  step: (h, i) => ({ x: h.x + i.dx, y: h.y + i.dy }),
+  position: (h) => h, // where it is: the open world needs it
+});
+const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+for (const h of world.view<Hero>('hero').values()) draw(h.state); // this player and those in sight
+```
+
+A player not in a room is in the open world when its `own` kind has `position` and the game gives a `sight` (in the same units). A 3D game passes its ground's two axes as `x` and `y`.
+
+## How players find each other
+
+- **Cells.** Each player is a point, and the map splits by itself into cells around the players (Voronoi). Each one links only with the players whose cells touch its own and those within sight, a little beyond it so the link is open before they come into sight. A crowded spot just has small cells: nobody hosts anything.
+- **Introductions.** A neighbour that sees someone come near introduces it. Knowing your cell's neighbours is enough to learn who enters your area.
+- **A way in.** The hub's room `w:<game>` lists who is in the open world (not where). A newcomer asks one of them, the nearest on the Netmap; the question goes on to whoever is nearer the newcomer's place until no one is, and that player welcomes it with the players around.
+- **Places with speed.** Each player's place goes to its neighbours with its speed; they guess where it is from both, and a new one goes when the guess is off by a twentieth of the sight. Walking straight costs one message a second.
+
+The [arena example](https://github.com/serot-dev/mesh2play/blob/main/examples/arena/run.ts) runs players on a simulated network (60 ± 20 ms, 2 % lost), with the map as crowded whatever their number:
+
+| Players | Links per player | Messages per player per second | Pairs in sight not seen |
+|---|---|---|---|
+| 60 | 10 | 34 | 0 |
+| 200 | 11 | 37 | 0 |
+
+```bash
+npx tsx examples/arena/run.ts 200
+```
+
+## Full rate for what matters
+
+- A player's states go to whoever sees it (each with its own sight: a scope makes it longer, `world.sight(900)`).
+- At full rate only to those that look at it: their 6 nearest, their `focus(players)` (whom they aim at, their team), and whoever they dealt with in the last 5 s. The rest get each thing every 200 ms, guessed in between. A hit's result and a thing appearing go to all at once.
+- A player that goes out of sight is gone from the screen at once (`on('leave')` says `far`), not drawn as an Echo.
+
+## Shots fair to both
+
+A shot (`affect`) goes to its target alone, with the tick at which the shooter's screen showed it (`action.seen`). The target keeps its last 250 ms (`rewind`) and checks the shot against where it was then: `ctx.at(action.seen)`.
+
+```ts
+type Fighter = { x: number; y: number; hp: number };
+const fighter = own<Fighter, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (f, i) => ({ ...f, x: f.x + i.dx, y: f.y + i.dy }),
+  position: (f) => f,
+  affect: (f, a, ctx) => {
+    const then = a.seen === undefined ? undefined : ctx.at(a.seen); // undefined: older than rewind
+    const aim = a.data as { x: number; y: number };
+    return then && Math.hypot(then.x - aim.x, then.y - aim.y) < 4 ? { ...f, hp: f.hp - 10 } : f;
+  },
+});
+```
+
+In the arena, nearly every shot aimed at what the shooter saw lands this way; checked against where the target is when the shot arrives, only a quarter to two fifths would.
+
+## Rooms on top
+
+A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.
+
+## Limits
+
+- Each player says where it is. A cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what catch impossible moves.
+- A player's other things (a bot) are seen by whoever sees the player.

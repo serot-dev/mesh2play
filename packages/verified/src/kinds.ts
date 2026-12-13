@@ -8,7 +8,7 @@
 /** A thing's id: its owner's id for `own` things. */
 export type ThingId = string;
 
-/** Where something is, for interest and visibility. */
+/** Where something is, for interest and visibility. The open world's areas use `x` and `y` (a 3D game passes its ground's two axes). */
 export interface Position {
   readonly x: number;
   readonly y: number;
@@ -35,6 +35,20 @@ export interface Action<A> {
   readonly name: string;
   readonly data: A;
   readonly tick: number;
+  /**
+   * The thing's tick as the actor's screen showed it when acting (another player's thing): to check
+   * a shot against where the thing was then, with `AffectContext.at`.
+   */
+  readonly seen?: number;
+}
+
+/** What `affect` may use: the rule context, and the thing a moment ago. */
+export interface AffectContext<S> extends StepContext {
+  /**
+   * The thing as it was at `tick` (its owner keeps the last `rewind` ms): where it was when the
+   * shooter saw it. A tick newer than the last kept gives the latest; one older than that, undefined.
+   */
+  at(tick: number): S | undefined;
 }
 
 /** `own`: what one player controls (a character, a car). Every player has one of each `own` kind. */
@@ -47,8 +61,16 @@ export interface OwnSpec<S, I> {
   idle: I;
   /** A smarter Echo (optional): the next input from the last one and the player's guide. */
   echo?(state: S, last: I, guide: unknown, ctx: StepContext): I;
-  /** What another player did to it (a hit, a spell), applied by its owner and then sent to all. */
-  affect?(state: S, action: Action<unknown>, ctx: StepContext): S;
+  /**
+   * What another player did to it (a hit, a spell), applied by its owner and then sent to all. A
+   * shot is fair to both when checked against where the thing was when the shooter saw it:
+   * `ctx.at(action.seen)`.
+   */
+  affect?(state: S, action: Action<unknown>, ctx: AffectContext<S>): S;
+  /** Milliseconds of its own past its owner keeps for `AffectContext.at` (default 250). */
+  rewind?: number;
+  /** Where it is: with it (and a `sight`), a player out of any room is in the game's open world. */
+  position?(state: S): Position;
   /** Checks a state from the network (recommended: anything else is ignored). */
   isState?(value: unknown): value is S;
   /** Checks an input from the network (recommended: anything else is ignored). */

@@ -1,8 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Finding the hub and this player's world: rooms with seats, and links to everyone else in a room.
+// Finding the hub and this player's world: rooms with seats, and links with the game's players.
 // The hub only introduces the players and keeps the rooms; the race itself goes player to player.
 import { createHub } from '@mesh2play/hub';
-import { connectWeb, joinWorld, type Connect, type Mesh2Play, type RoomLinks, type World } from 'mesh2play';
+import { connectWeb, joinWorld, type Connect, type GameLinks, type Mesh2Play, type World } from 'mesh2play';
 import { runnerKind } from '../rules/online';
 import { bridgeAllowed } from './bridge';
 import type { HubAccess } from './account';
@@ -86,13 +86,29 @@ export const isCode = (s: string): boolean => new RegExp(`^[${CODE_CHARS}]{6}$`)
  */
 function lagged(connect: Connect, lag: { ms: number }): Connect {
   return async (o) => {
-    const links: RoomLinks = await connect(o);
+    const links: GameLinks = await connect(o);
     return {
-      ...links,
+      send: (peer, msg, x) => links.send(peer, msg, x),
+      broadcast: (msg, x) => links.broadcast(msg, x),
+      onMessage: (fn) => links.onMessage((from, msg) => (lag.ms > 0 ? setTimeout(() => fn(from, msg), lag.ms) : fn(from, msg))),
+      onStatus: (fn) => links.onStatus(fn),
+      route: (peer) => links.route(peer),
+      enter: (scene) => links.enter(scene),
+      connect: (peer) => links.connect(peer),
+      release: (peer) => links.release(peer),
+      close: () => links.close(),
       get peers() {
         return links.peers;
       },
-      onMessage: (fn) => links.onMessage((from, msg) => (lag.ms > 0 ? setTimeout(() => fn(from, msg), lag.ms) : fn(from, msg))),
+      get contacts() {
+        return links.contacts;
+      },
+      get nat() {
+        return links.nat;
+      },
+      get neighbours() {
+        return links.neighbours;
+      },
     };
   };
 }

@@ -23,7 +23,7 @@ mundo.frame();        // desde el bucle del juego: ejecuta los ticks que tocan, 
 for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.echo);
 ```
 
-`links` es cualquiera de los enlaces de la librería (`PeerLinks`, `Weave`): algo con `broadcast` y `onMessage`. `start` pone el tick 0 en una hora de un reloj compartido (el del hub), así que los ticks de todos los jugadores coinciden; `spawn: false` es un espectador. `joinWorld` de `mesh2play` lo prepara todo.
+`links` es cualquiera de los enlaces de la librería (`PeerLinks`, `Weave`): algo con `broadcast` y `onMessage`, y `send` para llegar a un solo jugador (una acción, una respuesta). Cada actualización dice si es `urgent` (el resultado de un golpe, una cosa que aparece) y qué cosa actualiza (`key`): unos enlaces que saben quién mira a quién pueden enviar menos a menudo al resto (lo hace el mundo abierto). `start` pone el tick 0 en una hora de un reloj compartido (el del hub), así que los ticks de todos los jugadores coinciden; `spawn: false` es un espectador. `joinWorld` de `mesh2play` lo prepara todo.
 
 ## Cómo funciona
 
@@ -31,13 +31,15 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 - **Los demás, exactos.** Un jugador envía su estado y su entrada cuando la entrada cambia (dos veces, con unos ticks de separación) y un estado completo cada `keepalive` ticks. Los demás ejecutan el mismo `step` con esa entrada, así que entre cambios lo ven exactamente donde está, no una suposición. Cada pantalla estima el reloj de los demás con lo que le llega, así que los aparatos no necesitan un reloj común.
 - **Correcciones suaves.** Cuando un cambio de entrada llega tarde, la diferencia entre lo dibujado y la nueva predicción se desvanece en `smooth` milisegundos (120 por defecto, en cada número del estado) en vez de saltar. `snap(from, to)` marca un salto que se dibuja al momento, como reaparecer.
 - **Echoes.** Un jugador del que no se sabe nada en `silence` ms (600) mantiene su última entrada durante `hold` ticks y después pasa a `idle` (o a lo que decida `echo()` con su `guide`). Su vista dice `echo: true`. Nadie más se para. Tras `dropAfter` (10 s) desaparece; `leave()` quita a un jugador al momento.
-- **Acciones sobre otros.** `affect(player, name, data)` envía una acción a la cosa de otro jugador; su dueño la aplica con `affect` en su especificación, y todos ven el resultado en su siguiente estado. Se ignora una acción cuyo id no creó quien la envía.
+- **Acciones sobre otros.** `affect(player, name, data)` envía una acción a la cosa de otro jugador, solo a ese jugador; su dueño la aplica con `affect` en su especificación, y todos ven el resultado en su siguiente estado. Se ignora una acción cuyo id no creó quien la envía.
+- **Disparos justos para los dos.** La acción lleva el tick del objetivo tal como lo mostraba la pantalla de quien actúa (`action.seen`), y su dueño guarda los últimos `rewind` ms de sus estados (250): `ctx.at(action.seen)` es dónde estaba cuando el tirador lo vio, `undefined` si es más antiguo. El impacto se comprueba contra ese sitio, no contra dónde está el objetivo cuando llega el disparo.
 - **Dibujado en el pasado, si se prefiere.** `display: 'interpolate'` envía un estado cada 3 ticks y dibuja a los demás un poco por detrás, sobre una curva Catmull-Rom, con un retraso que sigue al jitter de la red (cuatro desviaciones típicas).
 
 | Especificación `own` | |
 |---|---|
 | `spawn(owner, ctx)`, `step(state, input, ctx)`, `idle` | La cosa, un tick de ella, y "nada pulsado" |
-| `affect(state, action, ctx)` | Lo que otro jugador le hizo, aplicado por su dueño |
+| `affect(state, action, ctx)` | Lo que otro jugador le hizo, aplicado por su dueño; `ctx.at(tick)` es la cosa hace un momento (`rewind`) |
+| `position(state)` | Dónde está: con ella, un jugador fuera de cualquier sala está en el mundo abierto (`mesh2play`) |
 | `echo(state, last, guide, ctx)` | Un Echo más listo (opcional) |
 | `isState`, `isInput` | Comprobaciones de lo que llega (recomendadas; lo demás se ignora) |
 | `display`, `smooth`, `snap` | Cómo se dibujan los demás |
@@ -50,6 +52,8 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `affect(player, action, data, kind?, thing?)` | Una acción sobre la cosa de un jugador; a una de este jugador, aplicada aquí en el siguiente tick |
 | `spawn(kind, name, state?)`, `despawn(kind, name)` | Otras cosas que este jugador lleva para todos (un bot), vistas como `me/name` |
 | `remove(player)` | Olvida a un jugador expulsado: sus cosas se van y no se lee nada más suyo |
+| `forget(player)` | Deja de mostrar a un jugador fuera de la vista: sus cosas se van, y vuelven con su siguiente estado |
+| `mine(kind, name?)` | La cosa propia de este jugador tal como está ahora |
 | `frame(now?)` | Ejecuta los ticks que tocan (como mucho `maxCatchUp`) y devuelve `{ ran, alpha }` |
 | `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick`; y `last`, `lastTick`: el último estado que envió su dueño, exacto, para decidir lo que todas las pantallas deben ver igual (quién ganó) |
 | `presence(kind)` | `set(value)` y `others` (gana el último valor, como mucho `rate` por segundo) |

@@ -51,6 +51,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Architecture & scaling', 'Arquitectura y escalado'), link: `${p}/guide/architecture` },
         { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },
         { text: t('Weave', 'Weave'), link: `${p}/guide/weave` },
+        { text: t('The open world', 'El mundo abierto'), link: `${p}/guide/open-world` },
         { text: t('Hiding latency', 'Ocultar la latencia'), link: `${p}/guide/latency` },
         { text: t('Mesh mode & Proof-of-Play', 'Modo Mesh y Proof-of-Play'), link: `${p}/guide/mesh-mode` },
         { text: t('The player mesh', 'La red de jugadores'), link: `${p}/guide/mesh-network` },

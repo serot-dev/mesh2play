@@ -1,5 +1,9 @@
 # Sectores en la práctica
 
+::: tip 0.5
+En la 0.5, [el mundo abierto](/es/guide/open-world) sustituye a los sectores: cada jugador se conecta con los jugadores cercanos y nadie hace de anfitrión de una zona.
+:::
+
 Un **sector** es la zona del mundo que simula un host (o un tribunal). Es lo que permite que un mundo crezca: un bosque tranquilo y una ciudad llena no le cuestan nada el uno al otro. Esta página cuenta qué puede fallar con los sectores y cómo lo resuelve Mesh2Play. Todas las cifras salen de `npx tsx examples/bench/stress-sectors.ts`.
 
 ## ¿De qué tamaño es un sector?

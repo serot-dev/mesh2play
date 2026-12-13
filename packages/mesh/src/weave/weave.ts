@@ -38,6 +38,11 @@ export interface WeaveOptions {
    * what they send as the room's is dropped.
    */
   member?: (peer: string) => boolean;
+  /**
+   * Messages of the layers above that any linked player may send before it is a member (a newcomer
+   * looking for its place in the open world, `Areas`): delivered at once, and the sender is not learned.
+   */
+  pass?: (msg: unknown) => boolean;
   /** This player's id (its device public key). */
   me: string;
   /**
@@ -243,6 +248,29 @@ export class Weave {
     this.update();
   }
 
+  /** Links to one more player and keeps it (an area neighbour), without forgetting the others. */
+  connect(peer: string): void {
+    if (peer === this.o.me || this.closed) return;
+    this.o.links.connectAll([peer]);
+    this.learn(peer);
+    this.update();
+  }
+
+  /** No longer keeps `peer` (an area neighbour left behind), unless it carries for someone. */
+  release(peer: string): void {
+    if (this.known.has(peer) && !this.carries(peer)) this.forget(peer);
+  }
+
+  /**
+   * Forgets the players no longer members (after leaving a room, or the open world), except those
+   * carrying for someone. Returns them: their links can close.
+   */
+  tidy(): string[] {
+    const gone = [...this.known.keys()].filter((p) => !this.isMember(p) && !this.carries(p));
+    gone.forEach((p) => this.forget(p));
+    return gone;
+  }
+
   /** Every other player this one knows of in the room, reachable or not. */
   get peers(): string[] {
     return [...this.known.keys()].sort();
@@ -275,7 +303,11 @@ export class Weave {
    * carried through by one. A mesh that tidies its links never closes these.
    */
   inUse(peer: string): boolean {
-    if (this.known.has(peer)) return true;
+    return this.known.has(peer) || this.carries(peer);
+  }
+
+  /** Whether `peer` carries messages for this player now, or this player carries through it. */
+  private carries(peer: string): boolean {
     for (const c of this.avoiding.values()) if (c === peer) return true;
     for (const p of this.known.keys()) if (this.routes.get(p) === 'bridge' && this.bridgeFor(p) === peer) return true;
     const since = this.now() - 10_000;
@@ -607,6 +639,7 @@ export class Weave {
     // A neighbour on the game's mesh is not a player of the room: its "room messages" are dropped
     // (after 3 s, in case it is a newcomer the room's presence has not listed yet).
     if (!this.isMember(from)) {
+      if (this.o.pass?.(msg)) return void this.msgFns.forEach((fn) => fn(from, msg));
       const e = this.early.get(from) ?? { at: this.now(), msgs: [] };
       if (e.msgs.length < 32) e.msgs.push(msg);
       this.early.set(from, e);

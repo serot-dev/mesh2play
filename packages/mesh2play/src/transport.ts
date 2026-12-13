@@ -1,28 +1,44 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * How the players of a room reach each other. The default goes player to player (WebRTC), with
+ * How a player reaches the others of its game. The default goes player to player (WebRTC), with
  * STUN from the hub; a player without a good direct link is reached through another player linked
- * to both (of the room, or a neighbour on the game's mesh), and through the hub as a last resort.
- * Any other way can be plugged in (`JoinOptions.connect`).
+ * to both, and through the hub as a last resort. It is opened once, when the player joins the game,
+ * and serves every scene: a room, the open world, or neither. Any other way can be plugged in
+ * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, type HubClient } from '@mesh2play/hub';
-import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalerSet, Weave, canCarry, describeConnections, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
+import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalerSet, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
 
 /** How messages reach a player now. */
 export type Route = 'connecting' | 'direct' | 'bridge' | 'hub' | 'none';
 
-/** The links of one room: what `joinWorld` needs from any transport. */
-export interface RoomLinks {
+/**
+ * Where a player plays: a room (everyone in it links with everyone), the open world (each one links
+ * with the players near it, as its areas ask), or neither.
+ */
+export type Scene = { readonly room: string } | 'world' | null;
+
+/** A player's links in its game: what `joinWorld` needs from any transport. */
+export interface GameLinks {
   send(peer: string, msg: unknown, options?: { reliable?: boolean }): boolean;
+  /** To every player of the room (in the open world, nobody: there the areas choose). */
   broadcast(msg: unknown, options?: { reliable?: boolean }): number;
   onMessage(fn: (from: string, msg: unknown) => void): () => void;
   /** `open` when a player becomes reachable, `closed` when it no longer is. */
   onStatus(fn: (peer: string, status: 'connecting' | 'open' | 'closed') => void): () => void;
-  /** Every other player known in the room, reachable or not. */
+  /** The players of the scene this one knows of: every player of the room, or those of the open world it links with. */
   readonly peers: readonly string[];
   route(peer: string): Route;
+  /** Into a room, the open world, or neither. Resolves once the scene's players are known. */
+  enter(scene: Scene): Promise<void>;
+  /** Players of the open world to ask for a way in, nearest on the Netmap first (empty elsewhere). */
+  readonly contacts: readonly string[];
+  /** Links with a player of the open world (an area neighbour) and takes its messages. */
+  connect(peer: string): void;
+  /** That player is no longer needed: its link closes unless something else uses it. */
+  release(peer: string): void;
   /** This player's network, if the transport found it out (`probeNat`). */
   readonly nat?: NatInfo | null;
   /** Its neighbours on the game's mesh, if the transport has one. */
@@ -32,127 +48,191 @@ export interface RoomLinks {
 
 export interface ConnectOptions {
   hub: HubClient;
-  /** The room's id (its signalling room is `r:<id>`). */
-  room: string;
   /** This player's key. */
   me: string;
-  /** The game's id: its players, whatever their room, share one mesh (the hub's room `m:<game>`). */
-  game?: string;
+  /** The game's id: its players share one mesh (the hub's room `m:<game>`) and one open world (`w:<game>`). */
+  game: string;
   /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
 }
 
-/** Opens a room's links. */
-export type Connect = (o: ConnectOptions) => Promise<RoomLinks>;
+/** Opens a player's links in its game. */
+export type Connect = (o: ConnectOptions) => Promise<GameLinks>;
+
+const sceneKey = (s: Scene) => (s === null ? '' : s === 'world' ? 'w' : `r:${s.room}`);
 
 /**
  * The default way: the hub introduces the players (signalling), they link directly over WebRTC
  * with the hub's STUN, and Weave reaches whoever has no good direct link through a player linked
- * to both. Every player of the game also keeps a few neighbours on the game's mesh, the nearest on
- * the Netmap (`GameMesh`): the carriers and detours for any room. Each player tells the hub how it
- * is connected (staff see all of it, the other players its device, network and place), and the
- * room is left at once when the page closes.
+ * to both. Every player of the game keeps a few neighbours on the game's mesh, the nearest on the
+ * Netmap (`GameMesh`): the carriers and detours for any scene. A room's players are those present
+ * in its signalling room (`r:<id>`) and all link with each other; the open world's (`w:<game>`) only
+ * link with those their areas ask for. Each player tells the hub how it is connected (staff see all
+ * of it, the other players its device, network and place), and leaves at once when the page closes.
  */
-export const connectWeb: Connect = async ({ hub, room, me, game, bridge }) => {
+export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
   const iceServers = await hub.iceServers().then(
     (r) => r.iceServers,
     () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
   );
-  const rtc = { iceServers };
   const carry = bridge ?? canCarry();
-  // Everyone greets in the room (a poll every 2 s while idle): a newcomer's offer is read within
-  // seconds. In the game's mesh room, computers greet every 5 s (they get introduced as carriers).
-  const roomSignals = new HubSignaler({ hub, room: `r:${room}`, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
-  const meshSignals = game ? new HubSignaler({ hub, room: `m:${game}`.slice(0, 64), peer: me, fastPoll: 300, greeter: carry, greeterPoll: 5000 }) : null;
-  const signals = new SignalerSet({ fallback: meshSignals ? 'mesh' : 'room', prefer: 'room' });
-  signals.add('room', roomSignals);
-  if (meshSignals) signals.add('mesh', meshSignals);
-  // The room's players: its presence, and whoever signalled in it since. Only they get the room's messages.
-  const inRoom = new Set<string>();
-  const offRoom = roomSignals.onMessage((m) => {
-    const from = (m as { from?: unknown } | null)?.from;
-    if (typeof from === 'string') inRoom.add(from);
-  });
-  const links = new PeerLinks({ signaler: signals, me, rtc });
+  // In the game's mesh room, computers greet every 5 s (they get introduced as carriers); in a
+  // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds.
+  const meshSignals = new HubSignaler({ hub, room: `m:${game}`.slice(0, 64), peer: me, fastPoll: 300, greeter: carry, greeterPoll: 5000 });
+  const signals = new SignalerSet({ fallback: 'mesh', prefer: 'scene' });
+  signals.add('mesh', meshSignals);
+  let scene: Scene = null;
+  let sceneSignals: HubSignaler | null = null;
+  let offScene = () => {};
+  /** The scene's players: its presence, and whoever signalled in it since. */
+  let present = new Set<string>();
+  /** In the open world: the players the areas link with. */
+  const asked = new Set<string>();
+  const inRoom = () => scene !== null && scene !== 'world';
+  // Only a room's players get its messages; in the open world, only the players the areas linked with.
+  const member = (p: string) => (inRoom() ? present.has(p) : asked.has(p));
+  const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers } });
   const netmap = new Netmap();
   // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
   const nat = probeNat({ iceServers }).catch(() => null);
   const placeOf = (peer: string) => {
-    const note = roomSignals.notes.get(peer) ?? meshSignals?.notes.get(peer);
+    const note = sceneSignals?.notes.get(peer) ?? meshSignals.notes.get(peer);
     return parseCoord(/(?:^|;)g=([^;]*)/.exec(note ?? '')?.[1]) ?? undefined;
   };
-  const weave = new Weave({ links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member: (p) => inRoom.has(p) });
-  const enter = (peers: string[]) => {
-    for (const p of peers) inRoom.add(p);
-    signals.saw('room', peers);
-    weave.connectAll(peers);
+  const weave = new Weave({
+    links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member,
+    // A newcomer to the open world asks for its place before anyone knows it.
+    pass: (m) => scene === 'world' && (m as { t?: unknown } | null)?.t === AREA_TAG,
+  });
+  const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
+  void mesh.start().catch(() => {}); // the game's mesh room full, or an old hub: the scenes go on
+  /** Closes the links of players no longer needed (unless the mesh or a carried pair uses them). */
+  const close = (peers: Iterable<string>) => {
+    for (const p of peers) if (!mesh.neighbours.includes(p) && !weave.inUse(p)) links.drop(p);
   };
-  enter(await roomSignals.start());
+  const admit = (ss: HubSignaler, peers: string[]) => {
+    if (ss !== sceneSignals) return; // left that scene meanwhile
+    if (scene === 'world') present = new Set(peers);
+    else {
+      // Who left the room is no longer one of its players (unless still signalling in it).
+      for (const p of [...present]) if (!peers.includes(p) && !weave.live.includes(p)) present.delete(p);
+      for (const p of peers) present.add(p);
+    }
+    signals.saw('scene', peers);
+    if (inRoom()) weave.connectAll(peers);
+  };
   // A link that opens with someone not known as a player of the room yet (met on the mesh first, or
   // a newcomer): the room's presence is asked again at once, so its messages are not held back.
   let asking = false;
   const offOpen = links.onStatus((peer, s) => {
-    if (s !== 'open' || inRoom.has(peer) || asking) return;
+    const ss = sceneSignals;
+    if (s !== 'open' || !inRoom() || !ss || present.has(peer) || asking) return;
     asking = true;
     setTimeout(() => {
-      void roomSignals
+      void ss
         .start()
-        .then(enter, () => {})
+        .then((peers) => admit(ss, peers), () => {})
         .finally(() => (asking = false));
     }, 300);
   });
-  const mesh = meshSignals
-    ? new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !inRoom.has(p))) })
-    : null;
-  void mesh?.start().catch(() => {}); // the game's mesh room full, or an old hub: the room goes on
-  // Every 15 s: how this player is connected (for the staff view and, in part, the others), and
-  // links that failed on both sides repaired.
+  let info = '';
+  // Every 15 s: how this player is connected (for the staff view and, in part, the others), and the
+  // scene's players asked again.
   const timer = setInterval(
     () =>
-      void describeConnections({ weave, links, netmap, neighbours: mesh?.neighbours.length ?? 0 })
-        .then((info) => {
-          roomSignals.setInfo(info);
-          meshSignals?.setInfo(info);
+      void describeConnections({ weave, links, netmap, neighbours: mesh.neighbours.length })
+        .then((text) => {
+          info = text;
+          meshSignals.setInfo(text);
+          sceneSignals?.setInfo(text);
         }, () => {})
-        .then(() => roomSignals.start())
-        .then((peers) => {
-          // Who left the room is no longer one of its players (unless still signalling in it).
-          for (const p of [...inRoom]) if (!peers.includes(p) && !weave.live.includes(p)) inRoom.delete(p);
-          enter(peers);
-        }, () => {}),
+        .then(() => {
+          const ss = sceneSignals;
+          return ss?.start().then((peers) => admit(ss, peers));
+        })
+        .catch(() => {}),
     15_000,
   );
   const hide = () => {
-    roomSignals.stop();
-    meshSignals?.stop();
+    sceneSignals?.stop();
+    meshSignals.stop();
   };
   const g = globalThis as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
   g.addEventListener?.('pagehide', hide);
   return {
     send: (peer, msg, o) => weave.send(peer, msg, o),
-    broadcast: (msg, o) => weave.broadcast(msg, o),
+    broadcast: (msg, o) => (inRoom() ? weave.broadcast(msg, o) : 0),
     onMessage: (fn) => weave.onMessage(fn),
     onStatus: (fn) => weave.onStatus(fn),
     get peers() {
       return weave.peers;
     },
     route: (peer) => weave.route(peer),
+    async enter(next) {
+      if (sceneKey(next) === sceneKey(scene)) return;
+      if (sceneSignals) {
+        offScene();
+        signals.remove('scene');
+        sceneSignals.stop();
+        sceneSignals = null;
+      }
+      present = new Set();
+      asked.clear();
+      scene = next;
+      close(weave.tidy());
+      if (next === null) return;
+      const ss = new HubSignaler({ hub, room: (next === 'world' ? `w:${game}` : `r:${next.room}`).slice(0, 64), peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
+      sceneSignals = ss;
+      signals.add('scene', ss);
+      offScene = ss.onMessage((m) => {
+        const from = (m as { from?: unknown } | null)?.from;
+        if (typeof from === 'string' && ss === sceneSignals) present.add(from);
+      });
+      if (info) ss.setInfo(info);
+      try {
+        admit(ss, await ss.start());
+      } catch (e) {
+        // The open world's room full (more players than the hub's limit): no contacts, the areas
+        // still find their way through the players met later. A room's: it cannot be played
+        // (unless another scene was entered meanwhile).
+        if (next !== 'world' && ss === sceneSignals) throw e;
+      }
+    },
+    get contacts() {
+      if (scene !== 'world') return [];
+      const mine = netmap.coord;
+      const far = (p: string) => {
+        const at = placeOf(p);
+        return at ? estimate(mine, at) : Infinity;
+      };
+      return [...present].filter((p) => p !== me).sort((a, b) => far(a) - far(b) || (a < b ? -1 : 1)).slice(0, 16);
+    },
+    connect(peer) {
+      if (scene !== 'world' || peer === me) return;
+      asked.add(peer);
+      weave.connect(peer);
+    },
+    release(peer) {
+      if (!asked.delete(peer)) return;
+      weave.release(peer);
+      close([peer]);
+    },
     get nat() {
       return weave.nat;
     },
     get neighbours() {
-      return mesh?.neighbours ?? [];
+      return mesh.neighbours;
     },
     close: () => {
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);
-      mesh?.close();
-      offRoom();
+      mesh.close();
       offOpen();
+      offScene();
       weave.close();
       signals.close();
-      roomSignals.stop();
-      meshSignals?.stop();
+      sceneSignals?.stop();
+      meshSignals.stop();
     },
   };
 };

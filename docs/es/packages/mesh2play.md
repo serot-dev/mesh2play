@@ -1,6 +1,6 @@
 # mesh2play
 
-La única entrada. Un juego declara qué es cada cosa y llama a `joinWorld`: el jugador inicia sesión (o juega como invitado), entra en salas con plazas firmadas por el hub y se encarga de lo que controla, así que nadie espera a nadie. Quien pierde la señal sigue moviéndose como un Eco; quien sale o es expulsado desaparece de todas las pantallas al instante. Forma parte de la arquitectura 0.5 ([diseño](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.es.md)).
+La única entrada. Un juego declara qué es cada cosa y llama a `joinWorld`: el jugador inicia sesión (o juega como invitado), se conecta con los jugadores del juego, juega en salas con plazas firmadas por el hub o en el mundo abierto con los jugadores cercanos, y se encarga de lo que controla, así que nadie espera a nadie. Quien pierde la señal sigue moviéndose como un Eco; quien sale o es expulsado desaparece de todas las pantallas al instante. Forma parte de la arquitectura 0.5 ([diseño](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.es.md)).
 
 ```bash
 npm i mesh2play
@@ -37,6 +37,33 @@ Una `Room` tiene su `code`, `owner`, `players`, `spectators`, `members` (con `aw
 
 Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Cerrar la página sale de la sala al instante.
 
+## El mundo abierto
+
+Sin sala, un juego cuyo tipo `own` dice dónde está su cosa (`position`) y que da un alcance de vista (`sight`) juega en su mundo abierto: sin salas ni sectores. Cada jugador se conecta solo con los jugadores cercanos, recibe las cosas de los que tiene a la vista, y a ritmo completo solo le envían quienes él mira (sus más cercanos, `focus`, con quienes tuvo que ver hace poco); el resto llega cada 200 ms. El trabajo de cada jugador depende de lo que ve, no de cuántos juegan. Ver [El mundo abierto](/es/guide/open-world).
+
+```ts
+type Hero = { x: number; y: number; hp: number };
+const hero = own<Hero, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (h, i) => ({ ...h, x: h.x + i.dx, y: h.y + i.dy }),
+  position: (h) => h,
+  // Un disparo acierta si apuntaba a donde estaba el objetivo cuando el tirador lo vio.
+  affect: (h, a, ctx) => {
+    const then = a.seen === undefined ? undefined : ctx.at(a.seen);
+    const aim = a.data as { x: number; y: number };
+    return then && Math.hypot(then.x - aim.x, then.y - aim.y) < 4 ? { ...h, hp: h.hp - 10 } : h;
+  },
+});
+const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+world.scene;                                          // 'world'
+const target = world.view<Hero>('hero').get(them)!;
+world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
+world.sight(900);                                     // una mira
+```
+
+Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al momento); salir de la sala vuelve a él.
+
 ## El mundo
 
 | `World` | |
@@ -47,11 +74,12 @@ Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): 
 | `spawn(kind, name, state?)`, `despawn` | Otra cosa que este jugador lleva para todos (un bot) |
 | `presence(kind)` | `set(value)` y `others` |
 | `match(id, { start, config, spawn })` | Una partida nueva en la sala: el tick 0 en `start` del reloj del hub, igual en todas las pantallas |
-| `send(msg, to?)`, `on('message')` | Mensajes de la sala: estado de la sala de espera, una votación, chat |
-| `players`, `on('join' \| 'leave')` | Jugadores con plaza válida |
+| `send(msg, to?)`, `on('message')` | A los jugadores de la sala, o a quienes ven a este jugador en el mundo abierto: estado de la sala de espera, una votación, chat |
+| `players`, `on('join' \| 'leave')` | Jugadores con plaza válida, o a la vista en el mundo abierto (`leave` dice `far` cuando uno sale de la vista) |
+| `scene`, `sight(distance)`, `focus(players)` | En una sala, en el mundo abierto o `alone`; hasta dónde ve; a quién recibe a ritmo completo además de los más cercanos |
 | `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`); después de cada tick; acciones aplicadas aquí |
-| `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, y `nat`: la red de este jugador); salir |
+| `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, `nat`: la red de este jugador, `nearby`: jugadores a la vista); salir |
 
-La forma por defecto entre jugadores es `connectWeb`: WebRTC con el STUN del hub, y Weave para quien no tiene enlace directo. `connect` permite otra (los tests usan una red simulada). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
+La forma por defecto entre jugadores es `connectWeb`, que se abre una vez al entrar el jugador: WebRTC con el STUN del hub, la malla del juego, y Weave para quien no tiene enlace directo. Entra en cada escena: una sala (sus jugadores, en la sala `r:<id>` del hub, todos conectados) o el mundo abierto (`w:<juego>`: contactos a los que pedir sitio, conexiones solo con los jugadores cercanos). `connect` permite otra (`GameLinks`; los tests usan una red simulada). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
 
 [API completa →](/api/)

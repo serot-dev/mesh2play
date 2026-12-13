@@ -71,7 +71,7 @@ export interface HubOptions {
    * Most players present in one signalling room at once (default 64). A player who is not in the room
    * yet is refused with `room_full` (on announce, and on a poll that would bring it back) until
    * someone leaves. `roomLimits` sets other limits by the start of the room name (the longest prefix
-   * wins), e.g. `{ 'r:': 8, 'm:': 1000 }` (`m:` is a game's mesh room).
+   * wins), e.g. `{ 'r:': 8, 'm:': 1000, 'w:': 1000 }` (`m:` is a game's mesh room, `w:` its open world).
    */
   maxRoomPeers?: number;
   /** Limits by room-name prefix, over `maxRoomPeers`; see there. */

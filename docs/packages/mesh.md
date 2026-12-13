@@ -51,11 +51,27 @@ await mesh.start();
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
 
-- `Weave`: `member` says who is a player of the room (the others linked are mesh neighbours: they carry and are carried, but never get the room's messages). `nat` (`probeNat`) and `netmap` are told to the neighbours (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default) a pair whose direct link goes through TURN is carried by a computer linked to both without it, not busy and at most 40 ms slower; `detours` (default on) takes a computer much faster than the direct path; after `meetAfterMs` (6 s) with no live way, a player introduces the other to up to two of its neighbours (nearest to both on the Netmap, proven carriers first), who carry the pair. `isMember(peer)`, `inUse(peer)` (a link the room needs), `computer` overrides `canCarry()`, `placeOf` gives a player's Netmap place from its presence note.
+- `Weave`: `member` says who is a player of the scene (the others linked are mesh neighbours: they carry and are carried, but never get the scene's messages); `pass` lets through, from anyone, the messages of a layer above (a newcomer asking for its place in the open world). `connect(peer)` and `release(peer)` keep one more player or stop keeping it (an area neighbour); `tidy()` forgets those no longer members after a change of scene and returns them. `nat` (`probeNat`) and `netmap` are told to the neighbours (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default) a pair whose direct link goes through TURN is carried by a computer linked to both without it, not busy and at most 40 ms slower; `detours` (default on) takes a computer much faster than the direct path; after `meetAfterMs` (6 s) with no live way, a player introduces the other to up to two of its neighbours (nearest to both on the Netmap, proven carriers first), who carry the pair. `isMember(peer)`, `inUse(peer)` (a link the room needs), `computer` overrides `canCarry()`, `placeOf` gives a player's Netmap place from its presence note.
 - `GameMesh` keeps the neighbours: the nearest computers on the Netmap from the mesh room's public notes (four on a computer, two on a phone), one at random, a calm swap every 30 s, unused links to players outside the room closed after a minute, `maxLinks`.
 - `Netmap` is this player's place (Vivaldi coordinates with heights): `observe(peer, rtt, theirPlace, theirError)`, `coord`, `error`; `estimate(a, b)` predicts a round trip; `coordText` and `parseCoord` write and read it in a note, `validCoord` checks one told by someone else.
-- `SignalerSet` joins several signalling rooms into one signaller: each signal goes to the room where its addressee was seen (`saw`), else to the `fallback`.
+- `SignalerSet` joins several signalling rooms into one signaller: each signal goes to the room where its addressee was seen (`saw`), else to the `fallback`; `remove(name)` stops using one.
 - `publicNote(note)` is the part of a presence note other players get from the hub (`PUBLIC_NOTE_KEYS`: device, network, proven carrier, place).
+
+## Areas: who is near in an open world
+
+`Areas` finds the players near this one with no rooms, sectors or servers: each player is a point, the map splits into cells around the players (Voronoi), and each one links only with those whose cells touch its own and those within sight. A neighbour that sees someone come near introduces it. A newcomer asks any player of the open world (`contacts`) for its place; the question is passed on to whoever is nearer to it until no one is, and that player welcomes it with the players around. Places go with their speed, so walking straight costs one message a second. See [The open world](/guide/open-world).
+
+```ts
+const areas = new Areas({ me, links, contacts: () => worldPlayers });
+areas.onSight((peer, seen, why) => console.log(peer, seen, why)); // why: 'far' or 'left'
+// every frame, and pass it every message tagged AREA_TAG:
+areas.place({ x: hero.x, y: hero.y }, 300);
+areas.tick();
+for (const w of areas.audience()) links.send(w.id, myState); // w.full: it looks at this player
+areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; areas.where(peer);
+```
+
+`links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). `audience()` is who sees this player (each with its own sight); `full` is set by those that look at it: its 6 nearest (`nearest`), `focus`, and those it dealt with in the last 5 s (`touch`). `leave()` tells the neighbours at once. `delaunayNeighbours(points)` gives the cells' neighbours by index.
 
 ## WorldLinks
 

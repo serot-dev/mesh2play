@@ -1,0 +1,70 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/* global window, setTimeout */
+// The open world in three real Chrome pages, a real hub over HTTP: no rooms, each player links over
+// WebRTC only with the players near it, and sees one come into sight and go out of it.
+//   node examples/browser/e2e/world.mjs
+// Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
+import { createServer } from 'node:http';
+import { build } from 'esbuild';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
+const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk', 'verified'];
+const js = (await build({ entryPoints: [path.join(here, 'world.ts')], bundle: true, format: 'esm', write: false, target: 'es2022',
+  alias: { ...Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])), mesh2play: path.join(root, 'packages/mesh2play/src/index.ts') } })).outputFiles[0].text;
+const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`));
+await new Promise((r) => page.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${page.address().port}`;
+const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
+const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], guests: { perIpPerHour: 100 } });
+const hubSrv = createServer(toNodeHandler(hub.fetch));
+await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
+const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
+const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--headless=new'] });
+const run = Date.now().toString(36), errors = [];
+const open = async (name, x) => {
+  const ctx = await browser.createBrowserContext(); // its own storage: another device
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  p.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
+  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&run=${run}&x=${x}`);
+  return p;
+};
+const state = (p) => p.evaluate(() => (window.error ? { error: window.error } : window.state ? window.state() : null));
+/** Waits (up to `s` seconds) until `ok` holds for the three states. */
+const until = async (ok, s = 40) => {
+  let st = [];
+  for (let i = 0; i < s * 2; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    st = await Promise.all(pages.map(state));
+    if (st.some((x) => x?.error)) fail(st);
+    if (st.every(Boolean) && ok(st)) break;
+  }
+  if (!st.every(Boolean)) fail(st);
+  return st;
+};
+const pages = [await open('ana', 0), await open('ben', 50), await open('cris', 400)];
+const fail = (st) => {
+  console.log(JSON.stringify({ states: st, errors }));
+  console.log('browser e2e: FAILED');
+  process.exit(1);
+};
+const sees = (s, other) => s.players.includes(other.me) && s.drawn.includes(other.me);
+const steps = [];
+// ana and ben are 50 apart and see each other; cris, 400 away, sees nobody and nobody sees it.
+let [a, b, c] = await until(([x, y]) => sees(x, y) && sees(y, x));
+steps.push({ near: sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
+// cris walks over: it comes into sight of both.
+await pages[2].evaluate(() => window.go(60, 30));
+[a, b, c] = await until(([a, b, c]) => sees(c, a) && sees(c, b) && sees(a, c) && sees(b, c));
+steps.push({ came: sees(c, a) && sees(c, b) && sees(a, c) && sees(b, c) });
+// cris walks away again: out of sight of both, and its runner gone from their screens.
+await pages[2].evaluate(() => window.go(400, 0));
+[a, b, c] = await until(([a, b, c]) => !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me));
+steps.push({ left: !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me) && sees(a, b) });
+const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean)) && a.scene === 'world';
+console.log(JSON.stringify({ steps, ana: a, ben: b, cris: c, errors }));
+console.log(ok ? 'browser e2e: three Chrome pages in an open world link only with the players near them, over WebRTC' : 'browser e2e: FAILED');
+await browser.close(); page.close(); hubSrv.close();
+process.exit(ok ? 0 : 1);

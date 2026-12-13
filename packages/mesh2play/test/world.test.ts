@@ -2,47 +2,91 @@
 import { describe, expect, it } from 'vitest';
 import { createHub } from '@mesh2play/hub';
 import { Mesh2Play } from '@mesh2play/sdk';
-import { joinWorld, own, presence, type Connect, type RoomLinks, type World } from 'mesh2play';
+import { joinWorld, own, presence, type Connect, type GameLinks, type World } from 'mesh2play';
 
-/** Players of one room on one bus, delivering on the next turn of the event loop (as a network would). */
+type Member = {
+  /** '' (nowhere), 'w' (the open world) or 'r:<room>'. */
+  scene: string;
+  /** In the open world: the players it asked to link with. */
+  asks: Set<string>;
+  msg: Set<(f: string, m: unknown) => void>;
+  status: Set<(p: string, s: 'open' | 'closed') => void>;
+};
+
+/**
+ * The players of a game on one bus, delivering on the next turn of the event loop (as a network
+ * would). A room's players all reach each other; in the open world, a pair reaches each other once
+ * either side asked for the link.
+ */
 class Bus {
-  private readonly members = new Map<string, { room: string; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> }>();
+  readonly members = new Map<string, Member>();
   /** Lets an outsider (with no seat) talk to `me` directly, as a neighbour might introduce it. */
   inject(from: string, to: string, msg: unknown): void {
     for (const fn of this.members.get(to)?.msg ?? []) fn(from, structuredClone(msg));
   }
-  connect: Connect = async ({ room, me }) => {
-    const self = { room, msg: new Set<(f: string, m: unknown) => void>(), status: new Set<(p: string, s: 'open' | 'closed') => void>() };
-    const others = () => [...this.members].filter(([id, m]) => id !== me && m.room === room);
-    this.members.set(me, self);
-    setTimeout(() => {
-      for (const [id, m] of others()) {
-        for (const fn of m.status) fn(me, 'open');
-        for (const fn of self.status) fn(id, 'open');
-      }
-    });
-    const send = (to: string, msg: unknown) => {
+  connect: Connect = async ({ me }) => {
+    const self: Member = { scene: '', asks: new Set(), msg: new Set(), status: new Set() };
+    const all = this.members;
+    all.set(me, self);
+    const tell = (m: Member | undefined, peer: string, s: 'open' | 'closed') => m?.status.forEach((fn) => fn(peer, s));
+    const reach = (to: string) => {
       const m = this.members.get(to);
-      if (!m || m.room !== room || !this.members.has(me)) return false;
+      if (!m || this.members.get(me) !== self || m.scene !== self.scene) return false;
+      if (self.scene.startsWith('r:')) return true;
+      return self.scene === 'w' && (self.asks.has(to) || m.asks.has(me));
+    };
+    const roommates = () => (self.scene.startsWith('r:') ? [...this.members].filter(([id, m]) => id !== me && m.scene === self.scene).map(([id]) => id) : []);
+    const send = (to: string, msg: unknown) => {
+      if (!reach(to)) return false;
       const copy = structuredClone(msg);
       setTimeout(() => {
-        if (this.members.get(me) === self) for (const fn of m.msg) fn(me, copy);
+        if (this.members.get(me) === self) for (const fn of this.members.get(to)?.msg ?? []) fn(me, copy);
       });
       return true;
     };
-    const links: RoomLinks = {
+    const links: GameLinks = {
       send,
-      broadcast: (msg) => others().filter(([id]) => send(id, msg)).length,
+      broadcast: (msg) => roommates().filter((id) => send(id, msg)).length,
       onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
       onStatus: (fn) => (self.status.add(fn), () => self.status.delete(fn)),
       get peers() {
-        return others().map(([id]) => id);
+        return self.scene === 'w' ? [...self.asks] : roommates();
       },
       route: () => 'direct',
+      enter: async (scene) => {
+        const key = scene === null ? '' : scene === 'world' ? 'w' : `r:${scene.room}`;
+        if (key === self.scene) return;
+        for (const id of roommates()) {
+          tell(self, id, 'closed');
+          tell(this.members.get(id), me, 'closed');
+        }
+        self.scene = key;
+        self.asks.clear();
+        setTimeout(() => {
+          for (const id of roommates()) {
+            tell(this.members.get(id), me, 'open');
+            tell(self, id, 'open');
+          }
+        });
+      },
+      get contacts() {
+        return self.scene === 'w' ? [...all].filter(([id, m]) => id !== me && m.scene === 'w').map(([id]) => id) : [];
+      },
+      connect: (peer) => {
+        if (self.scene !== 'w' || self.asks.has(peer)) return;
+        self.asks.add(peer);
+        setTimeout(() => {
+          if (!reach(peer)) return;
+          tell(self, peer, 'open');
+          tell(this.members.get(peer), me, 'open');
+        });
+      },
+      release: (peer) => void self.asks.delete(peer),
       close: () => {
         if (this.members.get(me) !== self) return;
+        const near = [...roommates(), ...[...this.members.keys()].filter((id) => id !== me && reach(id))];
         this.members.delete(me);
-        for (const [, m] of others()) for (const fn of m.status) fn(me, 'closed');
+        for (const id of near) tell(this.members.get(id), me, 'closed');
       },
     };
     return links;
@@ -237,5 +281,99 @@ describe('joinWorld', () => {
     await renew(b);
     expect(why).toEqual([[null, 'lapsed']]);
     expect(b.room).toBe(null);
+  });
+});
+
+type Walker = { x: number; y: number; hp: number };
+/** A walker in an open world: its input is how far it steps each tick; a hit lands if the shot was within 3 of where it was when the shooter saw it. */
+const shots: { seen?: number; then?: Walker; now: Walker }[] = [];
+const walker = own<Walker, { dx: number; dy: number; at?: [number, number] }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (w, i) => (i.at ? { ...w, x: i.at[0], y: i.at[1] } : { ...w, x: w.x + i.dx, y: w.y + i.dy }),
+  position: (w) => w,
+  affect: (w, a, ctx) => {
+    const then = a.seen !== undefined ? ctx.at(a.seen) : undefined;
+    shots.push({ ...(a.seen !== undefined ? { seen: a.seen } : {}), ...(then ? { then } : {}), now: w });
+    const aim = a.data as { x: number; y: number };
+    return then && Math.hypot(then.x - aim.x, then.y - aim.y) <= 3 ? { ...w, hp: w.hp - 10 } : w;
+  },
+});
+
+describe('joinWorld: the open world', () => {
+  /** Players without a room, each walked to its place first. */
+  async function world(places: [number, number][]) {
+    const { bus, join } = setup();
+    const worlds: World[] = [];
+    for (const [x, y] of places) {
+      const w = await join({ things: { walker }, sight: 100 });
+      w.move({ dx: 0, dy: 0, at: [x, y] });
+      w.frame();
+      w.move({ dx: 0, dy: 0 });
+      worlds.push(w);
+    }
+    return { bus, worlds };
+  }
+
+  it('each player sees those within sight, and nothing of the others reaches it', async () => {
+    const { worlds: [a, b, c] } = await world([[0, 0], [50, 0], [500, 0]]);
+    expect(a!.scene).toBe('world');
+    await play([a!, b!, c!], 1500);
+    expect(a!.players).toEqual([b!.me]);
+    expect(b!.players).toEqual([a!.me]);
+    expect(c!.players).toEqual([]);
+    expect([...a!.view('walker').keys()].sort()).toEqual([a!.me, b!.me].sort());
+    expect([...c!.view('walker').keys()]).toEqual([c!.me]);
+    expect(a!.net().nearby).toBe(1);
+    // c walks over: it comes into sight of both; then it walks away again and is gone at once.
+    const met: unknown[] = [];
+    a!.on('join', (p) => met.push(['join', p === c!.me]));
+    a!.on('leave', (p, why) => met.push(['leave', p === c!.me, why]));
+    c!.move({ dx: -6, dy: 0 }); // 420 in 70 ticks
+    await play([a!, b!, c!], 1200);
+    c!.move({ dx: 0, dy: 0 });
+    await play([a!, b!, c!], 1000);
+    expect(a!.players.includes(c!.me)).toBe(true);
+    expect(a!.view<Walker>('walker').get(c!.me)?.state.x).toBeLessThan(100);
+    c!.move({ dx: 8, dy: 0 });
+    await play([a!, b!, c!], 1000);
+    expect(a!.players.includes(c!.me)).toBe(false);
+    expect(a!.view('walker').has(c!.me)).toBe(false);
+    expect(met).toEqual([['join', true], ['leave', true, 'far']]);
+  });
+
+  it('a shot is checked against where the target was when the shooter saw it', async () => {
+    const { worlds: [a, b] } = await world([[0, 0], [40, 0]]);
+    await play([a!, b!], 1500);
+    shots.length = 0;
+    b!.move({ dx: 0, dy: 1 }); // b keeps walking
+    await play([a!, b!], 300);
+    const seen = a!.view<Walker>('walker').get(b!.me)!;
+    a!.affect(b!.me, 'shoot', { x: seen.state.x, y: seen.state.y });
+    await play([a!, b!], 300);
+    expect(shots).toHaveLength(1);
+    expect(shots[0]!.seen).toBe(seen.tick);
+    expect(shots[0]!.then).toEqual(seen.state); // exactly what a's screen showed
+    expect(b!.view<Walker>('walker').get(b!.me)!.state.hp).toBe(90);
+    await play([a!, b!], 300);
+    expect(a!.view<Walker>('walker').get(b!.me)!.state.hp).toBe(90);
+  });
+
+  it('entering a room leaves the open world (the others see it go at once); leaving the room comes back', async () => {
+    const { worlds: [a, b] } = await world([[0, 0], [30, 0]]);
+    await play([a!, b!], 1500);
+    expect(b!.players).toEqual([a!.me]);
+    const gone: unknown[] = [];
+    b!.on('leave', (p, why) => gone.push([p === a!.me, why]));
+    const room = await a!.rooms.create({ type: 'party' });
+    expect(a!.scene).toBe('room');
+    await play([a!, b!], 300);
+    expect(gone).toEqual([[true, 'left']]);
+    expect(b!.view('walker').has(a!.me)).toBe(false);
+    await room.leave();
+    expect(a!.scene).toBe('alone');
+    await play([a!, b!], 2500);
+    expect(a!.scene).toBe('world');
+    expect(b!.players).toEqual([a!.me]);
   });
 });

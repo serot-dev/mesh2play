@@ -15,6 +15,7 @@ export {
   type PresenceKind,
   type AnyKind,
   type Action,
+  type AffectContext,
   type StepContext,
   type Position,
   type ThingId,

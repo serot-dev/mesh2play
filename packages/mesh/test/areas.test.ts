@@ -1,0 +1,214 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { describe, expect, it } from 'vitest';
+import { Rng } from '@mesh2play/core';
+import { AREA_TAG, Areas, delaunayNeighbours, type Place } from '../src';
+
+/**
+ * An open world on a test network: a link opens 200 ms after either side asks for it, messages
+ * take 20 ms, and a player only reaches those it has a link with.
+ */
+class Open {
+  t = 0;
+  private readonly rng = new Rng(9);
+  /** Share of fast (unreliable) messages lost. */
+  constructor(private readonly loss = 0) {}
+  readonly players = new Map<string, { areas: Areas; asks: Map<string, number>; at: Place; sight: number; links: number }>();
+  private q: { at: number; from: string; to: string; msg: unknown }[] = [];
+
+  private linked(a: string, b: string): boolean {
+    const since = Math.min(this.players.get(a)?.asks.get(b) ?? Infinity, this.players.get(b)?.asks.get(a) ?? Infinity);
+    return this.t - since >= 200;
+  }
+
+  add(id: string, at: Place, sight: number, contacts: () => string[] = () => [], nearest?: number): Areas {
+    const asks = new Map<string, number>();
+    const areas = new Areas({
+      me: id,
+      contacts,
+      ...(nearest !== undefined ? { nearest } : {}),
+      now: () => this.t,
+      links: {
+        send: (to, msg, o) => {
+          if (!this.players.has(to) || !this.linked(id, to)) return false;
+          if (o?.reliable === false && this.rng.float() < this.loss) return true;
+          this.q.push({ at: this.t + 20, from: id, to, msg: structuredClone(msg) });
+          return true;
+        },
+        connect: (p) => void (asks.has(p) || asks.set(p, this.t)),
+        release: (p) => void asks.delete(p),
+      },
+    });
+    this.players.set(id, { areas, asks, at, sight, links: 0 });
+    return areas;
+  }
+
+  remove(id: string): void {
+    this.players.get(id)?.areas.leave();
+    this.players.delete(id);
+  }
+
+  step(ms = 100): void {
+    const end = this.t + ms;
+    while (this.t < end) {
+      this.t += 20;
+      const due = this.q.filter((m) => m.at <= this.t);
+      this.q = this.q.filter((m) => m.at > this.t);
+      for (const m of due) this.players.get(m.to)?.areas.receive(m.from, m.msg);
+    }
+    for (const p of this.players.values()) {
+      p.areas.place(p.at, p.sight);
+      p.areas.tick();
+    }
+  }
+
+  /** Links each player has open (asked by it or by the other side). */
+  links(id: string): number {
+    let n = 0;
+    for (const other of this.players.keys()) if (other !== id && this.linked(id, other)) n++;
+    return n;
+  }
+}
+
+const d = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.y - b.y);
+
+describe('Delaunay neighbours', () => {
+  it('a square and a point inside: the four corners are its neighbours', () => {
+    const near = delaunayNeighbours([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 5, y: 4 }]);
+    expect([...near[4]!].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('players in a line, and many at the same spawn point, still get their neighbours', () => {
+    const line = delaunayNeighbours([0, 1, 2, 3].map((i) => ({ x: i * 10, y: 0 })));
+    expect([...line[1]!].sort()).toEqual([0, 2]);
+    const spawn = delaunayNeighbours([...Array(6)].map(() => ({ x: 5, y: 5 })));
+    for (const s of spawn) expect(s.size).toBeGreaterThan(0);
+  });
+});
+
+describe('Areas: who is near in an open world', () => {
+  it('80 players over a big map: each sees exactly those within sight, with few links', () => {
+    const rng = new Rng(11);
+    const w = new Open();
+    const ids: string[] = [];
+    for (let i = 0; i < 80; i++) {
+      const id = `p${String(i).padStart(2, '0')}`;
+      // Contacts: whoever came before, in the order they came: often far away from the newcomer.
+      const before = [...ids];
+      w.add(id, { x: rng.float() * 2000, y: rng.float() * 2000 }, 250, () => before);
+      ids.push(id);
+      if (i % 4 === 3) w.step();
+    }
+    for (let i = 0; i < 150; i++) w.step();
+    let links = 0;
+    for (const [id, p] of w.players) {
+      const want = [...w.players].filter(([o, q]) => o !== id && d(p.at, q.at) <= 250).map(([o]) => o).sort();
+      const seen = p.areas.inSight.filter((o) => d(p.at, w.players.get(o)!.at) <= 250);
+      expect(seen, id).toEqual(want);
+      expect(p.areas.inSight.every((o) => d(p.at, w.players.get(o)!.at) <= 275)).toBe(true);
+      links += w.links(id);
+    }
+    expect(links / 80).toBeLessThan(14); // nobody links with the whole world
+  });
+
+  it('players walking around find each other as they come near, and lose each other as they part (10 % lost)', () => {
+    const rng = new Rng(5);
+    const w = new Open(0.1);
+    const ids: string[] = [];
+    const heading = new Map<string, number>();
+    for (let i = 0; i < 40; i++) {
+      const id = `w${i}`;
+      // Contacts: every player of the open world, as the hub's presence lists them.
+      w.add(id, { x: rng.float() * 1200, y: rng.float() * 1200 }, 200, () => ids);
+      heading.set(id, rng.float() * Math.PI * 2);
+      ids.push(id);
+    }
+    for (let i = 0; i < 60; i++) w.step();
+    const since = new Map<string, number>();
+    let missed = 0, checks = 0;
+    for (let i = 0; i < 300; i++) {
+      for (const [id, p] of w.players) {
+        let a = heading.get(id)! + (rng.float() - 0.5) * 0.4;
+        let x = p.at.x + Math.cos(a) * 8, y = p.at.y + Math.sin(a) * 8; // 80 units a second
+        if (x < 0 || x > 1200 || y < 0 || y > 1200) {
+          a += Math.PI;
+          x = Math.min(1200, Math.max(0, x));
+          y = Math.min(1200, Math.max(0, y));
+        }
+        heading.set(id, a);
+        p.at = { x, y };
+      }
+      w.step();
+      // Anyone well within sight for two seconds is seen (with a tenth of the places lost on the way).
+      for (const [a, p] of w.players)
+        for (const [b, q] of w.players) {
+          if (a === b) continue;
+          const key = `${a}>${b}`;
+          if (d(p.at, q.at) > 180) {
+            since.delete(key);
+            continue;
+          }
+          if (!since.has(key)) since.set(key, w.t);
+          if (w.t - since.get(key)! < 2000) continue;
+          checks++;
+          if (!p.areas.inSight.includes(b)) missed++;
+        }
+    }
+    expect(checks).toBeGreaterThan(1000);
+    expect(missed).toBe(0);
+    let links = 0;
+    for (const [id, p] of w.players) {
+      expect(p.areas.inSight.every((o) => d(p.at, w.players.get(o)!.at) <= 240), id).toBe(true);
+      expect(w.links(id), id).toBeLessThanOrEqual(24);
+      links += w.links(id);
+    }
+    expect(links / 40).toBeLessThan(14);
+  });
+
+  it('whoever sees a player gets its states; those it looks at at full rate, the rest less often', () => {
+    const w = new Open();
+    const a = w.add('a', { x: 0, y: 0 }, 100);
+    w.add('b', { x: 30, y: 0 }, 100, () => ['a']);
+    const c = w.add('c', { x: 80, y: 0 }, 30, () => ['a']);
+    for (let i = 0; i < 30; i++) w.step();
+    expect(a.inSight).toEqual(['b', 'c']);
+    expect(c.inSight).toEqual([]); // c only sees 30 away
+    expect(a.audience().map((x) => x.id)).toEqual(['b']); // so a's states do not go to c
+    expect(c.audience().map((x) => x.id)).toEqual(['a', 'b']);
+    expect(c.audience().find((x) => x.id === 'a')?.full).toBe(true); // a looks at its 6 nearest
+
+    const v = new Open();
+    const x = v.add('x', { x: 0, y: 0 }, 100, () => [], 1);
+    v.add('y', { x: 20, y: 0 }, 100, () => ['x']);
+    const z = v.add('z', { x: 60, y: 0 }, 100, () => ['x']);
+    for (let i = 0; i < 30; i++) v.step();
+    expect(z.audience().find((q) => q.id === 'x')?.full).toBe(false); // x only looks at its nearest, y
+    x.focus(['z']);
+    for (let i = 0; i < 3; i++) v.step();
+    expect(z.audience().find((q) => q.id === 'x')?.full).toBe(true);
+  });
+
+  it('a player leaving the open world is gone from the others at once', () => {
+    const w = new Open();
+    const a = w.add('a', { x: 0, y: 0 }, 100);
+    w.add('b', { x: 30, y: 0 }, 100, () => ['a']);
+    for (let i = 0; i < 20; i++) w.step();
+    expect(a.inSight).toEqual(['b']);
+    const why: string[] = [];
+    a.onSight((p, seen, w2) => why.push(`${p}:${seen}:${w2}`));
+    w.remove('b');
+    w.step();
+    expect(a.inSight).toEqual([]);
+    expect(why).toEqual(['b:false:left']);
+  });
+
+  it('ignores what is not its own, and bad places', () => {
+    const w = new Open();
+    const a = w.add('a', { x: 0, y: 0 }, 100);
+    w.step();
+    expect(a.receive('q', { t: 'other' })).toBe(false);
+    expect(a.receive('q', { t: AREA_TAG, k: 'p', p: [NaN, 0], s: 10 })).toBe(true);
+    expect(a.receive('q', { t: AREA_TAG, k: 'm', l: [['r', 1, 2, -5], ['a', 0, 0, 5], 'x'] })).toBe(true);
+    expect(a.where('q')).toBeUndefined();
+    expect(a.where('r')).toBeUndefined();
+  });
+});

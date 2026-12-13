@@ -186,8 +186,8 @@ flowchart LR
 | Netmap | Estimate the round trip between two players without measuring; fed by existing traffic | `Netmap` (Vivaldi coordinates with height) |
 | The game's mesh | Every player of a game keeps a few neighbours, the nearest on the Netmap from the mesh room's public notes, computers first, one at random; rooms are a layer on top | `GameMesh` (the reserve view of HyParView in 3c) |
 | Broadcast tree | Every message reaches everyone at O(n) cost; the tree repairs itself and is built with the Netmap | Plumtree |
-| Who is near in the game | Knowing your cell's neighbours is enough to learn who enters your area | Voronoi overlay (VON) |
-| Interest sets | High rate for the few that matter, low rate for the rest | Donnybrook |
+| Who is near in the game | Knowing your cell's neighbours is enough to learn who enters your area; a newcomer's question goes to whoever is nearer its place; places go with their speed | `Areas` (a Voronoi overlay, VON) |
+| Interest sets | Full rate for those a player looks at (its nearest, its focus, whoever it dealt with), every 200 ms for the rest | `Areas` (as in Donnybrook) |
 | Relay by neighbour | A player without a good direct link is reached through a neighbour who sees both, sealed end to end: introduced for the pair when there is none, or a detour faster than the direct route | `Weave` (introductions, detours), `SealKeys` |
 | Each player's network | Two STUN answers tell an easy NAT (one public port) from a hard one (a port per destination), and whether UDP is blocked or IPv6 is there | `probeNat` |
 | Proven carriers | A carrier is chosen by results, not by its NAT type: a computer that already links without TURN to players on hard networks | `reachesHard` |
@@ -222,7 +222,7 @@ Every player is in charge of what it controls and sees it at once; it sees the o
 - **Echoes:** by default they keep doing the last thing and slow down, with the game's rules. With a guide, each player sends its intent (where it heads, whom it chases) a few times a second. A custom `echo()` is optional. An Echo never attacks, picks up or trades.
 - **Priority accumulator:** with a byte budget, what matters and is near goes first, and nothing waits forever.
 - **Visibility:** a player only sends its position to whoever can see it (`visibleTo`). Saves data and holds back wallhacks.
-- **Rewind:** a hit is checked against what the attacker saw, within a limit (`History`, exists).
+- **Rewind:** a hit is checked against what the attacker saw, within a limit: the action carries the tick the attacker saw, and the owner keeps its last `rewind` ms (`AffectContext.at`).
 
 ### `shared`
 
@@ -362,7 +362,7 @@ Rules from now on, so the door stays open: every identity and seat is signed wit
 
 ## Rooms
 
-A room is a configurable layer on the mesh: a named group plus seats, visibility, a room owner and settings. The same room serves 2 or 2,000; past a size the mesh switches to interest sets by itself.
+A room is a configurable layer on the mesh: a named group plus seats, visibility, a room owner and settings. Without a room, a player is in the game's open world: each one links with the players near it (`Areas`). The same room serves 2 or 2,000; past a size the mesh switches to interest sets by itself.
 
 | Visibility | Who enters |
 |---|---|
@@ -487,7 +487,7 @@ Dependencies go one way: `core` ← `weave` ← `verified` ← `proof` ← `mesh
 |---|---|---|
 | 1 · Contract | This page in English and Spanish, the API in `api/`, glossary, packages | It reads clearly; the API and every block here compile |
 | 2 · State without waiting, rooms | `joinWorld`, `own`, `presence`, Echoes, adaptive buffer, Hermite, dead reckoning, lockstep on `RollbackSession`, seats in both hubs, native Ed25519; Platform Race moved over | With 4 players (2 phones, 2 computers) a drop or a leave stops nobody (0 waits in `?net`); simulated networks with 10 % loss, 100 ms jitter and 5 s cuts; seat conformance in both hubs |
-| 3 · Weave and shared things | 3a: each player's network, TURN last, proven carriers, fewer retries of pairs that cannot link. 3b: the game's mesh by latency (Netmap, neighbours, carriers introduced from the mesh, detours), rooms as a layer on top, network bridges and old public rooms removed. 3c: reserve neighbours, broadcast tree, Voronoi areas, interest sets, budgets, a Node edge as the fast lane next to a PHP hub. 3d: committees, aggregation, sleep and wake; `turns`, `doc`, `secret`; the `@mesh2play/weave` package | Every pair reaches each other without direct links; TURN carries only what no player can; a committee member dropping pauses nothing; a whiteboard and a card game work |
+| 3 · Weave and shared things | 3a: each player's network, TURN last, proven carriers, fewer retries of pairs that cannot link. 3b: the game's mesh by latency (Netmap, neighbours, carriers introduced from the mesh, detours), rooms as a layer on top, network bridges and old public rooms removed. 3c-1: the game's links opened once by `joinWorld`, rooms as one scene, the open world (Voronoi areas, interest sets, shots checked against what the shooter saw). 3c-2: reserve neighbours, broadcast tree, big rooms switching to areas, budgets, a Node edge as the fast lane next to a PHP hub. 3d: committees, aggregation, sleep and wake; `turns`, `doc`, `secret`; the `@mesh2play/weave` package | Every pair reaches each other without direct links; TURN carries only what no player can; a committee member dropping pauses nothing; a whiteboard and a card game work |
 | 4 · Proof-of-Play | Provisional actions, three outcomes, witnesses, outside auditors, hash chain and Merkle, sampling, undo in a chain on the hub, reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | Simulated cheats are undone with everything they caused; 1,000 honest matches with lag give 0 convictions; colluders' winnings are not kept without an outside audit |
 | 5 · Running the game, cleanup, load | Publications, telemetry, Web Push, the full panel; old code removed; full documentation; migration guide; new examples; 0.5.0 | No unused code or undocumented exports; the load test passes the three scenarios without a cascade |
 | 6 · Network of hubs (0.6) | Data spread by rendezvous, heartbeat through the mesh, trades across hubs, merged rankings, federated panel, OpenMetrics | Adding a hub only moves its share; no cross-hub trade creates or loses value, even if a hub falls halfway; the panel shows network totals |

@@ -23,7 +23,7 @@ world.frame();        // from the game loop: runs the ticks due, never waits
 for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 ```
 
-`links` is any of the library's links (`PeerLinks`, `Weave`): something with `broadcast` and `onMessage`. `start` puts tick 0 at a time of a shared clock (the hub's), so every player's ticks line up; `spawn: false` is a spectator. `mesh2play`'s `joinWorld` sets all this up.
+`links` is any of the library's links (`PeerLinks`, `Weave`): something with `broadcast` and `onMessage`, and `send` to reach one player (an action, an answer). Each update says whether it is `urgent` (a hit's result, a thing appearing) and which thing it updates (`key`): links that know who looks at whom may send the others less often (the open world does). `start` puts tick 0 at a time of a shared clock (the hub's), so every player's ticks line up; `spawn: false` is a spectator. `mesh2play`'s `joinWorld` sets all this up.
 
 ## How it works
 
@@ -31,13 +31,15 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 - **The others, exact.** A player sends its state and input when the input changes (twice, a few ticks apart) and a full state every `keepalive` ticks. The others run the same `step` with that input, so between changes they see it exactly where it is, not a guess. Each screen estimates the others' clocks from what arrives, so devices need no shared clock.
 - **Smoothed corrections.** When an input change arrives late, the difference between what was drawn and the new prediction fades out over `smooth` milliseconds (120 by default, on every number of the state) instead of jumping. `snap(from, to)` marks a jump to draw at once, such as a respawn.
 - **Echoes.** A player not heard from for `silence` ms (600) keeps its last input for `hold` ticks, then `idle` (or what `echo()` decides from its `guide`). Its view says `echo: true`. Nobody else stops. After `dropAfter` (10 s) it is gone; `leave()` removes a player at once.
-- **Actions on others.** `affect(player, name, data)` sends an action to another player's thing; its owner applies it with `affect` in its spec, and everyone sees the result in its next state. An action whose id was not made by its sender is ignored.
+- **Actions on others.** `affect(player, name, data)` sends an action to another player's thing, to that player alone; its owner applies it with `affect` in its spec, and everyone sees the result in its next state. An action whose id was not made by its sender is ignored.
+- **Shots fair to both.** The action carries the target's tick as the actor's screen showed it (`action.seen`), and its owner keeps the last `rewind` ms of its states (250): `ctx.at(action.seen)` is where it was when the shooter saw it, `undefined` if older than that. A hit is checked against that place, not against where the target is when the shot arrives.
 - **Drawn in the past, if preferred.** `display: 'interpolate'` sends a state every 3 ticks and draws the others slightly behind, along a Catmull-Rom curve, the delay following the network's jitter (four standard deviations).
 
 | `own` spec | |
 |---|---|
 | `spawn(owner, ctx)`, `step(state, input, ctx)`, `idle` | The thing, one tick of it, and "nothing pressed" |
-| `affect(state, action, ctx)` | What another player did to it, applied by its owner |
+| `affect(state, action, ctx)` | What another player did to it, applied by its owner; `ctx.at(tick)` is the thing a moment ago (`rewind`) |
+| `position(state)` | Where it is: with it, a player out of any room is in the open world (`mesh2play`) |
 | `echo(state, last, guide, ctx)` | A smarter Echo (optional) |
 | `isState`, `isInput` | Checks for what arrives (recommended; anything else is ignored) |
 | `display`, `smooth`, `snap` | How the others are drawn |
@@ -50,6 +52,8 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `affect(player, action, data, kind?, thing?)` | An action on a player's thing; to this player's own, applied here at the next tick |
 | `spawn(kind, name, state?)`, `despawn(kind, name)` | Other things this player runs for everybody (a bot), seen as `me/name` |
 | `remove(player)` | Forgets a kicked player: its things go and nothing more from it is read |
+| `forget(player)` | Stops showing a player out of sight: its things go, and come back with its next state |
+| `mine(kind, name?)` | This player's own thing as it is now |
 | `frame(now?)` | Runs the ticks due (at most `maxCatchUp`) and returns `{ ran, alpha }` |
 | `view(kind)` | What to draw, by owner: `state`, `echo`, `tick`; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
 | `presence(kind)` | `set(value)` and `others` (latest value wins, `rate` per second at most) |

@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms
 
 ### Signalling rooms
 
-Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). Every signalling room holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits` (`{ 'r:': 8, 'm:': 1000 }`): the hub itself turns away the next one with `room_full`, whatever a modified client does.
+Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, the open world `w:<game>` ([The open world](/guide/open-world)), and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). Every signalling room holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits` (`{ 'r:': 8, 'm:': 1000, 'w:': 1000 }`): the hub itself turns away the next one with `room_full`, whatever a modified client does.
 
 ### Guests
 

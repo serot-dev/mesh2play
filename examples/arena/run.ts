@@ -1,0 +1,169 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * An arena with no rooms: players in one open world, each seeing 150 units around it. Every player
+ * links only with the players near it (Voronoi areas), gets those it looks at at full rate and the
+ * rest less often, and each shot is checked by its target against where the target was when the
+ * shooter saw it. The hub is real (in memory); the network is simulated: 60 ± 20 ms, 2 % of the
+ * fast messages lost, a link open 300 ms after it is asked for.
+ *
+ * Run: npx tsx examples/arena/run.ts [players]
+ */
+import { Rng } from '@mesh2play/core';
+import { createHub, withClientIp } from '@mesh2play/hub';
+import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type World } from 'mesh2play';
+
+const PLAYERS = Number(process.argv[2] ?? 60);
+/** The map grows with the players: as crowded with 60 as with 600. */
+const SIZE = Math.round(Math.sqrt(PLAYERS / 60) * 1500);
+const SIGHT = 150;
+const SECONDS = 20;
+
+type Fighter = { x: number; y: number; hp: number };
+type Move = { dx: number; dy: number; to?: [number, number] };
+const stats = { shots: 0, fair: 0, naive: 0 };
+
+/** A fighter: walks; a shot lands if it was within 4 units of where the fighter was when the shooter saw it. */
+const fighter = own<Fighter, Move>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (f, m) => {
+    const [x, y] = m.to ?? [f.x + m.dx, f.y + m.dy];
+    return { ...f, x: Math.min(SIZE, Math.max(0, x)), y: Math.min(SIZE, Math.max(0, y)) };
+  },
+  position: (f) => f,
+  affect: (f, a, ctx) => {
+    const aim = a.data as { x: number; y: number };
+    const then = a.seen === undefined ? undefined : ctx.at(a.seen);
+    const near = (s: Fighter | undefined) => !!s && Math.hypot(s.x - aim.x, s.y - aim.y) <= 4;
+    stats.shots++;
+    if (near(f)) stats.naive++; // what checking against where it is now would say
+    if (!near(then)) return f;
+    stats.fair++;
+    return { ...f, hp: f.hp > 10 ? f.hp - 10 : 100 };
+  },
+});
+
+// ---------- the network: a test bench, the same contract as the real one (WebRTC + Weave) ----------
+
+type Member = { scene: string; asks: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
+const net = {
+  t: 0,
+  rng: new Rng(42),
+  members: new Map<string, Member>(),
+  queue: [] as { at: number; from: string; to: string; msg: unknown }[],
+  sent: 0,
+  linked(a: string, b: string): boolean {
+    const A = this.members.get(a), B = this.members.get(b);
+    if (!A || !B || A.scene !== 'w' || B.scene !== 'w') return false;
+    return this.t - Math.min(A.asks.get(b) ?? Infinity, B.asks.get(a) ?? Infinity) >= 300;
+  },
+  deliver(): void {
+    const due = this.queue.filter((m) => m.at <= this.t).sort((a, b) => a.at - b.at);
+    this.queue = this.queue.filter((m) => m.at > this.t);
+    for (const m of due) for (const fn of this.members.get(m.to)?.msg ?? []) fn(m.from, m.msg);
+  },
+};
+const connect: Connect = async ({ me }) => {
+  const self: Member = { scene: '', asks: new Map(), msg: new Set(), status: new Set() };
+  net.members.set(me, self);
+  const links: GameLinks = {
+    send(to, msg, o) {
+      if (!net.linked(me, to)) return false;
+      net.sent++;
+      if (o?.reliable === false && net.rng.float() < 0.02) return true;
+      net.queue.push({ at: net.t + 60 + (net.rng.float() * 2 - 1) * 20, from: me, to, msg: structuredClone(msg) });
+      return true;
+    },
+    broadcast: () => 0, // no rooms here
+    onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
+    onStatus: (fn) => (self.status.add(fn), () => self.status.delete(fn)),
+    get peers() {
+      return [...self.asks.keys()];
+    },
+    route: (peer) => (net.linked(me, peer) ? 'direct' : 'connecting'),
+    enter: async (scene) => void (self.scene = scene === 'world' ? 'w' : ''),
+    get contacts() {
+      return [...net.members].filter(([id, m]) => id !== me && m.scene === 'w').map(([id]) => id).slice(0, 16);
+    },
+    connect: (peer) => void (self.asks.has(peer) || self.asks.set(peer, net.t)),
+    release: (peer) => void self.asks.delete(peer),
+    close: () => void net.members.delete(me),
+  };
+  return links;
+};
+
+// ---------- the players ----------
+
+const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 } });
+const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(withClientIp(new Request(i, init), '127.0.0.1'))) as typeof globalThis.fetch;
+const worlds: World[] = [];
+const rng = new Rng(7);
+for (let i = 0; i < PLAYERS; i++) {
+  const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch });
+  worlds.push(await joinWorld({ hub: session, game: { id: 'arena', version: '1' }, things: { fighter }, sight: SIGHT, connect, run: false, now: () => net.t }));
+}
+/** Where each one enters the arena. */
+const starts = worlds.map((): [number, number] => [rng.float() * SIZE, rng.float() * SIZE]);
+const heading = worlds.map(() => rng.float() * Math.PI * 2);
+const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
+
+/** Pairs well within sight for 2 s that a player did not see; links each player has. */
+let checks = 0, missed = 0;
+const since = new Map<string, number>();
+const linksAt: number[] = [];
+const start = Date.now();
+for (let frame = 0; frame < SECONDS * 60; frame++) {
+  net.t += 1000 / 60;
+  net.deliver();
+  worlds.forEach((w, i) => {
+    if (frame % 120 === i % 120) heading[i] = heading[i]! + (rng.float() - 0.5) * 2;
+    w.move(frame < 2 ? { dx: 0, dy: 0, to: starts[i]! } : { dx: Math.cos(heading[i]!) * 1.5, dy: Math.sin(heading[i]!) * 1.5 }); // 90 units a second
+    // Every half second: a shot at the nearest fighter in sight, where this screen shows it.
+    if (frame % 30 === i % 30 && net.t > 3000) {
+      const me = truth(w);
+      let best: { id: string; s: Fighter } | undefined;
+      for (const [id, v] of w.view<Fighter>('fighter')) {
+        if (id === w.me) continue;
+        if (!best || Math.hypot(v.state.x - me.x, v.state.y - me.y) < Math.hypot(best.s.x - me.x, best.s.y - me.y)) best = { id, s: v.state };
+      }
+      if (best && Math.hypot(best.s.x - me.x, best.s.y - me.y) <= 120) w.affect(best.id, 'shoot', { x: best.s.x, y: best.s.y });
+    }
+    w.frame();
+  });
+  if (frame % 60 === 59 && net.t > 5000) {
+    for (const a of worlds) {
+      const pa = truth(a);
+      for (const b of worlds) {
+        if (a === b) continue;
+        const key = `${a.me}>${b.me}`;
+        const pb = truth(b);
+        if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > SIGHT * 0.9) {
+          since.delete(key);
+          continue;
+        }
+        if (!since.has(key)) since.set(key, net.t);
+        if (net.t - since.get(key)! < 2000) continue;
+        checks++;
+        if (!a.players.includes(b.me)) missed++;
+      }
+    }
+    let links = 0;
+    for (const a of worlds) for (const b of worlds) if (a !== b && net.linked(a.me, b.me)) links++;
+    linksAt.push(links / PLAYERS);
+  }
+}
+const ms = Date.now() - start;
+
+const avgLinks = linksAt.reduce((a, b) => a + b, 0) / linksAt.length;
+const inSight = worlds.reduce((n, w) => n + w.players.length, 0) / PLAYERS;
+console.log(`${PLAYERS} players, ${SECONDS} s of play in ${(ms / 1000).toFixed(1)} s, no rooms`);
+console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); in sight now: ${inSight.toFixed(1)}`);
+console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}`);
+console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
+console.log(`  shots: ${stats.shots}; hit against where the shooter saw the target: ${stats.fair} (${((100 * stats.fair) / Math.max(1, stats.shots)).toFixed(0)} %), against where it is when the shot arrives: ${stats.naive} (${((100 * stats.naive) / Math.max(1, stats.shots)).toFixed(0)} %)`);
+if (missed > 0 || avgLinks > 15 || stats.shots === 0 || stats.fair < stats.shots * 0.9) {
+  console.error('arena: something is off');
+  process.exit(1);
+}
+for (const w of worlds) await w.leave();
+process.exit(0);

@@ -1,6 +1,6 @@
 # mesh2play
 
-The one entry point. A game declares what each thing is and calls `joinWorld`: the player signs in (or plays as a guest), enters rooms with seats signed by the hub, and is in charge of what it controls, so nobody waits for anybody. A player who drops keeps moving as an Echo; one who leaves or is kicked is gone from every screen at once. Part of the 0.5 architecture ([design](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.md)).
+The one entry point. A game declares what each thing is and calls `joinWorld`: the player signs in (or plays as a guest), links with the game's players, plays in rooms with seats signed by the hub or in the open world with the players near it, and is in charge of what it controls, so nobody waits for anybody. A player who drops keeps moving as an Echo; one who leaves or is kicked is gone from every screen at once. Part of the 0.5 architecture ([design](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.md)).
 
 ```bash
 npm i mesh2play
@@ -37,6 +37,33 @@ A `Room` has its `code`, `owner`, `players`, `spectators`, `members` (with `away
 
 Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. Closing the page leaves the room at once.
 
+## The open world
+
+Without a room, a game whose `own` kind says where its thing is (`position`) and that gives a `sight` plays in its open world: no rooms and no sectors. Each player links only with the players near it, gets the things of those within its sight, and is sent at full rate only by those it looks at (its nearest, `focus`, whoever it dealt with lately); the rest come every 200 ms. A player's work depends on what it sees, not on how many play. See [The open world](/guide/open-world).
+
+```ts
+type Hero = { x: number; y: number; hp: number };
+const hero = own<Hero, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (h, i) => ({ ...h, x: h.x + i.dx, y: h.y + i.dy }),
+  position: (h) => h,
+  // A shot lands if it was aimed where the target was when the shooter saw it.
+  affect: (h, a, ctx) => {
+    const then = a.seen === undefined ? undefined : ctx.at(a.seen);
+    const aim = a.data as { x: number; y: number };
+    return then && Math.hypot(then.x - aim.x, then.y - aim.y) < 4 ? { ...h, hp: h.hp - 10 } : h;
+  },
+});
+const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+world.scene;                                          // 'world'
+const target = world.view<Hero>('hero').get(them)!;
+world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
+world.sight(900);                                     // a scope
+```
+
+Entering a room leaves the open world (the others see the player go at once); leaving the room comes back to it.
+
 ## The world
 
 | `World` | |
@@ -47,11 +74,12 @@ Inside a room, every player shows its seat to the others (`SeatedLinks`): a mess
 | `spawn(kind, name, state?)`, `despawn` | Another thing this player runs for everybody (a bot) |
 | `presence(kind)` | `set(value)` and `others` |
 | `match(id, { start, config, spawn })` | A new match in the room: tick 0 at `start` on the hub's clock, the same on every screen |
-| `send(msg, to?)`, `on('message')` | Room messages: lobby state, a vote, chat |
-| `players`, `on('join' \| 'leave')` | Players with a valid seat |
+| `send(msg, to?)`, `on('message')` | To the room's players, or to those that see this one in the open world: lobby state, a vote, chat |
+| `players`, `on('join' \| 'leave')` | Players with a valid seat, or in sight in the open world (`leave` says `far` when one goes out of sight) |
+| `scene`, `sight(distance)`, `focus(players)` | In a room, the open world or `alone`; how far it sees; whom it gets at full rate besides the nearest |
 | `on('room')`, `on('tick')`, `on('affected')` | Into or out of a room (`left`, `kicked`, `closed`, `lapsed`); after each tick; actions applied here |
-| `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`, and `nat`: this player's network); leave |
+| `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`, `nat`: this player's network, `nearby`: players in sight); leave |
 
-The default way between players is `connectWeb`: WebRTC with the hub's STUN, and Weave for players without a direct link. `connect` plugs in another (tests use a simulated network). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
+The default way between players is `connectWeb`, opened once when the player joins: WebRTC with the hub's STUN, the game's mesh, and Weave for players without a direct link. It enters each scene: a room (its players found in the hub's room `r:<id>`, all linked) or the open world (`w:<game>`: contacts to ask for a way in, links only with the players near). `connect` plugs in another (`GameLinks`; tests use a simulated network). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
 
 [Full API →](/api/)

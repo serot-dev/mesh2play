@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públi
 
 ### Salas de señalización
 
-Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). Toda sala de señalización tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits` (`{ 'r:': 8, 'm:': 1000 }`): el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado.
+Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, el mundo abierto `w:<juego>` ([El mundo abierto](/es/guide/open-world)), y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). Toda sala de señalización tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits` (`{ 'r:': 8, 'm:': 1000, 'w:': 1000 }`): el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado.
 
 ### Invitados
 

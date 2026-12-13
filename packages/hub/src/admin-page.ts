@@ -49,14 +49,14 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     links: 'Conexiones', carries: 'Hace de puente', players: 'jugadores', rooms: 'salas', guest: 'invitado',
     m: 'móvil', t: 'tablet', p: 'PC', none: '—', l: 'directa (red local)', s: 'directa (internet)', T: 'directa por TURN',
     b: 'por otro jugador', h: 'por el hub', k: 'conectando', x: 'sin conexión', c: 'parejas', e: 'vecinos en la malla',
-    noinfo: 'sin datos', bridge: ' (la malla del juego)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: ',
+    noinfo: 'sin datos', bridge: ' (la malla del juego)', open: ' (el mundo abierto)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: ',
     ne: 'NAT fácil', nh: 'NAT difícil', nu: 'NAT desconocido', u0: 'UDP bloqueado', v: 'llega a NAT difíciles'
   } : {
     title: 'online', load: 'Load', token: 'admin token', player: 'Player', device: 'Device', role: 'Role',
     links: 'Connections', carries: 'Bridges for others', players: 'players', rooms: 'rooms', guest: 'guest',
     m: 'phone', t: 'tablet', p: 'PC', none: '—', l: 'direct (local network)', s: 'direct (internet)', T: 'direct via TURN',
     b: 'through another player', h: 'through the hub', k: 'connecting', x: 'not connected', c: 'pairs', e: 'mesh neighbours',
-    noinfo: 'no data', bridge: ' (the game\'s mesh)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: ',
+    noinfo: 'no data', bridge: ' (the game\'s mesh)', open: ' (the open world)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: ',
     ne: 'easy NAT', nh: 'hard NAT', nu: 'NAT unknown', u0: 'UDP blocked', v: 'reaches hard NATs'
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -123,7 +123,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
         head.className = 'room';
         var td = document.createElement('td');
         td.colSpan = 5;
-        td.textContent = p.room + (p.room.indexOf('m:') === 0 ? L.bridge : '');
+        td.textContent = p.room + (p.room.indexOf('m:') === 0 ? L.bridge : p.room.indexOf('w:') === 0 ? L.open : '');
         head.appendChild(td);
         rows.appendChild(head);
       }

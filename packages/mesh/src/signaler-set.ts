@@ -20,7 +20,7 @@ export class SignalerSet implements Signaler {
   private readonly rooms = new Map<string, Signaler>();
   private readonly where = new Map<string, string>();
   private readonly fns = new Set<(msg: unknown) => void>();
-  private readonly offs: (() => void)[] = [];
+  private readonly offs = new Map<string, () => void>();
 
   /**
    * `fallback`: the room for players seen nowhere yet (default: the first room added). `prefer`: a
@@ -34,16 +34,26 @@ export class SignalerSet implements Signaler {
     this.where.set(peer, name);
   }
 
-  /** Adds a room (`name` is this set's own label for it). */
+  /** Adds a room (`name` is this set's own label for it; a room already under that name is replaced). */
   add(name: string, signaler: Signaler): void {
+    this.remove(name);
     this.rooms.set(name, signaler);
-    this.offs.push(
+    this.offs.set(
+      name,
       signaler.onMessage((m) => {
         const from = (m as { from?: unknown } | null)?.from;
         if (typeof from === 'string') this.see(from, name);
         this.fns.forEach((fn) => fn(m));
       }),
     );
+  }
+
+  /** Stops using a room (left it): signals go to the others; the room itself is not stopped. */
+  remove(name: string): void {
+    this.offs.get(name)?.();
+    this.offs.delete(name);
+    this.rooms.delete(name);
+    for (const [peer, where] of [...this.where]) if (where === name) this.where.delete(peer);
   }
 
   /** These players are in room `name` (its presence list): signals to them go there. */
@@ -55,7 +65,7 @@ export class SignalerSet implements Signaler {
   /** The room a signal to `peer` goes to (its label). */
   roomOf(peer: string): string | undefined {
     const known = this.where.get(peer);
-    if (known !== undefined) return known;
+    if (known !== undefined && this.rooms.has(known)) return known;
     return this.o.fallback !== undefined && this.rooms.has(this.o.fallback) ? this.o.fallback : this.rooms.keys().next().value;
   }
 
@@ -71,7 +81,8 @@ export class SignalerSet implements Signaler {
 
   /** Stops listening to the rooms (they are not stopped: whoever added them stops them). */
   close(): void {
-    this.offs.splice(0).forEach((off) => off());
+    this.offs.forEach((off) => off());
+    this.offs.clear();
     this.fns.clear();
   }
 }

@@ -1,15 +1,17 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * `joinWorld`: one call for an online game. It signs in (or plays as a guest), syncs with the hub's
- * clock, and gives the game a world: its things declared by kind, rooms with seats, and every player
- * in charge of what it controls, so nobody waits for anybody.
+ * clock and puts the player in the game's world: linked with the game's players from the start,
+ * in a room with seats when it enters one, and otherwise in the open world with the players near
+ * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
+import { Areas } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
-import { VerifiedWorld, type Action, type AnyKind, type Links, type ThingView } from '@mesh2play/verified';
+import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
-import { connectWeb, type Connect, type NatInfo, type RoomLinks, type Route } from './transport';
+import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
 
 /** How to enter a room right away. */
 export type RoomChoice =
@@ -33,11 +35,17 @@ export interface JoinOptions {
   store?: StoreLike;
   /** Enter a room at once. */
   room?: RoomChoice;
+  /**
+   * How far this player sees in the open world, in the units of its things' `position`. With it,
+   * and an `own` kind with `position`, a player out of any room is in the game's open world: it
+   * links with the players near it and sees their things. `World.sight` changes it (a scope).
+   */
+  sight?: number;
   /** Ticks per second (default 60). */
   hz?: number;
   /** Run the world on a timer (default true). With false, call `frame()` from the game's loop. */
   run?: boolean;
-  /** How the players of a room reach each other (default: WebRTC with Weave and the hub's STUN). */
+  /** How the game's players reach each other (default: WebRTC with Weave and the hub's STUN). */
   connect?: Connect;
   /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
@@ -80,6 +88,8 @@ export interface NetReport {
   readonly nat: NatInfo | null;
   /** How many neighbours it has on the game's mesh (0 with a transport that has none). */
   readonly neighbours: number;
+  /** How many players it sees in the open world (0 elsewhere). */
+  readonly nearby: number;
 }
 
 export interface World {
@@ -94,14 +104,24 @@ export interface World {
   /** The room this player is in, if any. */
   readonly room: Room | null;
   readonly rooms: Rooms;
+  /** Where it plays: in a room, in the open world (`world`), or `alone`. */
+  readonly scene: 'room' | 'world' | 'alone';
   /** The hub's time, ms: the same on every screen (to schedule a start). */
   now(): number;
   /** Input for this player's thing of that kind: applied at once, nobody waits. */
   move(input: unknown, kind?: string, name?: string): void;
   /** Where this player heads or whom it chases: its Echo uses it if it drops. */
   guide(value: unknown, kind?: string, name?: string): void;
-  /** Does something to a player's thing; its owner applies it (to this player's own: here, next tick). */
+  /**
+   * Does something to a player's thing; its owner applies it (to this player's own: here, next
+   * tick). It carries the thing's tick as this screen showed it (`Action.seen`): a shot is checked
+   * against where the target was when the shooter saw it.
+   */
   affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string;
+  /** How far this player sees in the open world, from now on (a scope, a tower). */
+  sight(distance: number): void;
+  /** Players to get at full rate besides the nearest (whom it aims at, its team). The rest come less often. */
+  focus(players: readonly string[]): void;
   /** Runs another thing for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;
@@ -116,13 +136,15 @@ export interface World {
   match(id: string, options?: { start?: number; config?: Readonly<Record<string, unknown>>; spawn?: boolean }): void;
   /** Runs the ticks that are due (the world's timer does it too). */
   frame(): void;
-  /** A message to the room's players (or one of them): lobby state, chat, a vote. */
+  /** A message to the room's players, or to the players that see this one in the open world (or to one player): chat, a vote. */
   send(msg: unknown, to?: string): void;
-  /** The players in the room with a valid seat now. */
+  /** The players in the room with a valid seat now, or those this one sees in the open world. */
   readonly players: readonly string[];
   on(event: 'message', fn: (from: string, msg: unknown) => void): () => void;
+  /** A player is here: seated in the room, or come into sight in the open world. */
   on(event: 'join', fn: (player: string) => void): () => void;
-  on(event: 'leave', fn: (player: string, why: 'left' | 'kicked') => void): () => void;
+  /** A player is no longer here: it left, was kicked, or went out of sight in the open world (`far`). */
+  on(event: 'leave', fn: (player: string, why: 'left' | 'kicked' | 'far') => void): () => void;
   /**
    * Entered a room, or out of it (`why`): left, kicked, closed by staff, or `lapsed` (the signal was
    * gone longer than the room keeps a seat, and the place was taken meanwhile).
@@ -132,12 +154,16 @@ export interface World {
   on(event: 'tick', fn: (tick: number) => void): () => void;
   /** The `?net` readout. */
   net(): NetReport;
-  /** Leaves the room and stops the world. */
+  /** Leaves the room or the open world, and stops. */
   leave(): Promise<void>;
 }
 
 const APP = 'm2p.m';
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
+/** The open world's tick 0 is the hub clock's 0: the same tick for every player, whenever it came. */
+const WORLD_EPOCH = 0;
+/** A player that looks elsewhere gets one update of each thing every 200 ms at most. */
+const LOW_MS = 200;
 
 type Handler = (...a: never[]) => void;
 type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick';
@@ -145,14 +171,33 @@ type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick';
 class WorldImpl implements World, RoomHost {
   room: RoomImpl | null = null;
   readonly rooms: Rooms;
-  private links: RoomLinks | null = null;
+  scene: 'room' | 'world' | 'alone' = 'alone';
   private seated: SeatedLinks | null = null;
   private verified!: VerifiedWorld;
+  /** The open world's areas, when the game has one (an `own` kind with `position`, and a sight). */
+  private readonly areas: Areas;
+  private readonly placeKind: string | undefined;
+  private range: number;
+  private areaAt = -Infinity;
+  /** When each watcher that looks elsewhere last got an update of each thing. */
+  private readonly lowAt = new Map<string, number>();
+  private readonly worldFns = new Set<(from: string, msg: unknown) => void>();
+  /** The open world's links for the match: to whoever sees this player, the rest less often. */
+  private readonly openLinks: Links = {
+    broadcast: (msg, o) => this.toWatchers(msg, o),
+    send: (peer, msg, o) => this.links.send(peer, msg, o),
+    onMessage: (fn) => {
+      this.worldFns.add(fn);
+      return () => this.worldFns.delete(fn);
+    },
+  };
   private readonly fns = new Map<Event, Set<Handler>>();
   private readonly offs: (() => void)[] = [];
   private matchOffs: (() => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private resync: ReturnType<typeof setInterval> | null = null;
+  /** Counts moves between scenes: a move that finishes after a newer one started gives way. */
+  private moves = 0;
   private stopped = false;
   private unhide: () => void = () => {};
 
@@ -163,9 +208,27 @@ class WorldImpl implements World, RoomHost {
     readonly account: string,
     private readonly hubKey: string,
     private readonly clock: () => number,
+    private readonly links: GameLinks,
     private readonly o: JoinOptions,
   ) {
     this.rooms = new RoomsImpl(this);
+    this.placeKind = Object.keys(o.things).find((k) => {
+      const kind = o.things[k]!;
+      return kind.kind === 'own' && typeof (kind.spec as OwnSpec<unknown, unknown>).position === 'function';
+    });
+    this.range = o.sight !== undefined && Number.isFinite(o.sight) && o.sight >= 0 ? o.sight : 0;
+    this.areas = new Areas({
+      me,
+      links: { send: (p, m, x) => links.send(p, m, x), connect: (p) => links.connect(p), release: (p) => links.release(p) },
+      contacts: () => links.contacts,
+      now: clock,
+    });
+    this.areas.onSight((p, seen, why) => {
+      if (seen) return this.emit('join', p);
+      this.verified.forget(p); // out of sight: gone at once, not drawn as an Echo
+      this.emit('leave', p, why === 'left' ? 'left' : 'far');
+    });
+    links.onMessage((from, msg) => this.fromNet(from, msg));
     this.match('solo', { spawn: o.spawn });
   }
 
@@ -174,7 +237,8 @@ class WorldImpl implements World, RoomHost {
   }
 
   get players(): readonly string[] {
-    return this.seated ? [...this.seated.players.keys()] : [];
+    if (this.seated) return [...this.seated.players.keys()];
+    return this.scene === 'world' ? this.areas.inSight : [];
   }
 
   now(): number {
@@ -182,12 +246,13 @@ class WorldImpl implements World, RoomHost {
   }
 
   start(hubClock: HubClock | null): void {
-    // Closing or reloading the page leaves the room at once: its place is free and room lists are right.
+    // Closing or reloading the page leaves at once: the room's place is free, the neighbours know.
     const g = globalThis as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
     const hide = () => {
-      if (!this.room) return;
-      this.verified.leave(); // the others drop this player from the match at once
-      void this.hub.leaveRoom(this.room.id).catch(() => {});
+      if (this.room) {
+        this.verified.leave(); // the others drop this player from the match at once
+        void this.hub.leaveRoom(this.room.id).catch(() => {});
+      } else this.leaveWorld();
     };
     g.addEventListener?.('pagehide', hide);
     this.unhide = () => g.removeEventListener?.('pagehide', hide);
@@ -208,11 +273,12 @@ class WorldImpl implements World, RoomHost {
     for (const off of this.matchOffs) off();
     this.verified?.leave(); // the others drop this player from the match before at once
     const spectator = this.room?.seat.as === 'spectator';
+    const where = this.room ? this.room.id : this.scene === 'world' ? 'world' : 'solo';
     this.verified = new VerifiedWorld({
       me: this.me,
-      links: this.seated ?? SOLO,
+      links: this.seated ?? (this.scene === 'world' ? this.openLinks : SOLO),
       things: this.o.things,
-      match: `${this.o.game.id}@${this.o.game.version}/${this.room?.id ?? 'solo'}/${id}`,
+      match: `${this.o.game.id}@${this.o.game.version}/${where}/${id}`,
       hz: this.o.hz,
       now: this.clock,
       start: options.start,
@@ -222,13 +288,24 @@ class WorldImpl implements World, RoomHost {
       dropAfter: this.o.dropAfter,
     });
     this.matchOffs = [
-      this.verified.on('affected', (a, kind, name) => this.emit('affected', a, kind, name)),
+      this.verified.on('affected', (a, kind, name) => {
+        this.areas.touch(a.by); // whoever hits this player is looked at for a while
+        this.emit('affected', a, kind, name);
+      }),
       this.verified.on('tick', (t) => this.emit('tick', t)),
     ];
   }
 
   frame(): void {
-    if (!this.stopped) this.verified.frame();
+    if (this.stopped) return;
+    this.verified.frame();
+    if (this.scene !== 'world') return;
+    this.placeHere();
+    const now = this.clock();
+    if (now - this.areaAt < 100) return;
+    this.areaAt = now;
+    this.areas.tick();
+    if (this.lowAt.size > 512) this.lowAt.clear();
   }
 
   move(input: unknown, kind?: string, name?: string): void {
@@ -240,7 +317,19 @@ class WorldImpl implements World, RoomHost {
   }
 
   affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string {
+    if (player !== this.me) this.areas.touch(player);
     return this.verified.affect(player, action, data, kind, thing);
+  }
+
+  sight(distance: number): void {
+    if (!Number.isFinite(distance) || distance < 0) return;
+    const before = this.range;
+    this.range = distance;
+    if (before === 0 && distance > 0 && this.scene === 'alone' && !this.room) void this.roam();
+  }
+
+  focus(players: readonly string[]): void {
+    this.areas.focus(players);
   }
 
   spawn(kind: string, name: string, state?: unknown): void {
@@ -265,25 +354,88 @@ class WorldImpl implements World, RoomHost {
     };
   }
 
-  // ---------- the room ----------
-
   send(msg: unknown, to?: string): void {
-    if (!this.seated) return;
-    if (to === undefined) this.seated.broadcast({ t: APP, m: msg });
-    else this.seated.send(to, { t: APP, m: msg });
+    const body = { t: APP, m: msg };
+    if (this.seated) {
+      if (to === undefined) this.seated.broadcast(body);
+      else this.seated.send(to, body);
+    } else if (this.scene === 'world') {
+      if (to === undefined) this.toWatchers(body, { reliable: true });
+      else this.links.send(to, body);
+    }
   }
 
+  // ---------- the open world ----------
+
+  /** Into the open world, if the game has one (things with a place, and a sight). */
+  async roam(): Promise<void> {
+    if (!this.placeKind || !(this.range > 0) || this.stopped || this.room) return;
+    const seq = ++this.moves;
+    await this.links.enter('world');
+    if (seq !== this.moves || this.stopped) return;
+    this.scene = 'world';
+    this.match('world', { spawn: this.o.spawn, start: WORLD_EPOCH });
+    this.placeHere();
+  }
+
+  private placeHere(): void {
+    if (!this.placeKind) return;
+    const state = this.verified.mine(this.placeKind);
+    if (state === undefined) return;
+    const p = (this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>).position!(state);
+    this.areas.place({ x: p.x, y: p.y }, this.range);
+  }
+
+  /** Out of the open world: the watchers and the neighbours are told at once. */
+  private leaveWorld(): void {
+    if (this.scene !== 'world') return;
+    this.verified.leave();
+    this.areas.leave();
+    this.lowAt.clear();
+    this.scene = 'alone';
+  }
+
+  /** To the players that see this one: at once to those that look at it, the rest every 200 ms per thing. */
+  private toWatchers(msg: unknown, o?: { reliable?: boolean; urgent?: boolean; key?: string }): number {
+    const reliable = o?.reliable !== false;
+    const urgent = reliable || !!o?.urgent;
+    const now = this.clock();
+    let n = 0;
+    for (const w of this.areas.audience()) {
+      if (!urgent && !w.full) {
+        const k = `${w.id}|${o?.key ?? ''}`;
+        if (now - (this.lowAt.get(k) ?? -Infinity) < LOW_MS) continue;
+        this.lowAt.set(k, now);
+      }
+      if (this.links.send(w.id, msg, { reliable })) n++;
+    }
+    return n;
+  }
+
+  private fromNet(from: string, msg: unknown): void {
+    if (this.areas.receive(from, msg)) return;
+    if (this.scene !== 'world') return; // in a room, its seats read the links
+    for (const fn of [...this.worldFns]) fn(from, msg);
+    const m = msg as { t?: unknown; m?: unknown } | null;
+    if (m && typeof m === 'object' && m.t === APP) this.emit('message', from, m.m);
+  }
+
+  // ---------- the room ----------
+
   async entered(room: RoomImpl): Promise<void> {
+    const seq = ++this.moves;
     if (this.room) {
       const old = this.room;
       old.stop();
-      this.leaveMesh();
+      this.dropSeats();
       await this.hub.leaveRoom(old.id).catch(() => {});
     }
+    this.leaveWorld();
     this.room = room;
-    const links = await (this.o.connect ?? connectWeb)({ hub: this.hub, room: room.id, me: this.me, game: this.o.game.id, ...(this.o.bridge !== undefined ? { bridge: this.o.bridge } : {}) });
-    const seated = new SeatedLinks({ links, room: room.id, me: this.me, hubKey: this.hubKey, seat: () => room.seat, now: this.clock });
-    this.links = links;
+    this.scene = 'room';
+    await this.links.enter({ room: room.id });
+    if (seq !== this.moves || this.room !== room) return;
+    const seated = new SeatedLinks({ links: this.links, room: room.id, me: this.me, hubKey: this.hubKey, seat: () => room.seat, now: this.clock });
     this.seated = seated;
     this.offs.push(
       seated.onMessage((from, msg) => {
@@ -302,13 +454,22 @@ class WorldImpl implements World, RoomHost {
 
   left(room: RoomImpl, why: LeaveReason): void {
     if (this.room !== room) return;
-    // Leaving on purpose: the others drop this player at once. The links stay open a moment so the
-    // goodbye goes out before they close.
+    // Leaving on purpose: the others drop this player at once. The room's links stay a moment so the
+    // goodbye goes out; then the open world, if the game has one.
     if (why === 'left') this.verified.leave();
-    this.leaveMesh(why === 'left' ? 500 : 0);
+    const seq = ++this.moves;
+    this.dropSeats();
     this.room = null;
+    this.scene = 'alone';
     this.match('solo', { spawn: this.o.spawn });
     this.emit('room', null, why);
+    const next = () => {
+      if (seq !== this.moves || this.stopped) return;
+      if (this.placeKind && this.range > 0) void this.roam().catch(() => {});
+      else void this.links.enter(null).catch(() => {});
+    };
+    if (why === 'left') setTimeout(next, 500);
+    else next();
   }
 
   revoked(r: Revocation): void {
@@ -323,17 +484,10 @@ class WorldImpl implements World, RoomHost {
     this.seated?.renewed();
   }
 
-  private leaveMesh(lingerMs = 0): void {
+  private dropSeats(): void {
     for (const off of this.offs.splice(0)) off();
-    const { seated, links } = this;
+    this.seated?.close();
     this.seated = null;
-    this.links = null;
-    const close = () => {
-      seated?.close();
-      links?.close();
-    };
-    if (lingerMs > 0) setTimeout(close, lingerMs);
-    else close();
   }
 
   // ---------- the rest ----------
@@ -354,29 +508,36 @@ class WorldImpl implements World, RoomHost {
     const silent = new Set<string>();
     for (const kind of Object.keys(this.o.things)) for (const v of this.verified.view(kind).values()) if (v.echo) silent.add(v.owner);
     return {
-      links: (this.links?.peers ?? []).map((peer) => ({ peer, route: this.links!.route(peer), rtt: s.rtt.get(peer), echo: silent.has(peer) })),
+      links: this.links.peers.map((peer) => ({ peer, route: this.links.route(peer), rtt: s.rtt.get(peer), echo: silent.has(peer) })),
       waits: 0,
       corrections: s.corrections,
       sent: s.sent,
       received: s.received,
-      nat: this.links?.nat ?? null,
-      neighbours: this.links?.neighbours?.length ?? 0,
+      nat: this.links.nat ?? null,
+      neighbours: this.links.neighbours?.length ?? 0,
+      nearby: this.scene === 'world' ? this.areas.inSight.length : 0,
     };
   }
 
   async leave(): Promise<void> {
     if (this.room) await this.room.leave();
+    this.leaveWorld();
+    ++this.moves;
     this.stopped = true;
     this.verified.dispose();
     if (this.timer) clearInterval(this.timer);
     if (this.resync) clearInterval(this.resync);
     this.unhide();
+    // The goodbyes go out before the links close.
+    const t = setTimeout(() => this.links.close(), 500);
+    (t as { unref?: () => void }).unref?.();
   }
 }
 
 /**
- * Joins a game's world: signs in (a stored session, or a guest), syncs with the hub's clock and
- * returns the world, in a room if `room` says so.
+ * Joins a game's world: signs in (a stored session, or a guest), syncs with the hub's clock, links
+ * with the game's players and returns the world: in a room if `room` says so, otherwise in the open
+ * world when the game has one (an `own` kind with `position`, and `sight`).
  *
  * @example
  * ```ts
@@ -409,7 +570,10 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
     clock = c;
     now = () => c.now();
   }
-  const world = new WorldImpl(session, hub, me, session.account!.id, await hub.hubKey(), now, o);
+  const hubKey = await hub.hubKey();
+  // Linked with the game's players from the start: the game's mesh first, then the scene.
+  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
+  const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, now, net, o);
   world.start(clock);
   if (o.room) {
     if ('quick' in o.room) await world.rooms.quick(o.room.quick);
@@ -418,6 +582,6 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
       const r = await world.rooms.join(o.room.join, o.room.as);
       if ('ready' in r) await r.ready;
     }
-  }
+  } else await world.roam();
   return world;
 }
