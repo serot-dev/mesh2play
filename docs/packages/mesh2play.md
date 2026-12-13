@@ -50,7 +50,7 @@ Inside a room, every player shows its seat to the others (`SeatedLinks`): a mess
 | `send(msg, to?)`, `on('message')` | Room messages: lobby state, a vote, chat |
 | `players`, `on('join' \| 'leave')` | Players with a valid seat |
 | `on('room')`, `on('tick')`, `on('affected')` | Into or out of a room (`left`, `kicked`, `closed`, `lapsed`); after each tick; actions applied here |
-| `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`); leave |
+| `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`, and `nat`: this player's network); leave |
 
 The default way between players is `connectWeb`: WebRTC with the hub's STUN, and Weave for players without a direct link. `connect` plugs in another (tests use a simulated network). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
 

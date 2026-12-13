@@ -31,7 +31,9 @@ links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); l
 await links.stats(peer); // { path: 'local' | 'public' | 'turn', rtt?: ms, relay?: 'udp' | 'tcp' | 'tls' }
 ```
 
-Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest.
+Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when.
+
+`probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC); `classifyNat(candidates, servers)` is the rule it applies. `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`).
 
 ## Weave Relays
 
@@ -42,6 +44,8 @@ const weave = new Weave({ links: new PeerLinks({ signaler, me, rtc }), signaler,
 weave.connectAll(await signaler.start());
 weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 ```
+
+Pass `nat: probeNat({ iceServers })` so the neighbours know this player's network (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default), a pair whose direct link goes through TURN is carried by a computer of the room that reaches both without it, when one is not busy and at most 40 ms slower; `turn: 'direct'` turns that off. `computer` overrides `deviceKind() === 'p'`.
 
 ## WorldLinks
 

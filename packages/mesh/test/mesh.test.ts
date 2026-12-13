@@ -499,6 +499,105 @@ describe('PeerLinks', () => {
     deliver({ t: 'rtc', from: 'friend' });
     expect(me['links'].has('friend')).toBe(true);
   });
+
+  it('a pair that fails to link tries again less and less often; a knock, retryNow or a new network tries at once', async () => {
+    const { PeerLinks } = await import('@mesh2play/mesh');
+    const clock = { t: 0 };
+    const timers: (() => void)[] = [];
+    let made = 0;
+    let deliver: (m: unknown) => void = () => {};
+    const create = () => (made++, { kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} });
+    const me = new PeerLinks({ me: 'a', create, now: () => clock.t, setTimeout: (fn) => timers.push(fn), signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    const fail = () => {
+      for (const t of timers.splice(0)) t(); // the open timeout: it never opened
+    };
+    me.connectAll(['b']);
+    expect(made).toBe(1);
+    fail();
+    me.connectAll(['b']); // at once: waits
+    expect(made).toBe(1);
+    const first = me.retryAt('b')!;
+    expect(first).toBeGreaterThanOrEqual(15_000);
+    expect(first).toBeLessThanOrEqual(18_000);
+    clock.t = first;
+    me.connectAll(['b']);
+    expect(made).toBe(2);
+    fail();
+    expect(me.retryAt('b')! - clock.t).toBeGreaterThanOrEqual(30_000); // twice as long
+    for (let i = 0; i < 10; i++) {
+      clock.t = me.retryAt('b')!;
+      me.connectAll(['b']);
+      fail();
+    }
+    expect(me.retryAt('b')! - clock.t).toBeLessThanOrEqual(360_000); // never more than 5 min (+20 %)
+    // b knocks: answered at once, waits or not.
+    deliver({ t: 'rtc', from: 'b' });
+    expect(made).toBe(13);
+    fail();
+    me.retryNow();
+    me.connectAll(['b']);
+    expect(made).toBe(14);
+    fail();
+    // A new network: everyone is tried again at once.
+    globalThis.dispatchEvent?.(new Event('online'));
+    if (typeof globalThis.dispatchEvent === 'function') {
+      me.connectAll(['b']);
+      expect(made).toBe(15);
+    }
+    me.close();
+  });
+});
+
+describe('the network a player is on (probeNat)', () => {
+  const srflx = (addr: string, port: number, raddr = '0.0.0.0 rport 0') => `candidate:1 1 udp 1677729535 ${addr} ${port} typ srflx raddr ${raddr} generation 0`;
+  const host = 'candidate:2 1 udp 2122260223 4a1d0b1e-1c2f.local 54321 typ host generation 0';
+
+  it('one public port for two STUN servers is easy; two ports are hard; none means UDP is blocked', async () => {
+    const { classifyNat } = await import('@mesh2play/mesh');
+    expect(classifyNat([host, srflx('203.0.113.5', 41928)], 2)).toEqual({ mapping: 'easy', udp: true, ipv6: false });
+    expect(classifyNat([host, srflx('203.0.113.5', 41928), srflx('203.0.113.5', 41930)], 2)).toEqual({ mapping: 'hard', udp: true, ipv6: false });
+    expect(classifyNat([host], 2)).toEqual({ mapping: 'unknown', udp: false, ipv6: false });
+    expect(classifyNat([srflx('203.0.113.5', 41928)], 1)).toEqual({ mapping: 'unknown', udp: true, ipv6: false }); // nothing to compare
+    // IPv6 has no NAT: its address is public.
+    expect(classifyNat([srflx('203.0.113.5', 41928), srflx('2001:db8::5', 50000)], 2)).toEqual({ mapping: 'easy', udp: true, ipv6: true });
+    // Two network interfaces with their local address shown: two sockets, each with one port, is easy.
+    expect(classifyNat([srflx('203.0.113.5', 41928, '192.168.1.5 rport 5000'), srflx('203.0.113.5', 41940, '192.168.1.6 rport 5001')], 2).mapping).toBe('easy');
+    // TCP and relays are not what this measures.
+    expect(classifyNat(['candidate:3 1 tcp 1518280447 203.0.113.5 9 typ srflx raddr 0.0.0.0 rport 0', 'candidate:4 1 udp 41885439 198.51.100.7 3478 typ relay raddr 0.0.0.0 rport 0'], 2).udp).toBe(false);
+  });
+
+  it('asks only the STUN servers, through a throwaway connection, once per network', async () => {
+    const { probeNat } = await import('@mesh2play/mesh');
+    const asked: unknown[] = [];
+    let made = 0;
+    class FakePc {
+      onicecandidate: ((e: { candidate: { candidate: string } | null }) => void) | null = null;
+      constructor(cfg: unknown) {
+        made++;
+        asked.push(cfg);
+      }
+      createDataChannel() {}
+      async createOffer() {
+        return { type: 'offer', sdp: '' };
+      }
+      async setLocalDescription() {
+        setTimeout(() => {
+          this.onicecandidate?.({ candidate: { candidate: srflx('203.0.113.5', 1000) } });
+          this.onicecandidate?.({ candidate: { candidate: srflx('203.0.113.5', 1002) } });
+          this.onicecandidate?.({ candidate: null });
+        });
+      }
+      close() {}
+    }
+    const iceServers = [{ urls: ['stun:stun.a.test:3478'] }, { urls: 'stun:stun.b.test:3478' }, { urls: ['turn:turn.test:3478'], username: 'u', credential: 'c' }];
+    const Impl = FakePc as unknown as typeof RTCPeerConnection;
+    expect(await probeNat({ iceServers, RTCPeerConnectionImpl: Impl })).toEqual({ mapping: 'hard', udp: true, ipv6: false });
+    expect(asked).toEqual([{ iceServers: [{ urls: 'stun:stun.a.test:3478' }, { urls: 'stun:stun.b.test:3478' }] }]); // never TURN
+    await probeNat({ iceServers, RTCPeerConnectionImpl: Impl });
+    expect(made).toBe(1); // kept
+    expect(await probeNat({ iceServers: [], RTCPeerConnectionImpl: Impl })).toEqual({ mapping: 'unknown', udp: false, ipv6: false });
+    expect(await probeNat({ iceServers: [{ urls: 'stun:x.test' }] })).toBeNull(); // no WebRTC here
+  });
 });
 
 describe('Netplay', () => {

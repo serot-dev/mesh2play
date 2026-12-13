@@ -38,6 +38,13 @@ STUN no es un relay: solo le dice a un jugador su dirección pública, no cuesta
 
 Una carrera envía unos 15 KB/s por pareja de jugadores (los mandos, no vídeo), así que un puente lleva una docena de parejas sin que su jugador lo note.
 
+## El TURN el último, y la red de cada jugador
+
+- **El TURN solo lleva lo que ningún jugador puede.** Con un TURN configurado, una conexión directa puede ir por él. Cada 3 s cada jugador mira cómo van sus conexiones; mientras un ordenador de la sala llegue a los dos jugadores sin TURN, lleve menos de cuatro parejas y no sea más de 40 ms más lento, lleva él a la pareja (y la sigue llevando mientras no sea más de 80 ms más lento, para que el camino no cambie a cada momento), y la conexión por TURN queda de reserva. `turn: 'direct'` usa siempre la conexión directa.
+- **La red de cada jugador.** `probeNat` pregunta una vez a los STUN del hub, sin enviar nada a nadie más: un NAT **fácil** mantiene un solo puerto público para todos los destinos (la mayoría de routers de casa), uno **difícil** abre un puerto nuevo para cada uno (habitual con datos móviles), y también dice si el UDP está bloqueado y si hay IPv6. Los jugadores se lo cuentan a sus vecinos; `reachesHard` marca a un ordenador que ya conecta sin TURN con un jugador de red difícil, prueba de que puede llevar a quien nadie más alcanza. La lectura `?net` y el panel de staff lo muestran.
+- **Menos reintentos.** Una pareja que no consigue conectar lo vuelve a intentar a los 15 s, luego el doble cada vez, hasta 5 minutos, y al momento si el otro llama, si cambia la red o con `retryNow()`. Antes lo intentaba cada 20 s, cada vez a través del hub.
+- **Lo que un navegador no puede hacer.** Los navegadores no pueden abrir puertos propios, así que los trucos nativos (muchos puertos a la vez, adivinar el siguiente puerto) no están a su alcance. Dos jugadores solos en redes difíciles, o en una red que bloquea UDP, necesitan el hub (rápido con Node) o un TURN.
+
 ## Cómo usarlo
 
 `Weave` toma los `PeerLinks` de una sala y ofrece los mismos `send`, `broadcast`, `onMessage`, `onStatus` y `open`, así que `Netplay`, `Chat` y tus propios mensajes funcionan encima sin cambios:

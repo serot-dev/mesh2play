@@ -189,13 +189,26 @@ flowchart LR
 | Quién está cerca en el juego | Conocer a los vecinos de tu celda basta para enterarte de quién entra en tu zona | Voronoi (VON) |
 | Conjuntos de interés | Alta frecuencia para los pocos que importan, baja para el resto | Donnybrook |
 | Reenvío por vecino | A quien no tiene conexión directa se le llega por un vecino que ve a ambos, sellado de extremo a extremo | Ya existe el sellado (`SealKeys`) |
-| Último recurso | Si no hay vecino que reenvíe, el hub: sondeo en PHP, WebSocket en Node | Ya existe |
+| La red de cada jugador | Dos respuestas de STUN distinguen un NAT fácil (un solo puerto público) de uno difícil (un puerto por destino), y si el UDP está bloqueado o hay IPv6 | `probeNat` |
+| Relevos probados | El relevo se elige por resultados, no por su tipo de NAT: un ordenador que ya conecta sin TURN con jugadores de redes difíciles | `reachesHard` |
+| Último recurso | Si no hay vecino que reenvíe, el hub: sondeo en PHP, WebSocket en Node; un borde Node junto a un hub PHP da el carril rápido | Ya existe (el borde para salas con plazas, en la fase 3b) |
+
+Los caminos, del mejor al último. Cada pareja sube todo lo que puede en la lista; si falla, lo vuelve a intentar cada vez menos a menudo, y al momento si cambia la red:
+
+```mermaid
+flowchart TB
+  d["1 · Directo: IPv4 o IPv6, sin servidor"] --> n["2 · Un vecino que llega a ambos sin TURN"]
+  n --> h["3 · El hub: Node rápido, PHP lento"]
+  h --> t["4 · TURN, solo si el juego lo configuró"]
+```
+
+El TURN va el último aunque funcione: mientras un ordenador de la sala lleve a la pareja sin TURN y sin ser mucho más lento (40 ms como mucho), la lleva él, y la conexión por TURN queda de reserva. Los navegadores no pueden abrir puertos propios, así que los trucos de las herramientas nativas (muchos puertos a la vez, adivinar el puerto) no están a su alcance; dos jugadores solos en redes difíciles, o una red que bloquea UDP, siguen necesitando el hub o un TURN.
 
 - **Escala.** El trabajo de cada aparato depende de su conjunto de interés, no de cuántos juegan: un móvil en una zona tranquila hace lo mismo con 100 jugadores en el mundo que con 100.000.
 - **Misma red local.** Los navegadores ocultan las direcciones locales (mDNS) y muchos routers no dejan que dos aparatos de la misma wifi se encuentren por la dirección pública; entonces se llegan por un vecino. Si el juego tiene chat de voz y el jugador da permiso de micrófono, el navegador muestra las direcciones locales y la conexión pasa a ser directa. Es opcional, y el permiso nunca se pide solo para esto.
-- **TURN opcional.** Quien lo quiera puede usarlo (el hub ya reparte credenciales de proveedores), cerca de los jugadores: por TURN cada mensaje va al servidor y vuelve.
+- **TURN opcional, el último.** Quien lo quiera puede usarlo (el hub ya reparte credenciales de proveedores), cerca de los jugadores: por TURN cada mensaje va al servidor y vuelve, así que solo lleva lo que ningún jugador puede llevar.
 - **Modo sin hub.** Para juegos sin nada que guardar: se entra con un enlace o un código QR (`ManualSignaler` ya existe) y la malla presenta a los nuevos. Una curva de Morton convierte zonas del mundo en claves que conservan la cercanía, para encontrar jugadores de una zona sin punto central.
-- **Visible.** La lectura `?net` y el panel de staff muestran por dónde va cada conexión (local, internet, vecino, hub) y su ida y vuelta.
+- **Visible.** La lectura `?net` y el panel de staff muestran por dónde va cada conexión (local, internet, vecino, hub) y su ida y vuelta, y la red de cada jugador (NAT fácil o difícil, UDP bloqueado, IPv6).
 
 ## Verified P2P: estado sin esperas
 
@@ -474,7 +487,7 @@ Las dependencias van en una sola dirección: `core` ← `weave` ← `verified` �
 |---|---|---|
 | 1 · Contrato | Esta página en inglés y español, la API de `api/`, glosario, paquetes | Se entiende con claridad; la API y cada bloque de aquí compilan |
 | 2 · Estado sin esperas, salas | `joinWorld`, `own`, `presence`, Echoes, colchón adaptativo, Hermite, dead reckoning, lockstep sobre `RollbackSession`, plazas en los dos hubs, Ed25519 nativo; Platform Race migrada | Con 4 jugadores (2 móviles, 2 ordenadores) un corte o una salida no para a nadie (0 esperas en `?net`); redes simuladas con 10 % de pérdidas, 100 ms de jitter y cortes de 5 s; conformidad de plazas en los dos hubs |
-| 3 · Weave y lo compartido | Netmap, vecinos activos y de reserva, difusión en árbol, zonas de Voronoi, conjuntos de interés, reenvío por vecino, presupuestos, dos opciones, rendezvous; comités, agregación, dormir y despertar; `turns`, `doc`, `secret` | Todos los pares se llegan sin conexión directa; la caída de un miembro de comité no pausa nada; funcionan una pizarra y un juego de cartas |
+| 3 · Weave y lo compartido | 3a: la red de cada jugador, TURN el último, relevos probados, menos reintentos de parejas que no conectan. 3b: puentes de red sobre salas con plazas, fuera las salas públicas antiguas, un borde Node junto a un hub PHP. 3c: Netmap, vecinos activos y de reserva, difusión en árbol, zonas de Voronoi, conjuntos de interés, presupuestos, dos opciones, rendezvous. 3d: comités, agregación, dormir y despertar; `turns`, `doc`, `secret`; el paquete `@mesh2play/weave` | Todos los pares se llegan sin conexión directa; el TURN solo lleva lo que ningún jugador puede; la caída de un miembro de comité no pausa nada; funcionan una pizarra y un juego de cartas |
 | 4 · Proof-of-Play | Acciones provisionales, tres resultados, testigos, auditores externos, cadena de hashes y Merkle, muestreo, deshacer en cadena en el hub, reputación, apelaciones, veredictos y denuncias en el panel, listas negras firmadas en la malla | Las trampas simuladas se deshacen con todo lo que causaron; 1.000 partidas honradas con lag dan 0 condenas; lo ganado por compinches no se guarda sin auditoría externa |
 | 5 · Operación, limpieza, carga | Publicaciones, telemetría, Web Push, el panel completo; se borra lo antiguo; documentación completa; guía de migración; ejemplos nuevos; 0.5.0 | No queda código sin usar ni exportaciones sin documentar; la prueba de carga pasa los tres escenarios sin cascada |
 | 6 · Red de hubs (0.6) | Datos repartidos por rendezvous, latido por la malla, comercio entre hubs, rankings fusionados, panel federado, OpenMetrics | Añadir un hub solo mueve su parte; ningún intercambio entre hubs crea ni pierde valor, aunque un hub caiga a mitad; el panel muestra los totales de la red |

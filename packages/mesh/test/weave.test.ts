@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import type { ClientStatus, SendOptions } from '@mesh2play/net';
-import { SealKeys, Weave, describeConnections, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
+import { SealKeys, Weave, describeConnections, type NatInfo, type PeerLinks, type WeaveCarrier, type WeaveRoute } from '@mesh2play/mesh';
 
 /**
  * A small world where we decide which pairs of players can connect directly. Messages and signals
@@ -9,6 +9,10 @@ import { SealKeys, Weave, describeConnections, type PeerLinks, type WeaveCarrier
  */
 class World {
   readonly blocked = new Set<string>();
+  /** Pairs whose direct link goes through TURN, and its round trip. */
+  readonly turn = new Map<string, number>();
+  /** Round trip of the other links. */
+  rtt = 20;
   readonly links = new Map<string, FakeLinks>();
   readonly signals = new Map<string, Set<(m: unknown) => void>>();
   /** Every message a player's links received, to check what a bridge could see. */
@@ -57,6 +61,11 @@ class FakeLinks {
     for (const p of this.peers) if (this.send(p, m, o)) n++;
     return n;
   }
+  stats(p: string) {
+    if (!this.peers.has(p)) return Promise.resolve(undefined);
+    const turn = this.w.turn.get([this.me, p].sort().join('|'));
+    return Promise.resolve(turn === undefined ? { path: 'public' as const, rtt: this.w.rtt } : { path: 'turn' as const, rtt: turn });
+  }
   onMessage(fn: (from: string, m: unknown) => void) {
     this.msgFns.add(fn);
     return () => this.msgFns.delete(fn);
@@ -88,9 +97,10 @@ const settle = async (ms = 30) => {
 };
 
 /** Players in a world, each with a Weave; the intervals are run by hand (`pump`). */
-function room(ids: string[], o: { block?: [string, string][]; clock?: { t: number }; network?: (id: string) => WeaveCarrier; bridge?: boolean } = {}) {
+function room(ids: string[], o: { block?: [string, string][]; turn?: [string, string, number][]; phones?: string[]; clock?: { t: number }; network?: (id: string) => WeaveCarrier; bridge?: boolean; nat?: Record<string, NatInfo>; turnPolicy?: 'last' | 'direct' } = {}) {
   const w = new World();
   for (const [a, b] of o.block ?? []) w.block(a, b);
+  for (const [a, b, ms] of o.turn ?? []) w.turn.set([a, b].sort().join('|'), ms);
   const clock = o.clock ?? { t: 0 };
   const intervals: (() => void)[] = [];
   const got = new Map<string, [string, unknown][]>();
@@ -108,6 +118,9 @@ function room(ids: string[], o: { block?: [string, string][]; clock?: { t: numbe
       clearInterval: () => {},
       ...(o.network ? { network: o.network(id) } : {}),
       ...(o.bridge === false ? { bridge: false } : {}),
+      computer: !o.phones?.includes(id),
+      ...(o.nat?.[id] ? { nat: o.nat[id] } : {}),
+      ...(o.turnPolicy ? { turn: o.turnPolicy } : {}),
     });
     weave.onMessage((from, m) => got.set(id, [...(got.get(id) ?? []), [from, m]]));
     weave.onRoute((peer, r) => routes.set(`${id}>${peer}`, r));
@@ -554,7 +567,7 @@ describe('Weave: second review', () => {
   it('tells neighbours whom it reaches when that changes, not every second', async () => {
     const r = room(['a', 'b', 'c']);
     await settle();
-    await r.pump();
+    for (let k = 0; k < 3; k++) await r.pump(); // the links' paths and round trips are known after 3 s
     const before = (r.w.seen.get('b') ?? []).filter((m) => (m as { t?: string }).t === 'm2p.w.links').length;
     for (let k = 0; k < 5; k++) await r.pump();
     const after = (r.w.seen.get('b') ?? []).filter((m) => (m as { t?: string }).t === 'm2p.w.links').length;
@@ -574,5 +587,83 @@ describe('Weave: second review', () => {
     signaler(r.w, 'a').send({ t: 'rtc', to: 'b', ch: 'm2p.weave', data: JSON.stringify({ k: 'via', b: ['good'] }) } as never);
     await settle();
     expect(used).toEqual(['b<a:good']); // a (the lower id) chooses; b's "choice" for a is ignored
+  });
+});
+
+describe('Weave: TURN last', () => {
+  const turnRoom = (o: Parameters<typeof room>[1] = {}) => room(['a', 'b', 'c'], { turn: [['a', 'c', 60]], ...o });
+  /** Three seconds of ticks: the links' paths are checked and told to the neighbours. */
+  const paths = async (r: ReturnType<typeof room>) => {
+    for (let i = 0; i < 4; i++) await r.pump();
+  };
+
+  it('a pair whose direct link goes through TURN is carried by a computer of the room that reaches both without it', async () => {
+    const r = turnRoom();
+    await settle();
+    expect(r.at('a').route('c')).toBe('direct'); // before the paths are known
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('bridge');
+    expect(r.at('c').route('a')).toBe('bridge');
+    r.at('a').send('c', { hi: 'via b' });
+    r.at('a').send('c', { tick: 1 }, { reliable: false });
+    await settle();
+    expect(r.got.get('c')).toEqual([['a', { hi: 'via b' }], ['a', { tick: 1 }]]);
+    expect(r.at('b').carrying).toBe(1);
+    expect(JSON.stringify(r.w.seen.get('b'))).not.toContain('via b'); // carried sealed
+    expect(r.at('a').live).toEqual(['b', 'c']);
+  });
+
+  it('TURN stays the way when the only other player is a phone, is busy, is much slower, or the game wants direct links', async () => {
+    const phone = turnRoom({ phones: ['b'] });
+    await paths(phone);
+    expect(phone.at('a').route('c')).toBe('direct');
+    const slow = turnRoom({ turn: [['a', 'c', 30]] });
+    slow.w.rtt = 40; // 40 + 40 through b against 30 through TURN: more than 40 ms slower
+    await paths(slow);
+    expect(slow.at('a').route('c')).toBe('direct');
+    const direct = turnRoom({ turnPolicy: 'direct' });
+    await paths(direct);
+    expect(direct.at('a').route('c')).toBe('direct');
+    // b through TURN to c as well: it cannot carry without TURN.
+    const both = room(['a', 'b', 'c'], { turn: [['a', 'c', 60], ['b', 'c', 60]] });
+    await paths(both);
+    expect(both.at('a').route('c')).toBe('direct');
+  });
+
+  it('the computer carrying a pair keeps it while it is busy or a little slower, so the way does not flip', async () => {
+    const r = turnRoom();
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('bridge');
+    r.w.rtt = 55; // 110 through b against 60 through TURN: too slow for a new choice, fine to keep
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('bridge');
+    r.w.rtt = 80; // 160 against 60: back to TURN
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('direct');
+    r.w.rtt = 55; // not chosen again until it is at most 40 ms slower
+    await paths(r);
+    expect(r.at('a').route('c')).toBe('direct');
+  });
+
+  it('with no direct link, a bridge that reaches the other player without TURN is chosen first', async () => {
+    const r = room(['a', 'b', 'c', 'd'], { block: [['a', 'd']], turn: [['b', 'd', 60]] });
+    await paths(r);
+    r.at('a').send('d', { hi: 1 });
+    await settle();
+    expect(r.got.get('d')).toEqual([['a', { hi: 1 }]]);
+    expect(r.at('c').carrying).toBe(1); // c, not b (whose link to d goes through TURN)
+    expect(r.at('b').carrying).toBe(0);
+  });
+
+  it('players tell their network: who reaches players on hard networks without TURN shows it', async () => {
+    const hard: NatInfo = { mapping: 'hard', udp: true, ipv6: false };
+    const easy: NatInfo = { mapping: 'easy', udp: true, ipv6: true };
+    const r = room(['a', 'b', 'c'], { turn: [['b', 'c', 60]], nat: { a: easy, b: easy, c: hard } });
+    await paths(r);
+    expect(r.at('a').nat).toEqual(easy);
+    expect(r.at('a').reachesHard).toBe(true); // a – c without TURN
+    expect(r.at('b').reachesHard).toBe(false); // b – c only through TURN
+    expect(await describeConnections({ weave: r.at('a') })).toMatch(/;m=e;6=1;v=1$/);
+    expect(await describeConnections({ weave: r.at('c') })).toMatch(/;m=h$/);
   });
 });

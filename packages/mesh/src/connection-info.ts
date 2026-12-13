@@ -33,7 +33,9 @@ export interface DescribeConnectionsOptions {
  * the same network, `s` directly over the internet, `t` directly through TURN, `b` through a room
  * bridge, `n` through a network bridge, `h` through the hub, `k` still connecting (its first 20 s),
  * `x` with no way at all · and as a
- * bridge for others: `c` pairs in the room, `w` pairs on its network bridge.
+ * bridge for others: `c` pairs in the room, `w` pairs on its network bridge · its network
+ * (`probeNat`, once known): `m` mapping (`e` easy, `h` hard, `u` unknown), `u=0` when UDP is blocked,
+ * `6=1` with IPv6, `v=1` when it reaches a player on a hard network without TURN.
  *
  * @example
  * ```ts
@@ -54,5 +56,7 @@ export async function describeConnections(o: DescribeConnectionsOptions): Promis
     else n.x++;
   }
   const role = o.role && /^[a-z0-9]{1,12}$/i.test(o.role) ? `;r=${o.role}` : '';
-  return `d=${deviceKind()}${role};l=${n.l};s=${n.s};t=${n.t};b=${n.b};n=${n.n};h=${n.h};k=${n.k};x=${n.x};c=${o.weave.carrying};w=${o.bridge?.pairs ?? 0}`;
+  const nat = o.weave.nat;
+  const net = nat ? `;m=${nat.mapping[0]}${nat.udp ? '' : ';u=0'}${nat.ipv6 ? ';6=1' : ''}${o.weave.reachesHard ? ';v=1' : ''}` : '';
+  return `d=${deviceKind()}${role};l=${n.l};s=${n.s};t=${n.t};b=${n.b};n=${n.n};h=${n.h};k=${n.k};x=${n.x};c=${o.weave.carrying};w=${o.bridge?.pairs ?? 0}${net}`;
 }

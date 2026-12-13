@@ -38,6 +38,13 @@ STUN is not a relay: it only tells a player its public address, costs nothing an
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a bridge carries a dozen pairs without its player noticing.
 
+## TURN last, and each player's network
+
+- **TURN only carries what no player can.** With a TURN configured, a direct link may go through it. Every 3 s each player checks how its links go; while a computer of the room reaches both players without TURN, carries fewer than four pairs and is at most 40 ms slower, it carries the pair (and keeps it while it is at most 80 ms slower, so the way does not flip), and the TURN link waits as a standby. `turn: 'direct'` keeps the direct link always.
+- **Each player's network.** `probeNat` asks the hub's STUN servers once, sending nothing to anyone else: an **easy** NAT keeps one public port for every destination (most home routers), a **hard** one opens a new port for each (common on mobile data), and it also tells whether UDP is blocked and whether there is IPv6. Players tell their neighbours; `reachesHard` marks a computer that already links without TURN to a player on a hard network, which proves it can carry for players nobody else reaches. The `?net` readout and the staff panel show it.
+- **Fewer retries.** A pair that fails to link tries again after 15 s, then twice as long each time, up to 5 minutes, and at once on a knock from the other side, a change of network or `retryNow()`. It used to try every 20 s, each time through the hub.
+- **What a browser cannot do.** Browsers cannot open ports of their own, so native tricks (many ports at once, guessing the next port) are out of reach. Two players alone on hard networks, or on a network that blocks UDP, need the hub (fast on Node) or a TURN.
+
 ## Use it
 
 `Weave` takes a room's `PeerLinks` and offers the same `send`, `broadcast`, `onMessage`, `onStatus` and `open`, so `Netplay`, `Chat` and your own messages work over it unchanged:

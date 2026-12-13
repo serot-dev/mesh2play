@@ -2,7 +2,7 @@
 /**
  * Design contract for 0.5: `@mesh2play/weave`, the mesh. Direct links to a few neighbours
  * chosen by latency and interest, a broadcast tree that repairs itself, and relaying through a
- * neighbour for players with no direct link. No bridges and no TURN needed.
+ * neighbour for players with no direct link. No TURN needed; a configured TURN goes last.
  */
 import type { Hlc } from '@mesh2play/core';
 
@@ -22,6 +22,15 @@ export interface LinkReport {
   readonly rtt?: number;
   /** Through TURN: how this player reaches it (`tcp` and `tls` are choppy). */
   readonly relay?: 'udp' | 'tcp' | 'tls';
+}
+
+/** The network a player is on, from two STUN answers (`probeNat`). */
+export interface NatInfo {
+  /** `easy`: one public port for every destination; `hard`: a port per destination (symmetric NAT). */
+  readonly mapping: 'easy' | 'hard' | 'unknown';
+  /** UDP reaches the internet. False: only the hub, or TURN over TCP or TLS. */
+  readonly udp: boolean;
+  readonly ipv6: boolean;
 }
 
 /** What a device can carry. It is never given more. */
@@ -59,6 +68,10 @@ export interface NetReport {
   readonly active: number;
   readonly passive: number;
   readonly budget: Budget;
+  /** This player's network, once known. */
+  readonly nat: NatInfo | null;
+  /** It links without TURN to a player on a hard network: a proven carrier. */
+  readonly reachesHard: boolean;
 }
 
 /** How players first meet: the hub, or an invite link without a hub (as today). */
@@ -79,6 +92,11 @@ export interface WeaveOptions {
   passive?: number;
   /** Overrides of the measured budget. */
   budget?: Partial<Budget>;
+  /**
+   * `last` (default): while a computer carries a pair without TURN and not much slower (40 ms), it
+   * does, and the TURN link waits as a standby. `direct`: a direct link always wins, TURN or not.
+   */
+  turn?: 'last' | 'direct';
 }
 
 export interface SendOptions {

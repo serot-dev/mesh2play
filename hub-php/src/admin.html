@@ -42,13 +42,15 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     links: 'Conexiones', carries: 'Hace de puente', players: 'jugadores', rooms: 'salas', guest: 'invitado',
     m: 'móvil', t: 'tablet', p: 'PC', none: '—', l: 'directa (red local)', s: 'directa (internet)', T: 'directa por TURN',
     b: 'puente de sala', n: 'puente de red', h: 'por el hub', k: 'conectando', x: 'sin conexión', c: 'en la sala', w: 'de red',
-    noinfo: 'sin datos', bridge: ' (sala de un puente de red)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: '
+    noinfo: 'sin datos', bridge: ' (sala de un puente de red)', more: 'Mostrando los primeros ', bad: 'Token incorrecto o sin permiso.', fail: 'No se pudo leer el hub: ',
+    ne: 'NAT fácil', nh: 'NAT difícil', nu: 'NAT desconocido', u0: 'UDP bloqueado', v: 'llega a NAT difíciles'
   } : {
     title: 'online', load: 'Load', token: 'admin token', player: 'Player', device: 'Device', role: 'Role',
     links: 'Connections', carries: 'Bridges for others', players: 'players', rooms: 'rooms', guest: 'guest',
     m: 'phone', t: 'tablet', p: 'PC', none: '—', l: 'direct (local network)', s: 'direct (internet)', T: 'direct via TURN',
     b: 'room bridge', n: 'network bridge', h: 'through the hub', k: 'connecting', x: 'not connected', c: 'in the room', w: 'network',
-    noinfo: 'no data', bridge: ' (a network bridge\'s room)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: '
+    noinfo: 'no data', bridge: ' (a network bridge\'s room)', more: 'Showing the first ', bad: 'Wrong token or no permission.', fail: 'Could not read the hub: ',
+    ne: 'easy NAT', nh: 'hard NAT', nu: 'NAT unknown', u0: 'UDP blocked', v: 'reaches hard NATs'
   };
   var $ = function (id) { return document.getElementById(id); };
   $('title').textContent = L.title;
@@ -97,7 +99,7 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     var rows = $('rows'), sum = $('sum');
     rows.textContent = '';
     sum.textContent = '';
-    var dev = { m: 0, t: 0, p: 0 }, by = {}, rooms = {}, carrying = 0;
+    var dev = { m: 0, t: 0, p: 0 }, by = {}, rooms = {}, carrying = 0, hard = 0, blocked = 0;
     ROUTES.forEach(function (r) { by[r] = 0; });
     var last = null;
     res.all.forEach(function (p) {
@@ -106,6 +108,8 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
       if (dev[o.d] !== undefined) dev[o.d]++;
       ROUTES.forEach(function (r) { if (Number(o[r]) > 0) by[r]++; });
       if (Number(o.c) > 0 || Number(o.w) > 0) carrying++;
+      if (o.m === 'h') hard++;
+      if (o.u === '0') blocked++;
       if (p.room !== last) {
         last = p.room;
         var head = document.createElement('tr');
@@ -118,13 +122,18 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
       }
       var tr = document.createElement('tr');
       cell(tr, (p.account ? p.account.slice(0, 8) : p.peer.slice(0, 8)) + (p.guest ? ' (' + L.guest + ')' : ''), 'k');
-      cell(tr, L[o.d] || L.none);
+      var net = [L[o.d] || L.none];
+      if (L['n' + o.m]) net.push(L['n' + o.m]);
+      if (o.u === '0') net.push(L.u0);
+      if (o['6'] === '1') net.push('IPv6');
+      cell(tr, net.join(' · '));
       cell(tr, o.r || L.none);
       var links = ROUTES.filter(function (r) { return Number(o[r]) > 0; }).map(function (r) { return o[r] + ' ' + label(r); });
       cell(tr, p.info ? (links.join(' · ') || L.none) : L.noinfo);
       var carries = [];
       if (Number(o.c) > 0) carries.push(o.c + ' ' + L.c);
       if (Number(o.w) > 0) carries.push(o.w + ' ' + L.w);
+      if (o.v === '1') carries.push(L.v);
       cell(tr, carries.join(' · ') || L.none);
       rows.appendChild(tr);
     });
@@ -133,6 +142,8 @@ td.k { font-family: ui-monospace, monospace; font-size: 12px; }
     ['m', 't', 'p'].forEach(function (d) { box(dev[d], ' ' + L[d]); });
     ROUTES.forEach(function (r) { if (by[r]) box(by[r], ' ' + label(r)); });
     if (carrying) box(carrying, ' ' + L.carries);
+    if (hard) box(hard, ' ' + L.nh);
+    if (blocked) box(blocked, ' ' + L.u0);
     if (res.all.length < res.total) box(res.all.length, ' ' + L.more.trim());
     $('tab').hidden = false;
   }

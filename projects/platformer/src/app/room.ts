@@ -950,6 +950,8 @@ export class RoomView {
     const lines: string[] = [];
     if (this.race) lines.push(`waits 0 · fixes ${net.corrections - this.netPrev.corrections}/s · echoes ${net.links.filter((l) => l.echo).length}`);
     this.netPrev = { corrections: net.corrections };
+    // This player's network: who can link with it directly (see probeNat).
+    if (net.nat) lines.push(`NAT ${net.nat.mapping}${net.nat.udp ? '' : ' · UDP blocked'}${net.nat.ipv6 ? ' · IPv6' : ''}`);
     for (const l of net.links)
       lines.push(`${(this.looks.get(l.peer)?.name ?? l.peer.slice(0, 6)).slice(0, 12)}: ${l.route}${l.rtt !== undefined ? ` ${Math.round(l.rtt)} ms` : ''}${l.echo ? ' · echo' : ''}`);
     if (this.netStats) this.netStats.textContent = lines.join('\n');

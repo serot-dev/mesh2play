@@ -5,7 +5,9 @@
  * a bridge elsewhere in the game, or the hub. Any other way can be plugged in (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, type HubClient } from '@mesh2play/hub';
-import { HubSignaler, PeerLinks, Weave, WeaveBridge, WeaveNetwork, describeConnections, weaveCanBridge } from '@mesh2play/mesh';
+import { HubSignaler, PeerLinks, Weave, WeaveBridge, WeaveNetwork, describeConnections, probeNat, weaveCanBridge, type NatInfo } from '@mesh2play/mesh';
+
+export type { NatInfo };
 
 /** How messages reach a player now. */
 export type Route = 'connecting' | 'direct' | 'bridge' | 'network' | 'hub' | 'none';
@@ -20,6 +22,8 @@ export interface RoomLinks {
   /** Every other player known in the room, reachable or not. */
   readonly peers: readonly string[];
   route(peer: string): Route;
+  /** This player's network, if the transport found it out (`probeNat`). */
+  readonly nat?: NatInfo | null;
   close(): void;
 }
 
@@ -50,7 +54,9 @@ export const connectWeb: Connect = async ({ hub, room, me, bridge }) => {
   // Everyone greets (a poll every 2 s while idle): a newcomer's offer is read within seconds.
   const signaler = new HubSignaler({ hub, room: `r:${room}`, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
   const direct = new PeerLinks({ signaler, me, rtc });
-  const weave = new Weave({ links: direct, signaler, me, network: new WeaveNetwork({ hub, me, rtc }) });
+  // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
+  const nat = probeNat({ iceServers }).catch(() => null);
+  const weave = new Weave({ links: direct, signaler, me, network: new WeaveNetwork({ hub, me, rtc }), nat });
   weave.connectAll(await signaler.start());
   const helper = (bridge ?? weaveCanBridge()) ? new WeaveBridge({ hub, me, rtc }) : null;
   void helper?.start().catch(() => {}); // a hub with bridges off: the game goes on
@@ -78,6 +84,9 @@ export const connectWeb: Connect = async ({ hub, room, me, bridge }) => {
       return weave.peers;
     },
     route: (peer) => weave.route(peer),
+    get nat() {
+      return weave.nat;
+    },
     close: () => {
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);

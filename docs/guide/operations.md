@@ -118,10 +118,10 @@ Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder) and
 | Column | What it shows |
 |---|---|
 | Player | Account (guest or not) |
-| Device | Phone, tablet or PC |
+| Device | Phone, tablet or PC, and its network: easy or hard NAT, UDP blocked, IPv6 |
 | Role | What the game says (`host`, `client`) |
 | Connections | How many players it reaches directly (local network, internet, TURN), through a room bridge, a network bridge or the hub, still connecting, or with no way |
-| Bridges for others | Pairs it carries in its room and on its network bridge |
+| Bridges for others | Pairs it carries in its room and on its network bridge, and whether it reaches players on hard NATs without TURN |
 
 Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the home hub lists only the players who signal through it.
 

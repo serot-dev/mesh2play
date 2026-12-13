@@ -9,7 +9,7 @@ import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { VerifiedWorld, type Action, type AnyKind, type Links, type ThingView } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
-import { connectWeb, type Connect, type RoomLinks, type Route } from './transport';
+import { connectWeb, type Connect, type NatInfo, type RoomLinks, type Route } from './transport';
 
 /** How to enter a room right away. */
 export type RoomChoice =
@@ -76,6 +76,8 @@ export interface NetReport {
   readonly corrections: number;
   readonly sent: number;
   readonly received: number;
+  /** This player's network (`probeNat`): null until known, or with a transport that does not tell. */
+  readonly nat: NatInfo | null;
 }
 
 export interface World {
@@ -355,6 +357,7 @@ class WorldImpl implements World, RoomHost {
       corrections: s.corrections,
       sent: s.sent,
       received: s.received,
+      nat: this.links?.nat ?? null,
     };
   }
 

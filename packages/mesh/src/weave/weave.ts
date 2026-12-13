@@ -1,6 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import type { ClientStatus, SendOptions, Signaler } from '@mesh2play/net';
-import type { PeerLinks } from '../links';
+import type { LinkPath, PeerLinks } from '../links';
+import { deviceKind } from '../connection-info';
+import type { NatInfo } from '../nat';
 import { SealKeys, type Sealed } from './seal';
 
 /**
@@ -78,6 +80,18 @@ export interface WeaveOptions {
   networkAfterMs?: number;
   /** Order of preference among possible room bridges (lower first; default: by id). E.g. not racing first. */
   rank?: (peer: string) => number;
+  /**
+   * A direct link that goes through TURN, `'last'` (default): while a computer of the room has
+   * direct links to both players that do not go through TURN, is not busy and is not much slower
+   * (40 ms at most to be chosen, 80 to keep carrying), it carries the pair instead, and the TURN
+   * link waits as a standby. TURN only carries what no player can. `'direct'`: a direct link is
+   * always used, TURN or not.
+   */
+  turn?: 'last' | 'direct';
+  /** This player's network (`probeNat`), told to the neighbours: who reaches players on hard networks. */
+  nat?: NatInfo | null | Promise<NatInfo | null>;
+  /** Whether this device is a computer (default: `deviceKind() === 'p'`). Only computers carry pairs that have TURN. */
+  computer?: boolean;
   now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   setInterval?: (fn: () => void, ms: number) => unknown;
@@ -94,6 +108,15 @@ function parse(text: string): unknown {
 }
 
 const LIVE: ReadonlySet<WeaveRoute> = new Set(['direct', 'bridge', 'network']);
+/** What a neighbour tells about itself and its links (`m2p.w.links`). */
+interface Neighbour {
+  free: Set<string>;
+  rtt: Map<string, number>;
+  pc: boolean;
+  busy: boolean;
+  nat?: 'e' | 'h' | 'u';
+}
+const NAT_CODE = { easy: 'e', hard: 'h', unknown: 'u' } as const;
 /** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
 const LANE = 'm2p.weave';
 
@@ -120,6 +143,16 @@ export class Weave {
   private readonly routes = new Map<string, WeaveRoute>();
   /** Which players each neighbour has a direct link to (it tells us). */
   private readonly haves = new Map<string, Set<string>>();
+  /**
+   * What else each neighbour tells: the players it reaches directly without TURN (`free`), its round
+   * trips to them, whether it is a computer, whether it carries all it can (`busy`), its network.
+   */
+  private readonly nbr = new Map<string, Neighbour>();
+  /** How each direct link goes (path and round trip), checked every 3 s. */
+  private readonly paths = new Map<string, { path?: LinkPath; rtt?: number }>();
+  /** The computer carrying each pair that has TURN: kept while it can, so the way does not flip back and forth. */
+  private readonly avoiding = new Map<string, string>();
+  private natInfo: NatInfo | null = null;
   private readonly keySent = new Set<string>();
   /** Per player: outgoing messages are sealed in order. */
   private readonly outbox = new Map<string, Promise<void>>();
@@ -166,6 +199,10 @@ export class Weave {
   constructor(private readonly o: WeaveOptions) {
     this.keys = new SealKeys(o.me);
     this.now = o.now ?? (() => Date.now());
+    void Promise.resolve(o.nat).then((n) => {
+      this.natInfo = n ?? null;
+      if (n) this.tellHaves();
+    }, () => {});
     const every = o.setInterval ?? ((fn, ms) => setInterval(fn, ms));
     this.offs.push(
       o.links.onMessage((from, raw) => this.fromLink(from, raw)),
@@ -224,10 +261,23 @@ export class Weave {
     return this.carriedAt.size;
   }
 
+  /** This player's network, as `probeNat` found it (null until known, or without WebRTC). */
+  get nat(): NatInfo | null {
+    return this.natInfo;
+  }
+
+  /**
+   * Whether this player has a direct link, not through TURN, with a player on a hard network
+   * (`NatInfo.mapping`): proof that it can carry for players nobody else reaches.
+   */
+  get reachesHard(): boolean {
+    return this.o.links.open.some((p) => this.paths.get(p)?.path !== 'turn' && this.nbr.get(p)?.nat === 'h');
+  }
+
   /** How messages reach `peer` now. */
   route(peer: string): WeaveRoute {
-    if (this.o.links.open.includes(peer)) return 'direct';
-    if (this.roomBridge(peer)) return 'bridge';
+    if (this.o.links.open.includes(peer)) return this.bridgeFor(peer) ? 'bridge' : 'direct';
+    if (this.bridgeFor(peer)) return 'bridge';
     if (this.o.network?.has(peer)) return 'network';
     const since = this.known.get(peer);
     if (since !== undefined && this.now() - since < (this.o.failAfterMs ?? 20_000)) return 'connecting';
@@ -324,12 +374,44 @@ export class Weave {
     return LIVE.has(route) || (route === 'hub' && this.o.hubLane !== false && !!this.o.hubLane?.live);
   }
 
-  /** A player of the room with a direct link to us and one to `peer`, best first. */
-  private roomBridge(peer: string): string | undefined {
+  /**
+   * The player of the room that carries messages to `peer`, if any. With no direct link: one with a
+   * direct link to us and one to `peer`, those without TURN first. With a direct link through TURN
+   * (and `turn: 'last'`): a computer reaching both without TURN, not busy and not much slower.
+   */
+  private bridgeFor(peer: string): string | undefined {
     const rank = this.o.rank ?? (() => 0);
-    return this.o.links.open
-      .filter((c) => c !== peer && this.haves.get(c)?.has(peer))
-      .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))[0];
+    const free = (c: string) => this.paths.get(c)?.path !== 'turn' && !!this.nbr.get(c)?.free.has(peer);
+    const by = (a: string, b: string) => rank(a) - rank(b) || (a < b ? -1 : 1);
+    if (!this.o.links.open.includes(peer)) {
+      const all = this.o.links.open.filter((c) => c !== peer && this.haves.get(c)?.has(peer));
+      return all.filter(free).sort(by)[0] ?? all.sort(by)[0];
+    }
+    if ((this.o.turn ?? 'last') !== 'last' || this.paths.get(peer)?.path !== 'turn') {
+      this.avoiding.delete(peer);
+      return undefined;
+    }
+    const viaTurn = this.paths.get(peer)?.rtt;
+    const cost = (c: string) => {
+      const a = this.paths.get(c)?.rtt;
+      const b = this.nbr.get(c)?.rtt.get(peer);
+      return a === undefined || b === undefined ? undefined : a + b;
+    };
+    const fits = (c: string, slack: number) => {
+      const via = cost(c);
+      return via === undefined || viaTurn === undefined || via <= viaTurn + slack;
+    };
+    // The one carrying already stays while it reaches both without TURN and is at most 80 ms slower
+    // (busy or not: its own pairs make it busy); a new one must be idle and at most 40 ms slower.
+    const kept = this.avoiding.get(peer);
+    if (kept && this.o.links.open.includes(kept) && free(kept) && this.nbr.get(kept)?.pc && fits(kept, 80)) return kept;
+    const pick = this.o.links.open
+      .filter((c) => c !== peer && free(c) && !!this.nbr.get(c)?.pc && !this.nbr.get(c)?.busy && fits(c, 40))
+      .sort((a, b) => (cost(a) ?? 1e6) - (cost(b) ?? 1e6) || by(a, b))[0];
+    // Kept only once its round trip is known: one chosen before is weighed again as new.
+    if (pick && cost(pick) !== undefined && viaTurn !== undefined) this.avoiding.set(peer, pick);
+    else this.avoiding.delete(peer);
+    return pick;
   }
 
   private learn(peer: string): void {
@@ -341,6 +423,9 @@ export class Weave {
   private forget(peer: string): void {
     this.known.delete(peer);
     this.haves.delete(peer);
+    this.nbr.delete(peer);
+    this.paths.delete(peer);
+    this.avoiding.delete(peer);
     this.lane.delete(peer);
     this.keySent.delete(peer);
     this.pending.delete(peer);
@@ -371,11 +456,32 @@ export class Weave {
   private tellHaves(force = false): void {
     if (this.o.bridge === false) return;
     const open = this.o.links.open;
-    const sig = open.join();
+    const free = open.filter((p) => this.paths.get(p)?.path !== 'turn');
+    const pc = this.o.computer ?? deviceKind() === 'p';
+    const busy = this.carrying >= 4;
+    const nat = this.natInfo ? NAT_CODE[this.natInfo.mapping] : undefined;
+    const rtt: Record<string, number> = {};
+    for (const p of free) {
+      const r = this.paths.get(p)?.rtt;
+      if (r !== undefined) rtt[p] = Math.round(r);
+    }
+    // Round trips count as a change when they move by 20 ms or so (checked every 3 s at most).
+    const sig = `${open.join()}|${free.join()}|${pc}|${busy}|${nat}|${free.map((p) => (rtt[p] === undefined ? '' : Math.round(rtt[p] / 20))).join()}`;
     if (!force && sig === this.havesSent) return;
     this.havesSent = sig;
-    const msg = { t: 'm2p.w.links', open };
+    const msg = { t: 'm2p.w.links', open, free, rtt, ...(pc ? { pc: 1 } : {}), ...(busy ? { busy: 1 } : {}), ...(nat ? { nat } : {}) };
     for (const p of open) this.o.links.send(p, msg);
+  }
+
+  /** Checks how each direct link goes (through TURN or not, and its round trip): every 3 s. */
+  private async checkPaths(): Promise<void> {
+    const open = this.o.links.open;
+    const seen = await Promise.all(open.map(async (p) => [p, await this.o.links.stats?.(p)] as const));
+    if (this.closed) return;
+    for (const p of [...this.paths.keys()]) if (!open.includes(p)) this.paths.delete(p);
+    for (const [p, st] of seen) this.paths.set(p, { path: st?.path, rtt: st?.rtt });
+    this.tellHaves();
+    this.update();
   }
 
   /**
@@ -391,7 +497,7 @@ export class Weave {
       const env: WeaveEnvelope = { t: 'm2p.w', n: s.n, c: s.c, ...(reliable ? { r: 1 as const } : {}) };
       const route = this.route(peer);
       if (route === 'direct') return void this.o.links.send(peer, env, opts);
-      if (route === 'bridge') return void this.o.links.send(this.roomBridge(peer)!, { ...env, to: peer }, opts);
+      if (route === 'bridge') return void this.o.links.send(this.bridgeFor(peer)!, { ...env, to: peer }, opts);
       if (route === 'network') return void this.o.network!.send(peer, env, opts);
       if (this.o.hubLane === false) return;
       const q = this.lane.get(peer) ?? [];
@@ -464,7 +570,20 @@ export class Weave {
   private fromLink(from: string, raw: unknown): void {
     const m = raw as { t?: unknown; to?: unknown; from?: unknown; open?: unknown } | null;
     if (m?.t === 'm2p.w.links') {
-      if (Array.isArray(m.open)) this.haves.set(from, new Set(m.open.filter((p): p is string => typeof p === 'string').slice(0, 64)));
+      const ids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string').slice(0, 64) : []);
+      const x = raw as { open?: unknown; free?: unknown; rtt?: unknown; pc?: unknown; busy?: unknown; nat?: unknown };
+      if (Array.isArray(x.open)) this.haves.set(from, ids(x.open));
+      const rtt = new Map<string, number>();
+      if (x.rtt && typeof x.rtt === 'object')
+        for (const [p, ms] of Object.entries(x.rtt as Record<string, unknown>).slice(0, 64))
+          if (typeof ms === 'number' && ms >= 0 && ms < 10_000) rtt.set(p, ms);
+      this.nbr.set(from, {
+        free: ids(x.free),
+        rtt,
+        pc: x.pc === 1,
+        busy: x.busy === 1,
+        ...(x.nat === 'e' || x.nat === 'h' || x.nat === 'u' ? { nat: x.nat } : {}),
+      });
       return this.update();
     }
     if (m?.t === 'm2p.w') {
@@ -573,6 +692,7 @@ export class Weave {
       if (gaveUp) this.ship(peer, JSON.stringify({ b: q.size ? q.keys().next().value! : (this.seqOut.get(peer) ?? 1) }), false, { reliable: false });
     }
     this.tellHaves(++this.ticks % 15 === 0);
+    if (this.ticks % 3 === 0) void this.checkPaths();
     this.askNetwork();
     this.update();
   }

@@ -50,7 +50,7 @@ Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): 
 | `send(msg, to?)`, `on('message')` | Mensajes de la sala: estado de la sala de espera, una votación, chat |
 | `players`, `on('join' \| 'leave')` | Jugadores con plaza válida |
 | `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`); después de cada tick; acciones aplicadas aquí |
-| `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`); salir |
+| `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, y `nat`: la red de este jugador); salir |
 
 La forma por defecto entre jugadores es `connectWeb`: WebRTC con el STUN del hub, y Weave para quien no tiene enlace directo. `connect` permite otra (los tests usan una red simulada). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
 

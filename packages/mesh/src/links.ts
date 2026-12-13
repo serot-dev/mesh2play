@@ -30,7 +30,16 @@ export interface PeerLinksOptions {
    * and nobody else could connect to you.
    */
   openTimeoutMs?: number;
+  /**
+   * After a link to a player fails to open, `connectAll` waits this long before trying again
+   * (default 15,000 ms), twice as long after each new failure, up to `retryMaxMs` (default 300,000).
+   * A knock from that player, `retryNow()` or a change of network (Wi-Fi to mobile data, back online)
+   * tries at once. Pairs that never link used to try every 20 s, each time through the hub.
+   */
+  retryBaseMs?: number;
+  retryMaxMs?: number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
+  now?: () => number;
 }
 
 /** Which way a direct link goes: see `PeerLinks.path`. */
@@ -76,7 +85,8 @@ export function linkStatsOf(stats: RTCStatsReport): LinkStats | undefined {
  * All the direct connections of one player in a room, with the fiddly parts
  * solved: exactly one side starts each handshake (the lower id), newcomers
  * are accepted automatically, the higher id "knocks" so the lower one starts,
- * and closed links can reconnect.
+ * and closed links can reconnect. A pair that fails to link tries again less and less often, and at
+ * once when the network changes (see `retryBaseMs`).
  *
  * @example
  * ```ts
@@ -92,9 +102,23 @@ export class PeerLinks {
   private readonly inbound = new Set<string>();
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
   private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
+  /** Per player whose link failed to open: how many times in a row, and when to try again. */
+  private readonly retry = new Map<string, { n: number; at: number }>();
   private readonly off: () => void;
+  private readonly offNet: () => void;
+  private readonly now: () => number;
 
   constructor(private readonly o: PeerLinksOptions) {
+    this.now = o.now ?? (() => Date.now());
+    // A new network may let pairs link that could not before: everyone tries again at once.
+    const g = globalThis as { addEventListener?: (t: string, fn: () => void) => void; removeEventListener?: (t: string, fn: () => void) => void; navigator?: { connection?: { addEventListener?: (t: string, fn: () => void) => void; removeEventListener?: (t: string, fn: () => void) => void } } };
+    const again = () => this.retryNow();
+    g.addEventListener?.('online', again);
+    g.navigator?.connection?.addEventListener?.('change', again);
+    this.offNet = () => {
+      g.removeEventListener?.('online', again);
+      g.navigator?.connection?.removeEventListener?.('change', again);
+    };
     // A signal from someone we have no link with = a newcomer (or a knock).
     this.off = o.signaler.onMessage((m) => {
       const from = (m as { t?: string; from?: string } | null)?.from;
@@ -142,11 +166,17 @@ export class PeerLinks {
       ? this.o.create(remote, initiator, first)
       : new RtcPeer({ ...this.o.rtc, signaler: this.o.signaler, remote, initiator, ...(first ? { first } : {}) });
     this.links.set(remote, ch);
+    let opened = false;
     ch.onMessage((msg) => this.msgFns.forEach((fn) => fn(remote, msg)));
     ch.onStatus((s) => {
+      if (s === 'open') {
+        opened = true;
+        this.retry.delete(remote);
+      }
       if (s === 'closed' && this.links.get(remote) === ch) {
         this.links.delete(remote);
         this.inbound.delete(remote);
+        if (!opened) this.failed(remote);
       }
       this.statusFns.forEach((fn) => fn(remote, s));
     });
@@ -155,8 +185,10 @@ export class PeerLinks {
       const h = (this.o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms)))(() => {
         if (this.links.get(remote) !== ch || ch.status === 'open') return;
         ch.close();
+        if (this.links.get(remote) !== ch) return; // it reported 'closed': counted already
         this.links.delete(remote); // even if this channel does not report 'closed'
         this.inbound.delete(remote);
+        this.failed(remote);
       }, wait) as { unref?: () => void } | undefined;
       h?.unref?.(); // never keeps a Node process alive
     }
@@ -166,8 +198,36 @@ export class PeerLinks {
     return ch;
   }
 
+  /** Opens links to these players, except those whose last try failed a moment ago (see `retryBaseMs`). */
   connectAll(peers: Iterable<string>): void {
-    for (const p of peers) if (p !== this.o.me) this.connect(p);
+    const now = this.now();
+    for (const p of peers) {
+      if (p === this.o.me) continue;
+      const wait = this.retry.get(p);
+      if (wait && wait.at > now && !this.links.has(p)) continue;
+      this.connect(p);
+    }
+  }
+
+  /** Forgets the waits after failed tries (all, or `peer`'s): the next `connectAll` tries at once. */
+  retryNow(peer?: string): void {
+    if (peer === undefined) this.retry.clear();
+    else this.retry.delete(peer);
+  }
+
+  /** When `peer` is tried again after failed tries (undefined: at the next `connectAll`). */
+  retryAt(peer: string): number | undefined {
+    return this.retry.get(peer)?.at;
+  }
+
+  private failed(peer: string): void {
+    const n = (this.retry.get(peer)?.n ?? 0) + 1;
+    const wait = Math.min(this.o.retryMaxMs ?? 300_000, (this.o.retryBaseMs ?? 15_000) * 2 ** (n - 1));
+    // Up to 20 % more, different for each side and each try, so two players who failed together do
+    // not keep knocking in step.
+    let h = 7;
+    for (const c of `${this.o.me}|${peer}|${n}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    this.retry.set(peer, { n, at: this.now() + Math.round(wait * (1 + (h % 1000) / 5000)) });
   }
 
   onMessage(fn: (from: string, msg: unknown) => void): () => void {
@@ -223,6 +283,7 @@ export class PeerLinks {
 
   close(): void {
     this.off();
+    this.offNet();
     for (const c of this.links.values()) c.close();
     this.links.clear();
     this.inbound.clear();
