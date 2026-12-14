@@ -122,7 +122,7 @@ export interface HubOptions {
   minReputationToHost?: number;
   /**
    * Requests per minute (default 120): per account for signed-in requests, per client address for
-   * the rest (sign-up, login, health). One address may make up to 64 times this in signed-in
+   * the rest (sign-up, login, health). One address may make up to 128 times this in signed-in
    * requests: players behind one address (a home, a school, a mobile carrier's shared address)
    * each have their own limit instead of sharing one.
    */
@@ -767,7 +767,8 @@ export function createHub(o: HubOptions) {
   }
   /**
    * Signed in: the account's bucket at three times the rate (a player in a room polls every 2 s,
-   * bridges and handshakes on top), and the address's at 64 times (8 shares of 8). Otherwise the
+   * bridges and handshakes on top), and the address's at 128 times (8 shares of 16: five players in
+   * one share still each get their own pace). Otherwise the
    * address's, at the rate itself: sign-ups and logins cost a password hash each.
    */
   async function rateLimitFor(req: Request, addr: string) {
@@ -776,7 +777,7 @@ export function createHub(o: HubOptions) {
     if (who === null) return rateLimit([[rateKey(addr), cap]]);
     // The address's share in 8 buckets by the account's last hex digit, as the PHP hub keeps it (8 rows, not one hot row).
     const shard = /[0-9a-f]$/i.test(who) ? parseInt(who.slice(-1), 16) % 8 : 0;
-    rateLimit([[`ip+${rateKey(addr)}#${shard}`, cap * 8], [`a:${who}`, cap * 3]]);
+    rateLimit([[`ip+${rateKey(addr)}#${shard}`, cap * 16], [`a:${who}`, cap * 3]]);
   }
   /** Takes one token from each bucket, or none if any is empty (429). */
   function rateLimit(list: [string, number][]) {

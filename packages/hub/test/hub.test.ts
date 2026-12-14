@@ -155,6 +155,26 @@ describe('players behind one address', () => {
     const forged = await f('http://hub/v1/me', { headers: { authorization: `Bearer ${players[1]!.token!.split('.')[0]}.${'0'.repeat(64)}` } });
     expect(forged.status).toBe(429); // a made-up token counts as anonymous
   });
+
+  it('four players whose accounts fall in the same row of the address\'s limit each keep their own pace', async () => {
+    let t = 0;
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 5, now: () => t, ipOf: () => '100.64.0.2' });
+    const f = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof fetch;
+    // The address's share is kept in 8 rows, by the account's last hex digit: sign-ups until four
+    // accounts share one (25 are enough), a minute apart every 4 (the address's limit for sign-ups).
+    const rows = new Map<number, HubClient[]>();
+    let same: HubClient[] | undefined;
+    for (let i = 0; i < 25 && !same; i++) {
+      if (i % 4 === 3) t += 60_000;
+      const c = new HubClient({ url: 'http://hub', fetch: f });
+      const { account } = await c.register(`row${i}@test.dev`, 'a-good-password');
+      const row = parseInt(account.id.slice(-1), 16) % 8;
+      rows.set(row, [...(rows.get(row) ?? []), c]);
+      if (rows.get(row)!.length === 4) same = rows.get(row);
+    }
+    for (const c of same!) for (let k = 0; k < 15; k++) await c.me(); // each at its own limit
+    await expect(same![0]!.me()).rejects.toMatchObject({ code: 'rate_limited' });
+  });
 });
 
 describe('App Store refunds', () => {

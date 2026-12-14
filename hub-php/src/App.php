@@ -204,7 +204,7 @@ final class App
         $out = static fn (int $s, mixed $data) => [$s, $cors + ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'], Canonical::encode(self::toObj($data))];
         try {
             // Signed in: the account's limit, three times the rate (a player in a room polls every 2 s,
-            // bridges and handshakes on top), and the address's at 64 times the rate (players behind
+            // bridges and handshakes on top), and the address's at 128 times the rate (players behind
             // one address, as on a mobile carrier or a school network, each have their own). Otherwise
             // the address's, at the rate itself: sign-ups and logins cost a password hash each.
             $who = $this->signedInAs((string) ($headers['authorization'] ?? ''));
@@ -212,7 +212,8 @@ final class App
                 // The address's share in 8 rows (by the account's last hex digit), all checked in one
                 // transaction: one row for every player behind an address was locked by each of their
                 // requests in turn, and PostgreSQL stopped answering with 200 players on one address.
-                ['ip+' . self::rateKey($ip) . '#' . (hexdec(ctype_xdigit(substr($who, -1)) ? substr($who, -1) : '0') % 8), 8.0],
+                // 16 times each: five players whose accounts share a row still each get their own pace.
+                ['ip+' . self::rateKey($ip) . '#' . (hexdec(ctype_xdigit(substr($who, -1)) ? substr($who, -1) : '0') % 8), 16.0],
                 ['a:' . $who, 3.0],
             ]);
             $path = (string) parse_url($uri, PHP_URL_PATH);
