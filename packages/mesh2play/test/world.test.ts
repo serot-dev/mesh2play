@@ -9,6 +9,8 @@ type Member = {
   scene: string;
   /** In the open world: the players it asked to link with. */
   asks: Set<string>;
+  /** In any scene: the players it keeps a link with for a tree. */
+  held: Set<string>;
   msg: Set<(f: string, m: unknown) => void>;
   status: Set<(p: string, s: 'open' | 'closed') => void>;
 };
@@ -25,12 +27,13 @@ class Bus {
     for (const fn of this.members.get(to)?.msg ?? []) fn(from, structuredClone(msg));
   }
   connect: Connect = async ({ me }) => {
-    const self: Member = { scene: '', asks: new Set(), msg: new Set(), status: new Set() };
+    const self: Member = { scene: '', asks: new Set(), held: new Set(), msg: new Set(), status: new Set() };
     const all = this.members;
     all.set(me, self);
     const tell = (m: Member | undefined, peer: string, s: 'open' | 'closed') => m?.status.forEach((fn) => fn(peer, s));
     const reach = (to: string) => {
       const m = this.members.get(to);
+      if (m && this.members.get(me) === self && (self.held.has(to) || m.held.has(me))) return true;
       if (!m || this.members.get(me) !== self || m.scene !== self.scene) return false;
       if (self.scene.startsWith('r:')) return true;
       return (self.scene === 'w' || self.scene.startsWith('a:')) && (self.asks.has(to) || m.asks.has(me));
@@ -82,6 +85,16 @@ class Bus {
         });
       },
       release: (peer) => void self.asks.delete(peer),
+      hold: (peer) => {
+        if (self.held.has(peer)) return;
+        self.held.add(peer);
+        setTimeout(() => {
+          if (!reach(peer)) return;
+          tell(self, peer, 'open');
+          tell(this.members.get(peer), me, 'open');
+        });
+      },
+      unhold: (peer) => void self.held.delete(peer),
       close: () => {
         if (this.members.get(me) !== self) return;
         const near = [...roommates(), ...[...this.members.keys()].filter((id) => id !== me && reach(id))];
@@ -549,4 +562,40 @@ describe('joinWorld: what each player may see', () => {
     expect(a!.view('ghost').has(c!.me)).toBe(false);
     expect(a!.crowd().has(c!.me)).toBe(false);
   }, 20_000);
+});
+
+describe('joinWorld: something many follow (a tree)', () => {
+  it('what the root publishes reaches everyone in the tree, in any scene, signed; what they add reaches the root summed; the map counts them', async () => {
+    const { join } = setup();
+    const worlds: World[] = [];
+    // Twenty players far apart in the open world (none sees another), and one in a room.
+    for (let i = 0; i < 20; i++) {
+      const w = await join({ things: { walker }, sight: 50 });
+      w.move({ dx: 0, dy: 0, at: [i * 200, i % 2 ? 300 : 0] });
+      worlds.push(w);
+    }
+    worlds.push(await join({ things: { walker }, room: { create: { type: 'party', visibility: 'private' } } }));
+    await play(worlds, 300);
+    const root = worlds[0]!;
+    const got = new Map<string, unknown>();
+    const trees = worlds.map((w) => w.topic<{ hp: number }, number>('boss', { root: root.me, map: 500 }));
+    trees.forEach((t, i) => t.onData((d) => got.set(worlds[i]!.me, d)));
+    let total = 0;
+    trees[0]!.onTotal((n) => (total += n));
+    await play(worlds, 3000);
+    expect(trees.slice(1).every((t) => t.depth >= 1 && t.depth < 5)).toBe(true);
+    trees[0]!.publish({ hp: 900 });
+    await play(worlds, 600);
+    expect(got.size).toBe(21);
+    expect([...got.values()].every((d) => (d as { hp: number }).hp === 900)).toBe(true);
+    for (const t of trees.slice(1)) t.add(5);
+    await play(worlds, 1500);
+    expect(total).toBe(100);
+    const map = trees[7]!.map()!;
+    expect(map.cells.reduce((n, c) => n + c.players, 0)).toBe(21);
+    // Only the root signs: a member's own "publish" goes nowhere.
+    trees[3]!.publish({ hp: 1 });
+    await play(worlds, 600);
+    expect([...got.values()].every((d) => (d as { hp: number }).hp === 900)).toBe(true);
+  }, 30_000);
 });

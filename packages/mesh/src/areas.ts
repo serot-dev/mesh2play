@@ -118,6 +118,10 @@ const ASK_MS = 10_000;
 const RETELL_MS = 15_000;
 /** Its nearest few are introduced again sooner: they move, and in a crowd they are the ones it needs. */
 const RETELL_NEAR_MS = 2000;
+/** A neighbour is told of the players near it once a second at most. */
+const INTRO_MS = 1000;
+/** With this many links or fewer, every neighbour is told this player's place closely. */
+const CLOSE_ALL = 16;
 const CONNECT_MS = 5000;
 const MAX_KNOWN = 200;
 const MAX_HOPS = 32;
@@ -342,7 +346,7 @@ export class Areas {
         const eyes = raw.y !== undefined && JSON.stringify(raw.y).length <= 512 ? raw.y : undefined;
         this.known.set(from, { p, v: placeOf(raw.v) ?? ZERO, s, at: now, heardAt: now, looks: raw.f === 1, keeps: raw.w === 1, sees: raw.e === 1, ...(eyes !== undefined ? { eyes } : {}) });
         if (raw.n === 1) this.owed.add(from); // it has not heard this player lately: answered at once
-        if (now - (this.introAt.get(from) ?? -Infinity) >= 500) {
+        if (now - (this.introAt.get(from) ?? -Infinity) >= INTRO_MS) {
           this.introAt.set(from, now);
           this.introduce(from);
         }
@@ -492,7 +496,12 @@ export class Areas {
       const n = !o || now - o.heardAt >= 1500;
       const ask = n && (!last || now - last.at >= 500);
       // Near: told closely. Rough places (`grain`) go to those that see or nearly see each other only, as they cost more.
-      const near = !o || dist(here, placeNow.get(id) ?? o.p) <= Math.max(this.range, o.s) * (this.o.grain ? 1.25 : 2);
+      // In a crowd (dozens of links, all within reach), only those that see each other, share a cell
+      // edge or are within a third of the sight are told closely; the others learn the rest from the
+      // crowd's digests.
+      const far = o ? dist(here, placeNow.get(id) ?? o.p) : 0;
+      const within = far <= Math.max(this.range, o?.s ?? 0) * (this.o.grain ? 1.25 : 2);
+      const near = within && (this.linked.size <= CLOSE_ALL || far <= this.range / 3 || e || (!!o && o.sees && now - o.heardAt < SEEN_MS) || cell.has(id));
       // A rough place goes to those near as soon as it enters another cell.
       const g = this.o.grain;
       const step = g ? (near ? Math.min(Math.max(this.range, 1) / 20, g / 2) : Math.max(this.range, 1) / 2) : Math.max(this.range, 1) / (near ? 20 : 4);

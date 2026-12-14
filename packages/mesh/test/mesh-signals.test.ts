@@ -176,8 +176,10 @@ describe('Signals through the mesh', () => {
     // place, it would read what a and b say.
     let changed = 0;
     net.tamper = (from, _to, m) => {
-      if (from === c!.id && m.t === 'm2p.w.key') {
-        m.pub = `${String(m.pub).slice(0, -4)}AAAA`;
+      if (from !== c!.id) return;
+      for (const x of m.t === 'm2p.k' ? (m.m as Record<string, unknown>[]) : [m]) {
+        if (x.t !== 'm2p.w.key') continue;
+        x.pub = `${String(x.pub).slice(0, -4)}AAAA`;
         changed++;
       }
     };

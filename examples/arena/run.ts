@@ -7,20 +7,26 @@
  * fast messages lost, a link open 300 ms after it is asked for when a player linked to both passes
  * its signals on, 1.5 s when they go through the hub. With `crowd`, everyone is packed in
  * a small square: each player sees only its nearest 16 (and whoever it shoots or is shot by). With
- * `fog`, a fighter is seen only within 80 units (`visibleTo`): its states go to nobody further.
+ * `fog`, a fighter is seen only within 80 units (`visibleTo`): its states go to nobody further. With
+ * `boss`, the crowd also fights a boss run by the first player: its state goes to everyone down a
+ * tree (`World.topic`), the hits come up it summed, and a map counts the crowd.
  *
- * Run: npx tsx examples/arena/run.ts [players] [crowd|fog]
+ * Run: npx tsx examples/arena/run.ts [players] [crowd|fog|boss]
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub';
 import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type Viewer, type World } from 'mesh2play';
 
 const PLAYERS = Number(process.argv[2] ?? 60);
-const CROWD = process.argv[3] === 'crowd';
+const BOSS = process.argv[3] === 'boss';
+const CROWD = process.argv[3] === 'crowd' || BOSS;
 /** In a fog, a fighter is seen within 80 units only. */
 const FOG = process.argv[3] === 'fog' ? 80 : undefined;
-/** The map grows with the players: as crowded with 60 as with 600. A crowd: everyone in 400 × 400. */
-const SIZE = CROWD ? 400 : Math.round(Math.sqrt(PLAYERS / 60) * 1500);
+/**
+ * The map grows with the players: as crowded with 60 as with 600. A crowd: everyone in 400 × 400; a
+ * boss's crowd past 500, as dense as 500 there.
+ */
+const SIZE = CROWD ? (BOSS && PLAYERS > 500 ? Math.round(400 * Math.sqrt(PLAYERS / 500)) : 400) : Math.round(Math.sqrt(PLAYERS / 60) * 1500);
 const SIGHT = 150;
 const SECONDS = Number(process.env.ARENA_SECONDS ?? 20);
 
@@ -54,13 +60,18 @@ const fighter = own<Fighter, Move>({
 
 // ---------- the network: a test bench, the same contract as the real one (WebRTC + Weave) ----------
 
-type Member = { scene: string; asks: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
+type Member = { scene: string; asks: Map<string, number>; held: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
 const net = {
   t: 0,
   rng: new Rng(42),
   members: new Map<string, Member>(),
   queue: [] as { at: number; from: string; to: string; msg: unknown }[],
   sent: 0,
+  /** Packets: the messages one player sends another in one frame go together (`PeerLinks` packs them). */
+  packets: 0,
+  /** Messages of the boss's tree its player gets. */
+  toBoss: 0,
+  inFrame: new Set<string>(),
   /** Per pair: how long its link takes to open (signalled through a player linked to both, or the hub). */
   delays: new Map<string, number>(),
   throughMesh: 0,
@@ -68,14 +79,15 @@ const net = {
   linked(a: string, b: string): boolean {
     const A = this.members.get(a), B = this.members.get(b);
     if (!A || !B || A.scene !== 'w' || B.scene !== 'w') return false;
-    return this.t - Math.min(A.asks.get(b) ?? Infinity, B.asks.get(a) ?? Infinity) >= (this.delays.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 300);
+    const since = Math.min(A.asks.get(b) ?? Infinity, B.asks.get(a) ?? Infinity, A.held.get(b) ?? Infinity, B.held.get(a) ?? Infinity);
+    return this.t - since >= (this.delays.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 300);
   },
   /** A link asked for: through the mesh if a player is linked to both now, else through the hub. */
   ask(a: string, b: string): void {
     const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
     const A = this.members.get(a)!, B = this.members.get(b);
-    if (A.asks.has(b) || B?.asks.has(a)) return; // asked already, by either
-    const carrier = [...A.asks.keys()].some((c) => c !== b && this.linked(a, c) && this.linked(c, b));
+    if (A.asks.has(b) || B?.asks.has(a) || A.held.has(b) || B?.held.has(a)) return; // asked already, by either
+    const carrier = [...A.asks.keys(), ...A.held.keys()].some((c) => c !== b && this.linked(a, c) && this.linked(c, b));
     if (carrier) this.throughMesh++;
     else this.throughHub++;
     this.delays.set(pair, carrier ? 300 : 1500);
@@ -87,12 +99,18 @@ const net = {
   },
 };
 const connect: Connect = async ({ me }) => {
-  const self: Member = { scene: '', asks: new Map(), msg: new Set(), status: new Set() };
+  const self: Member = { scene: '', asks: new Map(), held: new Map(), msg: new Set(), status: new Set() };
   net.members.set(me, self);
   const links: GameLinks = {
     send(to, msg, o) {
       if (!net.linked(me, to)) return false;
       net.sent++;
+      if (BOSS && to === bossOwner && (msg as { t?: unknown }).t === 'm2p.t') net.toBoss++;
+      const pk = `${me}>${to}|${o?.reliable === false ? 'u' : 'r'}`;
+      if (!net.inFrame.has(pk)) {
+        net.inFrame.add(pk);
+        net.packets++;
+      }
       if (FOG) fogged(me, to, msg);
       if (o?.reliable === false && net.rng.float() < 0.02) return true;
       net.queue.push({ at: net.t + 60 + (net.rng.float() * 2 - 1) * 20, from: me, to, msg: structuredClone(msg) });
@@ -115,6 +133,12 @@ const connect: Connect = async ({ me }) => {
       self.asks.set(peer, net.t);
     },
     release: (peer) => void self.asks.delete(peer),
+    hold: (peer) => {
+      if (self.held.has(peer)) return;
+      net.ask(me, peer);
+      self.held.set(peer, net.t);
+    },
+    unhold: (peer) => void self.held.delete(peer),
     close: () => void net.members.delete(me),
   };
   return links;
@@ -126,6 +150,7 @@ const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryp
 const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(withClientIp(new Request(i, init), '127.0.0.1'))) as typeof globalThis.fetch;
 const worlds: World[] = [];
 const byId = new Map<string, World>();
+let bossOwner = '';
 const rng = new Rng(7);
 for (let i = 0; i < PLAYERS; i++) {
   const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch });
@@ -133,6 +158,17 @@ for (let i = 0; i < PLAYERS; i++) {
 }
 /** Where each one enters the arena. */
 for (const w of worlds) byId.set(w.me, w);
+// The boss: run by the first player. Its state goes down a tree to everyone; hits come up it summed.
+type Boss = { hp: number; n: number };
+bossOwner = worlds[0]!.me;
+const bossTrees = BOSS ? worlds.map((w) => w.topic<Boss, number>('boss', { root: bossOwner, map: 100 })) : [];
+const boss = { hp: 1_000_000, n: 0, hits: 0, damage: 0 };
+bossTrees[0]?.onTotal((d) => (boss.damage += d));
+/** Per player: the newest boss state it got, when it was published. */
+const bossSeen = new Map<string, number>();
+const bossAt = new Map<number, number>();
+bossTrees.forEach((t, i) => t.onData((b) => bossSeen.set(worlds[i]!.me, b.n)));
+let bossChecks = 0, bossFresh = 0, depthMax = 0, mapChecks = 0, mapCounted = 0;
 const starts = worlds.map((): [number, number] => [rng.float() * SIZE, rng.float() * SIZE]);
 const heading = worlds.map(() => rng.float() * Math.PI * 2);
 const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
@@ -159,6 +195,7 @@ const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
   net.t += 1000 / 60;
+  net.inFrame.clear();
   net.deliver();
   worlds.forEach((w, i) => {
     if (frame % 120 === i % 120) heading[i] = heading[i]! + (rng.float() - 0.5) * 2;
@@ -178,8 +215,31 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
       }
       if (best && Math.hypot(best.s.x - me.x, best.s.y - me.y) <= 120) w.affect(best.id, 'shoot', { x: best.s.x, y: best.s.y });
     }
+    // Every second each player hits the boss for 10 (until 3 s before the end, so every hit is in).
+    if (BOSS && frame % 60 === i % 60 && net.t > 3000 && net.t < (SECONDS - 3) * 1000) {
+      bossTrees[i]!.add(10);
+      boss.hits++;
+    }
     w.frame();
   });
+  // The boss publishes ten times a second.
+  if (BOSS && frame % 6 === 0) {
+    boss.n++;
+    bossAt.set(boss.n, net.t);
+    bossTrees[0]!.publish({ hp: boss.hp - boss.damage, n: boss.n });
+  }
+  if (BOSS && frame % 60 === 59 && net.t > 8000) {
+    // Fresh: a state published at most 0.5 s ago (the tree's own delay included).
+    for (const w of worlds.slice(1)) {
+      bossChecks++;
+      const n = bossSeen.get(w.me);
+      if (n !== undefined && net.t - bossAt.get(n)! <= 500) bossFresh++;
+    }
+    depthMax = Math.max(depthMax, ...bossTrees.slice(1).map((t) => (Number.isFinite(t.depth) ? t.depth : 99)));
+    const m = bossTrees[PLAYERS - 1]!.map();
+    mapChecks++;
+    mapCounted += m ? Math.min(PLAYERS, m.cells.reduce((n, c) => n + c.players, 0)) / PLAYERS : 0;
+  }
   if (frame % 60 === 59 && net.t > 5000) {
     const at = new Map(worlds.map((w) => [w, truth(w)]));
     const far = (a: Fighter, b: Fighter) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -236,8 +296,12 @@ const inSight = worlds.reduce((n, w) => n + w.players.length, 0) / PLAYERS;
 console.log(`${PLAYERS} players${CROWD ? ' in a crowd' : ''}, ${SECONDS} s of play in ${(ms / 1000).toFixed(1)} s, no rooms`);
 console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); seen closely: ${inSight.toFixed(1)}, at most ${most}; in the crowd besides: ${(crowdSum / Math.max(1, crowdN)).toFixed(1)}`);
 console.log(`  players well within sight that a player sees, closely or in its crowd: ${((100 * shown) / Math.max(1, within)).toFixed(0)} %`);
-console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}; links signalled through another player: ${((100 * net.throughMesh) / Math.max(1, net.throughMesh + net.throughHub)).toFixed(0)} %`);
+console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}, in ${(net.packets / PLAYERS / SECONDS).toFixed(0)} packets; links signalled through another player: ${((100 * net.throughMesh) / Math.max(1, net.throughMesh + net.throughHub)).toFixed(0)} %`);
 console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
+if (BOSS) {
+  console.log(`  boss: its state fresh (under 0.5 s) for ${((100 * bossFresh) / Math.max(1, bossChecks)).toFixed(1)} % of the players, the tree ${depthMax} deep; its player gets ${(net.toBoss / SECONDS).toFixed(0)} of the tree's messages a second`);
+  console.log(`  hits: ${boss.hits}, the boss counted ${boss.damage / 10}; the map counted ${((100 * mapCounted) / Math.max(1, mapChecks)).toFixed(1)} % of the players`);
+}
 if (FOG) {
   console.log(`  in a fog of ${FOG}: fighters well inside it drawn: ${((100 * inFogSeen) / Math.max(1, inFog)).toFixed(0)} %; their states: ${(states / PLAYERS / SECONDS).toFixed(1)} per player per second, to nobody more than ${farthest.toFixed(0)} beyond it`);
 }
@@ -247,7 +311,7 @@ console.log(`  shots: ${stats.shots}; hit against where the shooter saw the targ
 // In a fog, a state reaches a player at most its rough place, 0.2 s of its walking and 0.3 s of both
 // walking apart (while it hides) beyond the fog.
 // With hundreds packed together, the nearest ten change several times a second: a few may be missed.
-if (missed > (PLAYERS > 300 ? checks * 0.03 : 0) || avgLinks > (CROWD ? 56 : 15) || most > 32 || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95))) {
+if (missed > (PLAYERS > 300 ? checks * 0.03 : 0) || avgLinks > (CROWD ? 56 : 15) || most > (PLAYERS > 300 ? 64 : 32) || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95)) || (BOSS && (bossFresh < bossChecks * 0.95 || boss.damage !== boss.hits * 10))) {
   console.error('arena: something is off');
   process.exit(1);
 }

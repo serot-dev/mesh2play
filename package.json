@@ -42,7 +42,7 @@
     "docs:dev": "npm run docs:api && node examples/browser/build.mjs && vitepress dev docs",
     "docs:build": "npm run docs:api && node examples/browser/build.mjs && vitepress build docs",
     "check": "npm run typecheck && npm run lint && npm run docs:check && npm test && npm run build && npm run examples",
-    "examples": "tsx examples/duel/run.ts && tsx examples/dungeon/run.ts && tsx examples/whiteboard/run.ts && tsx examples/mesh/run.ts && tsx examples/recipes/run.ts && tsx examples/quick-start/run.ts && tsx examples/raid/run.ts && tsx examples/worldboss/run.ts 150 && tsx examples/arena/run.ts && tsx examples/arena/run.ts 80 crowd && tsx examples/arena/run.ts 60 fog",
+    "examples": "tsx examples/duel/run.ts && tsx examples/dungeon/run.ts && tsx examples/whiteboard/run.ts && tsx examples/mesh/run.ts && tsx examples/recipes/run.ts && tsx examples/quick-start/run.ts && tsx examples/raid/run.ts && tsx examples/worldboss/run.ts 150 && tsx examples/arena/run.ts && tsx examples/arena/run.ts 80 crowd && tsx examples/arena/run.ts 60 fog && tsx examples/arena/run.ts 80 boss",
     "bench": "tsx examples/bench/load.ts 250 1000 2000",
     "demo:build": "node examples/browser/build.mjs",
     "native:test": "bash native/test.sh",

@@ -6,7 +6,7 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
-import { Areas, canCarry } from '@mesh2play/mesh';
+import { Areas, TOPIC_TAG, Topic, canCarry } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
 import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView, type Viewer } from '@mesh2play/verified';
@@ -113,6 +113,45 @@ export interface CrowdView {
   readonly age: number;
 }
 
+/** Options of `World.topic`. */
+export interface WorldTopicOptions<A> {
+  /** Who publishes and hears what is added: the player that runs the thing (the boss's owner). */
+  root: string;
+  /** How what is added merges on the way up (default: numbers add up). */
+  merge?: (a: A, b: A) => A;
+  /** Each player's value is its whole part, kept, not added (a vote, a count), instead of a sum. */
+  latest?: boolean;
+  /** How often what is added goes up (default 250 ms). */
+  upMs?: number;
+  /** How many players this one passes things on to (default 8 on computers, 2 on phones). */
+  fanout?: number;
+  /** Counts the players in it by cells of this size (in the units of `position`): `map()`. */
+  map?: number;
+}
+
+/** Something many follow at once (a boss, a scoreboard, a document): see `World.topic`. */
+export interface WorldTopic<D, A> {
+  readonly name: string;
+  readonly isRoot: boolean;
+  /** The root: to everyone in the tree, signed with its device key. */
+  publish(data: D): void;
+  /** Adds to what goes up to the root, merged with the others' on the way. */
+  add(value: A): void;
+  /** What the root published, checked (the newest only). */
+  onData(fn: (data: D) => void): () => void;
+  /** At the root: what came up, merged, every `upMs`. */
+  onTotal(fn: (total: A) => void): () => void;
+  /** The last thing the root published. */
+  readonly latest: D | undefined;
+  /** Steps from the root, and players in this one's part of the tree (itself too). */
+  readonly depth: number;
+  readonly size: number;
+  /** With `map`: how many players of the tree are in each cell (centres), as the root counted once a second. */
+  map(): { readonly cells: readonly { readonly x: number; readonly y: number; readonly players: number }[]; readonly age: number } | undefined;
+  /** Out of the tree. */
+  close(): void;
+}
+
 export interface World {
   /** This player's key: its id in the mesh. */
   readonly me: string;
@@ -155,6 +194,13 @@ export interface World {
   sight(distance: number): void;
   /** Players to get at full rate besides the nearest (whom it aims at, its team). The rest come less often. */
   focus(players: readonly string[]): void;
+  /**
+   * Joins the tree of something many follow at once (a boss, a scoreboard, a document): what its
+   * `root` publishes reaches everyone in it, signed, each player passing it on to a few; what the
+   * players add goes up merged, so the root hears a few messages whatever the crowd. Every player
+   * that follows it calls this with the same name and root (the root too). In any scene.
+   */
+  topic<D = unknown, A = number>(name: string, options: WorldTopicOptions<A>): WorldTopic<D, A>;
   /** Runs another thing for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;
@@ -237,6 +283,9 @@ class WorldImpl implements World, RoomHost {
   private big = false;
   /** Players announced as here (`join`) in the open world or a big room: in sight, and seated in a room. */
   private readonly announced = new Set<string>();
+  /** The trees this player is in (`topic`), by name. */
+  private readonly topics = new Map<string, Topic<unknown, unknown>>();
+  private topicsAt = -Infinity;
   /** This player's place, as last given to the areas. */
   private here: { x: number; y: number } | null = null;
   /** A kind decides who may see its things (`visibleTo`): states go only to them, places are rough. */
@@ -333,6 +382,10 @@ class WorldImpl implements World, RoomHost {
       if (this.announced.delete(p)) this.emit('leave', p, why === 'left' ? 'left' : 'far');
     });
     links.onMessage((from, msg) => this.fromNet(from, msg));
+    // A link closed: a tree's child gone, or its parent lost.
+    links.onStatus((peer, st) => {
+      if (st === 'closed') for (const t of this.topics.values()) t.gone(peer);
+    });
     this.match('solo', { spawn: o.spawn });
   }
 
@@ -427,6 +480,13 @@ class WorldImpl implements World, RoomHost {
   frame(): void {
     if (this.stopped) return;
     this.verified.frame();
+    if (this.topics.size) {
+      const now = this.clock();
+      if (now - this.topicsAt >= 100) {
+        this.topicsAt = now;
+        for (const t of this.topics.values()) t.tick();
+      }
+    }
     if (!this.byAreas) {
       // A room that hides things: each player's rough place and eyes, and what the far ones see of it.
       if (!this.hiding || !this.seated) return;
@@ -484,6 +544,71 @@ class WorldImpl implements World, RoomHost {
       out.set(id, { id, place, look: c.look, age });
     }
     return out;
+  }
+
+  topic<D = unknown, A = number>(name: string, o: WorldTopicOptions<A>): WorldTopic<D, A> {
+    this.topics.get(name)?.leave();
+    const links = this.links;
+    const t = new Topic<D, A>({
+      me: this.me, name, root: o.root,
+      links: {
+        send: (p, m, x) => links.send(p, m, x),
+        connect: (p) => (links.hold ? links.hold(p) : links.connect(p)),
+        release: (p) => links.unhold?.(p),
+      },
+      near: () => links.peers,
+      fanout: o.fanout ?? (canCarry() ? 8 : 2),
+      sign: (v) => signValue(this.secret, v),
+      verify: verifyValue,
+      ...(o.merge ? { merge: o.merge } : {}),
+      ...(o.latest ? { latest: true } : {}),
+      ...(o.upMs !== undefined ? { upMs: o.upMs } : {}),
+      ...(o.map ? { cell: () => this.cellOf(o.map!) } : {}),
+      now: this.clock,
+    });
+    this.topics.set(name, t as Topic<unknown, unknown>);
+    const size = o.map;
+    return {
+      name,
+      get isRoot() {
+        return t.isRoot;
+      },
+      publish: (data) => void t.publish(data),
+      add: (v) => t.add(v),
+      onData: (fn) => t.onData((d) => fn(d)),
+      onTotal: (fn) => t.onTotal(fn),
+      get latest() {
+        return t.latest;
+      },
+      get depth() {
+        return t.depth;
+      },
+      get size() {
+        return t.size;
+      },
+      map: () => {
+        const c = t.census;
+        if (!c || !size) return undefined;
+        const cells = Object.entries(c.cells).flatMap(([k, players]) => {
+          const [x, y] = k.split(':').map(Number);
+          return Number.isFinite(x) && Number.isFinite(y) ? [{ x: x! * size, y: y! * size, players }] : [];
+        });
+        return { cells, age: c.age };
+      },
+      close: () => {
+        t.leave();
+        if (this.topics.get(name) === (t as Topic<unknown, unknown>)) this.topics.delete(name);
+      },
+    };
+  }
+
+  /** This player's cell for a tree's map: where its own thing is now (in any scene). */
+  private cellOf(size: number): string | undefined {
+    if (!this.placeKind) return undefined;
+    const state = this.verified.mine(this.placeKind);
+    if (state === undefined) return undefined;
+    const p = (this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>).position!(state);
+    return `${Math.round(p.x / size)}:${Math.round(p.y / size)}`;
   }
 
   sight(distance: number): void {
@@ -808,6 +933,10 @@ class WorldImpl implements World, RoomHost {
   }
 
   private fromNet(from: string, msg: unknown): void {
+    if (isMsg(msg) && msg.t === TOPIC_TAG) {
+      for (const t of this.topics.values()) t.receive(from, msg);
+      return;
+    }
     if (this.areas.receive(from, msg)) return;
     // Hidden by its owner: what the neighbours told of it before goes too.
     if (isMsg(msg) && msg.t === 'm2p.v' && msg.o === 'h' && msg.k === this.placeKind && msg.x === undefined) this.crowdSeen.delete(from);
@@ -942,6 +1071,8 @@ class WorldImpl implements World, RoomHost {
   }
 
   async leave(): Promise<void> {
+    for (const t of this.topics.values()) t.leave();
+    this.topics.clear();
     if (this.room) await this.room.leave();
     this.leaveWorld();
     ++this.moves;

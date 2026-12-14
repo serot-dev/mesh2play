@@ -31,7 +31,7 @@ links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); l
 await links.stats(peer); // { path: 'local' | 'public' | 'turn', rtt?: ms, relay?: 'udp' | 'tcp' | 'tls' }
 ```
 
-Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo.
+Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo. Los mensajes al mismo jugador en el mismo turno van juntos (`pack`, activado por defecto; uno rápido hasta 1 KB más o menos, para que no se parta por el camino); un par de la 0.4 no los puede leer.
 
 `probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC); `classifyNat(candidates, servers)` es la regla que aplica. `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`); `canCarry()` es verdadero en ordenadores (y servidores), que llevan a otros y mantienen más vecinos. `PeerLinks.has(peer)` dice si hay una conexión abierta o abriéndose; `drop(peer)` cierra una a propósito (no es un fallo: no hay espera después).
 
@@ -73,6 +73,18 @@ areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; a
 ```
 
 `links` necesita `send`, `connect` y `release` (cualquier transporte; `mesh2play` usa el suyo). En una aglomeración un jugador solo ve a sus `most` más cercanos (16), más a quienes enfoca y con quienes tuvo que ver en los últimos 5 s (`touch`), y dice a sus vecinos a quién ve: `audience()` es quién ve a este jugador; `full` lo marcan quienes lo miran: sus 6 más cercanos (`nearest`), su foco y aquellos con los que tuvieron que ver. `leave()` avisa a los vecinos al momento. Un vecino presenta primero a los jugadores más cercanos al otro (a sus más cercanos, otra vez cada 2 s), y `hear(peer, place, speed)` recoge dónde ve un vecino a un jugador ahora (`mesh2play` le pasa los resúmenes de la multitud): en una aglomeración de cientos, cada uno sabe a tiempo cuáles tiene más cerca. Con `grain`, el sitio de este jugador se cuenta redondeado a él y sin velocidad; `place(at, sight, eyes)` cuenta además con qué ve, y `where(peer)` da el de los demás (para un juego que oculta jugadores). `delaunayNeighbours(points)` da los vecinos de las celdas por índice.
+
+## Topic: algo que siguen muchos
+
+Un árbol para algo que siguen muchos jugadores a la vez (un boss, un marcador, un documento): lo que publica su raíz baja, firmado por la raíz, y cada jugador lo pasa a unos pocos (8 en un ordenador; un móvil toma menos, y un ordenador ocupa el sitio de un móvil más cerca de la raíz); lo que añaden los jugadores sube combinado, así que la raíz recibe pocos mensajes sea cual sea la multitud. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco (repartido al azar según cuánto); un jugador nunca toma a un antepasado como padre, y uno cuyo padre se va encuentra un sitio nuevo en segundos. Ver [Algo que siguen muchos](/es/guide/open-world#algo-que-siguen-muchos-un-boss-un-marcador-un-documento).
+
+```ts
+const boss = new Topic<BossState, number>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
+boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt(damage));
+// cada mensaje con TOPIC_TAG: boss.receive(from, msg); una conexión cerrada: boss.gone(peer); unas veces por segundo: boss.tick()
+```
+
+`links` necesita `send`, `connect` y `release`. `merge` dice cómo se combina lo que se añade (por defecto, los números se suman); `latest` envía en cambio la parte entera de cada jugador (un recuento, un voto); `cell` da la celda de este jugador, y la raíz envía a todos el recuento por celda una vez por segundo (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
 
 ## WorldLinks
 

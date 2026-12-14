@@ -188,6 +188,22 @@ export interface World {
   affectArea(center: Position, radius: number, action: string, data: unknown, kind?: string): string;
   /** The players in sight beyond those seen closely, as the neighbours see them. */
   crowd(): ReadonlyMap<PlayerId, { readonly id: PlayerId; readonly place: Position; readonly look: unknown; readonly age: number }>;
+  /**
+   * A tree for something many follow at once (a boss, a scoreboard): what `root` publishes reaches
+   * everyone in it, signed; what they add goes up merged; with `map`, everyone gets the crowd's counts per cell.
+   */
+  topic<D = unknown, A = number>(name: string, options: { root: PlayerId; merge?: (a: A, b: A) => A; latest?: boolean; upMs?: number; fanout?: number; map?: number }): {
+    readonly isRoot: boolean;
+    publish(data: D): void;
+    add(value: A): void;
+    onData(fn: (data: D) => void): () => void;
+    onTotal(fn: (total: A) => void): () => void;
+    readonly latest: D | undefined;
+    readonly depth: number;
+    readonly size: number;
+    map(): { readonly cells: readonly { readonly x: number; readonly y: number; readonly players: number }[]; readonly age: number } | undefined;
+    close(): void;
+  };
   /** Another thing this player runs for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;

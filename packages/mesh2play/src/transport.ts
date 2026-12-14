@@ -7,7 +7,7 @@
  * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, type HubClient } from '@mesh2play/hub';
-import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
+import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
 
@@ -39,6 +39,13 @@ export interface GameLinks {
   connect(peer: string): void;
   /** That player is no longer needed: its link closes unless something else uses it. */
   release(peer: string): void;
+  /**
+   * Links with a player in any scene for a tree (`World.topic`): it gets none of the scene's
+   * messages, only the trees'. Without it, trees work only with the players linked already.
+   */
+  hold?(peer: string): void;
+  /** That tree no longer needs the player: its link closes unless something else uses it. */
+  unhold?(peer: string): void;
   /** This player's network, if the transport found it out (`probeNat`). */
   readonly nat?: NatInfo | null;
   /** Its neighbours on the game's mesh, if the transport has one. */
@@ -115,8 +122,12 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
     ...(sign ? { sign, relay } : {}),
     // Phones pass other players' signals on too, unless the player said not to help.
     carrySignals: bridge !== false,
-    // A newcomer to the open world (or a big room) asks for its place before anyone knows it.
-    pass: (m) => byAreas() && (m as { t?: unknown } | null)?.t === AREA_TAG,
+    // A newcomer to the open world (or a big room) asks for its place before anyone knows it; the
+    // trees' messages come from players of any scene.
+    pass: (m) => {
+      const t = (m as { t?: unknown } | null)?.t;
+      return t === TOPIC_TAG || (t === AREA_TAG && byAreas());
+    },
   });
   const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
   void mesh.start().catch(() => {}); // the game's mesh room full, or an old hub: the scenes go on
@@ -230,6 +241,13 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
       if (!asked.delete(peer)) return;
       weave.release(peer);
       close([peer]);
+    },
+    hold(peer) {
+      if (peer !== me) weave.hold(peer);
+    },
+    unhold(peer) {
+      weave.unhold(peer);
+      if (!asked.has(peer)) close([peer]);
     },
     get nat() {
       return weave.nat;

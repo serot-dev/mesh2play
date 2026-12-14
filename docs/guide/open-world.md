@@ -41,13 +41,13 @@ In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinW
 
 | Players together | Links per player | Seen closely | More in the crowd | Messages per player per second | Of its 10 nearest, not seen for 2 s |
 |---|---|---|---|---|---|
-| 80 | 38 | 17 | 12 | 262 | none |
-| 200 | 47 | 19 | 33 | 260 | none |
-| 300 | 48 | 19 | 43 | 266 | none |
-| 500 | 44 | 20 | 48 | 237 | 0.8 % |
-| 1000 | 39 | 19 | 52 | 211 | 2 % |
+| 80 | 39 | 17 | 12 | 245 | none |
+| 200 | 47 | 19 | 33 | 240 | none |
+| 300 | 49 | 20 | 42 | 247 | none |
+| 500 | 45 | 20 | 48 | 223 | 0.5 % |
+| 1000 | 40 | 19 | 52 | 201 | 1.4 % |
 
-A player's work stays the same with 80 or 1000 around it. Beyond the 70 or so it sees one by one, it does not see the rest of a crowd of 1000 yet.
+A player's work stays the same with 80 or 1000 around it. Beyond the 70 or so it sees one by one, a tree's map shows the rest ([below](#something-many-follow-a-boss-a-scoreboard-a-document)).
 
 ## Seeing the whole crowd
 
@@ -129,6 +129,37 @@ const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: 
 In the arena in a fog (`npx tsx examples/arena/run.ts 60 fog`: fighters seen within 80 units, sight 150) every fighter well inside the fog is drawn, half as many states are sent (5 per player per second instead of 11), and none reaches a player more than about 80 units beyond the fog (the viewer's rough place, and both walking apart while it hides). Rough places of moving players cost more messages than places with speed: 51 per player per second in all, instead of 38.
 
 What it guards against: a cheater reading the network sees only what its own screen may show, plus rough places of those near it. What it cannot: a player that is shown something can pass it on to a friend outside the game, and anyone can lie about its eyes or its place. Proof-of-Play is what catches those.
+
+## Something many follow: a boss, a scoreboard, a document
+
+Each player sees a few dozen others one by one. A thing that everyone near it follows at once (a world boss, a siege's scoreboard, a shared document) would need its owner to send to thousands and hear from thousands. A tree does it instead (`world.topic`): the root publishes, signed with its device key, each player passes it on to a few, and what the players add (hits, votes) goes up merged.
+
+```ts
+type BossState = { hp: number; phase: number };
+const boss: WorldTopic<BossState, number> = world.topic('boss:dragon', { root: ownerId, map: 100 });
+boss.onData((b) => drawBoss(b)); // everyone, the owner too
+boss.add(25); // a hit: summed on the way up
+if (boss.isRoot) {
+  boss.onTotal((damage) => (hp -= damage)); // a few messages, whatever the crowd
+  boss.publish({ hp, phase }); // ten times a second
+}
+for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the whole crowd's shape
+```
+
+- **Who passes it on.** Eight below a computer, two below a phone, and a computer takes a phone's place nearer the root. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room. Nobody links with the root but its children; the tree's links stay open in any scene.
+- **When one goes.** Its children find a new place within seconds, and nothing they added is lost on the way.
+- **Trust.** What the root publishes is checked against its key: something else on the way is passed on but not taken. What comes up is a sum anyone in the tree could add to: check it at the root (no hit bigger than a weapon makes, no more hits than a player can), as Proof-of-Play will.
+- **The map.** With `map`, each player says its cell and the root counts them once a second; everyone gets the counts: the shape of the whole crowd, beyond those it sees one by one.
+
+In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500 in a square smaller than their sight, fighting each other and hitting the boss once a second while it publishes ten times a second; every hit counted once):
+
+| Players | Boss state under 0.5 s old | Tree depth | Tree messages the boss's player gets a second | Crowd counted by the map |
+|---|---|---|---|---|
+| 80 | 100 % | 3 | 26 | 100 % |
+| 1000 | 100 % | 4 | 104 | 100 % |
+| 2000 | 99.7 % | 4 | 187 | 100 % |
+
+The boss's player hears a few hundred messages a second instead of thousands of hits, and each player sends about 200 messages a second in all, fewer than in the crowd of 80 above.
 
 ## Rooms on top
 

@@ -170,6 +170,8 @@ export class Weave {
   private readonly keys: SealKeys;
   /** Players of the room, with when they were first known. */
   private readonly known = new Map<string, number>();
+  /** Links kept for a layer above that is not the scene's (`hold`). */
+  private readonly held = new Set<string>();
   private readonly routes = new Map<string, WeaveRoute>();
   /** Which players each neighbour has a direct link to (it tells us). */
   private readonly haves = new Map<string, Set<string>>();
@@ -301,6 +303,21 @@ export class Weave {
     this.update();
   }
 
+  /**
+   * Keeps a link with `peer` for a layer above that is not the scene's (a tree: `Topic`): it is not a
+   * member and gets none of the scene's messages, but the link stays while held (`unhold`).
+   */
+  hold(peer: string): void {
+    if (peer === this.o.me || this.closed) return;
+    this.held.add(peer);
+    this.o.links.connectAll([peer]);
+  }
+
+  /** That layer no longer needs the link: it closes unless something else uses it. */
+  unhold(peer: string): void {
+    this.held.delete(peer);
+  }
+
   /** No longer keeps `peer` (an area neighbour left behind), unless it carries for someone. */
   release(peer: string): void {
     if (this.known.has(peer) && !this.carries(peer)) this.forget(peer);
@@ -348,7 +365,7 @@ export class Weave {
    * carried through by one. A mesh that tidies its links never closes these.
    */
   inUse(peer: string): boolean {
-    return this.known.has(peer) || this.carries(peer);
+    return this.known.has(peer) || this.held.has(peer) || this.carries(peer);
   }
 
   /** Whether `peer` carries messages for this player now, or this player carries through it. */

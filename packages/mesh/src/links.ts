@@ -40,7 +40,19 @@ export interface PeerLinksOptions {
   retryMaxMs?: number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   now?: () => number;
+  /**
+   * Messages to the same player in the same turn go together (default true): one packet instead
+   * of one each, a fast one up to about 1 KB so it is not split on the way. `false` sends each at
+   * once. A peer of 0.4 cannot read them.
+   */
+  pack?: boolean;
 }
+
+/** Several messages to one player sent together (`PeerLinks.pack`). */
+const PACK = 'm2p.k';
+/** A fast (unreliable) pack stays within one packet: split, losing any part would lose all of it. */
+const FAST_PACK_BYTES = 1100;
+const isPack = (m: unknown): m is { t: typeof PACK; m: unknown[] } => (m as { t?: unknown } | null)?.t === PACK && Array.isArray((m as { m?: unknown }).m);
 
 /** Which way a direct link goes: see `PeerLinks.path`. */
 export type LinkPath = 'local' | 'public' | 'turn';
@@ -107,6 +119,9 @@ export class PeerLinks {
   private readonly off: () => void;
   private readonly offNet: () => void;
   private readonly now: () => number;
+  /** Messages waiting for the end of this turn, per player: reliable, and fast with their size. */
+  private readonly outq = new Map<string, { r: unknown[]; u: unknown[]; us: number }>();
+  private flushDue = false;
 
   constructor(private readonly o: PeerLinksOptions) {
     this.now = o.now ?? (() => Date.now());
@@ -167,7 +182,10 @@ export class PeerLinks {
       : new RtcPeer({ ...this.o.rtc, signaler: this.o.signaler, remote, initiator, ...(first ? { first } : {}) });
     this.links.set(remote, ch);
     let opened = false;
-    ch.onMessage((msg) => this.msgFns.forEach((fn) => fn(remote, msg)));
+    ch.onMessage((msg) => {
+      if (!isPack(msg)) return this.msgFns.forEach((fn) => fn(remote, msg));
+      for (const m of msg.m.slice(0, 256)) if (!isPack(m)) this.msgFns.forEach((fn) => fn(remote, m));
+    });
     ch.onStatus((s) => {
       if (s === 'open') {
         opened = true;
@@ -227,6 +245,7 @@ export class PeerLinks {
   drop(peer: string): void {
     const ch = this.links.get(peer);
     if (!ch) return;
+    this.flush(peer); // what was sent before goes first
     this.links.delete(peer); // first: its 'closed' then counts as nothing
     this.inbound.delete(peer);
     ch.close();
@@ -288,8 +307,43 @@ export class PeerLinks {
   send(peer: string, msg: unknown, opts?: SendOptions): boolean {
     const c = this.links.get(peer);
     if (c?.status !== 'open') return false;
-    c.send(msg, opts);
+    if (this.o.pack === false) {
+      c.send(msg, opts);
+      return true;
+    }
+    let q = this.outq.get(peer);
+    if (!q) this.outq.set(peer, (q = { r: [], u: [], us: 0 }));
+    if (opts?.reliable === false) {
+      const size = JSON.stringify(msg)?.length ?? 0;
+      // A fast pack that would not fit one packet goes now, and a new one starts.
+      if (q.u.length && q.us + size > FAST_PACK_BYTES) {
+        c.send(q.u.length === 1 ? q.u[0] : { t: PACK, m: q.u }, { reliable: false });
+        q.u = [];
+        q.us = 0;
+      }
+      q.u.push(msg);
+      q.us += size + 1;
+    } else {
+      q.r.push(msg);
+      if (q.r.length >= 64) this.flush(peer);
+    }
+    if (!this.flushDue) {
+      this.flushDue = true;
+      queueMicrotask(() => this.flush());
+    }
     return true;
+  }
+
+  /** Sends what waits (for one player, or all): one message each way, or a pack. */
+  private flush(peer?: string): void {
+    if (peer === undefined) this.flushDue = false;
+    for (const [p, q] of peer === undefined ? [...this.outq] : this.outq.has(peer) ? [[peer, this.outq.get(peer)!] as const] : []) {
+      this.outq.delete(p);
+      const c = this.links.get(p);
+      if (c?.status !== 'open') continue;
+      if (q.r.length) c.send(q.r.length === 1 ? q.r[0] : { t: PACK, m: q.r }, { reliable: true });
+      if (q.u.length) c.send(q.u.length === 1 ? q.u[0] : { t: PACK, m: q.u }, { reliable: false });
+    }
   }
 
   broadcast(msg: unknown, opts?: SendOptions): number {
@@ -299,6 +353,7 @@ export class PeerLinks {
   }
 
   close(): void {
+    this.flush(); // a goodbye sent just before goes out
     this.off();
     this.offNet();
     for (const c of this.links.values()) c.close();

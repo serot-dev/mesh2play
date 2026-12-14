@@ -31,7 +31,7 @@ links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); l
 await links.stats(peer); // { path: 'local' | 'public' | 'turn', rtt?: ms, relay?: 'udp' | 'tcp' | 'tls' }
 ```
 
-Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when.
+Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when. Messages to the same player in the same turn go as one (`pack`, default on; a fast one up to about 1 KB, so it is not split on the way); a peer of 0.4 cannot read them.
 
 `probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC); `classifyNat(candidates, servers)` is the rule it applies. `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`); `canCarry()` is true on computers (and servers), which carry for others and keep more neighbours. `PeerLinks.has(peer)` says whether a link is open or opening; `drop(peer)` closes one on purpose (not a failure: no wait after it).
 
@@ -73,6 +73,18 @@ areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; a
 ```
 
 `links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). In a crowd a player sees only its nearest `most` (16), plus whom it focuses and dealt with in the last 5 s (`touch`), and tells its neighbours whom it sees: `audience()` is who sees this player; `full` is set by those that look at it: their 6 nearest (`nearest`), their focus and those they dealt with. `leave()` tells the neighbours at once. A neighbour introduces the players nearest to the other first (its nearest again every 2 s), and `hear(peer, place, speed)` takes where a neighbour sees a player now (`mesh2play` feeds it the crowd's digests): in a crowd of hundreds, each one learns in time which are nearest. With `grain`, this player's place is told rounded to it and with no speed; `place(at, sight, eyes)` also tells what it sees with, and `where(peer)` gives the others' (for a game that hides players). `delaunayNeighbours(points)` gives the cells' neighbours by index.
+
+## Topic: something many follow
+
+A tree for something many players follow at once (a boss, a scoreboard, a document): what its root publishes goes down, signed by the root, each player passing it on to a few (8 on a computer; a phone takes fewer, and a computer takes a phone's place nearer the root); what the players add goes up merged, so the root hears a few messages whatever the crowd. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room (spread at random by how much); a player never takes an ancestor as its parent, and one whose parent goes finds a new place within seconds. See [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document).
+
+```ts
+const boss = new Topic<BossState, number>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
+boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt(damage));
+// every message tagged TOPIC_TAG: boss.receive(from, msg); a closed link: boss.gone(peer); a few times a second: boss.tick()
+```
+
+`links` needs `send`, `connect` and `release`. `merge` says how what is added combines (default: numbers add up); `latest` sends each player's whole part instead (a count, a vote); `cell` gives this player's cell, and the root sends everyone the count per cell once a second (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
 
 ## WorldLinks
 

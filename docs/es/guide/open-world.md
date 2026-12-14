@@ -41,13 +41,13 @@ En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, 
 
 | Jugadores juntos | Conexiones por jugador | Vistos de cerca | Más en la multitud | Mensajes por jugador y segundo | De sus 10 más cercanos, sin ver 2 s |
 |---|---|---|---|---|---|
-| 80 | 38 | 17 | 12 | 262 | ninguno |
-| 200 | 47 | 19 | 33 | 260 | ninguno |
-| 300 | 48 | 19 | 43 | 266 | ninguno |
-| 500 | 44 | 20 | 48 | 237 | 0,8 % |
-| 1000 | 39 | 19 | 52 | 211 | 2 % |
+| 80 | 39 | 17 | 12 | 245 | ninguno |
+| 200 | 47 | 19 | 33 | 240 | ninguno |
+| 300 | 49 | 20 | 42 | 247 | ninguno |
+| 500 | 45 | 20 | 48 | 223 | 0,5 % |
+| 1000 | 40 | 19 | 52 | 201 | 1,4 % |
 
-El trabajo de un jugador es el mismo con 80 o con 1000 alrededor. Más allá de los unos 70 que ve uno a uno, todavía no ve el resto de una multitud de 1000.
+El trabajo de un jugador es el mismo con 80 o con 1000 alrededor. Más allá de los unos 70 que ve uno a uno, el mapa de un árbol muestra el resto ([más abajo](#algo-que-siguen-muchos-un-boss-un-marcador-un-documento)).
 
 ## Ver toda la multitud
 
@@ -129,6 +129,37 @@ const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: 
 En la arena con niebla (`npx tsx examples/arena/run.ts 60 fog`: luchadores visibles a 80 unidades, alcance 150) se dibuja cada luchador bien dentro de la niebla, se envía la mitad de estados (5 por jugador y segundo en lugar de 11) y ninguno llega a un jugador a más de unas 80 unidades fuera de la niebla (el sitio aproximado de quien mira, y los dos alejándose mientras se oculta). Los sitios aproximados de jugadores en movimiento cuestan más mensajes que los sitios con velocidad: 51 por jugador y segundo en total, en lugar de 38.
 
 De qué protege: un tramposo que lea la red ve solo lo que su propia pantalla puede mostrar, más los sitios aproximados de quienes tiene cerca. De qué no: un jugador al que se le muestra algo puede pasárselo a un amigo fuera del juego, y cualquiera puede mentir sobre sus ojos o su sitio. Eso lo pilla Proof-of-Play.
+
+## Algo que siguen muchos: un boss, un marcador, un documento
+
+Cada jugador ve a unas pocas decenas de otros uno a uno. Algo que todos los de alrededor siguen a la vez (un boss del mundo, el marcador de un asedio, un documento compartido) obligaría a su dueño a enviar a miles y a escuchar a miles. Un árbol lo hace en su lugar (`world.topic`): la raíz publica, firmado con la clave de su aparato, cada jugador lo pasa a unos pocos, y lo que añaden los jugadores (golpes, votos) sube combinado.
+
+```ts
+type BossState = { hp: number; phase: number };
+const boss: WorldTopic<BossState, number> = world.topic('boss:dragon', { root: ownerId, map: 100 });
+boss.onData((b) => drawBoss(b)); // todos, también el dueño
+boss.add(25); // un golpe: se suma por el camino hacia arriba
+if (boss.isRoot) {
+  boss.onTotal((damage) => (hp -= damage)); // pocos mensajes, sea cual sea la multitud
+  boss.publish({ hp, phase }); // diez veces por segundo
+}
+for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la forma de toda la multitud
+```
+
+- **Quién lo pasa.** Ocho debajo de un ordenador, dos debajo de un móvil, y un ordenador ocupa el sitio de un móvil más cerca de la raíz. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco. Nadie se conecta con la raíz salvo sus hijos; las conexiones del árbol siguen abiertas en cualquier escena.
+- **Cuando uno se va.** Sus hijos encuentran sitio nuevo en segundos, y no se pierde nada de lo que añadieron por el camino.
+- **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Lo que sube es una suma a la que cualquiera del árbol puede añadir: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más golpes de los que puede dar un jugador), como hará Proof-of-Play.
+- **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
+
+En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo; cada golpe contado una vez):
+
+| Jugadores | Estado del boss de menos de 0,5 s | Profundidad del árbol | Mensajes del árbol que recibe el jugador del boss por segundo | Multitud contada por el mapa |
+|---|---|---|---|---|
+| 80 | 100 % | 3 | 26 | 100 % |
+| 1000 | 100 % | 4 | 104 | 100 % |
+| 2000 | 99,7 % | 4 | 187 | 100 % |
+
+El jugador del boss recibe unos cientos de mensajes por segundo en lugar de miles de golpes, y cada jugador envía unos 200 mensajes por segundo en total, menos que en la aglomeración de 80 de arriba.
 
 ## Las salas, encima
 
