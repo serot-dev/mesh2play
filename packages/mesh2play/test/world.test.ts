@@ -411,3 +411,59 @@ describe('joinWorld: a big room plays by areas', () => {
     expect(worlds[4]!.players.map((p) => name.get(p))).not.toContain(5);
   }, 30_000);
 });
+
+type Fighter = { x: number; y: number; hp: number };
+/** A fighter: hurt 25 by a blast (the library checks who was inside), 1 by a poke. */
+const fighter = own<Fighter, { at?: [number, number] }>({
+  idle: {},
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (f, i) => (i.at ? { ...f, x: i.at[0], y: i.at[1] } : f),
+  position: (f) => f,
+  far: (f) => ({ hp: f.hp }),
+  affect: (f, a) => (a.name === 'blast' ? { ...f, hp: f.hp - 25 } : a.name === 'poke' ? { ...f, hp: f.hp - 1 } : f),
+});
+
+describe('joinWorld: crowds', () => {
+  async function crowd(places: [number, number][], most: number) {
+    const { join } = setup();
+    const worlds: World[] = [];
+    for (const at of places) {
+      const w = await join({ things: { fighter }, sight: 300, crowd: most });
+      w.move({ at }); // stays there
+      worlds.push(w);
+    }
+    await play(worlds, 3000);
+    return worlds;
+  }
+  const hp = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state.hp;
+
+  it('beyond the few it sees closely, a player sees more of the crowd through its neighbours, and can act on them', async () => {
+    const worlds = await crowd([...Array(12)].map((_, i) => [(i % 4) * 20, Math.floor(i / 4) * 20]), 3);
+    const [a] = worlds;
+    expect(a!.players).toHaveLength(3);
+    const far = a!.crowd();
+    expect(far.size).toBeGreaterThanOrEqual(3);
+    for (const [id, c] of far) {
+      expect(a!.players).not.toContain(id);
+      const w = worlds.find((x) => x.me === id)!;
+      const at = w.view<Fighter>('fighter').get(id)!.state;
+      expect(Math.hypot(c.place.x - at.x, c.place.y - at.y)).toBeLessThan(1);
+      expect(c.look).toEqual({ hp: 100 });
+    }
+    expect(a!.net().crowd).toBe(far.size);
+    // Acting on one of the crowd: the neighbour that sees it carries the action (signed by a).
+    const target = worlds.find((w) => w.me === [...far.keys()][0])!;
+    a!.affect(target.me, 'poke', null);
+    await play(worlds, 600);
+    expect(hp(target)).toBe(99);
+  }, 20_000);
+
+  it('an area action reaches every thing inside it, those beyond the caster\'s links too, once', async () => {
+    const worlds = await crowd([...Array(10)].map((_, i) => [i * 30, 0]), 2); // a line, 30 apart
+    const [caster] = worlds;
+    worlds[0]!.affectArea({ x: 135, y: 0 }, 50, 'blast', null); // reaches 90, 120, 150 and 180
+    await play(worlds, 800);
+    expect(worlds.map(hp)).toEqual([100, 100, 100, 75, 75, 75, 75, 100, 100, 100]);
+    expect([3, 4, 5, 6].filter((i) => caster!.players.includes(worlds[i]!.me)).length).toBeLessThan(4); // not all linked to the caster
+  }, 20_000);
+});

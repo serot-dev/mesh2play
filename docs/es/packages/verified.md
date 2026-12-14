@@ -33,6 +33,7 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 - **Echoes.** Un jugador del que no se sabe nada en `silence` ms (600) mantiene su última entrada durante `hold` ticks y después pasa a `idle` (o a lo que decida `echo()` con su `guide`). Su vista dice `echo: true`. Nadie más se para. Tras `dropAfter` (10 s) desaparece; `leave()` quita a un jugador al momento.
 - **Acciones sobre otros.** `affect(player, name, data)` envía una acción a la cosa de otro jugador, solo a ese jugador; su dueño la aplica con `affect` en su especificación, y todos ven el resultado en su siguiente estado. Se ignora una acción cuyo id no creó quien la envía.
 - **Disparos justos para los dos.** La acción lleva el tick del objetivo tal como lo mostraba la pantalla de quien actúa (`action.seen`), y su dueño guarda los últimos `rewind` ms de sus estados (250): `ctx.at(action.seen)` es dónde estaba cuando el tirador lo vio, `undefined` si es más antiguo. El impacto se comprueba contra ese sitio, no contra dónde está el objetivo cuando llega el disparo.
+- **Áreas, y acciones que llevan otros.** `affectArea(center, radius, name, data)` alcanza a cada cosa que estaba dentro en este tick: cada dueño comprueba las suyas (`action.seen` es ese tick), también el que la lanza. Con `sign` y `verify` (la clave de este aparato; `mesh2play` los pasa) una acción lleva su autor y su firma, así que otro jugador puede llevarla y nadie puede falsificarla; se ignora una llevada sin firma válida, y una llevada dos veces se aplica una vez.
 - **Dibujado en el pasado, si se prefiere.** `display: 'interpolate'` envía un estado cada 3 ticks y dibuja a los demás un poco por detrás, sobre una curva Catmull-Rom, con un retraso que sigue al jitter de la red (cuatro desviaciones típicas).
 
 | Especificación `own` | |
@@ -40,6 +41,7 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `spawn(owner, ctx)`, `step(state, input, ctx)`, `idle` | La cosa, un tick de ella, y "nada pulsado" |
 | `affect(state, action, ctx)` | Lo que otro jugador le hizo, aplicado por su dueño; `ctx.at(tick)` es la cosa hace un momento (`rewind`) |
 | `position(state)` | Dónde está: con ella, un jugador fuera de cualquier sala está en el mundo abierto (`mesh2play`) |
+| `far(state)` | Lo que ven de ella los jugadores lejanos en una multitud: unos pocos bytes, que cuentan los vecinos |
 | `echo(state, last, guide, ctx)` | Un Echo más listo (opcional) |
 | `isState`, `isInput` | Comprobaciones de lo que llega (recomendadas; lo demás se ignora) |
 | `display`, `smooth`, `snap` | Cómo se dibujan los demás |

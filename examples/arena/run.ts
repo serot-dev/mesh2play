@@ -33,6 +33,7 @@ const fighter = own<Fighter, Move>({
     return { ...f, x: Math.min(SIZE, Math.max(0, x)), y: Math.min(SIZE, Math.max(0, y)) };
   },
   position: (f) => f,
+  far: (f) => ({ hp: f.hp }), // what players far in a crowd see of it
   affect: (f, a, ctx) => {
     const aim = a.data as { x: number; y: number };
     const then = a.seen === undefined ? undefined : ctx.at(a.seen);
@@ -113,6 +114,8 @@ const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
 let checks = 0, missed = 0;
 const since = new Map<string, number>();
 let most = 0;
+/** Of the players well within sight, the share each one sees closely or in its crowd. */
+let within = 0, shown = 0, crowdSum = 0, crowdN = 0;
 const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
@@ -146,6 +149,14 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
       // In a crowd, only its nearest 10 must be seen (it sees its 16 nearest; they move meanwhile).
       const nearest = new Set(worlds.filter((b) => b !== a).sort((b, c) => far(at.get(b)!, pa) - far(at.get(c)!, pa)).slice(0, 10));
       most = Math.max(most, a.players.length);
+      const crowd = a.crowd();
+      crowdSum += crowd.size;
+      crowdN++;
+      for (const b of worlds) {
+        if (b === a || far(pa, at.get(b)!) > SIGHT * 0.9) continue;
+        within++;
+        if (a.players.includes(b.me) || crowd.has(b.me)) shown++;
+      }
       for (const b of worlds) {
         if (a === b) continue;
         const key = `${a.me}>${b.me}`;
@@ -169,7 +180,8 @@ const ms = Date.now() - start;
 const avgLinks = linksAt.reduce((a, b) => a + b, 0) / linksAt.length;
 const inSight = worlds.reduce((n, w) => n + w.players.length, 0) / PLAYERS;
 console.log(`${PLAYERS} players${CROWD ? ' in a crowd' : ''}, ${SECONDS} s of play in ${(ms / 1000).toFixed(1)} s, no rooms`);
-console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); seen now: ${inSight.toFixed(1)}, at most ${most}`);
+console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); seen closely: ${inSight.toFixed(1)}, at most ${most}; in the crowd besides: ${(crowdSum / Math.max(1, crowdN)).toFixed(1)}`);
+console.log(`  players well within sight that a player sees, closely or in its crowd: ${((100 * shown) / Math.max(1, within)).toFixed(0)} %`);
 console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}`);
 console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
 console.log(`  shots: ${stats.shots}; hit against where the shooter saw the target: ${stats.fair} (${((100 * stats.fair) / Math.max(1, stats.shots)).toFixed(0)} %), against where it is when the shot arrives: ${stats.naive} (${((100 * stats.naive) / Math.max(1, stats.shots)).toFixed(0)} %)`);

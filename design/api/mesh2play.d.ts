@@ -5,7 +5,7 @@
  * `@mesh2play/verified`, `@mesh2play/proof`, the hub) stay usable on their own.
  */
 import type { NetReport, PlayerId } from '@mesh2play/weave';
-import type { AnyKind, MatchOptions, ThingId } from '@mesh2play/verified';
+import type { AnyKind, MatchOptions, Position, ThingId } from '@mesh2play/verified';
 import type { ActionId, ActionState } from '@mesh2play/proof';
 import type { RoomSummary, Seat, Visibility } from '@mesh2play/hub';
 
@@ -182,6 +182,10 @@ export interface World {
   guide(value: unknown, kind?: string, name?: string): void;
   /** Something done to a player's thing, applied by its owner. */
   affect(player: PlayerId, action: string, data: unknown, kind?: string, thing?: string): string;
+  /** To every thing within `radius` of `center`, carried past this player's links, signed. */
+  affectArea(center: Position, radius: number, action: string, data: unknown, kind?: string): string;
+  /** The players in sight beyond those seen closely, as the neighbours see them. */
+  crowd(): ReadonlyMap<PlayerId, { readonly id: PlayerId; readonly place: Position; readonly look: unknown; readonly age: number }>;
   /** Another thing this player runs for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;

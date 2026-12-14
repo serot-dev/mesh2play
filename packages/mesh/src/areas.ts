@@ -265,10 +265,10 @@ export class Areas {
     return [...this.linked.keys()].sort();
   }
 
-  /** Where a known player is now (guessed from its last place and speed), and how far it sees. */
-  where(peer: string): { place: Place; sight: number } | undefined {
+  /** Where a known player is now (guessed from its last place and speed), how fast it moves (units a second) and how far it sees. */
+  where(peer: string): { place: Place; speed: Place; sight: number } | undefined {
     const o = this.known.get(peer);
-    return o && { place: this.at(o, this.now()), sight: o.s };
+    return o && { place: this.at(o, this.now()), speed: o.v, sight: o.s };
   }
 
   /** The players that see this one (each says so): they are sent its states, those that look at it at full rate. */

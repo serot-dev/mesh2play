@@ -8,6 +8,7 @@
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, canCarry } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
+import { signValue, verifyValue } from '@mesh2play/trust';
 import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
@@ -92,6 +93,19 @@ export interface NetReport {
   readonly neighbours: number;
   /** How many players it sees in the open world (0 elsewhere). */
   readonly nearby: number;
+  /** How many more it sees in the crowd, through its neighbours (`World.crowd`). */
+  readonly crowd: number;
+}
+
+/** A player in sight beyond those seen closely, as the neighbours see it (`World.crowd`). */
+export interface CrowdView {
+  readonly id: string;
+  /** Where it is now: the last place told, moved on by its speed (for a second at most). */
+  readonly place: { readonly x: number; readonly y: number };
+  /** What the game shows of it from afar (`far` in its kind), if the kind says. */
+  readonly look: unknown;
+  /** Milliseconds since a neighbour told of it. */
+  readonly age: number;
 }
 
 export interface World {
@@ -120,6 +134,18 @@ export interface World {
    * against where the target was when the shooter saw it.
    */
   affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string;
+  /**
+   * Does something to every thing within `radius` of `center` (an explosion, an aura): each owner
+   * applies it to its things that were inside at this tick, this player's own ones too. In the
+   * open world it is carried one step past this player's links, signed so nobody can forge it.
+   */
+  affectArea(center: { readonly x: number; readonly y: number }, radius: number, action: string, data: unknown, kind?: string): string;
+  /**
+   * The players in sight beyond those seen closely (`players`): in a crowd, the rest, as the
+   * neighbours see them about twice a second. Draw them lighter; to act on one, act or `focus`:
+   * it comes near within half a second.
+   */
+  crowd(): ReadonlyMap<string, CrowdView>;
   /** How far this player sees in the open world, from now on (a scope, a tower). */
   sight(distance: number): void;
   /** Players to get at full rate besides the nearest (whom it aims at, its team). The rest come less often. */
@@ -168,6 +194,19 @@ const WORLD_EPOCH = 0;
 const LOW_MS = 200;
 /** A room with more seats than this plays by areas, when the game has places and a sight (a battle royale). */
 const BIG_ROOM = 16;
+/** The crowd's messages: what a player sees, told to those that see it; actions carried for others. */
+const CROWD = 'm2p.c';
+/** Twice a second, to the 12 nearest players that see it, the 24 it sees nearest to each of them. */
+const CROWD_MS = 500;
+const CROWD_TO = 12;
+const CROWD_MOST = 24;
+/** A player told of is kept 1.5 s, and moved on by its speed for 1 s at most. */
+const CROWD_KEEP = 1500;
+const ZERO = { x: 0, y: 0 };
+const r2 = (n: number) => Math.round(n * 100) / 100;
+type Msg = Record<string, unknown>;
+const isMsg = (v: unknown): v is Msg => typeof v === 'object' && v !== null && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 type Handler = (...a: never[]) => void;
 type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick';
@@ -190,16 +229,27 @@ class WorldImpl implements World, RoomHost {
   private big = false;
   /** Players announced as here (`join`) in the open world or a big room: in sight, and seated in a room. */
   private readonly announced = new Set<string>();
+  /** This player's place, as last given to the areas. */
+  private here: { x: number; y: number } | null = null;
+  private crowdAt = -Infinity;
+  /** The crowd told by the neighbours: who, where, how fast, its look, when and by whom. */
+  private readonly crowdSeen = new Map<string, { p: { x: number; y: number }; v: { x: number; y: number }; look: unknown; at: number; via: string }>();
+  /** Short ids, per player told (this player's) and per player telling (theirs): a key is 64 characters. */
+  private readonly tellIds = new Map<string, { ids: Map<string, number>; next: number; since: number; at: number }>();
+  private readonly heardIds = new Map<string, Map<number, string>>();
+  /** Area actions already carried on, and actions carried for each player this second. */
+  private readonly relayed = new Set<string>();
+  private readonly carried = new Map<string, { at: number; n: number }>();
   /** A big room's links for the match: to the seated players that see this one, the rest less often. */
   private readonly bigLinks: Links = {
     broadcast: (msg, o) => this.toWatchers(msg, o),
-    send: (peer, msg, o) => this.seated?.send(peer, msg, o),
+    send: (peer, msg, o) => this.seated?.send(peer, msg, o) || this.carry(peer, msg),
     onMessage: (fn) => this.seated?.onMessage(fn) ?? (() => {}),
   };
   /** The open world's links for the match: to whoever sees this player, the rest less often. */
   private readonly openLinks: Links = {
     broadcast: (msg, o) => this.toWatchers(msg, o),
-    send: (peer, msg, o) => this.links.send(peer, msg, o),
+    send: (peer, msg, o) => this.links.send(peer, msg, o) || this.carry(peer, msg),
     onMessage: (fn) => {
       this.worldFns.add(fn);
       return () => this.worldFns.delete(fn);
@@ -221,6 +271,8 @@ class WorldImpl implements World, RoomHost {
     readonly me: string,
     readonly account: string,
     private readonly hubKey: string,
+    /** This device's secret key: it signs the actions others may carry. */
+    private readonly secret: string,
     private readonly clock: () => number,
     private readonly links: GameLinks,
     private readonly o: JoinOptions,
@@ -314,6 +366,14 @@ class WorldImpl implements World, RoomHost {
       spawn: !spectator && options.spawn !== false,
       silence: this.o.silence,
       dropAfter: this.o.dropAfter,
+      sign: (v) => signValue(this.secret, v),
+      verify: (by, v, sig) => {
+        try {
+          return verifyValue(by, v, sig);
+        } catch {
+          return false; // not a key
+        }
+      },
     });
     this.matchOffs = [
       this.verified.on('affected', (a, kind, name) => {
@@ -334,6 +394,7 @@ class WorldImpl implements World, RoomHost {
     this.areaAt = now;
     this.areas.tick();
     if (this.lowAt.size > 512) this.lowAt.clear();
+    this.tellCrowd(now);
   }
 
   move(input: unknown, kind?: string, name?: string): void {
@@ -345,8 +406,31 @@ class WorldImpl implements World, RoomHost {
   }
 
   affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string {
-    if (player !== this.me) this.areas.touch(player);
+    if (player !== this.me) this.areas.touch(player); // looked at a while: it comes near
     return this.verified.affect(player, action, data, kind, thing);
+  }
+
+  affectArea(center: { readonly x: number; readonly y: number }, radius: number, action: string, data: unknown, kind?: string): string {
+    return this.verified.affectArea(center, radius, action, data, kind);
+  }
+
+  crowd(): ReadonlyMap<string, CrowdView> {
+    const out = new Map<string, CrowdView>();
+    if (!this.byAreas) return out;
+    const now = this.clock();
+    for (const [id, c] of [...this.crowdSeen]) {
+      const age = now - c.at;
+      if (age > CROWD_KEEP) {
+        this.crowdSeen.delete(id);
+        continue;
+      }
+      if (this.announced.has(id)) continue; // seen closely
+      const t = Math.min(age, 1000) / 1000;
+      const place = { x: c.p.x + c.v.x * t, y: c.p.y + c.v.y * t };
+      if (this.here && Math.hypot(place.x - this.here.x, place.y - this.here.y) > this.range * 1.1) continue;
+      out.set(id, { id, place, look: c.look, age });
+    }
+    return out;
   }
 
   sight(distance: number): void {
@@ -411,7 +495,106 @@ class WorldImpl implements World, RoomHost {
     const state = this.verified.mine(this.placeKind);
     if (state === undefined) return;
     const p = (this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>).position!(state);
-    this.areas.place({ x: p.x, y: p.y }, this.range);
+    this.here = { x: p.x, y: p.y };
+    this.areas.place(this.here, this.range);
+  }
+
+  // ---------- the crowd ----------
+
+  /**
+   * Twice a second, to the nearest players that see this one: the players it sees (first hand, from
+   * their owners), those within each one's sight, with short ids.
+   */
+  private tellCrowd(now: number): void {
+    if (now - this.crowdAt < CROWD_MS || !this.placeKind || !this.here) return;
+    this.crowdAt = now;
+    const spec = this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>;
+    const seen: { id: string; p: { x: number; y: number }; v: { x: number; y: number }; look: unknown }[] = [];
+    for (const v of this.verified.view(this.placeKind).values()) {
+      if (v.owner === this.me || v.name !== '' || v.echo || !this.announced.has(v.owner)) continue;
+      seen.push({ id: v.owner, p: spec.position!(v.state), v: this.areas.where(v.owner)?.speed ?? ZERO, look: spec.far?.(v.state) });
+    }
+    const here = this.here;
+    const watchers = this.areas
+      .audience()
+      .map((w) => ({ id: w.id, at: this.areas.where(w.id) }))
+      .filter((w): w is { id: string; at: NonNullable<typeof w.at> } => !!w.at && (!this.big || !!this.seated?.players.has(w.id)))
+      .sort((a, b) => Math.hypot(a.at.place.x - here.x, a.at.place.y - here.y) - Math.hypot(b.at.place.x - here.x, b.at.place.y - here.y))
+      .slice(0, CROWD_TO);
+    for (const [id, book] of [...this.tellIds]) if (now - book.at > 30_000) this.tellIds.delete(id);
+    if (!seen.length) return;
+    for (const w of watchers) {
+      const far = (e: { p: { x: number; y: number } }) => Math.hypot(e.p.x - w.at.place.x, e.p.y - w.at.place.y);
+      const list = seen.filter((e) => e.id !== w.id && far(e) <= w.at.sight * 1.1).sort((a, b) => far(a) - far(b)).slice(0, CROWD_MOST);
+      if (!list.length) continue;
+      let book = this.tellIds.get(w.id);
+      // Every 10 s the short ids start again: a player that came back has none of them.
+      const fresh = !book || now - book.since > 10_000 || book.next > 4000;
+      if (fresh) this.tellIds.set(w.id, (book = { ids: new Map(), next: 0, since: now, at: now }));
+      book!.at = now;
+      const defs: [number, string][] = [];
+      const rows = list.map((e) => {
+        let i = book!.ids.get(e.id);
+        if (i === undefined) {
+          book!.ids.set(e.id, (i = book!.next++));
+          defs.push([i, e.id]);
+        }
+        const row: unknown[] = [i, e.p.x, e.p.y, r2(e.v.x), r2(e.v.y)];
+        if (e.look !== undefined) row.push(e.look);
+        return row;
+      });
+      this.links.send(w.id, { t: CROWD, k: 'd', ...(fresh ? { z: 1 } : {}), ...(defs.length ? { a: defs } : {}), e: rows }, { reliable: true });
+    }
+  }
+
+  /** What a neighbour sees (`d`), or an action it asks this player to carry to one it reaches (`f`). */
+  private crowdIn(from: string, m: Msg): void {
+    if (this.big && !this.seated?.players.has(from)) return;
+    const now = this.clock();
+    if (m.k === 'd') {
+      let book = this.heardIds.get(from);
+      if (!book || m.z === 1) this.heardIds.set(from, (book = new Map()));
+      if (Array.isArray(m.a)) for (const d of m.a.slice(0, 256)) if (Array.isArray(d) && typeof d[0] === 'number' && typeof d[1] === 'string' && d[1].length <= 256) book.set(d[0], d[1]);
+      if (!Array.isArray(m.e)) return;
+      for (const row of m.e.slice(0, 64)) {
+        if (!Array.isArray(row) || row.length < 5) continue;
+        const id = book.get(row[0] as number);
+        const [x, y, vx, vy] = row.slice(1, 5);
+        if (!id || id === this.me || !finite(x) || !finite(y) || !finite(vx) || !finite(vy)) continue;
+        this.crowdSeen.set(id, { p: { x, y }, v: { x: vx, y: vy }, look: row[5], at: now, via: from });
+      }
+      if (this.crowdSeen.size > 2000) for (const id of [...this.crowdSeen.keys()].slice(0, this.crowdSeen.size - 2000)) this.crowdSeen.delete(id);
+      return;
+    }
+    if (m.k === 'f' && typeof m.to === 'string' && isMsg(m.m) && typeof m.m.s === 'string') {
+      // Carried for a neighbour, to a player this one reaches: 30 a second at most for each.
+      const c = this.carried.get(from);
+      const turn = c && now - c.at < 1000 ? c : { at: now, n: 0 };
+      if (++turn.n > 30) return;
+      this.carried.set(from, turn);
+      if (this.links.route(m.to) === 'direct') this.links.send(m.to, m.m, { reliable: true });
+    }
+  }
+
+  /** An action to a player this one cannot reach: carried by the neighbour that sees it (it is signed). */
+  private carry(peer: string, msg: unknown): boolean {
+    const c = this.crowdSeen.get(peer);
+    if (!c || !isMsg(msg) || typeof msg.s !== 'string') return false;
+    return this.links.send(c.via, { t: CROWD, k: 'f', to: peer, m: msg }, { reliable: true });
+  }
+
+  /** An area action from its author, carried once to this player's neighbours inside it. */
+  private relayArea(from: string, msg: unknown): void {
+    if (!isMsg(msg) || msg.t !== 'm2p.v' || msg.o !== 'A' || msg.h !== undefined || msg.b !== from || typeof msg.s !== 'string' || typeof msg.id !== 'string') return;
+    const c = msg.c, r = msg.r;
+    if (!Array.isArray(c) || !finite(c[0]) || !finite(c[1]) || !finite(r) || this.relayed.has(msg.id)) return;
+    this.relayed.add(msg.id);
+    if (this.relayed.size > 1000) this.relayed.delete(this.relayed.values().next().value!);
+    for (const n of this.areas.neighbours) {
+      if (n === from || (this.big && !this.seated?.players.has(n))) continue;
+      const at = this.areas.where(n);
+      if (at && Math.hypot(at.place.x - c[0], at.place.y - c[1]) <= r * 1.1) this.links.send(n, { ...msg, h: 1 }, { reliable: true });
+    }
   }
 
   /** Out of the open world: the watchers and the neighbours are told at once. */
@@ -426,6 +609,10 @@ class WorldImpl implements World, RoomHost {
     this.areas.leave();
     this.lowAt.clear();
     this.announced.clear();
+    this.crowdSeen.clear();
+    this.tellIds.clear();
+    this.heardIds.clear();
+    this.here = null;
   }
 
   /** To the players that see this one (seated, in a room): at once to those that look at it, the rest every 200 ms per thing. */
@@ -448,7 +635,9 @@ class WorldImpl implements World, RoomHost {
 
   private fromNet(from: string, msg: unknown): void {
     if (this.areas.receive(from, msg)) return;
+    if (isMsg(msg) && msg.t === CROWD) return void (this.byAreas && this.crowdIn(from, msg));
     if (this.scene !== 'world') return; // in a room, its seats read the links
+    this.relayArea(from, msg);
     for (const fn of [...this.worldFns]) fn(from, msg);
     const m = msg as { t?: unknown; m?: unknown } | null;
     if (m && typeof m === 'object' && m.t === APP) this.emit('message', from, m.m);
@@ -489,6 +678,7 @@ class WorldImpl implements World, RoomHost {
         if (!this.big) this.emit('leave', p, why);
         else if (why === 'kicked' && this.announced.delete(p)) this.emit('leave', p, why);
       }),
+      seated.onMessage((from, msg) => this.big && this.relayArea(from, msg)),
       seated.on('revoked', (p) => this.verified.remove(p)),
       seated.on('kicked', () => room.kickedOut()),
     );
@@ -566,6 +756,7 @@ class WorldImpl implements World, RoomHost {
       nat: this.links.nat ?? null,
       neighbours: this.links.neighbours?.length ?? 0,
       nearby: this.byAreas ? this.announced.size : 0,
+      crowd: this.crowd().size,
     };
   }
 
@@ -611,7 +802,8 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
     if (o.identity === 'account') throw new Error('Mesh2Play: sign in first (identity: account)');
     await session.playAsGuest();
   }
-  const me = (await session.deviceKey()).publicKey;
+  const key = await session.deviceKey();
+  const me = key.publicKey;
   let clock: HubClock | null = null;
   let now = o.now;
   if (!now) {
@@ -623,7 +815,7 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
   const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
-  const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, now, net, o);
+  const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
   world.start(clock);
   if (o.room) {
     if ('quick' in o.room) await world.rooms.quick(o.room.quick);

@@ -43,6 +43,13 @@ export interface VerifiedWorldOptions {
   hold?: number;
   /** Milliseconds without news before a player is gone (default 10 000). */
   dropAfter?: number;
+  /**
+   * Signs this player's actions with its device key: another player may then carry them (to a
+   * target it cannot reach, an area beyond its links) and nobody can forge them on the way.
+   */
+  sign?(value: unknown): string;
+  /** Checks a carried action's signature against its author's key (its player id). */
+  verify?(by: string, value: unknown, signature: string): boolean;
   /** Ticks one frame may run to catch up (default 8). */
   maxCatchUp?: number;
   /**
@@ -257,8 +264,58 @@ export class VerifiedWorld {
     }
     const r = this.peers.get(player)?.things.get(keyOf(k, thing));
     const seen = r?.shown ?? r?.curTick;
-    this.sendTo(player, { o: 'a', to: player, k, ...(thing ? { x: thing } : {}), id, a: action, d: data, ...(seen !== undefined ? { v: seen } : {}) }, true);
+    this.sendTo(player, this.signed({ o: 'a', to: player, k, ...(thing ? { x: thing } : {}), id, a: action, d: data, ...(seen !== undefined ? { v: seen } : {}) }), true);
     return id;
+  }
+
+  /**
+   * Does something to every thing within `radius` of `center` (an explosion, a healing aura): each
+   * owner applies it with the kind's `affect` to its things that were inside at this tick (`seen`
+   * is this tick, so `ctx.at(action.seen)` is where each thing was), this player's own ones too.
+   * `kind`: only things of that kind.
+   */
+  affectArea(center: { readonly x: number; readonly y: number }, radius: number, action: string, data: unknown, kind?: string): string {
+    const id = `${this.me}:${++this.seq}`;
+    const body = this.signed({ o: 'A', id, a: action, d: data, c: [center.x, center.y], r: radius, n: this.ticks, ...(kind !== undefined ? { k: kind } : {}) });
+    this.area(this.me, body);
+    this.send(body, true, true);
+    return id;
+  }
+
+  /** An action with its author and, when this world signs, its signature (so others may carry it). */
+  private signed(body: Msg): Msg {
+    if (!this.o.sign) return body;
+    const b = { ...body, b: this.me };
+    return { ...b, s: this.o.sign({ w: this.o.match ?? 'world', ...b }) };
+  }
+
+  /** Who did an action: its sender, or the author of an action carried by someone else (signature checked). */
+  private authorOf(from: string, raw: Msg): string | null {
+    if (raw.b === undefined || raw.b === from) return from;
+    if (typeof raw.b !== 'string' || typeof raw.s !== 'string' || !this.o.verify || this.left.has(raw.b)) return null;
+    const rest: Msg = { ...raw };
+    delete rest.t;
+    delete rest.s;
+    delete rest.h; // the hop a carrier adds
+    return this.o.verify(raw.b, rest, raw.s) ? raw.b : null;
+  }
+
+  /** An area action reaches this player's things that were inside it at its tick. */
+  private area(by: string, raw: Msg): void {
+    const c = raw.c, r = raw.r, n = raw.n;
+    if (!Array.isArray(c) || c.length !== 2 || !c.every((v) => typeof v === 'number' && Number.isFinite(v))) return;
+    if (typeof r !== 'number' || !Number.isFinite(r) || r < 0 || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return;
+    const [cx, cy] = c as [number, number];
+    for (const m of this.owned.values()) {
+      if (raw.k !== undefined && m.kind !== raw.k) continue;
+      const spec = this.spec(m.kind);
+      if (!spec?.position || !spec.affect) continue;
+      const then = n >= this.ticks ? m.state : pastOf(m, n);
+      if (then === undefined) continue; // older than its past: too late to tell
+      const at = spec.position(then);
+      if (Math.hypot(at.x - cx, at.y - cy) > r) continue;
+      m.affects.push({ id: raw.id as string, by, name: raw.a as string, data: raw.d, tick: this.ticks, seen: n });
+    }
   }
 
   /** This player's own thing of `kind` as it is now (its own, or the extra one called `name`). */
@@ -466,16 +523,30 @@ export class VerifiedWorld {
       case 'a': {
         const kind = typeof raw.k === 'string' ? raw.k : '';
         const m = this.owned.get(keyOf(kind, typeof raw.x === 'string' ? raw.x : ''));
-        if (!m || typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id) || !raw.id.startsWith(`${from}:`)) return;
-        this.seen.add(raw.id);
-        if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
+        if (!m || typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id)) return;
+        const by = this.authorOf(from, raw);
+        if (by === null || !raw.id.startsWith(`${by}:`)) return;
+        this.saw(raw.id);
         const seen = typeof raw.v === 'number' && Number.isSafeInteger(raw.v) && raw.v >= 0 ? raw.v : undefined;
-        m.affects.push({ id: raw.id, by: from, name: raw.a, data: raw.d, tick: this.ticks, ...(seen !== undefined ? { seen } : {}) });
+        m.affects.push({ id: raw.id, by, name: raw.a, data: raw.d, tick: this.ticks, ...(seen !== undefined ? { seen } : {}) });
         return;
+      }
+      case 'A': {
+        if (typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id)) return;
+        const by = this.authorOf(from, raw);
+        if (by === null || !raw.id.startsWith(`${by}:`)) return;
+        this.saw(raw.id);
+        return this.area(by, raw);
       }
       case 's':
         return this.state(from, p, raw, now);
     }
+  }
+
+  /** An action already applied (or refused): the same one carried twice is not applied again. */
+  private saw(id: string): void {
+    this.seen.add(id);
+    if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
   }
 
   private state(from: string, p: Peer, raw: Msg, now: number): void {

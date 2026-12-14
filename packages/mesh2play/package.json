@@ -53,6 +53,7 @@
     "@mesh2play/verified": "0.4.0",
     "@mesh2play/hub": "0.4.0",
     "@mesh2play/mesh": "0.4.0",
-    "@mesh2play/sdk": "0.4.0"
+    "@mesh2play/sdk": "0.4.0",
+    "@mesh2play/trust": "0.4.0"
   }
 }

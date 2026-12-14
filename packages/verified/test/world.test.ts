@@ -1,5 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
+import { generateKeyPair, signValue, verifyValue } from '@mesh2play/trust';
 import { Rng } from '@mesh2play/core';
 import { VerifiedWorld, committeeSize, own, presence, type Links } from '../src';
 
@@ -410,6 +411,80 @@ describe('VerifiedWorld: shots and interest', () => {
     expect(a.view('walker').has('b')).toBe(false);
     run(516, 1200); // b's keepalives bring it back (unlike `remove`)
     expect(a.view('walker').has('b')).toBe(true);
+  });
+});
+
+describe('VerifiedWorld: actions carried by others, and areas', () => {
+  type Spot = { x: number; hp: number };
+  const spot = own<Spot, number>({
+    idle: 0,
+    spawn: () => ({ x: 0, hp: 100 }),
+    step: (w, dx) => ({ ...w, x: w.x + dx }),
+    position: (w) => ({ x: w.x, y: 0 }),
+    affect: (w, a) => ({ ...w, hp: w.hp - (a.name === 'blast' ? 25 : 1) }),
+  });
+  /** A world signed with its own key (its id is its public key); `out` keeps what it sends. */
+  const signedWorld = (net: Net, keys: { publicKey: string; secretKey: string }, out?: Record<string, unknown>[]) => {
+    const links = net.links(keys.publicKey, true);
+    return new VerifiedWorld({
+      me: keys.publicKey,
+      links: out ? { ...links, broadcast: (m, o) => (out.push(m as Record<string, unknown>), links.broadcast(m, o)), send: (p, m, o) => (out.push(m as Record<string, unknown>), links.send!(p, m, o)) } : links,
+      things: { spot },
+      now: () => net.t,
+      sign: (v) => signValue(keys.secretKey, v),
+      verify: (by, v, sig) => verifyValue(by, v, sig),
+    });
+  };
+  const run = (net: Net, worlds: VerifiedWorld[], from: number, to: number) => {
+    for (let t = from; t <= to; t += 16) {
+      net.deliver(t);
+      for (const w of worlds) w.frame(t);
+    }
+  };
+
+  it('an action carried by another player counts only with its author\'s signature', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const [ka, kb, kc] = [generateKeyPair(), generateKeyPair(), generateKeyPair()];
+    const sent: Record<string, unknown>[] = [];
+    const a = signedWorld(net, ka, sent), b = signedWorld(net, kb), c = signedWorld(net, kc);
+    run(net, [a, b, c], 0, 400);
+    a.affect(kc.publicKey, 'poke', null);
+    const shot = sent.find((m) => m.o === 'a')!;
+    expect(shot.b).toBe(ka.publicKey);
+    run(net, [a, b, c], 416, 600);
+    expect(c.mine<Spot>('spot')!.hp).toBe(99); // a's own, sent straight
+    // b carries the same action again: it is applied once only.
+    net.links(kb.publicKey, true).send!(kc.publicKey, shot);
+    // b carries one with its data changed, and one that says it is a's with no signature: refused.
+    net.links(kb.publicKey, true).send!(kc.publicKey, { ...shot, id: `${ka.publicKey}:77`, d: 'more' });
+    const unsigned: Record<string, unknown> = { ...shot, id: `${ka.publicKey}:78` };
+    delete unsigned.s;
+    net.links(kb.publicKey, true).send!(kc.publicKey, unsigned);
+    run(net, [a, b, c], 616, 800);
+    expect(c.mine<Spot>('spot')!.hp).toBe(99);
+  });
+
+  it('an area action hits the things that were inside at its tick, the caster\'s own too, once', () => {
+    const net = new Net({ delay: 60, jitter: 0, loss: 0 });
+    const [ka, kb, kc] = [generateKeyPair(), generateKeyPair(), generateKeyPair()];
+    const sent: Record<string, unknown>[] = [];
+    const a = signedWorld(net, ka, sent), b = signedWorld(net, kb), c = signedWorld(net, kc);
+    b.move(1); // b walks right: inside at the blast's tick, outside by the time it arrives
+    c.move(0);
+    run(net, [a, b, c], 0, 400);
+    c.move(100);
+    run(net, [a, b, c], 416, 432); // c far away now
+    const bx = b.mine<Spot>('spot')!.x;
+    a.affectArea({ x: bx, y: 0 }, 1.5, 'blast', null); // around b, and a at 0 only if near
+    a.affectArea({ x: 0, y: 0 }, 1, 'blast', null); // around a's own spot (and c's old place)
+    run(net, [a, b, c], 448, 800);
+    expect(b.mine<Spot>('spot')!.hp).toBe(75); // where it was at the blast's tick, though it moved on
+    expect(a.mine<Spot>('spot')!.hp).toBe(75); // the caster's own thing inside the second one
+    expect(c.mine<Spot>('spot')!.hp).toBe(100); // c had left
+    // Carried again by someone else: not applied twice.
+    for (const m of sent.filter((x) => x.o === 'A')) net.links(kc.publicKey, true).send!(kb.publicKey, { ...m, h: 1 });
+    run(net, [a, b, c], 816, 1000);
+    expect(b.mine<Spot>('spot')!.hp).toBe(75);
   });
 });
 

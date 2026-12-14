@@ -77,6 +77,7 @@ Entering a room leaves the open world (the others see the player go at once); le
 | `send(msg, to?)`, `on('message')` | To the room's players, or to those that see this one in the open world: lobby state, a vote, chat |
 | `players`, `on('join' \| 'leave')` | Players with a valid seat, or in sight in the open world (`leave` says `far` when one goes out of sight) |
 | `scene`, `sight(distance)`, `focus(players)` | In a room, the open world or `alone`; how far it sees; whom it gets at full rate besides the nearest |
+| `crowd()`, `affectArea(center, radius, action, data)` | The rest of the crowd in sight, as the neighbours see it (`far` in the kind); an action on every thing inside an area, carried past this player's links, signed |
 | `on('room')`, `on('tick')`, `on('affected')` | Into or out of a room (`left`, `kicked`, `closed`, `lapsed`); after each tick; actions applied here |
 | `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`, `nat`: this player's network, `nearby`: players in sight); leave |
 

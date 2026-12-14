@@ -33,6 +33,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 - **Echoes.** A player not heard from for `silence` ms (600) keeps its last input for `hold` ticks, then `idle` (or what `echo()` decides from its `guide`). Its view says `echo: true`. Nobody else stops. After `dropAfter` (10 s) it is gone; `leave()` removes a player at once.
 - **Actions on others.** `affect(player, name, data)` sends an action to another player's thing, to that player alone; its owner applies it with `affect` in its spec, and everyone sees the result in its next state. An action whose id was not made by its sender is ignored.
 - **Shots fair to both.** The action carries the target's tick as the actor's screen showed it (`action.seen`), and its owner keeps the last `rewind` ms of its states (250): `ctx.at(action.seen)` is where it was when the shooter saw it, `undefined` if older than that. A hit is checked against that place, not against where the target is when the shot arrives.
+- **Areas, and actions carried by others.** `affectArea(center, radius, name, data)` reaches every thing inside at this tick: each owner checks its own (`action.seen` is that tick), the caster's too. With `sign` and `verify` (this device's key; `mesh2play` passes them) an action carries its author and signature, so another player may carry it and nobody can forge it; one carried without a valid signature is ignored, and one carried twice is applied once.
 - **Drawn in the past, if preferred.** `display: 'interpolate'` sends a state every 3 ticks and draws the others slightly behind, along a Catmull-Rom curve, the delay following the network's jitter (four standard deviations).
 
 | `own` spec | |
@@ -40,6 +41,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `spawn(owner, ctx)`, `step(state, input, ctx)`, `idle` | The thing, one tick of it, and "nothing pressed" |
 | `affect(state, action, ctx)` | What another player did to it, applied by its owner; `ctx.at(tick)` is the thing a moment ago (`rewind`) |
 | `position(state)` | Where it is: with it, a player out of any room is in the open world (`mesh2play`) |
+| `far(state)` | What players far away in a crowd see of it: a few bytes, told by the neighbours |
 | `echo(state, last, guide, ctx)` | A smarter Echo (optional) |
 | `isState`, `isInput` | Checks for what arrives (recommended; anything else is ignored) |
 | `display`, `smooth`, `snap` | How the others are drawn |

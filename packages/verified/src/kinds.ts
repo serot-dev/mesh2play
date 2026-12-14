@@ -71,6 +71,11 @@ export interface OwnSpec<S, I> {
   rewind?: number;
   /** Where it is: with it (and a `sight`), a player out of any room is in the game's open world. */
   position?(state: S): Position;
+  /**
+   * What players far away in a crowd see of it: a few bytes (a team, a look, health), told by the
+   * neighbours about twice a second (`World.crowd`).
+   */
+  far?(state: S): unknown;
   /** Checks a state from the network (recommended: anything else is ignored). */
   isState?(value: unknown): value is S;
   /** Checks an input from the network (recommended: anything else is ignored). */

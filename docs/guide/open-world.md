@@ -38,6 +38,29 @@ npx tsx examples/arena/run.ts 200
 
 In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinWorld`), plus whoever it focuses and whoever it shot or was shot by in the last 5 s, and each one tells its neighbours whom it sees: a player's states go only to those. In the arena's crowd (`npx tsx examples/arena/run.ts 150 crowd`: 150 players in a square smaller than their sight) each one sees 16 to 26 and links with about 50, not 149.
 
+## Seeing the whole crowd
+
+Beyond the few it sees closely, a player sees the rest of the crowd through its neighbours: twice a second each player tells the nearest players that see it where the players it sees are, how fast they move and what the game shows of them from afar (`far` in the kind: a team, a look, health). Only what it sees first hand, from the owners, never what it was told. `world.crowd()` gives them, moved on by their speed between two tellings; draw them lighter.
+
+```ts
+type Fighter = { x: number; y: number; team: number; hp: number };
+const fighter = own<Fighter, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, team: 1, hp: 100 }),
+  step: (f, i) => ({ ...f, x: f.x + i.dx, y: f.y + i.dy }),
+  position: (f) => f,
+  far: (f) => ({ team: f.team, hp: f.hp }), // what players far away see of it
+});
+for (const c of world.crowd().values()) drawFar(c.place, c.look);
+```
+
+In the arena's crowd of 150, each player sees about 19 closely and 26 more in the crowd. What the neighbours tell can be wrong (one may lie): nothing it tells counts for anything, and a player looked at comes near within half a second and is then told by its owner.
+
+## Acting on many
+
+- `world.affect(player, …)` on one of the crowd: the neighbour that sees it carries the action. It is signed with this device's key, so nobody can change it or make one up on the way, and its owner applies it with its rules as always.
+- `world.affectArea({ x, y }, radius, 'blast', data)`: every thing inside at this tick is hit once, the caster's own too. It reaches the players that see the caster, and each of them carries it once more to its neighbours inside the area, signed as well. Each owner checks where its thing was at the blast's tick (`action.seen`), not where it is when the blast arrives.
+
 ## Full rate for what matters
 
 - A player's states go to whoever sees it (each with its own sight: a scope makes it longer, `world.sight(900)`).

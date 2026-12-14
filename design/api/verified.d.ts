@@ -63,6 +63,8 @@ export interface OwnSpec<S, I> {
   affect?(state: S, action: Action<unknown>, ctx: AffectContext<S>): S;
   /** Milliseconds of its own past its owner keeps for `AffectContext.at` (default 250). */
   rewind?: number;
+  /** What players far away in a crowd see of it (a few bytes), told by the neighbours. */
+  far?(state: S): unknown;
   isState?(value: unknown): value is S;
   isInput?(value: unknown): value is I;
   /** `predict` (default): exact between input changes, corrections smoothed. `interpolate`: slightly behind, on a curve. */
@@ -217,6 +219,8 @@ export declare class VerifiedWorld {
   remove(player: string): void;
   guide(value: unknown, kind?: string): void;
   affect(player: string, action: string, data: unknown, kind?: string, thing?: string): string;
+  /** To every thing within `radius` of `center` at this tick; each owner checks its own. */
+  affectArea(center: Position, radius: number, action: string, data: unknown, kind?: string): string;
   /** Runs the ticks due; never waits. */
   frame(now?: number): { ran: number; alpha: number };
   view<S>(kind: string, now?: number): ReadonlyMap<string, ThingView<S>>;

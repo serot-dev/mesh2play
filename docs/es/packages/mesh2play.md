@@ -77,6 +77,7 @@ Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al mom
 | `send(msg, to?)`, `on('message')` | A los jugadores de la sala, o a quienes ven a este jugador en el mundo abierto: estado de la sala de espera, una votación, chat |
 | `players`, `on('join' \| 'leave')` | Jugadores con plaza válida, o a la vista en el mundo abierto (`leave` dice `far` cuando uno sale de la vista) |
 | `scene`, `sight(distance)`, `focus(players)` | En una sala, en el mundo abierto o `alone`; hasta dónde ve; a quién recibe a ritmo completo además de los más cercanos |
+| `crowd()`, `affectArea(center, radius, action, data)` | El resto de la multitud a la vista, como la ven los vecinos (`far` en el tipo); una acción sobre cada cosa dentro de un área, llevada más allá de las conexiones de este jugador, firmada |
 | `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`); después de cada tick; acciones aplicadas aquí |
 | `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, `nat`: la red de este jugador, `nearby`: jugadores a la vista); salir |
 

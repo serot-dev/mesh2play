@@ -38,6 +38,29 @@ npx tsx examples/arena/run.ts 200
 
 En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, `crowd` en `joinWorld`), más a quien enfoca y a quien le disparó o a quien disparó en los últimos 5 s, y cada uno dice a sus vecinos a quién ve: los estados de un jugador solo van a esos. En la aglomeración de la arena (`npx tsx examples/arena/run.ts 150 crowd`: 150 jugadores en un cuadrado más pequeño que su alcance) cada uno ve de 16 a 26 y se conecta con unos 50, no con 149.
 
+## Ver toda la multitud
+
+Además de los pocos que ve de cerca, un jugador ve el resto de la multitud a través de sus vecinos: dos veces por segundo, cada jugador dice a los jugadores más cercanos que lo ven dónde están los que él ve, a qué velocidad van y qué muestra el juego de ellos de lejos (`far` en el tipo: un equipo, un aspecto, la vida). Solo lo que ve de primera mano, de sus dueños, nunca lo que le contaron. `world.crowd()` los da, movidos por su velocidad entre dos avisos; dibújalos más ligeros.
+
+```ts
+type Fighter = { x: number; y: number; team: number; hp: number };
+const fighter = own<Fighter, { dx: number; dy: number }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, team: 1, hp: 100 }),
+  step: (f, i) => ({ ...f, x: f.x + i.dx, y: f.y + i.dy }),
+  position: (f) => f,
+  far: (f) => ({ team: f.team, hp: f.hp }), // lo que ven de él los jugadores lejanos
+});
+for (const c of world.crowd().values()) drawFar(c.place, c.look);
+```
+
+En la aglomeración de 150 de la arena, cada jugador ve unos 19 de cerca y 26 más en la multitud. Lo que cuentan los vecinos puede ser falso (alguno puede mentir): nada de lo que cuenten cuenta para nada, y a un jugador al que se mira se le pasa a ver de cerca en medio segundo, y entonces lo cuenta su dueño.
+
+## Actuar sobre muchos
+
+- `world.affect(player, …)` sobre uno de la multitud: lo lleva el vecino que lo ve. Va firmado con la clave de este aparato, así que nadie puede cambiarlo ni inventarse uno por el camino, y su dueño lo aplica con sus reglas como siempre.
+- `world.affectArea({ x, y }, radius, 'blast', data)`: cada cosa que estaba dentro en este tick recibe el golpe una vez, también las del que lo lanza. Llega a los jugadores que ven a quien lo lanza, y cada uno lo lleva una vez más a sus vecinos dentro del área, también firmado. Cada dueño comprueba dónde estaba su cosa en el tick de la explosión (`action.seen`), no dónde está cuando le llega.
+
 ## Ritmo completo para lo que importa
 
 - Los estados de un jugador van a quien lo ve (cada uno con su alcance: una mira lo alarga, `world.sight(900)`).
