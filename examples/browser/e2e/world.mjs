@@ -1,8 +1,10 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-/* global window, setTimeout */
-// The open world in three real Chrome pages, a real hub over HTTP: no rooms, each player links over
-// WebRTC only with the players near it, and sees one come into sight and go out of it; then the
-// three enter a big room, which plays by areas too.
+/* global window, setTimeout, URL */
+// The open world in real Chrome pages, a real hub over HTTP: no rooms, each player links over
+// WebRTC only with the players near it, and sees one come into sight and go out of it; a fourth, with
+// two neighbours on the game's mesh only, comes near all three and links with the one it was not
+// linked with through another player, not the hub; then three enter a big room, which plays by
+// areas too.
 //   node examples/browser/e2e/world.mjs
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
 import { createServer } from 'node:http';
@@ -18,18 +20,31 @@ await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
 const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], guests: { perIpPerHour: 100 }, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
-const hubSrv = createServer(toNodeHandler(hub.fetch));
+// The links' signals handed to the hub, by pair (the hub is asked for nothing else of them).
+const hubSignals = new Map();
+const hubFetch = async (req) => {
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/signal/send')) {
+    const body = await req.clone().json().catch(() => null);
+    const sig = (() => { try { return JSON.parse(body?.data ?? ''); } catch { return null; } })();
+    if (sig?.t === 'rtc' && sig.ch === undefined) {
+      const pair = [body.from, body.to].sort().join('|');
+      hubSignals.set(pair, (hubSignals.get(pair) ?? 0) + 1);
+    }
+  }
+  return hub.fetch(req);
+};
+const hubSrv = createServer(toNodeHandler(hubFetch));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--headless=new'] });
 const run = Date.now().toString(36), errors = [];
-const open = async (name, x) => {
+const open = async (name, x, extra = '') => {
   const ctx = await browser.createBrowserContext(); // its own storage: another device
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
-  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&run=${run}&x=${x}`);
+  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&run=${run}&x=${x}${extra}`);
   return p;
 };
 const state = (p) => p.evaluate(() => (window.error ? { error: window.error } : window.state ? window.state() : null));
@@ -65,6 +80,17 @@ await pages[2].evaluate(() => window.go(400, 0));
 [a, b, c] = await until(([a, b, c]) => !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me));
 steps.push({ left: !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me) && sees(a, b) });
 const inWorld = a.scene === 'world';
+// dan, like a phone (two neighbours on the game's mesh, linked through the hub as it arrives), comes
+// near all three: the link it lacks is signalled through a player linked to both.
+pages.push(await open('dan', 900, '&bridge=0'));
+await until(([, , , d]) => d.scene === 'world');
+await pages[2].evaluate(() => window.go(60, 30));
+await pages[3].evaluate(() => window.go(30, 10));
+let d;
+[a, b, c, d] = await until(([a, b, c, d]) => [a, b, c].every((x) => sees(d, x) && sees(x, d)));
+const viaHub = [a, b, c].map((x) => hubSignals.get([x.me, d.me].sort().join('|')) ?? 0);
+steps.push({ dan: [a, b, c].every((x) => sees(d, x) && sees(x, d)), throughTheMesh: viaHub.includes(0) });
+await pages[2].evaluate(() => window.go(400, 0));
 // The three enter a big room (50 seats): ana and ben, 50 apart, see each other; cris, 400 away, nobody.
 const code = await pages[0].evaluate(() => window.create());
 await pages[1].evaluate((c) => window.join(c), code);
@@ -74,7 +100,7 @@ for (const [i, x] of [0, 50, 400].entries()) await pages[i].evaluate((v) => wind
 [a, b, c] = await until(([x, y, z]) => x.scene === 'room' && z.scene === 'room' && sees(x, y) && sees(y, x));
 steps.push({ room: a.scene === 'room' && c.scene === 'room' && sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
 const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean)) && inWorld;
-console.log(JSON.stringify({ steps, ana: a, ben: b, cris: c, errors }));
-console.log(ok ? 'browser e2e: three Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC' : 'browser e2e: FAILED');
+console.log(JSON.stringify({ steps, viaHub, ana: a, ben: b, cris: c, dan: d, errors }));
+console.log(ok ? 'browser e2e: Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC; a link signalled through another player, not the hub' : 'browser e2e: FAILED');
 await browser.close(); page.close(); hubSrv.close();
 process.exit(ok ? 0 : 1);

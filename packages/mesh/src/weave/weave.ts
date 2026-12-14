@@ -1,10 +1,12 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import type { ClientStatus, SendOptions, Signaler } from '@mesh2play/net';
+import type { ClientStatus, RtcSignal, SendOptions, Signaler } from '@mesh2play/net';
+import { verifyValue } from '@mesh2play/trust';
 import type { LinkPath, PeerLinks } from '../links';
 import { deviceKind } from '../connection-info';
 import type { NatInfo } from '../nat';
 import { estimate, validCoord, type Coord, type Netmap } from '../netmap';
 import { SealKeys, type Sealed } from './seal';
+import type { SignalRelay } from './relay';
 
 /**
  * How messages reach a player:
@@ -18,12 +20,13 @@ import { SealKeys, type Sealed } from './seal';
  */
 export type WeaveRoute = 'connecting' | 'direct' | 'bridge' | 'hub' | 'none';
 
-/** A sealed message on its way through someone else. `r` = it was sent reliably. */
+/** A sealed message on its way through someone else. `r` = it was sent reliably; `g` = a signal to open a link. */
 export interface WeaveEnvelope extends Sealed {
   t: 'm2p.w';
   to?: string;
   from?: string;
   r?: 1;
+  g?: 1;
 }
 
 /** Options for `Weave`. */
@@ -93,6 +96,22 @@ export interface WeaveOptions {
   nat?: NatInfo | null | Promise<NatInfo | null>;
   /** Whether this device is a computer (default: `deviceKind() === 'p'`). Only computers carry pairs that have TURN. */
   computer?: boolean;
+  /**
+   * Signs with this player's device key (its id is its public key). With it, two players swap their
+   * sealing keys through a player linked to both (each key signed once per page), and the WebRTC
+   * signals of `relay` go that way too, sealed: a link opens in a few round trips, not through the
+   * hub's polls. With no such player, or no answer within 1.5 s, the hub as before.
+   */
+  sign?: (value: unknown) => string;
+  /** Checks a signature by a player's device key (default `verifyValue`: ids are public keys). */
+  verify?: (player: string, value: unknown, signature: string) => boolean;
+  /** The signaller of the links (`PeerLinks`): its signals go through the mesh when they can (needs `sign`). */
+  relay?: SignalRelay;
+  /**
+   * Pass on other players' signals and keys (a few hundred bytes to open a link) even if this player
+   * carries no messages (`bridge: false`; default true).
+   */
+  carrySignals?: boolean;
   now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   setInterval?: (fn: () => void, ms: number) => unknown;
@@ -123,6 +142,10 @@ interface Neighbour {
   err?: number;
 }
 const NAT_CODE = { easy: 'e', hard: 'h', unknown: 'u' } as const;
+/** A sealing key signed by its player's device key, passed through the mesh. */
+const KEY = 'm2p.w.key';
+/** How long signals wait for the other's key through the mesh before going through the hub. */
+const KEY_WAIT_MS = 1500;
 /** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
 const LANE = 'm2p.weave';
 
@@ -202,6 +225,21 @@ export class Weave {
   private readonly pongs = new Map<number, () => void>();
   /** The list of direct links last told to the neighbours, and the ticks since. */
   private havesSent = '';
+  /** This page's sealing key, signed by the device key (once). */
+  private certP: Promise<{ pub: string; at: number; s: string } | null> | undefined;
+  /** Per player: its newest key passed through the mesh (time it was signed, and the check already done). */
+  private readonly certs = new Map<string, { at: number; ok: string }>();
+  /** Per player: the one that passed its key or signals on lately (it reaches that player). */
+  private readonly cameVia = new Map<string, { c: string; at: number }>();
+  /** Signals waiting for the other's key through the mesh. */
+  private readonly sigQueue = new Map<string, RtcSignal[]>();
+  /** Per player: the carrier this player's signed key last went through to it (sealed signals follow it). */
+  private readonly certVia = new Map<string, string>();
+  /** Per player: when this one first signalled it through the mesh (until the link opens), and when that failed. */
+  private readonly meshTried = new Map<string, number>();
+  private readonly meshFailed = new Map<string, number>();
+  /** Per player: when a signal of its links last came through the hub (its own way to this player). */
+  private readonly hubSignalled = new Map<string, number>();
   private ticks = 0;
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
   private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
@@ -221,7 +259,13 @@ export class Weave {
     const every = o.setInterval ?? ((fn, ms) => setInterval(fn, ms));
     this.offs.push(
       o.links.onMessage((from, raw) => this.fromLink(from, raw)),
-      o.links.onStatus((peer) => {
+      o.links.onStatus((peer, s) => {
+        // A link signalled through the mesh that closed before it opened: through the hub for a minute.
+        if (s === 'open') this.meshTried.delete(peer);
+        else if (s === 'closed' && this.meshTried.has(peer)) {
+          this.meshTried.delete(peer);
+          this.meshFailed.set(peer, this.now());
+        }
         this.learn(peer);
         this.tellHaves();
         this.update();
@@ -234,6 +278,7 @@ export class Weave {
       every(() => this.flushLane(), o.hubLane === false ? 250 : Math.min(250, o.hubLane?.everyMs ?? (o.hubLane?.live ? 50 : 250))),
     );
     for (const h of this.timers) (h as { unref?: () => void })?.unref?.();
+    if (o.relay && o.sign) o.relay.use((m) => this.meshSignal(m), (from) => this.hubSignalled.set(from, this.now()));
   }
 
   // ---- The PeerLinks surface
@@ -412,6 +457,7 @@ export class Weave {
     const stop = this.o.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
     for (const h of this.timers) stop(h);
     for (const off of this.offs) off();
+    this.sigQueue.clear();
     this.o.links.close();
   }
 
@@ -500,6 +546,8 @@ export class Weave {
     this.acks.delete(peer);
     this.stuck.delete(peer);
     this.asked.delete(peer);
+    this.cameVia.delete(peer);
+    this.certVia.delete(peer);
     if (this.routes.get(peer) !== undefined) {
       const was = this.routes.get(peer)!;
       this.routes.delete(peer);
@@ -507,11 +555,161 @@ export class Weave {
     }
   }
 
-  private async sendKey(peer: string): Promise<void> {
+  /**
+   * This player's sealing key to `peer`: signed, directly or through a player linked to both, when
+   * it can (unless `hub`); else through the hub, which vouches for the sender.
+   */
+  private async sendKey(peer: string, hub = false): Promise<void> {
     this.keySent.add(peer);
     this.keyAt.set(peer, this.now());
+    if (!hub && (await this.sendCert(peer))) return;
     const pub = await this.keys.publicKey;
     if (!this.closed) this.o.signaler.send({ t: 'rtc', to: peer, ch: LANE, data: JSON.stringify({ k: 'key', pub }) });
+  }
+
+  /** This page's sealing key, signed by the device key once (null without `sign`). */
+  private certificate(): Promise<{ pub: string; at: number; s: string } | null> {
+    this.certP ??= (async () => {
+      if (!this.o.sign) return null;
+      const pub = await this.keys.publicKey;
+      const at = Date.now();
+      return { pub, at, s: this.o.sign({ k: KEY, pub, at }) };
+    })().catch(() => null);
+    return this.certP;
+  }
+
+  /** The signed key to `peer` through the mesh: directly, or through a player that reaches it. False if neither. */
+  private async sendCert(peer: string): Promise<boolean> {
+    const c = await this.certificate();
+    if (!c || this.closed) return false;
+    const msg = { t: KEY, pub: c.pub, at: c.at, s: c.s };
+    if (this.o.links.open.includes(peer)) return this.o.links.send(peer, msg);
+    const via = this.carrierTo(peer);
+    if (!via || !this.o.links.send(via, { ...msg, to: peer })) return false;
+    this.certVia.set(peer, via);
+    return true;
+  }
+
+  /** A player linked to `peer` (that passed its key or signals on lately, else one that says it reaches it). */
+  private carrierTo(peer: string): string | undefined {
+    const open = this.o.links.open;
+    const v = this.cameVia.get(peer);
+    // Unless it says it does not reach that player (a neighbour cannot make itself the way to anyone).
+    if (v && this.now() - v.at < 30_000 && v.c !== peer && open.includes(v.c) && (this.haves.get(v.c)?.has(peer) ?? true)) return v.c;
+    const by = (a: string, b: string) => (this.paths.get(a)?.rtt ?? 1e6) - (this.paths.get(b)?.rtt ?? 1e6) || (a < b ? -1 : 1);
+    return open.filter((c) => c !== peer && this.haves.get(c)?.has(peer)).sort(by)[0];
+  }
+
+  /**
+   * A signal of the links (`relay`): through the mesh when a player linked to both can pass it on,
+   * sealed (it holds the addresses). Until the other's key is here, it waits 1.5 s at most. False:
+   * through the hub (no such player, a link that failed this way lately, or a link of its own).
+   */
+  private meshSignal(msg: RtcSignal): boolean {
+    const to = msg.to;
+    if (this.closed || msg.ch === LANE || typeof to !== 'string' || to === this.o.me) return false;
+    // Even with a link open here, a signal goes through a carrier: the other side started over, and
+    // its new link is not open.
+    if (this.now() - (this.meshFailed.get(to) ?? -Infinity) < 60_000) return false;
+    // It signals this player through the hub (no carrier on its side, or its key did not get here):
+    // without its key, answered the same way at once.
+    if (!this.keys.has(to) && this.now() - (this.hubSignalled.get(to) ?? -Infinity) < 10_000) return false;
+    const via = this.carrierTo(to);
+    if (!via) return false;
+    if (!this.meshTried.has(to)) this.meshTried.set(to, this.now());
+    const q = this.sigQueue.get(to);
+    if (q || !this.keys.has(to)) {
+      if (q) {
+        if (q.length < 64) q.push(msg);
+        return true;
+      }
+      this.sigQueue.set(to, [msg]);
+      void this.sendCert(to);
+      const h = (this.o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms)))(() => this.flushSignals(to, true), KEY_WAIT_MS);
+      (h as { unref?: () => void })?.unref?.();
+      return true;
+    }
+    this.shipSignal(to, via, msg);
+    return true;
+  }
+
+  /** Signals waiting for `peer`'s key: through the mesh now that it is here, or through the hub (`hub`, or no way left). */
+  private flushSignals(peer: string, hub = false): void {
+    const q = this.sigQueue.get(peer);
+    if (!q) return;
+    this.sigQueue.delete(peer);
+    if (hub) this.meshFailed.set(peer, this.now()); // its key did not come back this way: the hub for this pair
+    const via = hub || !this.keys.has(peer) ? undefined : this.carrierTo(peer);
+    for (const m of q) {
+      if (via) this.shipSignal(peer, via, m);
+      else this.o.signaler.send(m);
+    }
+  }
+
+  /**
+   * A signal sealed for `peer` and handed to `via` (in order with everything else to `peer`). This
+   * player's signed key goes first through the same carrier, unless it already did: whatever way
+   * `peer` got it, it opens the signal.
+   */
+  private shipSignal(peer: string, via: string, msg: RtcSignal): void {
+    const rest: Partial<RtcSignal> = { ...msg };
+    delete rest.t;
+    delete rest.to;
+    delete rest.from;
+    const text = JSON.stringify({ s: rest });
+    const prev = this.outbox.get(peer) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      if (this.certVia.get(peer) !== via) {
+        const c = await this.certificate();
+        if (c && this.o.links.send(via, { t: KEY, pub: c.pub, at: c.at, s: c.s, to: peer })) this.certVia.set(peer, via);
+      }
+      const sealed = await this.keys.seal(peer, text);
+      if (!sealed || this.closed) return;
+      // The carrier gone meanwhile: through the hub.
+      const env = { t: 'm2p.w' as const, n: sealed.n, c: sealed.c, r: 1 as const, g: 1 as const };
+      if (!this.o.links.send(via, { ...env, to: peer })) this.o.signaler.send(msg);
+    });
+    this.outbox.set(peer, next.catch(() => {}));
+  }
+
+  /**
+   * A sealing key signed by its player's device key: passed on to the player it is for (as a
+   * carrier), or taken. A newer page's key replaces an older one; an older one changes nothing.
+   */
+  private certIn(link: string, raw: unknown): void {
+    const x = raw as { to?: unknown; from?: unknown; pub?: unknown; at?: unknown; s?: unknown };
+    if (typeof x.pub !== 'string' || x.pub.length > 512 || typeof x.at !== 'number' || !Number.isFinite(x.at) || typeof x.s !== 'string' || x.s.length > 256) return;
+    if (typeof x.to === 'string' && x.to !== this.o.me) {
+      // As a carrier: on to the player it is for, if linked, 20 a second at most from each.
+      if (x.from !== undefined || this.o.carrySignals === false || !this.o.links.open.includes(x.to)) return;
+      const k = `k|${link}`;
+      const n = (this.carried.get(k) ?? 0) + 1;
+      const all = (this.carried.get('k|*') ?? 0) + 1;
+      if (n > 20 || all > 200) return;
+      this.carried.set(k, n);
+      this.carried.set('k|*', all);
+      this.o.links.send(x.to, { t: KEY, from: link, pub: x.pub, at: x.at, s: x.s });
+      return;
+    }
+    const by = typeof x.from === 'string' ? x.from : link;
+    if (by === this.o.me || (x.from !== undefined && x.from === link)) return;
+    const seen = this.certs.get(by);
+    if (seen && x.at < seen.at) return; // an older page's key
+    const ok = `${x.pub}|${x.at}|${x.s}`;
+    if (seen?.ok !== ok) {
+      if (!(this.o.verify ?? verifyValue)(by, { k: KEY, pub: x.pub, at: x.at }, x.s)) return;
+      if (this.certs.size >= 4096) this.certs.delete(this.certs.keys().next().value!);
+      this.certs.set(by, { at: x.at, ok });
+    }
+    if (x.from !== undefined) this.cameVia.set(by, { c: link, at: this.now() });
+    const changed = this.keys.keyOf(by) !== undefined && this.keys.keyOf(by) !== x.pub;
+    if (changed) this.inOrder.delete(by); // a new page of that player counts from 1 again
+    this.keys.setPeerKey(by, x.pub);
+    this.learn(by);
+    // Answered with ours: at once if new, else at most every 5 s (two never echo).
+    if (changed || !this.keySent.has(by) || this.now() - (this.keyAt.get(by) ?? -Infinity) >= 5000) void this.sendKey(by);
+    this.flushSignals(by);
+    this.update();
   }
 
   /**
@@ -588,8 +786,10 @@ export class Weave {
     const next = prev.then(async () => {
       const text = await this.keys.open(from, env);
       if (text === null || this.closed) return;
-      const p = parse(text) as { i?: unknown; b?: unknown; m?: unknown; a?: unknown } | undefined;
+      const p = parse(text) as { i?: unknown; b?: unknown; m?: unknown; a?: unknown; s?: unknown } | undefined;
       if (!p || typeof p !== 'object') return;
+      // A signal to open a link, sealed by its sender: to the links, whoever it is from.
+      if (p.s && typeof p.s === 'object' && !Array.isArray(p.s)) return void this.o.relay?.deliver({ ...(p.s as Omit<RtcSignal, 't' | 'to'>), t: 'rtc', to: this.o.me, from });
       if (Array.isArray(p.a)) for (const id of p.a) this.pending.get(from)?.delete(id as number); // confirmed
       if (!('m' in p)) {
         // The sender gave up on what came before `b`: stop waiting for it.
@@ -675,10 +875,14 @@ export class Weave {
       });
       return this.update();
     }
+    if (m?.t === KEY) return this.certIn(from, raw);
     if (m?.t === 'm2p.w') {
       const env = raw as WeaveEnvelope;
       if (typeof m.to === 'string' && m.to !== this.o.me) return this.carry(from, m.to, env);
-      if (typeof m.from === 'string') return this.unseal(m.from, env); // a bridge brought it: only its author's key opens it
+      if (typeof m.from === 'string') {
+        if (env.g === 1) this.cameVia.set(m.from, { c: from, at: this.now() });
+        return this.unseal(m.from, env); // a bridge brought it: only its author's key opens it
+      }
       return this.unseal(from, env); // sent again directly, once the link opened
     }
     this.deliver(from, raw);
@@ -686,7 +890,9 @@ export class Weave {
 
   /** As a bridge in the room: passes a sealed message on, within the budget for that pair. */
   private carry(from: string, to: string, env: WeaveEnvelope): void {
-    if (this.o.bridge === false || !this.o.links.open.includes(to)) return;
+    // A signal to open a link goes on even through a player that carries nothing else (unless it says no).
+    const signal = env.g === 1 && this.o.carrySignals !== false;
+    if ((this.o.bridge === false && !signal) || !this.o.links.open.includes(to)) return;
     const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
     const size = (env.c?.length ?? 0) + 64;
     const budget = this.o.bridgeBytesPerSecond ?? 64_000;
@@ -697,8 +903,8 @@ export class Weave {
     if (used > budget || total > budget * 4) return;
     this.carried.set(pair, used);
     this.carried.set('*', total);
-    this.carriedAt.set(pair, this.now());
-    this.o.links.send(to, { t: 'm2p.w', from, n: env.n, c: env.c, ...(env.r ? { r: 1 } : {}) }, { reliable: !!env.r });
+    if (!signal) this.carriedAt.set(pair, this.now()); // signals do not make it busy
+    this.o.links.send(to, { t: 'm2p.w', from, n: env.n, c: env.c, ...(env.r ? { r: 1 } : {}), ...(signal ? { g: 1 } : {}) }, { reliable: !!env.r });
   }
 
   private fromSignaler(raw: unknown): void {
@@ -711,6 +917,7 @@ export class Weave {
       if (changed) this.inOrder.delete(from); // a new page of that player counts from 1 again
       this.keys.setPeerKey(from, d.pub);
       this.learn(from);
+      this.flushSignals(from);
       // A new page of that player needs ours again; and a key that comes again means ours was lost
       // (keys are only sent again while unanswered): answered at most every 5 s, so two never echo.
       if (changed || !this.keySent.has(from) || this.now() - (this.keyAt.get(from) ?? -Infinity) >= 5000) void this.sendKey(from);
@@ -764,7 +971,7 @@ export class Weave {
     // A key that got no answer (the signal was lost, or the player was not in the room's list yet)
     // goes again every 5 s: without keys, no bridge and no hub lane between these two.
     for (const peer of this.known.keys()) {
-      if (!this.keys.has(peer) && this.now() - (this.keyAt.get(peer) ?? -Infinity) >= 5000) void this.sendKey(peer);
+      if (!this.keys.has(peer) && this.now() - (this.keyAt.get(peer) ?? -Infinity) >= 5000) void this.sendKey(peer, true);
     }
     // Reliable messages not confirmed in time go again, by whichever way works now (20 tries): after
     // 1.5 s through a bridge, 6 s through the hub (a PHP hub polled every 2 s takes that long to confirm).

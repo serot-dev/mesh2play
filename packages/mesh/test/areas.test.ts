@@ -249,3 +249,50 @@ describe('Areas: who is near in an open world', () => {
     expect(a.where('r')).toBeUndefined();
   });
 });
+
+describe('Areas in a crowd', () => {
+  /** One player on links that only record what it sends and whom it links with. */
+  function alone(t: { now: number }) {
+    const sent: { to: string; msg: { k?: string; l?: unknown[][] } }[] = [];
+    const asked: string[] = [];
+    const areas = new Areas({ me: 'x', contacts: () => [], now: () => t.now, links: { send: (to, msg) => (sent.push({ to, msg: msg as never }), true), connect: (p) => void asked.push(p), release: () => {} } });
+    areas.place({ x: 0, y: 0 }, 1000);
+    return { areas, sent, asked };
+  }
+
+  it('introduces to a neighbour the players nearest to it first, and those again 2 s later (they move)', () => {
+    const t = { now: 0 };
+    const { areas, sent } = alone(t);
+    // 60 players in a line, all within everyone's sight, heard from directly.
+    for (let i = 0; i < 60; i++) areas.receive(`p${String(i).padStart(2, '0')}`, { t: AREA_TAG, k: 'p', p: [i * 10, 0], s: 1000 });
+    const told = (to: string) => sent.filter((m) => m.to === to && m.msg.k === 'm').flatMap((m) => m.msg.l!.map((e) => e[0] as string));
+    // A neighbour at 300: it is told of the 16 nearest to it, not of the first 16 this player heard of.
+    areas.receive('n', { t: AREA_TAG, k: 'p', p: [300, 5], s: 1000 });
+    const nearest = [...Array(60).keys()].sort((i, j) => Math.abs(i * 10 - 300) - Math.abs(j * 10 - 300) || i - j).slice(0, 16).map((i) => `p${String(i).padStart(2, '0')}`);
+    expect(told('n').sort()).toEqual(nearest.sort());
+    // 2 s later its nearest are told again; the others only after 15 s.
+    sent.length = 0;
+    t.now = 2100;
+    for (let i = 0; i < 60; i++) areas.receive(`p${String(i).padStart(2, '0')}`, { t: AREA_TAG, k: 'p', p: [i * 10, 0], s: 1000 });
+    sent.length = 0;
+    areas.receive('n', { t: AREA_TAG, k: 'p', p: [300, 5], s: 1000 });
+    expect(told('n').sort()).toEqual(nearest.sort());
+  });
+
+  it('learns from its neighbours where the others are now, and links with one that came near; what it heard itself wins', () => {
+    const t = { now: 0 };
+    const { areas, asked } = alone(t);
+    areas.receive('z', { t: AREA_TAG, k: 'p', p: [900, 0], s: 1000 });
+    areas.hear('y', { x: 5, y: 0 });
+    areas.hear('z', { x: 3, y: 0 }); // heard from z itself just now: kept
+    expect(areas.where('y')?.place).toEqual({ x: 5, y: 0 });
+    expect(areas.where('z')?.place).toEqual({ x: 900, y: 0 });
+    areas.tick();
+    expect(asked).toContain('y');
+    t.now = 1500;
+    areas.hear('z', { x: 3, y: 0 }); // a second on: a neighbour's word counts
+    expect(areas.where('z')?.place).toEqual({ x: 3, y: 0 });
+    areas.hear('q', { x: NaN, y: 0 });
+    expect(areas.where('q')).toBeUndefined();
+  });
+});

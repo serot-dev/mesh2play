@@ -19,9 +19,10 @@ Un jugador que no está en una sala está en el mundo abierto cuando su tipo `ow
 ## Cómo se encuentran los jugadores
 
 - **Celdas.** Cada jugador es un punto, y el mapa se reparte solo en celdas alrededor de los jugadores (Voronoi). Cada uno se conecta solo con los jugadores cuyas celdas tocan la suya y con los que tiene a la vista, un poco más allá para que la conexión esté abierta antes de que entren en la vista. Un sitio lleno de gente solo tiene celdas pequeñas: nadie hace de anfitrión.
-- **Presentaciones.** Un vecino que ve acercarse a alguien lo presenta. Basta con conocer a los vecinos de tu celda para enterarte de quién entra en tu zona.
+- **Presentaciones.** Un vecino que ve acercarse a alguien lo presenta, primero a los más cercanos a ti. Basta con conocer a los vecinos de tu celda para enterarte de quién entra en tu zona.
 - **Cómo entrar.** La sala `w:<juego>` del hub dice quién está en el mundo abierto (no dónde). Un recién llegado pregunta a uno de ellos, el más cercano en el Netmap; la pregunta pasa a quien esté más cerca del sitio del recién llegado hasta que nadie lo está más, y ese jugador lo recibe con los jugadores de alrededor.
 - **Sitios con velocidad.** El sitio de cada jugador llega a sus vecinos con su velocidad; ellos calculan dónde está con ambos, y se envía uno nuevo cuando el cálculo se desvía una vigésima parte del alcance. Andar en línea recta cuesta un mensaje por segundo.
+- **Conexiones por la malla.** Una conexión nueva se señaliza a través de un jugador ya conectado a los dos, sellada: unas pocas idas y vueltas, no las consultas del hub ([Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)). En la arena, el 87 % de las conexiones se abren así, el 98 % en una aglomeración.
 
 El [ejemplo de arena](https://github.com/serot-dev/mesh2play/blob/main/examples/arena/run.ts) mueve jugadores por una red simulada (60 ± 20 ms, 2 % perdido), con el mapa igual de lleno sea cual sea su número:
 
@@ -36,7 +37,17 @@ npx tsx examples/arena/run.ts 200
 
 ## Aglomeraciones
 
-En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, `crowd` en `joinWorld`), más a quien enfoca y a quien le disparó o a quien disparó en los últimos 5 s, y cada uno dice a sus vecinos a quién ve: los estados de un jugador solo van a esos. En la aglomeración de la arena (`npx tsx examples/arena/run.ts 150 crowd`: 150 jugadores en un cuadrado más pequeño que su alcance) cada uno ve de 16 a 26 y se conecta con unos 50, no con 149.
+En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, `crowd` en `joinWorld`), más a quien enfoca y a quien le disparó o a quien disparó en los últimos 5 s, y cada uno dice a sus vecinos a quién ve: los estados de un jugador solo van a esos. Dos veces por segundo, sus vecinos le cuentan también dónde están ahora los jugadores que ven (los resúmenes de la multitud, más abajo), así que entre cientos sabe a tiempo cuáles tiene más cerca. En la aglomeración de la arena (`npx tsx examples/arena/run.ts 500 crowd`: todos en un cuadrado más pequeño que su alcance, andando y disparando):
+
+| Jugadores juntos | Conexiones por jugador | Vistos de cerca | Más en la multitud | Mensajes por jugador y segundo | De sus 10 más cercanos, sin ver 2 s |
+|---|---|---|---|---|---|
+| 80 | 38 | 17 | 12 | 262 | ninguno |
+| 200 | 47 | 19 | 33 | 260 | ninguno |
+| 300 | 48 | 19 | 43 | 266 | ninguno |
+| 500 | 44 | 20 | 48 | 237 | 0,8 % |
+| 1000 | 39 | 19 | 52 | 211 | 2 % |
+
+El trabajo de un jugador es el mismo con 80 o con 1000 alrededor. Más allá de los unos 70 que ve uno a uno, todavía no ve el resto de una multitud de 1000.
 
 ## Ver toda la multitud
 
@@ -54,7 +65,7 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 for (const c of world.crowd().values()) drawFar(c.place, c.look);
 ```
 
-En la aglomeración de 150 de la arena, cada jugador ve unos 19 de cerca y 26 más en la multitud. Lo que cuentan los vecinos puede ser falso (alguno puede mentir): nada de lo que cuenten cuenta para nada, y a un jugador al que se mira se le pasa a ver de cerca en medio segundo, y entonces lo cuenta su dueño.
+Lo que cuentan los vecinos puede ser falso (alguno puede mentir): nada de lo que cuenten cuenta para nada, y a un jugador al que se mira se le pasa a ver de cerca en medio segundo, y entonces lo cuenta su dueño.
 
 ## Actuar sobre muchos
 

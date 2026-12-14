@@ -7,7 +7,7 @@
  * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, type HubClient } from '@mesh2play/hub';
-import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalerSet, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
+import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
 
@@ -54,6 +54,11 @@ export interface ConnectOptions {
   game: string;
   /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
+  /**
+   * Signs with this player's device key (`me` is its public key). With it, a link to a player that
+   * one of this player's links reaches is opened through that player, sealed, not through the hub.
+   */
+  sign?: (value: unknown) => string;
 }
 
 /** Opens a player's links in its game. */
@@ -64,13 +69,14 @@ const sceneKey = (s: Scene) => (s === null ? '' : s === 'world' ? 'w' : `r:${s.r
 /**
  * The default way: the hub introduces the players (signalling), they link directly over WebRTC
  * with the hub's STUN, and Weave reaches whoever has no good direct link through a player linked
- * to both. Every player of the game keeps a few neighbours on the game's mesh, the nearest on the
+ * to both. A link to a player that one of this player's links reaches is signalled through that
+ * player (sealed, with `sign`), in a few round trips and without the hub. Every player of the game keeps a few neighbours on the game's mesh, the nearest on the
  * Netmap (`GameMesh`): the carriers and detours for any scene. A room's players are those present
  * in its signalling room (`r:<id>`) and all link with each other; the open world's (`w:<game>`) only
  * link with those their areas ask for. Each player tells the hub how it is connected (staff see all
  * of it, the other players its device, network and place), and leaves at once when the page closes.
  */
-export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
+export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
   const iceServers = await hub.iceServers().then(
     (r) => r.iceServers,
     () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
@@ -94,7 +100,9 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
   // Only a room's players get its messages; in the open world, only the players the areas linked with.
   const member = (p: string) => (inRoom() ? present.has(p) || asked.has(p) : asked.has(p));
   // Room for a crowd in the open world (each player links with its nearest few dozen at most).
-  const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers }, maxPeers: carry ? 64 : 40 });
+  // The links' signals go through the mesh when a link reaches the other player (Weave decides).
+  const relay = new SignalRelay(signals);
+  const links = new PeerLinks({ signaler: relay, me, rtc: { iceServers }, maxPeers: carry ? 64 : 40 });
   const netmap = new Netmap();
   // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
   const nat = probeNat({ iceServers }).catch(() => null);
@@ -104,6 +112,9 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
   };
   const weave = new Weave({
     links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member,
+    ...(sign ? { sign, relay } : {}),
+    // Phones pass other players' signals on too, unless the player said not to help.
+    carrySignals: bridge !== false,
     // A newcomer to the open world (or a big room) asks for its place before anyone knows it.
     pass: (m) => byAreas() && (m as { t?: unknown } | null)?.t === AREA_TAG,
   });
@@ -233,6 +244,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
       offOpen();
       offScene();
       weave.close();
+      relay.close();
       signals.close();
       sceneSignals?.stop();
       meshSignals.stop();

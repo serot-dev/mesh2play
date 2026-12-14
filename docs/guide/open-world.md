@@ -19,9 +19,10 @@ A player not in a room is in the open world when its `own` kind has `position` a
 ## How players find each other
 
 - **Cells.** Each player is a point, and the map splits by itself into cells around the players (Voronoi). Each one links only with the players whose cells touch its own and those within sight, a little beyond it so the link is open before they come into sight. A crowded spot just has small cells: nobody hosts anything.
-- **Introductions.** A neighbour that sees someone come near introduces it. Knowing your cell's neighbours is enough to learn who enters your area.
+- **Introductions.** A neighbour that sees someone come near introduces it, the nearest to you first. Knowing your cell's neighbours is enough to learn who enters your area.
 - **A way in.** The hub's room `w:<game>` lists who is in the open world (not where). A newcomer asks one of them, the nearest on the Netmap; the question goes on to whoever is nearer the newcomer's place until no one is, and that player welcomes it with the players around.
 - **Places with speed.** Each player's place goes to its neighbours with its speed; they guess where it is from both, and a new one goes when the guess is off by a twentieth of the sight. Walking straight costs one message a second.
+- **Links through the mesh.** A new link is signalled through a player already linked to both, sealed: a few round trips, not the hub's polls ([Weave](/guide/weave#links-opened-through-the-mesh)). In the arena, 87 % of the links open this way, 98 % in a crowd.
 
 The [arena example](https://github.com/serot-dev/mesh2play/blob/main/examples/arena/run.ts) runs players on a simulated network (60 ± 20 ms, 2 % lost), with the map as crowded whatever their number:
 
@@ -36,7 +37,17 @@ npx tsx examples/arena/run.ts 200
 
 ## Crowds
 
-In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinWorld`), plus whoever it focuses and whoever it shot or was shot by in the last 5 s, and each one tells its neighbours whom it sees: a player's states go only to those. In the arena's crowd (`npx tsx examples/arena/run.ts 150 crowd`: 150 players in a square smaller than their sight) each one sees 16 to 26 and links with about 50, not 149.
+In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinWorld`), plus whoever it focuses and whoever it shot or was shot by in the last 5 s, and each one tells its neighbours whom it sees: a player's states go only to those. Twice a second its neighbours also tell it where the players they see are now (the crowd's digests, below), so among hundreds it knows in time which are nearest. In the arena's crowd (`npx tsx examples/arena/run.ts 500 crowd`: everyone in a square smaller than their sight, walking and shooting):
+
+| Players together | Links per player | Seen closely | More in the crowd | Messages per player per second | Of its 10 nearest, not seen for 2 s |
+|---|---|---|---|---|---|
+| 80 | 38 | 17 | 12 | 262 | none |
+| 200 | 47 | 19 | 33 | 260 | none |
+| 300 | 48 | 19 | 43 | 266 | none |
+| 500 | 44 | 20 | 48 | 237 | 0.8 % |
+| 1000 | 39 | 19 | 52 | 211 | 2 % |
+
+A player's work stays the same with 80 or 1000 around it. Beyond the 70 or so it sees one by one, it does not see the rest of a crowd of 1000 yet.
 
 ## Seeing the whole crowd
 
@@ -54,7 +65,7 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 for (const c of world.crowd().values()) drawFar(c.place, c.look);
 ```
 
-In the arena's crowd of 150, each player sees about 19 closely and 26 more in the crowd. What the neighbours tell can be wrong (one may lie): nothing it tells counts for anything, and a player looked at comes near within half a second and is then told by its owner.
+What the neighbours tell can be wrong (one may lie): nothing it tells counts for anything, and a player looked at comes near within half a second and is then told by its owner.
 
 ## Acting on many
 

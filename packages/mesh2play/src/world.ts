@@ -732,6 +732,8 @@ class WorldImpl implements World, RoomHost {
         const [x, y, vx, vy] = row.slice(1, 5);
         if (!id || id === this.me || !finite(x) || !finite(y) || !finite(vx) || !finite(vy)) continue;
         this.crowdSeen.set(id, { p: { x, y }, v: { x: vx, y: vy }, look: row[5], at: now, via: from });
+        // The areas learn where it is now: in a crowd, which ones are nearest.
+        if (this.byAreas) this.areas.hear(id, { x, y }, { x: vx, y: vy });
       }
       if (this.crowdSeen.size > 2000) for (const id of [...this.crowdSeen.keys()].slice(0, this.crowdSeen.size - 2000)) this.crowdSeen.delete(id);
       return;
@@ -993,7 +995,7 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   }
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
-  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
+  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
   const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
   world.start(clock);
   if (o.room) {

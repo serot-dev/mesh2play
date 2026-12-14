@@ -27,6 +27,16 @@ Two players who cannot reach each other directly are the hardest case of any pee
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a computer carries a few pairs without its player noticing.
 
+## Links opened through the mesh
+
+A WebRTC link needs a few signals before it opens (a knock, an offer, an answer, the addresses). Through the hub each one waits for a poll: a second or two in all, and about eight requests the hub pays for. When one of the player's links already reaches the other player (a neighbour on the mesh, a player of the room, an area neighbour), the signals go through that player instead:
+
+- **A key signed once.** Each player signs its sealing key once per page with its device key (its id is its public key), and the key reaches the other player through the one in between. The receiver checks the signature: nobody on the way can put its own key in its place.
+- **Sealed signals.** The signals then go sealed, as anything carried does: they hold each player's network addresses, and the player in between sees neither them nor the addresses.
+- **A few round trips.** In the [arena](/guide/open-world), 87 % of the links open this way (98 % in a crowd); in Chrome, a player that comes near three others opens the link it lacked with no signal through the hub.
+- **The hub when it must.** With nobody linked to both, signals go through the hub as before. If the other's key does not come back this way within 1.5 s, or a link signalled this way failed, that pair uses the hub for a minute, and a player signalled through the hub answers the same way.
+- **Phones too.** They pass other players' signals on (a few hundred bytes to open a link), unless the player turned helping others off.
+
 ## The game's mesh
 
 Every player of a game, whatever its room, is in the hub's mesh room `m:<game>`. Its presence gives each player's **public note**: device, network and place on the Netmap (the rest of the note stays for staff). From it, each player keeps **neighbours** (`GameMesh`):
@@ -58,7 +68,8 @@ where `e` is how wrong its predictions have been (it trusts the surer of the two
 `joinWorld` (package `mesh2play`) does all of this. Underneath, for a game of its own:
 
 ```ts
-import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
+import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
+import { signValue } from '@mesh2play/trust';
 
 const { iceServers } = await hub.iceServers();
 const room = new HubSignaler({ hub, room: `r:${roomId}`, peer: me, greeter: true, greeterPoll: 2000 });
@@ -67,9 +78,11 @@ const signals = new SignalerSet({ fallback: 'mesh' });
 signals.add('room', room);
 signals.add('mesh', lobby);
 const players = new Set(await room.start());
-const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers } });
+const relay = new SignalRelay(signals); // the links' signals: through the mesh when they can
+const links = new PeerLinks({ signaler: relay, me, rtc: { iceServers } });
 const netmap = new Netmap();
-const weave = new Weave({ links, signaler: signals, me, netmap, nat: probeNat({ iceServers }), member: (p) => players.has(p) });
+const sign = (v: unknown) => signValue(device.secretKey, v); // me = device.publicKey
+const weave = new Weave({ links, signaler: signals, relay, sign, me, netmap, nat: probeNat({ iceServers }), member: (p) => players.has(p) });
 signals.saw('room', players);
 weave.connectAll(players);
 await new GameMesh({ lobby, links, weave, netmap, me, onPresence: (p) => signals.saw('mesh', p) }).start();
@@ -78,7 +91,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 - `weave.route(peer)`: `connecting`, `direct`, `bridge` (through another player), `hub` (room messages only) or `none`. `weave.open` lists every player reachable by any way; `weave.live`, those reachable for live play.
 - `onStatus` says `open` when a player becomes reachable and `closed` only when it no longer is by any way.
-- Options: `bridge: false` (this player carries for nobody), `bridgeBytesPerSecond` (64,000 per pair), `hubLane: false` or `{ live: true }` (live play through the hub: only on a Node hub with long-poll and a rate limit that allows about 20 signals a second per player), `failAfterMs` (20 s), `meetAfterMs` (6 s: when to introduce carriers), `detours`, `turn`, `rank`.
+- Options: `bridge: false` (this player carries for nobody), `bridgeBytesPerSecond` (64,000 per pair), `hubLane: false` or `{ live: true }` (live play through the hub: only on a Node hub with long-poll and a rate limit that allows about 20 signals a second per player), `failAfterMs` (20 s), `meetAfterMs` (6 s: when to introduce carriers), `detours`, `turn`, `rank`; `sign`, `verify` and `relay` (links opened through the mesh), `carrySignals: false` (pass on no other player's signals).
 
 [Platform Race](/games/platform-race) uses all of it, with a setting to stop its computer carrying for others.
 
@@ -104,7 +117,7 @@ Nothing in Weave is about games: it carries messages between browsers. Chats, co
 
 ## What a carrier does
 
-It forwards bytes between two players it is linked to, and never reads them: messages through anyone else are sealed end to end (`SealKeys`: ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a carrier can neither read, change, replay nor forge them). The public keys travel through the hub, which vouches for who sent each signal. A reliable message arrives in order, is confirmed end to end and is sent again until it is: a carrier that goes, or the switch to another way, loses nothing. Each carrier takes at most 64,000 bytes a second per pair and four pairs' budget in all; past four pairs it says it is busy, and new pairs look elsewhere.
+It forwards bytes between two players it is linked to, and never reads them: messages through anyone else are sealed end to end (`SealKeys`: ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a carrier can neither read, change, replay nor forge them). The public keys travel through the hub, which vouches for who sent each signal, or through the mesh, signed by their player's device key. A reliable message arrives in order, is confirmed end to end and is sent again until it is: a carrier that goes, or the switch to another way, loses nothing. Each carrier takes at most 64,000 bytes a second per pair and four pairs' budget in all; past four pairs it says it is busy, and new pairs look elsewhere.
 
 ## Healing on its own
 

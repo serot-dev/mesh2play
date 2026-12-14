@@ -116,6 +116,8 @@ const REJOIN_MS = 60_000;
 const ASK_MS = 10_000;
 /** The same player is introduced again after this long (the other may have forgotten it). */
 const RETELL_MS = 15_000;
+/** Its nearest few are introduced again sooner: they move, and in a crowd they are the ones it needs. */
+const RETELL_NEAR_MS = 2000;
 const CONNECT_MS = 5000;
 const MAX_KNOWN = 200;
 const MAX_HOPS = 32;
@@ -291,6 +293,24 @@ export class Areas {
   where(peer: string): { place: Place; speed: Place; sight: number; eyes: unknown } | undefined {
     const o = this.known.get(peer);
     return o && { place: this.at(o, this.now()), speed: o.v, sight: o.s, eyes: o.eyes };
+  }
+
+  /**
+   * Where a neighbour sees a player now (a crowd's digest, twice a second): kept unless this player
+   * heard that one itself in the last second. In a crowd, where each one links with only a few
+   * dozen, it is how a player learns in time which ones are nearest, among hundreds.
+   */
+  hear(peer: string, at: Place, speed: Place = ZERO): void {
+    if (!this.here || peer === this.o.me || !placeOf([at.x, at.y]) || !placeOf([speed.x, speed.y])) return;
+    const now = this.now();
+    const o = this.known.get(peer);
+    if (!o) {
+      // Taken even with many known: the farthest go at the next tick, and this one is near.
+      this.known.set(peer, { p: at, v: speed, s: this.range, at: now, heardAt: -Infinity, looks: false, keeps: false, sees: false });
+      return;
+    }
+    if (now - o.heardAt < 1000) return;
+    Object.assign(o, { p: at, v: speed, at: now });
   }
 
   /** The players that see this one (each says so): they are sent its states, those that look at it at full rate. */
@@ -542,11 +562,20 @@ export class Areas {
     this.told.set(to, told);
     const cell = this.cells.get(to);
     const there = this.at(them, now);
-    const list: Entry[] = [];
+    // The nearest to it first: in a crowd all are within its sight, and those are the ones it needs.
+    // Its nearest few are told again every 2 s (they move), the others every 15 s.
+    const near: [string, Place, Other, number][] = [];
     for (const [id, o] of this.known) {
-      if (id === to || now - o.heardAt >= FRESH_MS || now - (told.get(id) ?? -Infinity) < RETELL_MS) continue;
+      if (id === to || now - o.heardAt >= FRESH_MS) continue;
       const p = this.at(o, now);
-      if (!cell?.has(id) && dist(p, there) > Math.max(them.s, o.s) * MARGIN) continue;
+      const d = dist(p, there);
+      if (!cell?.has(id) && d > Math.max(them.s, o.s) * MARGIN) continue;
+      near.push([id, p, o, d]);
+    }
+    near.sort((x, y) => x[3] - y[3] || (x[0] < y[0] ? -1 : 1));
+    const list: Entry[] = [];
+    for (const [i, [id, p, o]] of near.entries()) {
+      if (now - (told.get(id) ?? -Infinity) < (i < MAX_LIST ? RETELL_NEAR_MS : RETELL_MS)) continue;
       list.push(entry(id, p, o.v, o.s));
       told.set(id, now);
       if (list.length >= MAX_LIST) break;

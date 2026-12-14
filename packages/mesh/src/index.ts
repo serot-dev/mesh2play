@@ -23,7 +23,7 @@ export { Areas, AREA_TAG, type AreaLinks, type AreasOptions, type Place, type Wa
 export { delaunayNeighbours, type Point } from './delaunay';
 export { probeNat, classifyNat, type NatInfo, type ProbeNatOptions } from './nat';
 export { WorldLinks, type WorldLinksOptions, type WorldRoom, type WorldHub, type WorldRtc } from './world-links';
-export { Weave, GameMesh, SealKeys, type WeaveOptions, type WeaveRoute, type WeaveEnvelope, type GameMeshOptions, type MeshLobby, type Sealed } from './weave';
+export { Weave, GameMesh, SealKeys, SignalRelay, type WeaveOptions, type WeaveRoute, type WeaveEnvelope, type GameMeshOptions, type MeshLobby, type Sealed } from './weave';
 export { Netplay, type NetplayOptions, type NetplayLinks } from './netplay';
 export { Chat, type ChatOptions, type ChatLinks, type ChatLine } from './chat';
 export { ChatInbox, type ChatInboxOptions } from './chat-inbox';

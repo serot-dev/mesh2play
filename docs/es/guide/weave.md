@@ -27,6 +27,16 @@ Dos jugadores que no pueden conectarse directamente son el caso más difícil de
 
 Una carrera envía unos 15 KB/s por pareja de jugadores (los mandos, no vídeo), así que un ordenador lleva unas cuantas parejas sin que su jugador lo note.
 
+## Conexiones abiertas por la malla
+
+Una conexión WebRTC necesita unas pocas señales antes de abrirse (una llamada, una oferta, una respuesta, las direcciones). Por el hub, cada una espera a una consulta: un segundo o dos en total, y unas ocho peticiones que paga el hub. Cuando una de las conexiones del jugador ya llega al otro (un vecino de la malla, un jugador de la sala, un vecino de zona), las señales van a través de ese jugador:
+
+- **Una clave firmada una vez.** Cada jugador firma su clave de sellado una vez por página con la clave de su aparato (su id es su clave pública), y la clave llega al otro a través del que está en medio. Quien la recibe comprueba la firma: nadie por el camino puede poner su propia clave en su lugar.
+- **Señales selladas.** Después, las señales van selladas, como todo lo que se lleva: contienen las direcciones de red de cada jugador, y el que está en medio no ve ni las señales ni las direcciones.
+- **Unas pocas idas y vueltas.** En la [arena](/es/guide/open-world), el 87 % de las conexiones se abren así (el 98 % en una aglomeración); en Chrome, un jugador que se acerca a otros tres abre la conexión que le faltaba sin ninguna señal por el hub.
+- **El hub cuando hace falta.** Si nadie está conectado a los dos, las señales van por el hub como antes. Si la clave del otro no vuelve por este camino en 1,5 s, o una conexión señalizada así falló, esa pareja usa el hub durante un minuto, y un jugador al que le llegan señales por el hub responde por el mismo camino.
+- **También los móviles.** Pasan las señales de otros jugadores (unos cientos de bytes para abrir una conexión), salvo que el jugador haya desactivado ayudar a otros.
+
 ## La malla del juego
 
 Cada jugador de un juego, esté en la sala que esté, está en la sala de malla del hub `m:<juego>`. Su presencia da la **nota pública** de cada jugador: dispositivo, red y lugar en el Netmap (el resto de la nota queda para el staff). Con ella, cada jugador mantiene **vecinos** (`GameMesh`):
@@ -58,7 +68,8 @@ donde `e` es lo que se han equivocado sus predicciones (se fía más del más se
 `joinWorld` (paquete `mesh2play`) lo hace todo. Por debajo, para un juego propio:
 
 ```ts
-import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
+import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
+import { signValue } from '@mesh2play/trust';
 
 const { iceServers } = await hub.iceServers();
 const room = new HubSignaler({ hub, room: `r:${roomId}`, peer: me, greeter: true, greeterPoll: 2000 });
@@ -67,9 +78,11 @@ const signals = new SignalerSet({ fallback: 'mesh' });
 signals.add('room', room);
 signals.add('mesh', lobby);
 const players = new Set(await room.start());
-const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers } });
+const relay = new SignalRelay(signals); // las señales de las conexiones: por la malla cuando pueden
+const links = new PeerLinks({ signaler: relay, me, rtc: { iceServers } });
 const netmap = new Netmap();
-const weave = new Weave({ links, signaler: signals, me, netmap, nat: probeNat({ iceServers }), member: (p) => players.has(p) });
+const sign = (v: unknown) => signValue(device.secretKey, v); // me = device.publicKey
+const weave = new Weave({ links, signaler: signals, relay, sign, me, netmap, nat: probeNat({ iceServers }), member: (p) => players.has(p) });
 signals.saw('room', players);
 weave.connectAll(players);
 await new GameMesh({ lobby, links, weave, netmap, me, onPresence: (p) => signals.saw('mesh', p) }).start();
@@ -78,7 +91,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 - `weave.route(peer)`: `connecting`, `direct`, `bridge` (por otro jugador), `hub` (solo mensajes de la sala) o `none`. `weave.open` lista a todos los alcanzables por cualquier camino; `weave.live`, los alcanzables para jugar en directo.
 - `onStatus` dice `open` cuando un jugador pasa a ser alcanzable y `closed` solo cuando ya no lo es por ningún camino.
-- Opciones: `bridge: false` (este jugador no lleva a nadie), `bridgeBytesPerSecond` (64.000 por pareja), `hubLane: false` o `{ live: true }` (juego en directo por el hub: solo en un hub Node con long-poll y un límite que permita unas 20 señales por segundo por jugador), `failAfterMs` (20 s), `meetAfterMs` (6 s: cuándo presentar relevos), `detours`, `turn`, `rank`.
+- Opciones: `bridge: false` (este jugador no lleva a nadie), `bridgeBytesPerSecond` (64.000 por pareja), `hubLane: false` o `{ live: true }` (juego en directo por el hub: solo en un hub Node con long-poll y un límite que permita unas 20 señales por segundo por jugador), `failAfterMs` (20 s), `meetAfterMs` (6 s: cuándo presentar relevos), `detours`, `turn`, `rank`; `sign`, `verify` y `relay` (conexiones abiertas por la malla), `carrySignals: false` (no pasar las señales de otros).
 
 [Platform Race](/es/games/platform-race) lo usa todo, con un ajuste para que su ordenador deje de llevar a otros.
 
@@ -104,7 +117,7 @@ Nada en Weave es de juegos: lleva mensajes entre navegadores. Chats, pizarras y 
 
 ## Qué hace un relevo
 
-Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`: ECDH sobre P-256 y AES-GCM, con el remitente y el destinatario atados a cada mensaje, así que un relevo no puede leerlos, cambiarlos, repetirlos ni falsificarlos). Las claves públicas viajan por el hub, que garantiza quién envió cada señal. Un mensaje fiable llega en orden, se confirma de extremo a extremo y se reenvía hasta que lo está: un relevo que se va, o el cambio a otro camino, no pierde nada. Cada relevo lleva como mucho 64.000 bytes por segundo por pareja y el presupuesto de cuatro parejas en total; pasadas cuatro parejas dice que está ocupado, y las nuevas buscan en otro sitio.
+Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`: ECDH sobre P-256 y AES-GCM, con el remitente y el destinatario atados a cada mensaje, así que un relevo no puede leerlos, cambiarlos, repetirlos ni falsificarlos). Las claves públicas viajan por el hub, que garantiza quién envió cada señal, o por la malla, firmadas con la clave del aparato de su jugador. Un mensaje fiable llega en orden, se confirma de extremo a extremo y se reenvía hasta que lo está: un relevo que se va, o el cambio a otro camino, no pierde nada. Cada relevo lleva como mucho 64.000 bytes por segundo por pareja y el presupuesto de cuatro parejas en total; pasadas cuatro parejas dice que está ocupado, y las nuevas buscan en otro sitio.
 
 ## Se cura solo
 
