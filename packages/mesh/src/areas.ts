@@ -43,6 +43,11 @@ export interface AreasOptions {
   most?: number;
   /** Milliseconds (default `Date.now`). */
   now?: () => number;
+  /**
+   * Places told to the others are rounded to this grid, with no speed: in a game that hides
+   * players (behind walls, in a fog), the areas tell nobody more than roughly where a player is.
+   */
+  grain?: number;
 }
 
 /** Someone the areas know of. */
@@ -62,6 +67,8 @@ interface Other {
   keeps: boolean;
   /** It sees this player: it is sent this player's states. */
   sees: boolean;
+  /** What it sees with (`place`'s `eyes`): the game's, as it told. */
+  eyes?: unknown;
 }
 
 /** A player that sees this one: it is sent this player's states (`full`: at full rate). */
@@ -157,6 +164,7 @@ const entry = (id: string, p: Place, v: Place, s: number): Entry => (v.x || v.y 
 export class Areas {
   private here: Place | null = null;
   private range = 0;
+  private eyes: unknown = undefined;
   /** Its own speed (units a second), from its last places. */
   private speed: Place = ZERO;
   private lastPlace: { p: Place; t: number } | null = null;
@@ -174,7 +182,7 @@ export class Areas {
    * What each neighbour was last sent, and the one before (`prev`): a place goes again while the
    * neighbour might still hold the one before and guess wrong from it, so one lost message costs nothing.
    */
-  private readonly sent = new Map<string, { at: number; p: Place; v: Place; s: number; f: boolean; w: boolean; e: boolean; prev?: { at: number; p: Place; v: Place } }>();
+  private readonly sent = new Map<string, { at: number; p: Place; v: Place; s: number; f: boolean; w: boolean; e: boolean; y?: string; prev?: { at: number; p: Place; v: Place } }>();
   private readonly introAt = new Map<string, number>();
   private seen = new Set<string>();
   private chosen = new Set<string>();
@@ -196,8 +204,11 @@ export class Areas {
     this.now = o.now ?? (() => Date.now());
   }
 
-  /** Where this player is and how far it sees. It is in the open world from the first call. */
-  place(at: Place, sight: number): void {
+  /**
+   * Where this player is and how far it sees (and, if the game says, what it sees with: told to the
+   * neighbours as it is, so small). It is in the open world from the first call.
+   */
+  place(at: Place, sight: number, eyes?: unknown): void {
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(sight) || sight < 0) return;
     const now = this.now();
     const here = { x: at.x, y: at.y };
@@ -212,6 +223,13 @@ export class Areas {
     if (!last || dt > 0) this.lastPlace = { p: here, t: now };
     this.here = here;
     this.range = sight;
+    this.eyes = eyes;
+  }
+
+  /** This player's place as told to the others: rounded to the grain, if there is one. */
+  private rough(here: Place): Place {
+    const g = this.o.grain;
+    return g && g > 0 ? { x: Math.round(here.x / g) * g, y: Math.round(here.y / g) * g } : here;
   }
 
   /** Whether `place` was called (and `leave` not since). */
@@ -227,6 +245,7 @@ export class Areas {
     }
     for (const c of [...this.asking.keys(), ...this.welcoming.keys()]) this.o.links.release(c);
     this.here = null;
+    this.eyes = undefined;
     this.lastPlace = null;
     this.speed = ZERO;
     this.known.clear();
@@ -265,10 +284,13 @@ export class Areas {
     return [...this.linked.keys()].sort();
   }
 
-  /** Where a known player is now (guessed from its last place and speed), how fast it moves (units a second) and how far it sees. */
-  where(peer: string): { place: Place; speed: Place; sight: number } | undefined {
+  /**
+   * Where a known player is now (guessed from its last place and speed), how fast it moves (units a
+   * second), how far it sees and what it sees with (as it told).
+   */
+  where(peer: string): { place: Place; speed: Place; sight: number; eyes: unknown } | undefined {
     const o = this.known.get(peer);
-    return o && { place: this.at(o, this.now()), speed: o.v, sight: o.s };
+    return o && { place: this.at(o, this.now()), speed: o.v, sight: o.s, eyes: o.eyes };
   }
 
   /** The players that see this one (each says so): they are sent its states, those that look at it at full rate. */
@@ -297,7 +319,8 @@ export class Areas {
       case 'p': {
         const p = placeOf(raw.p), s = sightOf(raw.s);
         if (!p || s === null) return true;
-        this.known.set(from, { p, v: placeOf(raw.v) ?? ZERO, s, at: now, heardAt: now, looks: raw.f === 1, keeps: raw.w === 1, sees: raw.e === 1 });
+        const eyes = raw.y !== undefined && JSON.stringify(raw.y).length <= 512 ? raw.y : undefined;
+        this.known.set(from, { p, v: placeOf(raw.v) ?? ZERO, s, at: now, heardAt: now, looks: raw.f === 1, keeps: raw.w === 1, sees: raw.e === 1, ...(eyes !== undefined ? { eyes } : {}) });
         if (raw.n === 1) this.owed.add(from); // it has not heard this player lately: answered at once
         if (now - (this.introAt.get(from) ?? -Infinity) >= 500) {
           this.introAt.set(from, now);
@@ -436,6 +459,8 @@ export class Areas {
       for (const [id] of far.slice(SPARE)) this.unlink(id);
     }
     // Its place to every neighbour held: both keep hearing each other.
+    const mine = this.rough(here);
+    const eyes = this.eyes === undefined ? undefined : JSON.stringify(this.eyes);
     for (const id of this.linked.keys()) {
       const last = this.sent.get(id);
       const f = look.has(id);
@@ -446,17 +471,20 @@ export class Areas {
       // so a few lost messages do not leave it unseen.
       const n = !o || now - o.heardAt >= 1500;
       const ask = n && (!last || now - last.at >= 500);
-      const near = !o || dist(here, placeNow.get(id) ?? o.p) <= Math.max(this.range, o.s) * 2;
-      const step = Math.max(this.range, 1) / (near ? 20 : 4);
+      // Near: told closely. Rough places (`grain`) go to those that see or nearly see each other only, as they cost more.
+      const near = !o || dist(here, placeNow.get(id) ?? o.p) <= Math.max(this.range, o.s) * (this.o.grain ? 1.25 : 2);
+      // A rough place goes to those near as soon as it enters another cell.
+      const g = this.o.grain;
+      const step = g ? (near ? Math.min(Math.max(this.range, 1) / 20, g / 2) : Math.max(this.range, 1) / 2) : Math.max(this.range, 1) / (near ? 20 : 4);
       // Off from where that neighbour guesses this player is (from the last place and speed it got).
-      const off = (x: { at: number; p: Place; v: Place }) => dist(here, ahead(x.p, x.v, x.at, now)) > step;
-      const moved = !last || this.owed.has(id) || ask || off(last) || (!!last.prev && off(last.prev)) || last.s !== this.range || last.f !== f || last.w !== w || last.e !== e;
+      const off = (x: { at: number; p: Place; v: Place }) => dist(mine, ahead(x.p, x.v, x.at, now)) > step;
+      const moved = !last || this.owed.has(id) || ask || off(last) || (!!last.prev && off(last.prev)) || last.s !== this.range || last.f !== f || last.w !== w || last.e !== e || last.y !== eyes;
       const due = !last || (moved ? now - last.at >= GAP_MS : now - last.at >= BEAT_MS);
-      const v = { x: r2(this.speed.x), y: r2(this.speed.y) };
+      const v = this.o.grain ? ZERO : { x: r2(this.speed.x), y: r2(this.speed.y) };
       const moving = v.x !== 0 || v.y !== 0;
-      const msg = { t: AREA_TAG, k: 'p', p: [here.x, here.y], ...(moving ? { v: [v.x, v.y] } : {}), s: this.range, ...(f ? { f: 1 } : {}), ...(w ? { w: 1 } : {}), ...(e ? { e: 1 } : {}), ...(n ? { n: 1 } : {}) };
+      const msg = { t: AREA_TAG, k: 'p', p: [mine.x, mine.y], ...(moving ? { v: [v.x, v.y] } : {}), s: this.range, ...(f ? { f: 1 } : {}), ...(w ? { w: 1 } : {}), ...(e ? { e: 1 } : {}), ...(n ? { n: 1 } : {}), ...(this.eyes !== undefined ? { y: this.eyes } : {}) };
       if (due && this.o.links.send(id, msg, { reliable: false })) {
-        this.sent.set(id, { at: now, p: here, v, s: this.range, f, w, e, ...(last ? { prev: { at: last.at, p: last.p, v: last.v } } : {}) });
+        this.sent.set(id, { at: now, p: mine, v, s: this.range, f, w, e, ...(eyes !== undefined ? { y: eyes } : {}), ...(last ? { prev: { at: last.at, p: last.p, v: last.v } } : {}) });
         this.owed.delete(id);
       }
     }
@@ -484,7 +512,8 @@ export class Areas {
         if (!this.linked.has(c)) this.o.links.release(c);
         continue;
       }
-      if (!a.sent) a.sent = this.o.links.send(c, { t: AREA_TAG, k: 'j', p: [here.x, here.y], s: this.range, n: this.o.me, h: 0 }, { reliable: true });
+      const mine = this.rough(here);
+      if (!a.sent) a.sent = this.o.links.send(c, { t: AREA_TAG, k: 'j', p: [mine.x, mine.y], s: this.range, n: this.o.me, h: 0 }, { reliable: true });
     }
     let alone = true;
     for (const o of this.known.values()) if (now - o.heardAt < FRESH_MS) alone = false;
@@ -542,7 +571,7 @@ export class Areas {
     const now = this.now();
     const others = [...this.known].filter(([id, o]) => id !== n && now - o.heardAt < FRESH_MS).map(([id, o]) => [id, o, this.at(o, now)] as const);
     const cell = delaunayNeighbours([p, this.here!, ...others.map(([, , q]) => q)])[0]!;
-    const list: Entry[] = [entry(this.o.me, this.here!, this.speed, this.range)];
+    const list: Entry[] = [entry(this.o.me, this.rough(this.here!), this.o.grain ? ZERO : this.speed, this.range)];
     others.forEach(([id, o, q], i) => {
       if (list.length < MAX_LIST && (cell.has(i + 2) || dist(q, p) <= Math.max(s, o.s) * MARGIN)) list.push(entry(id, q, o.v, o.s));
     });

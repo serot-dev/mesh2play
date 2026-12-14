@@ -88,6 +88,37 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 
 En la arena, así acierta entre el 93 y el 99 % de los disparos que apuntan a lo que veía el tirador (el resto se apuntó mientras la imagen del objetivo aún suavizaba un giro); comprobados contra dónde está el objetivo cuando llega el disparo, acertaría entre el 2 y el 4 %.
 
+## Lo que puede ver cada jugador
+
+Quien ve a un jugador recibe sus estados, salvo que el juego diga otra cosa. Un juego que oculta jugadores (paredes, niebla, invisibilidad, una mano de cartas) da al tipo `visibleTo`, y cada dueño envía su cosa solo a aquellos para los que devuelve `true`. `'far'` da a quien mira solo el aspecto `far` de la cosa en un sitio aproximado, en `world.crowd()`: una silueta caliente tras una pared, un punto en un radar.
+
+```ts
+type Soldier = { x: number; y: number; thermal: boolean };
+const soldier = own<Soldier, { dx: number; dy: number; thermal?: boolean }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, thermal: false }),
+  step: (s, i) => ({ x: s.x + i.dx, y: s.y + i.dy, thermal: i.thermal ?? s.thermal }),
+  position: (s) => s,
+  far: () => 'warm', // todo lo que muestra una mira a través de una pared
+  eyes: (s) => ({ thermal: s.thermal }), // con qué ve este jugador, se cuenta a los demás
+  visibleTo: (s, viewer) => {
+    if (!viewer.place) return false;
+    if (inView(s, viewer.place, viewer.spread + SPEED * 0.2)) return true; // las paredes y la niebla del propio juego
+    return (viewer.eyes as { thermal?: boolean } | undefined)?.thermal ? 'far' : false;
+  },
+});
+const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
+```
+
+- **Sitios aproximados.** Con `visibleTo` en un tipo, los jugadores cuentan su sitio a los demás solo en una rejilla (`grain` en `joinWorld`, por defecto una décima parte de `sight`), sin velocidad, en cuanto entran en otra celda. `viewer.place` es ese sitio aproximado; quien mira está a menos de `viewer.spread` de él (media diagonal de una celda), más lo que camine en unos 0,2 s: una regla que prefiera mostrar suma las dos cosas, como `inView` arriba.
+- **Al momento, en los dos sentidos.** Una cosa que entra a la vista se envía con su siguiente estado (un cuarto de segundo como mucho). Una que se oculta desaparece de esa pantalla al momento, sin dibujarse como un Eco; se sigue enviando 150 ms después de ocultarse, para que un jugador en el borde no parpadee.
+- **No se pasa.** En una aglomeración, un vecino cuenta a un jugador de los demás solo según la regla de su tipo para ese jugador.
+- **También en una sala.** En una sala, cada jugador sentado cuenta a los demás su sitio aproximado y sus `eyes` cuando cambian, y decide la misma regla. `viewer.place` falta cuando el juego no tiene `position` (un juego de cartas): `visibleTo` decide solo por `eyes`.
+
+En la arena con niebla (`npx tsx examples/arena/run.ts 60 fog`: luchadores visibles a 80 unidades, alcance 150) se dibuja cada luchador bien dentro de la niebla, se envía la mitad de estados (5 por jugador y segundo en lugar de 11) y ninguno llega a un jugador a más de unas 80 unidades fuera de la niebla (el sitio aproximado de quien mira, y los dos alejándose mientras se oculta). Los sitios aproximados de jugadores en movimiento cuestan más mensajes que los sitios con velocidad: 51 por jugador y segundo en total, en lugar de 38.
+
+De qué protege: un tramposo que lea la red ve solo lo que su propia pantalla puede mostrar, más los sitios aproximados de quienes tiene cerca. De qué no: un jugador al que se le muestra algo puede pasárselo a un amigo fuera del juego, y cualquiera puede mentir sobre sus ojos o su sitio. Eso lo pilla Proof-of-Play.
+
 ## Las salas, encima
 
 Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. En el hub, da a `w:` un límite como a `m:` (`roomLimits` en Node, `room_limits` en PHP): una sala de señalización admite 64 jugadores por defecto.
@@ -95,4 +126,4 @@ Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca 
 ## Límites
 
 - Cada jugador dice dónde está. Un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play son los que pillan los movimientos imposibles.
-- Las demás cosas de un jugador (un bot) las ve quien ve al jugador.
+- Las demás cosas de un jugador (un bot) las ve quien ve al jugador, salvo que su tipo tenga `visibleTo`.

@@ -88,6 +88,37 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 
 In the arena, 93 to 99 % of the shots aimed at what the shooter saw land this way (the rest were aimed while the target's picture was still smoothing a turn); checked against where the target is when the shot arrives, 2 to 4 % would.
 
+## What each player may see
+
+Whoever sees a player gets its states, unless the game says otherwise. A game that hides players (walls, fog, invisibility, a hand of cards) gives the kind `visibleTo`, and each owner sends its thing only to those it returns `true` for. `'far'` gives a viewer only the thing's `far` look at a rough place, in `world.crowd()`: a warm shape through a wall, a blip on a radar.
+
+```ts
+type Soldier = { x: number; y: number; thermal: boolean };
+const soldier = own<Soldier, { dx: number; dy: number; thermal?: boolean }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, thermal: false }),
+  step: (s, i) => ({ x: s.x + i.dx, y: s.y + i.dy, thermal: i.thermal ?? s.thermal }),
+  position: (s) => s,
+  far: () => 'warm', // all a scope shows through a wall
+  eyes: (s) => ({ thermal: s.thermal }), // what this player sees with, told to the others
+  visibleTo: (s, viewer) => {
+    if (!viewer.place) return false;
+    if (inView(s, viewer.place, viewer.spread + SPEED * 0.2)) return true; // the game's own walls and fog
+    return (viewer.eyes as { thermal?: boolean } | undefined)?.thermal ? 'far' : false;
+  },
+});
+const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
+```
+
+- **Rough places.** With `visibleTo` in a kind, players tell the others their place only to a grid (`grain` in `joinWorld`, default a tenth of `sight`), with no speed, as soon as they enter another cell. `viewer.place` is that rough place; the viewer is within `viewer.spread` of it (half a cell's diagonal), give or take what it walks in about 0.2 s: a rule that leans to showing counts both in, as `inView` above.
+- **At once, both ways.** A thing coming into view is sent with its next state (a quarter of a second at most). One that hides is dropped from that screen at once, not drawn as an Echo; it stays sent 150 ms after it hides, so a player at the edge does not flicker.
+- **Not passed on.** In a crowd, a neighbour tells a player of the others only by their kind's rule for that player.
+- **In a room too.** In a room each seated player tells the others its rough place and its `eyes` when they change, and the same rule decides. `viewer.place` is missing when the game has no `position` (a card game): `visibleTo` decides by `eyes` alone.
+
+In the arena in a fog (`npx tsx examples/arena/run.ts 60 fog`: fighters seen within 80 units, sight 150) every fighter well inside the fog is drawn, half as many states are sent (5 per player per second instead of 11), and none reaches a player more than about 80 units beyond the fog (the viewer's rough place, and both walking apart while it hides). Rough places of moving players cost more messages than places with speed: 51 per player per second in all, instead of 38.
+
+What it guards against: a cheater reading the network sees only what its own screen may show, plus rough places of those near it. What it cannot: a player that is shown something can pass it on to a friend outside the game, and anyone can lie about its eyes or its place. Proof-of-Play is what catches those.
+
 ## Rooms on top
 
 A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.
@@ -95,4 +126,4 @@ A room is a group with seats on top of the same links: entering one leaves the o
 ## Limits
 
 - Each player says where it is. A cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what catch impossible moves.
-- A player's other things (a bot) are seen by whoever sees the player.
+- A player's other things (a bot) are seen by whoever sees the player, unless their kind has `visibleTo`.

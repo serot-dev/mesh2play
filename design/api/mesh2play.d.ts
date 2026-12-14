@@ -30,6 +30,8 @@ export interface JoinOptions {
   sight?: number;
   /** In a crowd, the most players it sees at once (default 16 on computers, 10 on phones). */
   crowd?: number;
+  /** With `visibleTo` in a kind: the grid to which places are told (default a tenth of `sight`). */
+  grain?: number;
   /** Spawn this player's own things on entering a room (false: only in the matches the game starts). */
   spawn?: boolean;
   /** Replays every action locally and warns when the game is not deterministic. */

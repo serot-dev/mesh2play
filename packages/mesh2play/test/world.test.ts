@@ -467,3 +467,86 @@ describe('joinWorld: crowds', () => {
     expect([3, 4, 5, 6].filter((i) => caster!.players.includes(worlds[i]!.me)).length).toBeLessThan(4); // not all linked to the caster
   }, 20_000);
 });
+
+type Seeker = { x: number; y: number; thermal: boolean };
+/** A wall stands at x = 50: a player sees those on its side; through it, with a thermal scope, only a warm shape. */
+const seeker = own<Seeker, { at?: [number, number]; thermal?: boolean }>({
+  idle: {},
+  spawn: () => ({ x: 0, y: 0, thermal: false }),
+  step: (s, i) => ({ ...s, ...(i.at ? { x: i.at[0], y: i.at[1] } : {}), ...(i.thermal !== undefined ? { thermal: i.thermal } : {}) }),
+  position: (s) => s,
+  far: () => ({ warm: true }),
+  eyes: (s) => ({ thermal: s.thermal }),
+  visibleTo: (s, v) => {
+    if (!v.place) return false;
+    if (s.x < 50 === v.place.x < 50) return true;
+    return (v.eyes as { thermal?: boolean } | undefined)?.thermal ? 'far' : false;
+  },
+});
+type Ghost = { x: number; y: number };
+/** In a fog: seen only within 60 (and the viewer's place is rough: `spread` more). */
+const ghost = own<Ghost, { at?: [number, number] }>({
+  idle: {},
+  spawn: () => ({ x: 0, y: 0 }),
+  step: (g, i) => (i.at ? { x: i.at[0], y: i.at[1] } : g),
+  position: (g) => g,
+  far: () => 'shape',
+  visibleTo: (g, v) => !!v.place && Math.hypot(g.x - v.place.x, g.y - v.place.y) <= 60 + v.spread,
+});
+
+describe('joinWorld: what each player may see', () => {
+  it('in a room, a player behind a wall is not sent; through a thermal scope only a warm shape at a rough place; it comes and goes at once', async () => {
+    const { join } = setup();
+    const first = await join({ things: { seeker }, grain: 25, room: { create: { type: 'party', visibility: 'private' } } });
+    const [a, b, c] = [first, await join({ things: { seeker }, grain: 25, room: { join: first.room!.code } }), await join({ things: { seeker }, grain: 25, room: { join: first.room!.code } })];
+    a!.move({ at: [10, 0] });
+    b!.move({ at: [90, 0] });
+    c!.move({ at: [20, 0] });
+    const all = [a!, b!, c!];
+    await play(all, 1500);
+    expect([...a!.players].sort()).toEqual([b!.me, c!.me].sort()); // seated all the same
+    expect([...a!.view('seeker').keys()].sort()).toEqual([a!.me, c!.me].sort());
+    expect([...b!.view('seeker').keys()]).toEqual([b!.me]);
+    expect(a!.crowd().size).toBe(0);
+    // a looks through the wall with a thermal scope: b is a warm shape, roughly placed.
+    a!.move({ at: [10, 0], thermal: true });
+    await play(all, 1200);
+    expect(a!.view('seeker').has(b!.me)).toBe(false);
+    expect([...a!.crowd().values()].map((v) => [v.id, v.place, v.look])).toEqual([[b!.me, { x: 100, y: 0 }, { warm: true }]]);
+    // b comes round the wall: a sees it at once; back behind it, it is gone at once (no Echo).
+    b!.move({ at: [30, 0] });
+    await play(all, 600);
+    expect(a!.view<Seeker>('seeker').get(b!.me)?.state.x).toBe(30);
+    expect(a!.crowd().has(b!.me)).toBe(false);
+    b!.move({ at: [90, 0] });
+    await play(all, 700);
+    expect(a!.view('seeker').has(b!.me)).toBe(false);
+    expect(c!.view('seeker').has(b!.me)).toBe(false);
+    await play(all, 500);
+    expect(a!.crowd().get(b!.me)?.place).toEqual({ x: 100, y: 0 });
+    expect(c!.crowd().size).toBe(0); // no scope
+  }, 20_000);
+
+  it('in the open world, states go only to whom may see them, and no neighbour passes on what a player may not see', async () => {
+    const { join } = setup();
+    const worlds: World[] = [];
+    for (const x of [0, 40, 80]) {
+      const w = await join({ things: { ghost }, sight: 300, grain: 10 });
+      w.move({ at: [x, 0] });
+      worlds.push(w);
+    }
+    const [a, b, c] = worlds;
+    await play(worlds, 2500);
+    expect(a!.players).toContain(c!.me); // in sight, linked: but in the fog
+    expect([...a!.view('ghost').keys()].sort()).toEqual([a!.me, b!.me].sort());
+    expect([...b!.view('ghost').keys()].sort()).toEqual([a!.me, b!.me, c!.me].sort());
+    expect(a!.crowd().has(c!.me)).toBe(false); // b sees c, but does not pass it on to a
+    c!.move({ at: [30, 0] });
+    await play(worlds, 600);
+    expect(a!.view<Ghost>('ghost').get(c!.me)?.state.x).toBe(30);
+    c!.move({ at: [80, 0] });
+    await play(worlds, 700);
+    expect(a!.view('ghost').has(c!.me)).toBe(false);
+    expect(a!.crowd().has(c!.me)).toBe(false);
+  }, 20_000);
+});

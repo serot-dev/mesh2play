@@ -11,6 +11,6 @@ export { parseRoomRef, type LeaveReason, type Room, type Rooms, type RoomOptions
 export { connectWeb, type Connect, type ConnectOptions, type GameLinks, type NatInfo, type Route, type Scene } from './transport';
 export { SeatedLinks, type Seated, type SeatedLinksOptions } from './seats';
 export { own, presence, committeeSize } from '@mesh2play/verified';
-export type { OwnSpec, OwnKind, PresenceSpec, PresenceKind, Action, AffectContext, StepContext, Importance, Position, ThingId, ThingView, AnyKind } from '@mesh2play/verified';
+export type { OwnSpec, OwnKind, PresenceSpec, PresenceKind, Action, AffectContext, StepContext, Importance, Position, ThingId, ThingView, AnyKind, Viewer } from '@mesh2play/verified';
 export { Mesh2Play } from '@mesh2play/sdk';
 export type { StoreLike } from '@mesh2play/sdk';

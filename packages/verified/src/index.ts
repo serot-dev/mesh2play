@@ -16,6 +16,7 @@ export {
   type AnyKind,
   type Action,
   type AffectContext,
+  type Viewer,
   type StepContext,
   type Position,
   type ThingId,

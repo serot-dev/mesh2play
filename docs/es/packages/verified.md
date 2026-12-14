@@ -42,6 +42,8 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `affect(state, action, ctx)` | Lo que otro jugador le hizo, aplicado por su dueño; `ctx.at(tick)` es la cosa hace un momento (`rewind`) |
 | `position(state)` | Dónde está: con ella, un jugador fuera de cualquier sala está en el mundo abierto (`mesh2play`) |
 | `far(state)` | Lo que ven de ella los jugadores lejanos en una multitud: unos pocos bytes, que cuentan los vecinos |
+| `eyes(state)` | Con qué ve, para el `visibleTo` de los demás: una mira, un equipo; pequeño, nunca su sitio exacto |
+| `visibleTo(state, viewer)` | Quién puede verla: `true`; `false` (no se envía nada, desaparece de esa pantalla al momento); `'far'` (solo `far`, en un sitio aproximado). `viewer`: `place` (aproximado), `spread`, `eyes`. Ver [Lo que puede ver cada jugador](/es/guide/open-world#lo-que-puede-ver-cada-jugador) |
 | `echo(state, last, guide, ctx)` | Un Echo más listo (opcional) |
 | `isState`, `isInput` | Comprobaciones de lo que llega (recomendadas; lo demás se ignora) |
 | `display`, `smooth`, `snap` | Cómo se dibujan los demás |

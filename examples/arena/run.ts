@@ -5,16 +5,19 @@
  * rest less often, and each shot is checked by its target against where the target was when the
  * shooter saw it. The hub is real (in memory); the network is simulated: 60 ± 20 ms, 2 % of the
  * fast messages lost, a link open 300 ms after it is asked for. With `crowd`, everyone is packed in
- * a small square: each player sees only its nearest 16 (and whoever it shoots or is shot by).
+ * a small square: each player sees only its nearest 16 (and whoever it shoots or is shot by). With
+ * `fog`, a fighter is seen only within 80 units (`visibleTo`): its states go to nobody further.
  *
- * Run: npx tsx examples/arena/run.ts [players] [crowd]
+ * Run: npx tsx examples/arena/run.ts [players] [crowd|fog]
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub';
-import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type World } from 'mesh2play';
+import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type Viewer, type World } from 'mesh2play';
 
 const PLAYERS = Number(process.argv[2] ?? 60);
 const CROWD = process.argv[3] === 'crowd';
+/** In a fog, a fighter is seen within 80 units only. */
+const FOG = process.argv[3] === 'fog' ? 80 : undefined;
 /** The map grows with the players: as crowded with 60 as with 600. A crowd: everyone in 400 × 400. */
 const SIZE = CROWD ? 400 : Math.round(Math.sqrt(PLAYERS / 60) * 1500);
 const SIGHT = 150;
@@ -34,6 +37,8 @@ const fighter = own<Fighter, Move>({
   },
   position: (f) => f,
   far: (f) => ({ hp: f.hp }), // what players far in a crowd see of it
+  // In a fog: seen only within 80 of where the viewer may be (its rough place, and 0.2 s of walking at 90 a second).
+  ...(FOG ? { visibleTo: (f: Fighter, v: Viewer) => !!v.place && Math.hypot(f.x - v.place.x, f.y - v.place.y) <= FOG + v.spread + 18 } : {}),
   affect: (f, a, ctx) => {
     const aim = a.data as { x: number; y: number };
     const then = a.seen === undefined ? undefined : ctx.at(a.seen);
@@ -73,6 +78,7 @@ const connect: Connect = async ({ me }) => {
     send(to, msg, o) {
       if (!net.linked(me, to)) return false;
       net.sent++;
+      if (FOG) fogged(me, to, msg);
       if (o?.reliable === false && net.rng.float() < 0.02) return true;
       net.queue.push({ at: net.t + 60 + (net.rng.float() * 2 - 1) * 20, from: me, to, msg: structuredClone(msg) });
       return true;
@@ -100,12 +106,14 @@ const connect: Connect = async ({ me }) => {
 const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 } });
 const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(withClientIp(new Request(i, init), '127.0.0.1'))) as typeof globalThis.fetch;
 const worlds: World[] = [];
+const byId = new Map<string, World>();
 const rng = new Rng(7);
 for (let i = 0; i < PLAYERS; i++) {
   const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch });
   worlds.push(await joinWorld({ hub: session, game: { id: 'arena', version: '1' }, things: { fighter }, sight: SIGHT, connect, run: false, now: () => net.t }));
 }
 /** Where each one enters the arena. */
+for (const w of worlds) byId.set(w.me, w);
 const starts = worlds.map((): [number, number] => [rng.float() * SIZE, rng.float() * SIZE]);
 const heading = worlds.map(() => rng.float() * Math.PI * 2);
 const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
@@ -114,8 +122,20 @@ const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
 let checks = 0, missed = 0;
 const since = new Map<string, number>();
 let most = 0;
-/** Of the players well within sight, the share each one sees closely or in its crowd. */
+/** Of the players well within sight, the share each one sees: closely (from their states) or in its crowd. */
 let within = 0, shown = 0, crowdSum = 0, crowdN = 0;
+/** In a fog: fighters' states sent and the farthest beyond it one went; pairs well inside it for 1 s, and those drawn. */
+let states = 0, farthest = 0, inFog = 0, inFogSeen = 0;
+const fogSince = new Map<string, number>();
+/** A fighter's state to a player: how far beyond the fog that player really is. */
+function fogged(from: string, to: string, msg: unknown): void {
+  const m = msg as { t?: string; o?: string };
+  const a = byId.get(from), b = byId.get(to);
+  if (m.t !== 'm2p.v' || m.o !== 's' || !a || !b || !a.view('fighter').has(a.me) || !b.view('fighter').has(b.me)) return;
+  states++;
+  const pa = truth(a), pb = truth(b);
+  farthest = Math.max(farthest, Math.hypot(pa.x - pb.x, pa.y - pb.y) - FOG!);
+}
 const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
@@ -152,10 +172,25 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
       const crowd = a.crowd();
       crowdSum += crowd.size;
       crowdN++;
+      const drawn = a.view<Fighter>('fighter');
       for (const b of worlds) {
         if (b === a || far(pa, at.get(b)!) > SIGHT * 0.9) continue;
         within++;
-        if (a.players.includes(b.me) || crowd.has(b.me)) shown++;
+        if (a.players.includes(b.me) || crowd.has(b.me) || (drawn.has(b.me) && !drawn.get(b.me)!.echo)) shown++;
+      }
+      if (FOG) {
+        for (const b of worlds) {
+          const key = `${a.me}>${b.me}`;
+          // Well inside the fog and seen by the areas for a second: drawn from its states.
+          if (b === a || far(pa, at.get(b)!) > FOG * 0.7 || !a.players.includes(b.me)) {
+            fogSince.delete(key);
+            continue;
+          }
+          if (!fogSince.has(key)) fogSince.set(key, net.t);
+          if (net.t - fogSince.get(key)! < 1000) continue;
+          inFog++;
+          if (drawn.get(b.me) && !drawn.get(b.me)!.echo) inFogSeen++;
+        }
       }
       for (const b of worlds) {
         if (a === b) continue;
@@ -184,9 +219,15 @@ console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); see
 console.log(`  players well within sight that a player sees, closely or in its crowd: ${((100 * shown) / Math.max(1, within)).toFixed(0)} %`);
 console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}`);
 console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
+if (FOG) {
+  console.log(`  in a fog of ${FOG}: fighters well inside it drawn: ${((100 * inFogSeen) / Math.max(1, inFog)).toFixed(0)} %; their states: ${(states / PLAYERS / SECONDS).toFixed(1)} per player per second, to nobody more than ${farthest.toFixed(0)} beyond it`);
+}
 console.log(`  shots: ${stats.shots}; hit against where the shooter saw the target: ${stats.fair} (${((100 * stats.fair) / Math.max(1, stats.shots)).toFixed(0)} %), against where it is when the shot arrives: ${stats.naive} (${((100 * stats.naive) / Math.max(1, stats.shots)).toFixed(0)} %)`);
-// Beyond its 16 nearest, a player also sees whoever shot it or it shot in the last 5 s.
-if (missed > 0 || avgLinks > (CROWD ? 56 : 15) || most > 32 || stats.shots === 0 || stats.fair < stats.shots * 0.9) {
+// Beyond its 16 nearest, a player also sees whoever shot it or it shot in the last 5 s. In a crowd
+// many targets come at the lower rate (a turn reaches the shooter up to 200 ms late): fewer shots land.
+// In a fog, a state reaches a player at most its rough place, 0.2 s of its walking and 0.3 s of both
+// walking apart (while it hides) beyond the fog.
+if (missed > 0 || avgLinks > (CROWD ? 56 : 15) || most > 32 || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95))) {
   console.error('arena: something is off');
   process.exit(1);
 }

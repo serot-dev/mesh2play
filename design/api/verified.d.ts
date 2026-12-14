@@ -20,6 +20,13 @@ export interface Position {
   readonly z?: number;
 }
 
+/** A player that might see a thing, as its owner knows it: rough place, how rough, what it sees with. */
+export interface Viewer {
+  readonly place?: Position;
+  readonly spread: number;
+  readonly eyes: unknown;
+}
+
 /** What a rule function may use. Everything here is the same on every device. */
 export interface StepContext {
   readonly tick: number;
@@ -65,6 +72,10 @@ export interface OwnSpec<S, I> {
   rewind?: number;
   /** What players far away in a crowd see of it (a few bytes), told by the neighbours. */
   far?(state: S): unknown;
+  /** What it sees with, for the others' `visibleTo` (a scope, a team): small, never its exact place. */
+  eyes?(state: S): unknown;
+  /** Who may see it: `true`; `false`, nothing sent (gone at once); `'far'`, only `far` at a rough place. */
+  visibleTo?(state: S, viewer: Viewer): boolean | 'far';
   isState?(value: unknown): value is S;
   isInput?(value: unknown): value is I;
   /** `predict` (default): exact between input changes, corrections smoothed. `interpolate`: slightly behind, on a curve. */

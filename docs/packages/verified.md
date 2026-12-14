@@ -42,6 +42,8 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `affect(state, action, ctx)` | What another player did to it, applied by its owner; `ctx.at(tick)` is the thing a moment ago (`rewind`) |
 | `position(state)` | Where it is: with it, a player out of any room is in the open world (`mesh2play`) |
 | `far(state)` | What players far away in a crowd see of it: a few bytes, told by the neighbours |
+| `eyes(state)` | What it sees with, for the others' `visibleTo`: a scope, a team; small, never its exact place |
+| `visibleTo(state, viewer)` | Who may see it: `true`; `false` (nothing sent, gone from that screen at once); `'far'` (only `far`, at a rough place). `viewer`: `place` (rough), `spread`, `eyes`. See [What each player may see](/guide/open-world#what-each-player-may-see) |
 | `echo(state, last, guide, ctx)` | A smarter Echo (optional) |
 | `isState`, `isInput` | Checks for what arrives (recommended; anything else is ignored) |
 | `display`, `smooth`, `snap` | How the others are drawn |

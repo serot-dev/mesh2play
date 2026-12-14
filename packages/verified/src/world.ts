@@ -145,6 +145,8 @@ interface Peer {
   leadAt: number;
   things: Map<string, Remote>;
   values: Map<string, unknown>;
+  /** Things its owner hid from this player, with the last tick sent before: older states that come late are dropped. */
+  hidden: Map<string, number>;
 }
 
 type Msg = Record<string, unknown>;
@@ -495,7 +497,7 @@ export class VerifiedWorld {
     }
     let p = this.peers.get(from);
     if (!p) {
-      p = { heard: now, lags: [], transit: [], rtts: [], leadAt: now, things: new Map(), values: new Map() };
+      p = { heard: now, lags: [], transit: [], rtts: [], leadAt: now, things: new Map(), values: new Map(), hidden: new Map() };
       this.peers.set(from, p);
       for (const fn of this.handlers.join) fn(from);
     }
@@ -515,9 +517,17 @@ export class VerifiedWorld {
         p.values.set(k as string, raw.v);
         return;
       }
-      case 'rm': {
+      case 'rm':
+      case 'h': {
+        // Taken out (`rm`), or hidden from this player by its owner (`h`): gone at once, not left as an Echo.
         const name = typeof raw.x === 'string' ? raw.x : '';
-        if (typeof raw.k === 'string') p.things.delete(keyOf(raw.k, name));
+        if (typeof raw.k !== 'string') return;
+        const key = keyOf(raw.k, name);
+        const last = p.things.get(key)?.base.n ?? -1;
+        p.things.delete(key);
+        // A state sent before it hid, arriving late, does not bring it back.
+        if (raw.o === 'h' && (p.hidden.has(key) || p.hidden.size < 64))
+          p.hidden.set(key, Math.max(last, typeof raw.n === 'number' && Number.isSafeInteger(raw.n) ? raw.n : -1));
         return;
       }
       case 'a': {
@@ -562,6 +572,11 @@ export class VerifiedWorld {
     p.lags = [...p.lags.filter((l) => now - l.at < 3000), { at: now, lag: n - mineNow }];
     p.transit = [...p.transit.slice(-31), now - n * this.dt];
     const key = keyOf(kind, name);
+    const hidden = p.hidden.get(key);
+    if (hidden !== undefined) {
+      if (n <= hidden) return; // sent before it hid
+      p.hidden.delete(key);
+    }
     let r = p.things.get(key);
     if (r && n <= r.base.n) return; // old or repeated
     const base = { n, s: raw.s, i: raw.i, g: raw.g };

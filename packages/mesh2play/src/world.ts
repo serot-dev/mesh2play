@@ -9,7 +9,7 @@ import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, canCarry } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
-import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView } from '@mesh2play/verified';
+import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -44,6 +44,11 @@ export interface JoinOptions {
   sight?: number;
   /** In a crowd, the most players it sees at once: the nearest, and whom it focuses or deals with (default 16 on computers, 10 on phones). */
   crowd?: number;
+  /**
+   * With `visibleTo` in a kind: the grid, in the units of `position`, to which this player's place
+   * is rounded for the players that may not see it (default a tenth of `sight`, else 1).
+   */
+  grain?: number;
   /** Ticks per second (default 60). */
   hz?: number;
   /** Run the world on a timer (default true). With false, call `frame()` from the game's loop. */
@@ -202,6 +207,9 @@ const CROWD_TO = 12;
 const CROWD_MOST = 24;
 /** A player told of is kept 1.5 s, and moved on by its speed for 1 s at most. */
 const CROWD_KEEP = 1500;
+/** Who may see what is worked out every 100 ms per player, and a thing seen stays sent 300 ms after it hides (no flicker at an edge). */
+const SEE_MS = 100;
+const HIDE_MS = 150;
 const ZERO = { x: 0, y: 0 };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 type Msg = Record<string, unknown>;
@@ -231,6 +239,30 @@ class WorldImpl implements World, RoomHost {
   private readonly announced = new Set<string>();
   /** This player's place, as last given to the areas. */
   private here: { x: number; y: number } | null = null;
+  /** A kind decides who may see its things (`visibleTo`): states go only to them, places are rough. */
+  private readonly hiding: boolean;
+  private readonly eyesKind: string | undefined;
+  private readonly grain: number;
+  /** Who may see this player's things, per player and thing: worked out at `at`, last seen fully at `seenAt`. */
+  private readonly vis = new Map<string, { peer: string; kind: string; name: string; v: boolean | 'far'; at: number; seenAt: number }>();
+  /** The tick of the last state sent of each own thing: a hidden one's older states are dropped if they come late. */
+  private readonly sentTick = new Map<string, number>();
+  /** In a room that hides players: each one's rough place and eyes, told when they change. */
+  private readonly beacons = new Map<string, { p?: { x: number; y: number }; eyes: unknown; at: number }>();
+  private beaconAt = -Infinity;
+  private beaconSent = '';
+  private recheckAt = -Infinity;
+  private matchId = '';
+  /** A small room's links when things may be hidden: each state only to the players that may see it. */
+  private readonly roomLinks: Links = {
+    broadcast: (msg, o) => {
+      let n = 0;
+      for (const p of this.seated?.players.keys() ?? []) if (this.allowed(p, msg) && this.seated!.send(p, msg, o)) n++;
+      return n;
+    },
+    send: (peer, msg, o) => this.seated?.send(peer, msg, o),
+    onMessage: (fn) => this.seated?.onMessage(fn) ?? (() => {}),
+  };
   private crowdAt = -Infinity;
   /** The crowd told by the neighbours: who, where, how fast, its look, when and by whom. */
   private readonly crowdSeen = new Map<string, { p: { x: number; y: number }; v: { x: number; y: number }; look: unknown; at: number; via: string }>();
@@ -283,12 +315,17 @@ class WorldImpl implements World, RoomHost {
       return kind.kind === 'own' && typeof (kind.spec as OwnSpec<unknown, unknown>).position === 'function';
     });
     this.range = o.sight !== undefined && Number.isFinite(o.sight) && o.sight >= 0 ? o.sight : 0;
+    const own = (k: string) => (o.things[k]!.kind === 'own' ? (o.things[k]!.spec as OwnSpec<unknown, unknown>) : undefined);
+    this.hiding = Object.keys(o.things).some((k) => typeof own(k)?.visibleTo === 'function');
+    this.eyesKind = Object.keys(o.things).find((k) => typeof own(k)?.eyes === 'function');
+    this.grain = o.grain !== undefined && o.grain > 0 ? o.grain : this.range > 0 ? this.range / 10 : 1;
     this.areas = new Areas({
       me,
       links: { send: (p, m, x) => links.send(p, m, x), connect: (p) => links.connect(p), release: (p) => links.release(p) },
       contacts: () => links.contacts,
       most: o.crowd ?? (canCarry() ? 16 : 10),
       now: clock,
+      ...(this.hiding ? { grain: this.grain } : {}),
     });
     this.areas.onSight((p, seen, why) => {
       if (seen) return this.announce(p);
@@ -354,11 +391,14 @@ class WorldImpl implements World, RoomHost {
     this.verified?.leave(); // the others drop this player from the match before at once
     const spectator = this.room?.seat.as === 'spectator';
     const where = this.room ? this.room.id : this.scene === 'world' ? 'world' : 'solo';
+    this.matchId = `${this.o.game.id}@${this.o.game.version}/${where}/${id}`;
+    this.vis.clear();
+    this.sentTick.clear();
     this.verified = new VerifiedWorld({
       me: this.me,
-      links: this.big ? this.bigLinks : (this.seated ?? (this.scene === 'world' ? this.openLinks : SOLO)),
+      links: this.big ? this.bigLinks : this.seated ? (this.hiding ? this.roomLinks : this.seated) : this.scene === 'world' ? this.openLinks : SOLO,
       things: this.o.things,
-      match: `${this.o.game.id}@${this.o.game.version}/${where}/${id}`,
+      match: this.matchId,
       hz: this.o.hz,
       now: this.clock,
       start: options.start,
@@ -387,9 +427,19 @@ class WorldImpl implements World, RoomHost {
   frame(): void {
     if (this.stopped) return;
     this.verified.frame();
-    if (!this.byAreas) return;
+    if (!this.byAreas) {
+      // A room that hides things: each player's rough place and eyes, and what the far ones see of it.
+      if (!this.hiding || !this.seated) return;
+      this.placeHere();
+      const now = this.clock();
+      this.beacon(now);
+      this.recheck(now);
+      this.tellCrowd(now);
+      return;
+    }
     this.placeHere();
     const now = this.clock();
+    if (this.hiding) this.recheck(now);
     if (now - this.areaAt < 100) return;
     this.areaAt = now;
     this.areas.tick();
@@ -416,18 +466,21 @@ class WorldImpl implements World, RoomHost {
 
   crowd(): ReadonlyMap<string, CrowdView> {
     const out = new Map<string, CrowdView>();
-    if (!this.byAreas) return out;
+    if (!this.byAreas && !this.hiding) return out;
     const now = this.clock();
+    const close = this.placeKind ? this.verified.view(this.placeKind) : new Map<string, ThingView<unknown>>();
     for (const [id, c] of [...this.crowdSeen]) {
       const age = now - c.at;
       if (age > CROWD_KEEP) {
         this.crowdSeen.delete(id);
         continue;
       }
-      if (this.announced.has(id)) continue; // seen closely
+      // Drawn from its own states: not one of the crowd.
+      const v = close.get(id);
+      if (v && !v.echo) continue;
       const t = Math.min(age, 1000) / 1000;
       const place = { x: c.p.x + c.v.x * t, y: c.p.y + c.v.y * t };
-      if (this.here && Math.hypot(place.x - this.here.x, place.y - this.here.y) > this.range * 1.1) continue;
+      if (this.byAreas && this.here && Math.hypot(place.x - this.here.x, place.y - this.here.y) > this.range * 1.1) continue;
       out.set(id, { id, place, look: c.look, age });
     }
     return out;
@@ -496,7 +549,101 @@ class WorldImpl implements World, RoomHost {
     if (state === undefined) return;
     const p = (this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>).position!(state);
     this.here = { x: p.x, y: p.y };
-    this.areas.place(this.here, this.range);
+    if (this.byAreas) this.areas.place(this.here, this.range, this.myEyes());
+  }
+
+  // ---------- who may see what ----------
+
+  /** What this player sees with (`eyes` of its own thing), if the game says. */
+  private myEyes(): unknown {
+    if (!this.eyesKind) return undefined;
+    const state = this.verified.mine(this.eyesKind);
+    return state === undefined ? undefined : (this.o.things[this.eyesKind]!.spec as OwnSpec<unknown, unknown>).eyes!(state);
+  }
+
+  private rough(p: { x: number; y: number }): { x: number; y: number } {
+    return { x: Math.round(p.x / this.grain) * this.grain, y: Math.round(p.y / this.grain) * this.grain };
+  }
+
+  /**
+   * A player that might see things, as this one knows it: its rough place (it tells a new one as
+   * soon as it enters another cell) and its eyes.
+   */
+  private viewerOf(peer: string): Viewer | undefined {
+    const spread = this.grain * Math.SQRT1_2;
+    if (this.byAreas) {
+      const w = this.areas.where(peer);
+      return w && { place: w.place, spread, eyes: w.eyes };
+    }
+    const b = this.beacons.get(peer);
+    return b && this.clock() - b.at < 3000 ? { ...(b.p ? { place: b.p } : {}), spread, eyes: b.eyes } : undefined;
+  }
+
+  /** A thing's visibility to a player, by its kind's rule; unknown players see nothing. */
+  private visibility(spec: OwnSpec<unknown, unknown>, state: unknown, peer: string): boolean | 'far' {
+    if (!spec.visibleTo) return true;
+    const viewer = this.viewerOf(peer);
+    return viewer ? spec.visibleTo(state, viewer) : false;
+  }
+
+  /**
+   * Whether one of this player's things may be shown to `peer`, worked out every 100 ms; seen, it
+   * stays seen 300 ms more. When it stops, `peer` is told to drop it at once (no Echo through a wall).
+   */
+  private canSee(peer: string, kind: string, name: string, state: unknown): boolean | 'far' {
+    const key = `${peer}|${kind}|${name}`;
+    const now = this.clock();
+    const c = this.vis.get(key);
+    if (c && now - c.at < SEE_MS) return c.v;
+    const rule = this.visibility(this.o.things[kind]!.spec as OwnSpec<unknown, unknown>, state, peer);
+    const seenAt = rule === true ? now : (c?.seenAt ?? -Infinity);
+    const v = rule !== true && c?.v === true && now - seenAt < HIDE_MS ? true : rule;
+    this.vis.delete(key); // the least recently checked go first when there are too many
+    this.vis.set(key, { peer, kind, name, v, at: now, seenAt });
+    if (this.vis.size > 4096) this.vis.delete(this.vis.keys().next().value!);
+    if (c?.v === true && v !== true) {
+      const n = this.sentTick.get(`${kind}|${name}`);
+      this.links.send(peer, { t: 'm2p.v', w: this.matchId, o: 'h', k: kind, ...(name ? { x: name } : {}), ...(n !== undefined ? { n } : {}) }, { reliable: true });
+    }
+    return v;
+  }
+
+  /**
+   * Every 100 ms, the things a player may see are checked again even when no state is going to it:
+   * one it may no longer see is dropped from its screen at once.
+   */
+  private recheck(now: number): void {
+    if (now - this.recheckAt < SEE_MS) return;
+    this.recheckAt = now;
+    for (const [key, c] of [...this.vis]) {
+      if (c.v !== true || now - c.at < SEE_MS) continue;
+      const state = c.name ? this.verified.view(c.kind).get(`${this.me}/${c.name}`)?.state : this.verified.mine(c.kind);
+      if (state === undefined) this.vis.delete(key);
+      else this.canSee(c.peer, c.kind, c.name, state);
+    }
+  }
+
+  /** Whether a message of the match may go to `peer`: a state of a kind that hides, only if it may be seen. */
+  private allowed(peer: string, msg: unknown): boolean {
+    if (!this.hiding || !isMsg(msg) || msg.o !== 's' || typeof msg.k !== 'string') return true;
+    const kind = this.o.things[msg.k];
+    if (kind?.kind !== 'own' || !(kind.spec as OwnSpec<unknown, unknown>).visibleTo) return true;
+    const name = typeof msg.x === 'string' ? msg.x : '';
+    if (typeof msg.n === 'number') this.sentTick.set(`${msg.k}|${name}`, msg.n);
+    return this.canSee(peer, msg.k, name, msg.s) === true;
+  }
+
+  /** In a room that hides things, twice a second: this player's rough place and eyes to every seated player. */
+  private beacon(now: number): void {
+    if (now - this.beaconAt < 100) return;
+    const eyes = this.myEyes();
+    const msg = { t: CROWD, k: 'b', ...(this.here ? { p: [this.rough(this.here).x, this.rough(this.here).y] } : {}), ...(eyes !== undefined ? { y: eyes } : {}) };
+    const text = JSON.stringify(msg);
+    // As soon as it enters another cell or its eyes change, else once a second.
+    if (text === this.beaconSent && now - this.beaconAt < 1000) return;
+    this.beaconAt = now;
+    this.beaconSent = text;
+    for (const p of this.seated?.players.keys() ?? []) this.links.send(p, msg, { reliable: true });
   }
 
   // ---------- the crowd ----------
@@ -509,23 +656,40 @@ class WorldImpl implements World, RoomHost {
     if (now - this.crowdAt < CROWD_MS || !this.placeKind || !this.here) return;
     this.crowdAt = now;
     const spec = this.o.things[this.placeKind]!.spec as OwnSpec<unknown, unknown>;
-    const seen: { id: string; p: { x: number; y: number }; v: { x: number; y: number }; look: unknown }[] = [];
-    for (const v of this.verified.view(this.placeKind).values()) {
-      if (v.owner === this.me || v.name !== '' || v.echo || !this.announced.has(v.owner)) continue;
-      seen.push({ id: v.owner, p: spec.position!(v.state), v: this.areas.where(v.owner)?.speed ?? ZERO, look: spec.far?.(v.state) });
-    }
+    type Entry = { id: string; p: { x: number; y: number }; v: { x: number; y: number }; look: unknown; state: unknown };
+    // First hand: the players it sees closely (in a small room, every one is linked with every other).
+    const seen: Entry[] = [];
+    if (this.byAreas)
+      for (const v of this.verified.view(this.placeKind).values()) {
+        if (v.owner === this.me || v.name !== '' || v.echo || !this.announced.has(v.owner)) continue;
+        seen.push({ id: v.owner, p: spec.position!(v.state), v: this.areas.where(v.owner)?.speed ?? ZERO, look: spec.far?.(v.state), state: v.state });
+      }
     const here = this.here;
-    const watchers = this.areas
-      .audience()
-      .map((w) => ({ id: w.id, at: this.areas.where(w.id) }))
-      .filter((w): w is { id: string; at: NonNullable<typeof w.at> } => !!w.at && (!this.big || !!this.seated?.players.has(w.id)))
-      .sort((a, b) => Math.hypot(a.at.place.x - here.x, a.at.place.y - here.y) - Math.hypot(b.at.place.x - here.x, b.at.place.y - here.y))
-      .slice(0, CROWD_TO);
+    const mine = this.verified.mine(this.placeKind);
+    // To whom: in the areas, the nearest players that see it; in a room that hides things, every seated player.
+    const watchers: { id: string; at?: { place: { x: number; y: number }; sight: number } }[] = this.byAreas
+      ? this.areas
+          .audience()
+          .map((w) => ({ id: w.id, at: this.areas.where(w.id) }))
+          .filter((w): w is { id: string; at: NonNullable<typeof w.at> } => !!w.at && (!this.big || !!this.seated?.players.has(w.id)))
+          .sort((a, b) => Math.hypot(a.at.place.x - here.x, a.at.place.y - here.y) - Math.hypot(b.at.place.x - here.x, b.at.place.y - here.y))
+          .slice(0, CROWD_TO)
+      : [...(this.seated?.players.keys() ?? [])].map((id) => ({ id }));
     for (const [id, book] of [...this.tellIds]) if (now - book.at > 30_000) this.tellIds.delete(id);
-    if (!seen.length) return;
     for (const w of watchers) {
-      const far = (e: { p: { x: number; y: number } }) => Math.hypot(e.p.x - w.at.place.x, e.p.y - w.at.place.y);
-      const list = seen.filter((e) => e.id !== w.id && far(e) <= w.at.sight * 1.1).sort((a, b) => far(a) - far(b)).slice(0, CROWD_MOST);
+      const far = (e: { p: { x: number; y: number } }) => (w.at ? Math.hypot(e.p.x - w.at.place.x, e.p.y - w.at.place.y) : 0);
+      const list: Entry[] = [];
+      for (const e of seen) {
+        if (e.id === w.id || (w.at && far(e) > w.at.sight * 1.1)) continue;
+        // What `w` may see of it, by its kind's rule: nothing, or only its far view at a rough place.
+        const v = this.hiding ? this.visibility(spec, e.state, w.id) : true;
+        if (v === false) continue;
+        list.push(v === 'far' ? { ...e, p: this.rough(e.p), v: ZERO } : e);
+      }
+      list.sort((a, b) => far(a) - far(b)).splice(CROWD_MOST);
+      // This player itself, to one that may only see it from afar.
+      if (this.hiding && mine !== undefined && this.canSee(w.id, this.placeKind, '', mine) === 'far')
+        list.unshift({ id: this.me, p: this.rough(here), v: ZERO, look: spec.far?.(mine), state: mine });
       if (!list.length) continue;
       let book = this.tellIds.get(w.id);
       // Every 10 s the short ids start again: a player that came back has none of them.
@@ -549,8 +713,14 @@ class WorldImpl implements World, RoomHost {
 
   /** What a neighbour sees (`d`), or an action it asks this player to carry to one it reaches (`f`). */
   private crowdIn(from: string, m: Msg): void {
-    if (this.big && !this.seated?.players.has(from)) return;
+    if (this.scene === 'room' && !this.seated?.players.has(from)) return;
     const now = this.clock();
+    if (m.k === 'b') {
+      // A seated player's rough place and eyes (a room that hides things).
+      const p = Array.isArray(m.p) && finite(m.p[0]) && finite(m.p[1]) ? { x: m.p[0], y: m.p[1] } : undefined;
+      if (m.y === undefined || JSON.stringify(m.y).length <= 512) this.beacons.set(from, { ...(p ? { p } : {}), eyes: m.y, at: now });
+      return;
+    }
     if (m.k === 'd') {
       let book = this.heardIds.get(from);
       if (!book || m.z === 1) this.heardIds.set(from, (book = new Map()));
@@ -612,6 +782,7 @@ class WorldImpl implements World, RoomHost {
     this.crowdSeen.clear();
     this.tellIds.clear();
     this.heardIds.clear();
+    this.vis.clear();
     this.here = null;
   }
 
@@ -623,6 +794,7 @@ class WorldImpl implements World, RoomHost {
     let n = 0;
     for (const w of this.areas.audience()) {
       if (this.big && !this.seated?.players.has(w.id)) continue;
+      if (!this.allowed(w.id, msg)) continue;
       if (!urgent && !w.full) {
         const k = `${w.id}|${o?.key ?? ''}`;
         if (now - (this.lowAt.get(k) ?? -Infinity) < LOW_MS) continue;
@@ -635,7 +807,9 @@ class WorldImpl implements World, RoomHost {
 
   private fromNet(from: string, msg: unknown): void {
     if (this.areas.receive(from, msg)) return;
-    if (isMsg(msg) && msg.t === CROWD) return void (this.byAreas && this.crowdIn(from, msg));
+    // Hidden by its owner: what the neighbours told of it before goes too.
+    if (isMsg(msg) && msg.t === 'm2p.v' && msg.o === 'h' && msg.k === this.placeKind && msg.x === undefined) this.crowdSeen.delete(from);
+    if (isMsg(msg) && msg.t === CROWD) return void ((this.byAreas || this.hiding) && this.crowdIn(from, msg));
     if (this.scene !== 'world') return; // in a room, its seats read the links
     this.relayArea(from, msg);
     for (const fn of [...this.worldFns]) fn(from, msg);
@@ -673,7 +847,10 @@ class WorldImpl implements World, RoomHost {
         if (m && typeof m === 'object' && m.t === APP) this.emit('message', from, m.m);
       }),
       // In a big room, a player is here once seated and in sight; it goes out of sight, leaves or is kicked.
-      seated.on('join', (p) => (this.big ? this.areas.inSight.includes(p) && this.announce(p) : this.emit('join', p))),
+      seated.on('join', (p) => {
+        this.beaconSent = ''; // a newcomer hears this player's rough place and eyes at once
+        return this.big ? this.areas.inSight.includes(p) && this.announce(p) : this.emit('join', p);
+      }),
       seated.on('leave', (p, why) => {
         if (!this.big) this.emit('leave', p, why);
         else if (why === 'kicked' && this.announced.delete(p)) this.emit('leave', p, why);
@@ -725,6 +902,8 @@ class WorldImpl implements World, RoomHost {
   }
 
   private dropSeats(): void {
+    this.beacons.clear();
+    this.crowdSeen.clear();
     for (const off of this.offs.splice(0)) off();
     this.seated?.close();
     this.seated = null;

@@ -412,6 +412,32 @@ describe('VerifiedWorld: shots and interest', () => {
     run(516, 1200); // b's keepalives bring it back (unlike `remove`)
     expect(a.view('walker').has('b')).toBe(true);
   });
+
+  it('a thing its owner hides is gone at once; a state sent before, arriving late, does not bring it back', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    let toA: (from: string, msg: unknown) => void = () => {};
+    const base = net.links('a');
+    const a = new VerifiedWorld({ me: 'a', links: { ...base, onMessage: (fn) => ((toA = fn), base.onMessage(fn)) }, things: { walker }, now: () => net.t });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { walker }, now: () => net.t });
+    const run = (from: number, to: number) => {
+      for (let t = from; t <= to; t += 16) {
+        net.deliver(t);
+        a.frame(t);
+        b.frame(t);
+      }
+    };
+    run(0, 500);
+    const late = [...net.log].reverse().find((l) => l.from === 'b' && l.msg.o === 's')!.msg;
+    toA('b', { t: 'm2p.v', w: 'world', o: 'h', k: 'walker', n: late.n });
+    expect(a.view('walker').has('b')).toBe(false);
+    toA('b', late);
+    expect(a.view('walker').has('b')).toBe(false);
+    // Another player cannot hide b's things.
+    run(516, 900);
+    expect(a.view('walker').has('b')).toBe(true); // b's next states
+    toA('c', { t: 'm2p.v', w: 'world', o: 'h', k: 'walker', n: 1e9 });
+    expect(a.view('walker').has('b')).toBe(true);
+  });
 });
 
 describe('VerifiedWorld: actions carried by others, and areas', () => {

@@ -42,6 +42,19 @@ export interface Action<A> {
   readonly seen?: number;
 }
 
+/** A player that might see a thing, as its owner knows it (`OwnSpec.visibleTo`). */
+export interface Viewer {
+  /** Where it is, rounded (none when the game has no places). */
+  readonly place?: Position;
+  /**
+   * How far from `place` it may be: half a cell's diagonal. It tells its new cell within a tenth of
+   * a second of entering it, so allow for what it walks in about 0.2 s too.
+   */
+  readonly spread: number;
+  /** What it sees with (`OwnSpec.eyes` of its own thing). */
+  readonly eyes: unknown;
+}
+
 /** What `affect` may use: the rule context, and the thing a moment ago. */
 export interface AffectContext<S> extends StepContext {
   /**
@@ -76,6 +89,19 @@ export interface OwnSpec<S, I> {
    * neighbours about twice a second (`World.crowd`).
    */
   far?(state: S): unknown;
+  /**
+   * What it sees with, for the others' `visibleTo`: a scope, night vision, a team, a seat at the
+   * table. Small, and never its exact place: it is told to the players near it.
+   */
+  eyes?(state: S): unknown;
+  /**
+   * Who may see it (against wallhacks, fog of war, stealth, hidden cards): `true`; `false`,
+   * nothing of it is sent to that player (and it is gone from that screen at once); or `'far'`,
+   * only its `far` view and a rough place. Its owner decides, for every player that might see it.
+   * `viewer.place` is rounded: the viewer is within `viewer.spread` of it, give or take what it
+   * walks in 0.2 s (no place when the game has none).
+   */
+  visibleTo?(state: S, viewer: Viewer): boolean | 'far';
   /** Checks a state from the network (recommended: anything else is ignored). */
   isState?(value: unknown): value is S;
   /** Checks an input from the network (recommended: anything else is ignored). */

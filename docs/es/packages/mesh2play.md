@@ -62,7 +62,7 @@ world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
 world.sight(900);                                     // una mira
 ```
 
-Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al momento); salir de la sala vuelve a él. En una aglomeración, un jugador ve a sus 16 más cercanos (10 en móvil, `crowd`), más a quienes enfoca y con quienes tiene que ver. Una sala de más de 16 plazas también funciona por zonas.
+Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al momento); salir de la sala vuelve a él. En una aglomeración, un jugador ve a sus 16 más cercanos (10 en móvil, `crowd`), más a quienes enfoca y con quienes tiene que ver. Una sala de más de 16 plazas también funciona por zonas. Con `visibleTo` en un tipo, cada cosa va solo a los jugadores que pueden verla, también en las salas, y los sitios se cuentan redondeados a `grain` (por defecto una décima parte de `sight`): ver [Lo que puede ver cada jugador](/es/guide/open-world#lo-que-puede-ver-cada-jugador).
 
 ## El mundo
 
@@ -77,7 +77,7 @@ Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al mom
 | `send(msg, to?)`, `on('message')` | A los jugadores de la sala, o a quienes ven a este jugador en el mundo abierto: estado de la sala de espera, una votación, chat |
 | `players`, `on('join' \| 'leave')` | Jugadores con plaza válida, o a la vista en el mundo abierto (`leave` dice `far` cuando uno sale de la vista) |
 | `scene`, `sight(distance)`, `focus(players)` | En una sala, en el mundo abierto o `alone`; hasta dónde ve; a quién recibe a ritmo completo además de los más cercanos |
-| `crowd()`, `affectArea(center, radius, action, data)` | El resto de la multitud a la vista, como la ven los vecinos (`far` en el tipo); una acción sobre cada cosa dentro de un área, llevada más allá de las conexiones de este jugador, firmada |
+| `crowd()`, `affectArea(center, radius, action, data)` | El resto de la multitud a la vista, como la ven los vecinos (`far` en el tipo), y aquellos que este jugador solo puede ver de lejos (`visibleTo`); una acción sobre cada cosa dentro de un área, llevada más allá de las conexiones de este jugador, firmada |
 | `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`); después de cada tick; acciones aplicadas aquí |
 | `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, `nat`: la red de este jugador, `nearby`: jugadores a la vista); salir |
 

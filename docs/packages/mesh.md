@@ -71,7 +71,7 @@ for (const w of areas.audience()) links.send(w.id, myState); // w.full: it looks
 areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; areas.where(peer);
 ```
 
-`links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). In a crowd a player sees only its nearest `most` (16), plus whom it focuses and dealt with in the last 5 s (`touch`), and tells its neighbours whom it sees: `audience()` is who sees this player; `full` is set by those that look at it: their 6 nearest (`nearest`), their focus and those they dealt with. `leave()` tells the neighbours at once. `delaunayNeighbours(points)` gives the cells' neighbours by index.
+`links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). In a crowd a player sees only its nearest `most` (16), plus whom it focuses and dealt with in the last 5 s (`touch`), and tells its neighbours whom it sees: `audience()` is who sees this player; `full` is set by those that look at it: their 6 nearest (`nearest`), their focus and those they dealt with. `leave()` tells the neighbours at once. With `grain`, this player's place is told rounded to it and with no speed; `place(at, sight, eyes)` also tells what it sees with, and `where(peer)` gives the others' (for a game that hides players). `delaunayNeighbours(points)` gives the cells' neighbours by index.
 
 ## WorldLinks
 
