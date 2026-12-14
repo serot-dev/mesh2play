@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /* global window, setTimeout */
 // The open world in three real Chrome pages, a real hub over HTTP: no rooms, each player links over
-// WebRTC only with the players near it, and sees one come into sight and go out of it.
+// WebRTC only with the players near it, and sees one come into sight and go out of it; then the
+// three enter a big room, which plays by areas too.
 //   node examples/browser/e2e/world.mjs
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
 import { createServer } from 'node:http';
@@ -16,7 +17,7 @@ const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'te
 await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
-const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], guests: { perIpPerHour: 100 } });
+const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], guests: { perIpPerHour: 100 }, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
 const hubSrv = createServer(toNodeHandler(hub.fetch));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
@@ -63,8 +64,17 @@ steps.push({ came: sees(c, a) && sees(c, b) && sees(a, c) && sees(b, c) });
 await pages[2].evaluate(() => window.go(400, 0));
 [a, b, c] = await until(([a, b, c]) => !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me));
 steps.push({ left: !a.players.includes(c.me) && !b.players.includes(c.me) && !a.drawn.includes(c.me) && sees(a, b) });
-const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean)) && a.scene === 'world';
+const inWorld = a.scene === 'world';
+// The three enter a big room (50 seats): ana and ben, 50 apart, see each other; cris, 400 away, nobody.
+const code = await pages[0].evaluate(() => window.create());
+await pages[1].evaluate((c) => window.join(c), code);
+await pages[2].evaluate((c) => window.join(c), code);
+// A new match: each walks back to its place.
+for (const [i, x] of [0, 50, 400].entries()) await pages[i].evaluate((v) => window.go(v, 0), x);
+[a, b, c] = await until(([x, y, z]) => x.scene === 'room' && z.scene === 'room' && sees(x, y) && sees(y, x));
+steps.push({ room: a.scene === 'room' && c.scene === 'room' && sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
+const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean)) && inWorld;
 console.log(JSON.stringify({ steps, ana: a, ben: b, cris: c, errors }));
-console.log(ok ? 'browser e2e: three Chrome pages in an open world link only with the players near them, over WebRTC' : 'browser e2e: FAILED');
+console.log(ok ? 'browser e2e: three Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC' : 'browser e2e: FAILED');
 await browser.close(); page.close(); hubSrv.close();
 process.exit(ok ? 0 : 1);

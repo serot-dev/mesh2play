@@ -28,6 +28,8 @@ export interface JoinOptions {
   room?: { quick: { type: string; mode?: string } } | { join: string; as?: 'player' | 'spectator' } | { create: RoomOptions };
   /** How far this player sees in the open world, in the units of `position`: a player out of any room is in it. */
   sight?: number;
+  /** In a crowd, the most players it sees at once (default 16 on computers, 10 on phones). */
+  crowd?: number;
   /** Spawn this player's own things on entering a room (false: only in the matches the game starts). */
   spawn?: boolean;
   /** Replays every action locally and warns when the game is not deterministic. */

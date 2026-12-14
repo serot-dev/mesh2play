@@ -15,10 +15,10 @@ export type { NatInfo };
 export type Route = 'connecting' | 'direct' | 'bridge' | 'hub' | 'none';
 
 /**
- * Where a player plays: a room (everyone in it links with everyone), the open world (each one links
- * with the players near it, as its areas ask), or neither.
+ * Where a player plays: a room (everyone in it links with everyone; with `areas`, a big room where
+ * each one links with the players near it, as its areas ask), the open world (by areas too), or neither.
  */
-export type Scene = { readonly room: string } | 'world' | null;
+export type Scene = { readonly room: string; readonly areas?: boolean } | 'world' | null;
 
 /** A player's links in its game: what `joinWorld` needs from any transport. */
 export interface GameLinks {
@@ -33,9 +33,9 @@ export interface GameLinks {
   route(peer: string): Route;
   /** Into a room, the open world, or neither. Resolves once the scene's players are known. */
   enter(scene: Scene): Promise<void>;
-  /** Players of the open world to ask for a way in, nearest on the Netmap first (empty elsewhere). */
+  /** Players of the open world (or of a big room) to ask for a way in, nearest on the Netmap first (empty elsewhere). */
   readonly contacts: readonly string[];
-  /** Links with a player of the open world (an area neighbour) and takes its messages. */
+  /** Links with a player of the open world or of a big room (an area neighbour) and takes its messages. */
   connect(peer: string): void;
   /** That player is no longer needed: its link closes unless something else uses it. */
   release(peer: string): void;
@@ -89,9 +89,12 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
   /** In the open world: the players the areas link with. */
   const asked = new Set<string>();
   const inRoom = () => scene !== null && scene !== 'world';
+  /** The open world, or a big room: each player links with those its areas ask for. */
+  const byAreas = () => scene === 'world' || (inRoom() && !!(scene as { areas?: boolean }).areas);
   // Only a room's players get its messages; in the open world, only the players the areas linked with.
-  const member = (p: string) => (inRoom() ? present.has(p) : asked.has(p));
-  const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers } });
+  const member = (p: string) => (inRoom() ? present.has(p) || asked.has(p) : asked.has(p));
+  // Room for a crowd in the open world (each player links with its nearest few dozen at most).
+  const links = new PeerLinks({ signaler: signals, me, rtc: { iceServers }, maxPeers: carry ? 64 : 40 });
   const netmap = new Netmap();
   // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
   const nat = probeNat({ iceServers }).catch(() => null);
@@ -101,8 +104,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
   };
   const weave = new Weave({
     links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member,
-    // A newcomer to the open world asks for its place before anyone knows it.
-    pass: (m) => scene === 'world' && (m as { t?: unknown } | null)?.t === AREA_TAG,
+    // A newcomer to the open world (or a big room) asks for its place before anyone knows it.
+    pass: (m) => byAreas() && (m as { t?: unknown } | null)?.t === AREA_TAG,
   });
   const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
   void mesh.start().catch(() => {}); // the game's mesh room full, or an old hub: the scenes go on
@@ -119,7 +122,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
       for (const p of peers) present.add(p);
     }
     signals.saw('scene', peers);
-    if (inRoom()) weave.connectAll(peers);
+    if (inRoom() && !byAreas()) weave.connectAll(peers);
   };
   // A link that opens with someone not known as a player of the room yet (met on the mesh first, or
   // a newcomer): the room's presence is asked again at once, so its messages are not held back.
@@ -199,7 +202,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
       }
     },
     get contacts() {
-      if (scene !== 'world') return [];
+      if (!byAreas()) return [];
       const mine = netmap.coord;
       const far = (p: string) => {
         const at = placeOf(p);
@@ -208,7 +211,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge }) => {
       return [...present].filter((p) => p !== me).sort((a, b) => far(a) - far(b) || (a < b ? -1 : 1)).slice(0, 16);
     },
     connect(peer) {
-      if (scene !== 'world' || peer === me) return;
+      if (!byAreas() || peer === me) return;
       asked.add(peer);
       weave.connect(peer);
     },

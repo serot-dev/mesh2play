@@ -4,7 +4,7 @@
  * and the map splits by itself into cells around the players (Voronoi): each one links only with
  * the players whose cells touch its own and those within sight. A neighbour that sees someone come
  * near introduces it, so knowing your cell's neighbours is enough to learn who enters your area
- * (a Voronoi overlay, VON). Each player also tells its neighbours whom it looks at: those send it
+ * (a Voronoi overlay, VON). In a crowd each one sees, and links with, only its nearest few. Each player also tells its neighbours whom it looks at: those send it
  * their states at full rate, the others less often (interest sets, as in Donnybrook).
  */
 import { delaunayNeighbours } from './delaunay';
@@ -36,6 +36,11 @@ export interface AreasOptions {
   contacts: () => readonly string[];
   /** How many of the nearest players it sees it asks for at full rate, besides `focus` (default 6). */
   nearest?: number;
+  /**
+   * The most players it sees at once (default 16): in a crowd, the nearest, plus those it focuses
+   * and dealt with lately. It links with those, whoever sees it, and a few cell neighbours.
+   */
+  most?: number;
   /** Milliseconds (default `Date.now`). */
   now?: () => number;
 }
@@ -55,6 +60,8 @@ interface Other {
   looks: boolean;
   /** It keeps a link with this player: it is told this player's place even if this one would not keep it. */
   keeps: boolean;
+  /** It sees this player: it is sent this player's states. */
+  sees: boolean;
 }
 
 /** A player that sees this one: it is sent this player's states (`full`: at full rate). */
@@ -79,6 +86,11 @@ const FORGET_MS = 15_000;
 const INTRODUCED_MS = 8000;
 /** A neighbour no longer needed keeps its link this long (it may come back at once). */
 const KEEP_MS = 2000;
+/** The cells are worked out from the nearest 48 players known; with more known, every 250 ms. */
+const CELLS_MS = 250;
+const CELL_POINTS = 48;
+/** At most this many links no longer needed are kept for `KEEP_MS`. */
+const SPARE = 6;
 /** A cell neighbour beyond sight is linked once it stays one this long. */
 const SETTLE_MS = 1000;
 /**
@@ -162,7 +174,7 @@ export class Areas {
    * What each neighbour was last sent, and the one before (`prev`): a place goes again while the
    * neighbour might still hold the one before and guess wrong from it, so one lost message costs nothing.
    */
-  private readonly sent = new Map<string, { at: number; p: Place; v: Place; s: number; f: boolean; w: boolean; prev?: { at: number; p: Place; v: Place } }>();
+  private readonly sent = new Map<string, { at: number; p: Place; v: Place; s: number; f: boolean; w: boolean; e: boolean; prev?: { at: number; p: Place; v: Place } }>();
   private readonly introAt = new Map<string, number>();
   private seen = new Set<string>();
   private chosen = new Set<string>();
@@ -174,6 +186,7 @@ export class Areas {
   private joinAt = -Infinity;
   private rejoinAt = -Infinity;
   private round = 0;
+  private cellsAt = -Infinity;
   /** Each player's cell neighbours (Delaunay), as this player sees them at the last tick. */
   private cells = new Map<string, Set<string>>();
   private readonly fns = new Set<(peer: string, seen: boolean, why?: 'far' | 'left') => void>();
@@ -228,6 +241,7 @@ export class Areas {
     this.welcoming.clear();
     this.seen = new Set();
     this.cells = new Map();
+    this.cellsAt = -Infinity;
     this.joinAt = this.rejoinAt = -Infinity;
   }
 
@@ -257,13 +271,13 @@ export class Areas {
     return o && { place: this.at(o, this.now()), sight: o.s };
   }
 
-  /** The players that see this one: they are sent its states, those that look at it at full rate. */
+  /** The players that see this one (each says so): they are sent its states, those that look at it at full rate. */
   audience(): Watcher[] {
     const here = this.here;
     if (!here) return [];
     const now = this.now();
     const out: Watcher[] = [];
-    for (const [id, o] of this.known) if (now - o.heardAt < SEEN_MS && dist(here, this.at(o, now)) <= o.s * MARGIN) out.push({ id, full: o.looks });
+    for (const [id, o] of this.known) if (o.sees && now - o.heardAt < SEEN_MS) out.push({ id, full: o.looks });
     return out.sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
@@ -283,7 +297,7 @@ export class Areas {
       case 'p': {
         const p = placeOf(raw.p), s = sightOf(raw.s);
         if (!p || s === null) return true;
-        this.known.set(from, { p, v: placeOf(raw.v) ?? ZERO, s, at: now, heardAt: now, looks: raw.f === 1, keeps: raw.w === 1 });
+        this.known.set(from, { p, v: placeOf(raw.v) ?? ZERO, s, at: now, heardAt: now, looks: raw.f === 1, keeps: raw.w === 1, sees: raw.e === 1 });
         if (raw.n === 1) this.owed.add(from); // it has not heard this player lately: answered at once
         if (now - (this.introAt.get(from) ?? -Infinity) >= 500) {
           this.introAt.set(from, now);
@@ -341,22 +355,64 @@ export class Areas {
       for (const [id] of far.slice(0, this.known.size - MAX_KNOWN)) this.drop(id, 'far');
     }
     // The cells as this player sees them: its own neighbours, and the others' (to introduce them).
-    const ids = [...this.known.keys()].sort();
-    const placeNow = new Map(ids.map((id) => [id, this.at(this.known.get(id)!, now)]));
-    const near = delaunayNeighbours([here, ...ids.map((id) => placeNow.get(id)!)]);
-    const name = (i: number) => (i === 0 ? me : ids[i - 1]!);
-    this.cells = new Map(near.map((set, i) => [name(i), new Set([...set].map(name))]));
-    // Wanted: the cell's neighbours, whoever it sees and whoever sees it (a little ahead of sight).
-    // A cell neighbour beyond sight is wanted once it stays one for a second: cells shift all the
-    // time as players move, and a link takes a moment to open.
+    const placeNow = new Map([...this.known].map(([id, o]) => [id, this.at(o, now)]));
+    // The cells are worked out from the nearest few dozen only (far ones do not touch them), and in
+    // a crowd (a player may know of a few hundred) four times a second.
+    if (placeNow.size <= CELL_POINTS || now - this.cellsAt >= CELLS_MS) {
+      this.cellsAt = now;
+      const ids = [...placeNow.keys()].sort((a, b) => dist(here, placeNow.get(a)!) - dist(here, placeNow.get(b)!) || (a < b ? -1 : 1)).slice(0, CELL_POINTS);
+      const near = delaunayNeighbours([here, ...ids.map((id) => placeNow.get(id)!)]);
+      const name = (i: number) => (i === 0 ? me : ids[i - 1]!);
+      this.cells = new Map(near.map((set, i) => [name(i), new Set([...set].map(name))]));
+    }
+    // Looked at: chosen, and dealt with lately (then also the nearest it sees, below).
+    const most = this.o.most ?? 16;
+    const look = new Set(this.chosen);
+    for (const [p, at] of [...this.touched]) if (now - at < 5000) look.add(p);
+    else this.touched.delete(p);
+    const byDistance = (a: [string, number], b: [string, number]) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1);
+    // Seen: those within sight; in a crowd only the nearest `most`, and always those it looks at.
+    // Those already seen count as a tenth nearer (and sight as a tenth longer): the edge does not flicker.
+    const visible: [string, number][] = [];
+    for (const [id, o] of this.known) {
+      if (now - o.heardAt >= SEEN_MS) continue;
+      const d = dist(here, placeNow.get(id)!);
+      const was = this.seen.has(id);
+      if (d <= this.range * (was ? MARGIN : 1)) visible.push([id, was ? d / MARGIN : d]);
+    }
+    visible.sort(byDistance);
+    const seen = new Set<string>();
+    visible.forEach(([id], i) => {
+      if (i < most || look.has(id)) seen.add(id);
+    });
+    for (const [id] of visible.slice(0, this.o.nearest ?? 6)) look.add(id);
+    const before = this.seen;
+    this.seen = seen;
+    for (const id of seen) if (!before.has(id)) this.emit(id, true);
+    for (const id of before) if (!seen.has(id) && this.known.has(id)) this.emit(id, false, 'far');
+    // Wanted: the nearest a little ahead of sight (as many as it may see, and a few more, so the link
+    // is open before they come into sight), those it looks at, and its nearest 8 cell neighbours. A
+    // cell neighbour beyond that is wanted once it stays one for a second: cells shift all the time
+    // as players move, and a link takes a moment to open. Those that see this player want it themselves (`keeps`).
     const want = new Set<string>();
+    const close: [string, number][] = [];
+    for (const id of this.known.keys()) {
+      const d = dist(here, placeNow.get(id)!);
+      // Those already linked count as a tenth nearer: in a moving crowd the set stays the same.
+      if (d <= this.range * AHEAD) close.push([id, this.linked.get(id) === 0 ? d / MARGIN : d]);
+    }
+    close.sort(byDistance).forEach(([id], i) => {
+      if (i < most + 4 || look.has(id)) want.add(id);
+    });
     const cell = this.cells.get(me) ?? new Set<string>();
     for (const id of [...this.cellSince.keys()]) if (!cell.has(id)) this.cellSince.delete(id);
+    const cells: [string, number][] = [];
     for (const id of cell) {
+      if (!placeNow.has(id)) continue; // forgotten since the cells were worked out
       if (!this.cellSince.has(id)) this.cellSince.set(id, now);
-      if (this.linked.has(id) || now - this.cellSince.get(id)! >= SETTLE_MS) want.add(id);
+      if (this.linked.has(id) || now - this.cellSince.get(id)! >= SETTLE_MS) cells.push([id, dist(here, placeNow.get(id)!)]);
     }
-    for (const [id, o] of this.known) if (dist(here, placeNow.get(id)!) <= Math.max(this.range, o.s) * AHEAD) want.add(id);
+    for (const [id] of cells.sort(byDistance).slice(0, 8)) want.add(id);
     // Held: those it wants, and those that want it (their view of the cells may differ): a link
     // stays while either side needs it, and each side says only its own reasons (`w`).
     const hold = new Set(want);
@@ -373,28 +429,18 @@ export class Areas {
       if (since === 0) this.linked.set(id, now);
       else if (now - since > KEEP_MS) this.unlink(id);
     }
-    // Looked at: chosen, dealt with lately, and the nearest in sight.
-    const look = new Set(this.chosen);
-    for (const [p, at] of [...this.touched]) if (now - at < 5000) look.add(p);
-    else this.touched.delete(p);
-    const visible: [string, number][] = [];
-    for (const [id, o] of this.known) {
-      if (now - o.heardAt >= SEEN_MS) continue;
-      const d = dist(here, placeNow.get(id)!);
-      if (d <= this.range * (this.seen.has(id) ? MARGIN : 1)) visible.push([id, d]);
+    // In a crowd, links no longer needed go at once beyond a few spare ones, the farthest first.
+    const spare = [...this.linked].filter(([, since]) => since !== 0);
+    if (spare.length > SPARE) {
+      const far = spare.map(([id]) => [id, dist(here, placeNow.get(id) ?? here)] as [string, number]).sort(byDistance);
+      for (const [id] of far.slice(SPARE)) this.unlink(id);
     }
-    visible.sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
-    for (const [id] of visible.slice(0, this.o.nearest ?? 6)) look.add(id);
-    const seen = new Set(visible.map(([id]) => id));
-    const before = this.seen;
-    this.seen = seen;
-    for (const id of seen) if (!before.has(id)) this.emit(id, true);
-    for (const id of before) if (!seen.has(id) && this.known.has(id)) this.emit(id, false, 'far');
     // Its place to every neighbour held: both keep hearing each other.
     for (const id of this.linked.keys()) {
       const last = this.sent.get(id);
       const f = look.has(id);
       const w = want.has(id);
+      const e = seen.has(id);
       const o = this.known.get(id);
       // Not heard from it lately (or never): it is asked to answer at once (twice a second at most),
       // so a few lost messages do not leave it unseen.
@@ -404,13 +450,13 @@ export class Areas {
       const step = Math.max(this.range, 1) / (near ? 20 : 4);
       // Off from where that neighbour guesses this player is (from the last place and speed it got).
       const off = (x: { at: number; p: Place; v: Place }) => dist(here, ahead(x.p, x.v, x.at, now)) > step;
-      const moved = !last || this.owed.has(id) || ask || off(last) || (!!last.prev && off(last.prev)) || last.s !== this.range || last.f !== f || last.w !== w;
+      const moved = !last || this.owed.has(id) || ask || off(last) || (!!last.prev && off(last.prev)) || last.s !== this.range || last.f !== f || last.w !== w || last.e !== e;
       const due = !last || (moved ? now - last.at >= GAP_MS : now - last.at >= BEAT_MS);
       const v = { x: r2(this.speed.x), y: r2(this.speed.y) };
       const moving = v.x !== 0 || v.y !== 0;
-      const msg = { t: AREA_TAG, k: 'p', p: [here.x, here.y], ...(moving ? { v: [v.x, v.y] } : {}), s: this.range, ...(f ? { f: 1 } : {}), ...(w ? { w: 1 } : {}), ...(n ? { n: 1 } : {}) };
+      const msg = { t: AREA_TAG, k: 'p', p: [here.x, here.y], ...(moving ? { v: [v.x, v.y] } : {}), s: this.range, ...(f ? { f: 1 } : {}), ...(w ? { w: 1 } : {}), ...(e ? { e: 1 } : {}), ...(n ? { n: 1 } : {}) };
       if (due && this.o.links.send(id, msg, { reliable: false })) {
-        this.sent.set(id, { at: now, p: here, v, s: this.range, f, w, ...(last ? { prev: { at: last.at, p: last.p, v: last.v } } : {}) });
+        this.sent.set(id, { at: now, p: here, v, s: this.range, f, w, e, ...(last ? { prev: { at: last.at, p: last.p, v: last.v } } : {}) });
         this.owed.delete(id);
       }
     }
@@ -482,7 +528,7 @@ export class Areas {
   /** A place told by someone else: kept unless what this player heard itself is newer than 2 s. */
   private learn(id: string, p: Place, v: Place, s: number, now: number): void {
     const o = this.known.get(id);
-    if (!o) this.known.set(id, { p, v, s, at: now, heardAt: -Infinity, looks: false, keeps: false });
+    if (!o) this.known.set(id, { p, v, s, at: now, heardAt: -Infinity, looks: false, keeps: false, sees: false });
     else if (now - o.at >= 2000) Object.assign(o, { p, v, s, at: now });
   }
 

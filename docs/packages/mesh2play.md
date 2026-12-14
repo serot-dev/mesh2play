@@ -62,7 +62,7 @@ world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
 world.sight(900);                                     // a scope
 ```
 
-Entering a room leaves the open world (the others see the player go at once); leaving the room comes back to it.
+Entering a room leaves the open world (the others see the player go at once); leaving the room comes back to it. In a crowd a player sees its nearest 16 (10 on phones, `crowd`), plus whom it focuses and deals with. A room with more than 16 seats plays by areas too.
 
 ## The world
 

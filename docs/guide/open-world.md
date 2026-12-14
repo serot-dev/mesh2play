@@ -27,12 +27,16 @@ The [arena example](https://github.com/serot-dev/mesh2play/blob/main/examples/ar
 
 | Players | Links per player | Messages per player per second | Pairs in sight not seen |
 |---|---|---|---|
-| 60 | 10 | 34 | 0 |
-| 200 | 11 | 37 | 0 |
+| 60 | 11 | 37 | 0 |
+| 200 | 12 | 36 | 0 |
 
 ```bash
 npx tsx examples/arena/run.ts 200
 ```
+
+## Crowds
+
+In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinWorld`), plus whoever it focuses and whoever it shot or was shot by in the last 5 s, and each one tells its neighbours whom it sees: a player's states go only to those. In the arena's crowd (`npx tsx examples/arena/run.ts 150 crowd`: 150 players in a square smaller than their sight) each one sees 16 to 26 and links with about 50, not 149.
 
 ## Full rate for what matters
 
@@ -59,11 +63,11 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 });
 ```
 
-In the arena, nearly every shot aimed at what the shooter saw lands this way; checked against where the target is when the shot arrives, only a quarter to two fifths would.
+In the arena, 93 to 99 % of the shots aimed at what the shooter saw land this way (the rest were aimed while the target's picture was still smoothing a turn); checked against where the target is when the shot arrives, 2 to 4 % would.
 
 ## Rooms on top
 
-A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.
+A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.
 
 ## Limits
 

@@ -12,11 +12,14 @@ const walker = own<Walker, { to?: [number, number] }>({
 });
 
 const q = new URLSearchParams(location.search);
-const out = window as unknown as { state?: () => unknown; go?: (x: number, y: number) => void; error?: string };
+const out = window as unknown as { state?: () => unknown; go?: (x: number, y: number) => void; create?: () => Promise<string>; join?: (code: string) => Promise<void>; error?: string };
 try {
   const world = await joinWorld({ hub: q.get('hub')!, game: { id: `open-${q.get('run')}`, version: '1' }, things: { walker }, sight: 100 });
   out.go = (x, y) => world.move({ to: [x, y] });
   out.go(Number(q.get('x')), 0);
+  // A big room (more than 16 seats) plays by areas too.
+  out.create = async () => (await world.rooms.create({ type: 'royale', visibility: 'private' })).code;
+  out.join = async (code) => void (await world.rooms.join(code));
   out.state = () => ({
     me: world.me,
     scene: world.scene,

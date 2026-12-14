@@ -4,19 +4,21 @@
  * links only with the players near it (Voronoi areas), gets those it looks at at full rate and the
  * rest less often, and each shot is checked by its target against where the target was when the
  * shooter saw it. The hub is real (in memory); the network is simulated: 60 ± 20 ms, 2 % of the
- * fast messages lost, a link open 300 ms after it is asked for.
+ * fast messages lost, a link open 300 ms after it is asked for. With `crowd`, everyone is packed in
+ * a small square: each player sees only its nearest 16 (and whoever it shoots or is shot by).
  *
- * Run: npx tsx examples/arena/run.ts [players]
+ * Run: npx tsx examples/arena/run.ts [players] [crowd]
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub';
 import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type World } from 'mesh2play';
 
 const PLAYERS = Number(process.argv[2] ?? 60);
-/** The map grows with the players: as crowded with 60 as with 600. */
-const SIZE = Math.round(Math.sqrt(PLAYERS / 60) * 1500);
+const CROWD = process.argv[3] === 'crowd';
+/** The map grows with the players: as crowded with 60 as with 600. A crowd: everyone in 400 × 400. */
+const SIZE = CROWD ? 400 : Math.round(Math.sqrt(PLAYERS / 60) * 1500);
 const SIGHT = 150;
-const SECONDS = 20;
+const SECONDS = Number(process.env.ARENA_SECONDS ?? 20);
 
 type Fighter = { x: number; y: number; hp: number };
 type Move = { dx: number; dy: number; to?: [number, number] };
@@ -110,6 +112,7 @@ const truth = (w: World) => w.view<Fighter>('fighter').get(w.me)!.state;
 /** Pairs well within sight for 2 s that a player did not see; links each player has. */
 let checks = 0, missed = 0;
 const since = new Map<string, number>();
+let most = 0;
 const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
@@ -117,6 +120,11 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
   net.deliver();
   worlds.forEach((w, i) => {
     if (frame % 120 === i % 120) heading[i] = heading[i]! + (rng.float() - 0.5) * 2;
+    if (frame >= 2 && frame % 6 === i % 6) {
+      // At a wall: turn back towards the middle (players do not pile up in the corners).
+      const f = truth(w);
+      if (f.x <= 0 || f.y <= 0 || f.x >= SIZE || f.y >= SIZE) heading[i] = Math.atan2(SIZE / 2 - f.y, SIZE / 2 - f.x) + (rng.float() - 0.5);
+    }
     w.move(frame < 2 ? { dx: 0, dy: 0, to: starts[i]! } : { dx: Math.cos(heading[i]!) * 1.5, dy: Math.sin(heading[i]!) * 1.5 }); // 90 units a second
     // Every half second: a shot at the nearest fighter in sight, where this screen shows it.
     if (frame % 30 === i % 30 && net.t > 3000) {
@@ -131,13 +139,17 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
     w.frame();
   });
   if (frame % 60 === 59 && net.t > 5000) {
+    const at = new Map(worlds.map((w) => [w, truth(w)]));
+    const far = (a: Fighter, b: Fighter) => Math.hypot(a.x - b.x, a.y - b.y);
     for (const a of worlds) {
-      const pa = truth(a);
+      const pa = at.get(a)!;
+      // In a crowd, only its nearest 10 must be seen (it sees its 16 nearest; they move meanwhile).
+      const nearest = new Set(worlds.filter((b) => b !== a).sort((b, c) => far(at.get(b)!, pa) - far(at.get(c)!, pa)).slice(0, 10));
+      most = Math.max(most, a.players.length);
       for (const b of worlds) {
         if (a === b) continue;
         const key = `${a.me}>${b.me}`;
-        const pb = truth(b);
-        if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > SIGHT * 0.9) {
+        if (far(pa, at.get(b)!) > SIGHT * 0.9 || !nearest.has(b)) {
           since.delete(key);
           continue;
         }
@@ -156,12 +168,13 @@ const ms = Date.now() - start;
 
 const avgLinks = linksAt.reduce((a, b) => a + b, 0) / linksAt.length;
 const inSight = worlds.reduce((n, w) => n + w.players.length, 0) / PLAYERS;
-console.log(`${PLAYERS} players, ${SECONDS} s of play in ${(ms / 1000).toFixed(1)} s, no rooms`);
-console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); in sight now: ${inSight.toFixed(1)}`);
+console.log(`${PLAYERS} players${CROWD ? ' in a crowd' : ''}, ${SECONDS} s of play in ${(ms / 1000).toFixed(1)} s, no rooms`);
+console.log(`  links per player: ${avgLinks.toFixed(1)} (of ${PLAYERS - 1}); seen now: ${inSight.toFixed(1)}, at most ${most}`);
 console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}`);
 console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
 console.log(`  shots: ${stats.shots}; hit against where the shooter saw the target: ${stats.fair} (${((100 * stats.fair) / Math.max(1, stats.shots)).toFixed(0)} %), against where it is when the shot arrives: ${stats.naive} (${((100 * stats.naive) / Math.max(1, stats.shots)).toFixed(0)} %)`);
-if (missed > 0 || avgLinks > 15 || stats.shots === 0 || stats.fair < stats.shots * 0.9) {
+// Beyond its 16 nearest, a player also sees whoever shot it or it shot in the last 5 s.
+if (missed > 0 || avgLinks > (CROWD ? 56 : 15) || most > 32 || stats.shots === 0 || stats.fair < stats.shots * 0.9) {
   console.error('arena: something is off');
   process.exit(1);
 }

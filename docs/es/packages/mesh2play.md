@@ -62,7 +62,7 @@ world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
 world.sight(900);                                     // una mira
 ```
 
-Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al momento); salir de la sala vuelve a él.
+Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al momento); salir de la sala vuelve a él. En una aglomeración, un jugador ve a sus 16 más cercanos (10 en móvil, `crowd`), más a quienes enfoca y con quienes tiene que ver. Una sala de más de 16 plazas también funciona por zonas.
 
 ## El mundo
 

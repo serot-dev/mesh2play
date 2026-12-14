@@ -20,12 +20,13 @@ class Open {
     return this.t - since >= 200;
   }
 
-  add(id: string, at: Place, sight: number, contacts: () => string[] = () => [], nearest?: number): Areas {
+  add(id: string, at: Place, sight: number, contacts: () => string[] = () => [], nearest?: number, most?: number): Areas {
     const asks = new Map<string, number>();
     const areas = new Areas({
       me: id,
       contacts,
       ...(nearest !== undefined ? { nearest } : {}),
+      ...(most !== undefined ? { most } : {}),
       now: () => this.t,
       links: {
         send: (to, msg, o) => {
@@ -185,6 +186,42 @@ describe('Areas: who is near in an open world', () => {
     x.focus(['z']);
     for (let i = 0; i < 3; i++) v.step();
     expect(z.audience().find((q) => q.id === 'x')?.full).toBe(true);
+  });
+
+  it('in a crowd, each sees its nearest few (and whom it focuses), links with few, and its states go only to those that see it', () => {
+    const rng = new Rng(3);
+    const w = new Open();
+    const ids: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const id = `c${String(i).padStart(2, '0')}`;
+      w.add(id, { x: rng.float() * 200, y: rng.float() * 200 }, 400, () => ids, undefined, 10); // all within sight of all
+      ids.push(id);
+    }
+    for (let i = 0; i < 80; i++) w.step();
+    const byDistance = (id: string) => {
+      const at = w.players.get(id)!.at;
+      return ids.filter((o) => o !== id).sort((a, b) => d(at, w.players.get(a)!.at) - d(at, w.players.get(b)!.at));
+    };
+    const nearest = (id: string) => byDistance(id).slice(0, 10);
+    let links = 0;
+    for (const id of ids) {
+      const a = w.players.get(id)!.areas;
+      // Its 10 nearest (one seen before stays while it is no more than a tenth farther than the 10th).
+      const at = w.players.get(id)!.at;
+      const tenth = d(at, w.players.get(byDistance(id)[9]!)!.at);
+      expect(a.inSight, id).toHaveLength(10);
+      expect(a.inSight.every((o) => d(at, w.players.get(o)!.at) <= tenth * 1.1 + 1e-9), id).toBe(true);
+      // Its states go to exactly the players that see it.
+      expect(a.audience().map((x) => x.id), id).toEqual(ids.filter((o) => w.players.get(o)!.areas.inSight.includes(id)));
+      links += w.links(id);
+    }
+    expect(links / 60).toBeLessThan(25); // not 59
+    // Focusing someone beyond its nearest: it sees that one too.
+    const far = ids.find((o) => o !== 'c00' && !nearest('c00').includes(o))!;
+    w.players.get('c00')!.areas.focus([far]);
+    for (let i = 0; i < 10; i++) w.step();
+    expect(w.players.get('c00')!.areas.inSight).toContain(far);
+    expect(w.players.get(far)!.areas.audience().some((x) => x.id === 'c00' && x.full)).toBe(true);
   });
 
   it('a player leaving the open world is gone from the others at once', () => {

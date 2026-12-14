@@ -6,7 +6,7 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
-import { Areas } from '@mesh2play/mesh';
+import { Areas, canCarry } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
@@ -41,6 +41,8 @@ export interface JoinOptions {
    * links with the players near it and sees their things. `World.sight` changes it (a scope).
    */
   sight?: number;
+  /** In a crowd, the most players it sees at once: the nearest, and whom it focuses or deals with (default 16 on computers, 10 on phones). */
+  crowd?: number;
   /** Ticks per second (default 60). */
   hz?: number;
   /** Run the world on a timer (default true). With false, call `frame()` from the game's loop. */
@@ -164,6 +166,8 @@ const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
 const WORLD_EPOCH = 0;
 /** A player that looks elsewhere gets one update of each thing every 200 ms at most. */
 const LOW_MS = 200;
+/** A room with more seats than this plays by areas, when the game has places and a sight (a battle royale). */
+const BIG_ROOM = 16;
 
 type Handler = (...a: never[]) => void;
 type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick';
@@ -182,6 +186,16 @@ class WorldImpl implements World, RoomHost {
   /** When each watcher that looks elsewhere last got an update of each thing. */
   private readonly lowAt = new Map<string, number>();
   private readonly worldFns = new Set<(from: string, msg: unknown) => void>();
+  /** The room this player is in plays by areas (a big room). */
+  private big = false;
+  /** Players announced as here (`join`) in the open world or a big room: in sight, and seated in a room. */
+  private readonly announced = new Set<string>();
+  /** A big room's links for the match: to the seated players that see this one, the rest less often. */
+  private readonly bigLinks: Links = {
+    broadcast: (msg, o) => this.toWatchers(msg, o),
+    send: (peer, msg, o) => this.seated?.send(peer, msg, o),
+    onMessage: (fn) => this.seated?.onMessage(fn) ?? (() => {}),
+  };
   /** The open world's links for the match: to whoever sees this player, the rest less often. */
   private readonly openLinks: Links = {
     broadcast: (msg, o) => this.toWatchers(msg, o),
@@ -221,12 +235,13 @@ class WorldImpl implements World, RoomHost {
       me,
       links: { send: (p, m, x) => links.send(p, m, x), connect: (p) => links.connect(p), release: (p) => links.release(p) },
       contacts: () => links.contacts,
+      most: o.crowd ?? (canCarry() ? 16 : 10),
       now: clock,
     });
     this.areas.onSight((p, seen, why) => {
-      if (seen) return this.emit('join', p);
+      if (seen) return this.announce(p);
       this.verified.forget(p); // out of sight: gone at once, not drawn as an Echo
-      this.emit('leave', p, why === 'left' ? 'left' : 'far');
+      if (this.announced.delete(p)) this.emit('leave', p, why === 'left' ? 'left' : 'far');
     });
     links.onMessage((from, msg) => this.fromNet(from, msg));
     this.match('solo', { spawn: o.spawn });
@@ -237,8 +252,20 @@ class WorldImpl implements World, RoomHost {
   }
 
   get players(): readonly string[] {
-    if (this.seated) return [...this.seated.players.keys()];
-    return this.scene === 'world' ? this.areas.inSight : [];
+    if (this.seated && !this.big) return [...this.seated.players.keys()];
+    return this.byAreas ? [...this.announced].sort() : [];
+  }
+
+  /** In the open world or a big room: each player links with those near it. */
+  private get byAreas(): boolean {
+    return this.scene === 'world' || this.big;
+  }
+
+  /** A player in sight (and, in a room, seated) is here. */
+  private announce(p: string): void {
+    if (this.announced.has(p) || (this.big && !this.seated?.players.has(p))) return;
+    this.announced.add(p);
+    this.emit('join', p);
   }
 
   now(): number {
@@ -251,6 +278,7 @@ class WorldImpl implements World, RoomHost {
     const hide = () => {
       if (this.room) {
         this.verified.leave(); // the others drop this player from the match at once
+        if (this.big) this.areas.leave();
         void this.hub.leaveRoom(this.room.id).catch(() => {});
       } else this.leaveWorld();
     };
@@ -276,7 +304,7 @@ class WorldImpl implements World, RoomHost {
     const where = this.room ? this.room.id : this.scene === 'world' ? 'world' : 'solo';
     this.verified = new VerifiedWorld({
       me: this.me,
-      links: this.seated ?? (this.scene === 'world' ? this.openLinks : SOLO),
+      links: this.big ? this.bigLinks : (this.seated ?? (this.scene === 'world' ? this.openLinks : SOLO)),
       things: this.o.things,
       match: `${this.o.game.id}@${this.o.game.version}/${where}/${id}`,
       hz: this.o.hz,
@@ -299,7 +327,7 @@ class WorldImpl implements World, RoomHost {
   frame(): void {
     if (this.stopped) return;
     this.verified.frame();
-    if (this.scene !== 'world') return;
+    if (!this.byAreas) return;
     this.placeHere();
     const now = this.clock();
     if (now - this.areaAt < 100) return;
@@ -356,10 +384,10 @@ class WorldImpl implements World, RoomHost {
 
   send(msg: unknown, to?: string): void {
     const body = { t: APP, m: msg };
-    if (this.seated) {
+    if (this.seated && !this.big) {
       if (to === undefined) this.seated.broadcast(body);
       else this.seated.send(to, body);
-    } else if (this.scene === 'world') {
+    } else if (this.byAreas) {
       if (to === undefined) this.toWatchers(body, { reliable: true });
       else this.links.send(to, body);
     }
@@ -390,18 +418,24 @@ class WorldImpl implements World, RoomHost {
   private leaveWorld(): void {
     if (this.scene !== 'world') return;
     this.verified.leave();
-    this.areas.leave();
-    this.lowAt.clear();
+    this.leaveAreas();
     this.scene = 'alone';
   }
 
-  /** To the players that see this one: at once to those that look at it, the rest every 200 ms per thing. */
+  private leaveAreas(): void {
+    this.areas.leave();
+    this.lowAt.clear();
+    this.announced.clear();
+  }
+
+  /** To the players that see this one (seated, in a room): at once to those that look at it, the rest every 200 ms per thing. */
   private toWatchers(msg: unknown, o?: { reliable?: boolean; urgent?: boolean; key?: string }): number {
     const reliable = o?.reliable !== false;
     const urgent = reliable || !!o?.urgent;
     const now = this.clock();
     let n = 0;
     for (const w of this.areas.audience()) {
+      if (this.big && !this.seated?.players.has(w.id)) continue;
       if (!urgent && !w.full) {
         const k = `${w.id}|${o?.key ?? ''}`;
         if (now - (this.lowAt.get(k) ?? -Infinity) < LOW_MS) continue;
@@ -427,14 +461,21 @@ class WorldImpl implements World, RoomHost {
     if (this.room) {
       const old = this.room;
       old.stop();
+      if (this.big) {
+        this.leaveAreas();
+        this.big = false;
+      }
       this.dropSeats();
       await this.hub.leaveRoom(old.id).catch(() => {});
     }
     this.leaveWorld();
     this.room = room;
     this.scene = 'room';
-    await this.links.enter({ room: room.id });
+    // A big room plays by areas: each player links with those near it, not with all.
+    const big = room.max > BIG_ROOM && !!this.placeKind && this.range > 0;
+    await this.links.enter({ room: room.id, ...(big ? { areas: true } : {}) });
     if (seq !== this.moves || this.room !== room) return;
+    this.big = big;
     const seated = new SeatedLinks({ links: this.links, room: room.id, me: this.me, hubKey: this.hubKey, seat: () => room.seat, now: this.clock });
     this.seated = seated;
     this.offs.push(
@@ -442,13 +483,18 @@ class WorldImpl implements World, RoomHost {
         const m = msg as { t?: unknown; m?: unknown };
         if (m && typeof m === 'object' && m.t === APP) this.emit('message', from, m.m);
       }),
-      seated.on('join', (p) => this.emit('join', p)),
-      seated.on('leave', (p, why) => this.emit('leave', p, why)),
+      // In a big room, a player is here once seated and in sight; it goes out of sight, leaves or is kicked.
+      seated.on('join', (p) => (this.big ? this.areas.inSight.includes(p) && this.announce(p) : this.emit('join', p))),
+      seated.on('leave', (p, why) => {
+        if (!this.big) this.emit('leave', p, why);
+        else if (why === 'kicked' && this.announced.delete(p)) this.emit('leave', p, why);
+      }),
       seated.on('revoked', (p) => this.verified.remove(p)),
       seated.on('kicked', () => room.kickedOut()),
     );
     for (const r of room.raw.revoked) seated.revoke(r, false);
     this.match('room', { spawn: this.o.spawn });
+    if (big) this.placeHere();
     this.emit('room', room);
   }
 
@@ -457,6 +503,10 @@ class WorldImpl implements World, RoomHost {
     // Leaving on purpose: the others drop this player at once. The room's links stay a moment so the
     // goodbye goes out; then the open world, if the game has one.
     if (why === 'left') this.verified.leave();
+    if (this.big) {
+      this.leaveAreas(); // the neighbours see this player go at once
+      this.big = false;
+    }
     const seq = ++this.moves;
     this.dropSeats();
     this.room = null;
@@ -515,7 +565,7 @@ class WorldImpl implements World, RoomHost {
       received: s.received,
       nat: this.links.nat ?? null,
       neighbours: this.links.neighbours?.length ?? 0,
-      nearby: this.scene === 'world' ? this.areas.inSight.length : 0,
+      nearby: this.byAreas ? this.announced.size : 0,
     };
   }
 

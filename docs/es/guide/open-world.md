@@ -27,12 +27,16 @@ El [ejemplo de arena](https://github.com/serot-dev/mesh2play/blob/main/examples/
 
 | Jugadores | Conexiones por jugador | Mensajes por jugador y segundo | Parejas a la vista sin verse |
 |---|---|---|---|
-| 60 | 10 | 34 | 0 |
-| 200 | 11 | 37 | 0 |
+| 60 | 11 | 37 | 0 |
+| 200 | 12 | 36 | 0 |
 
 ```bash
 npx tsx examples/arena/run.ts 200
 ```
+
+## Aglomeraciones
+
+En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, `crowd` en `joinWorld`), más a quien enfoca y a quien le disparó o a quien disparó en los últimos 5 s, y cada uno dice a sus vecinos a quién ve: los estados de un jugador solo van a esos. En la aglomeración de la arena (`npx tsx examples/arena/run.ts 150 crowd`: 150 jugadores en un cuadrado más pequeño que su alcance) cada uno ve de 16 a 26 y se conecta con unos 50, no con 149.
 
 ## Ritmo completo para lo que importa
 
@@ -59,11 +63,11 @@ const fighter = own<Fighter, { dx: number; dy: number }>({
 });
 ```
 
-En la arena, así acierta casi todo disparo que apunta a lo que veía el tirador; comprobados contra dónde está el objetivo cuando llega el disparo, solo acertaría entre una cuarta parte y dos quintas partes.
+En la arena, así acierta entre el 93 y el 99 % de los disparos que apuntan a lo que veía el tirador (el resto se apuntó mientras la imagen del objetivo aún suavizaba un giro); comprobados contra dónde está el objetivo cuando llega el disparo, acertaría entre el 2 y el 4 %.
 
 ## Las salas, encima
 
-Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. En el hub, da a `w:` un límite como a `m:` (`roomLimits` en Node, `room_limits` en PHP): una sala de señalización admite 64 jugadores por defecto.
+Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. En el hub, da a `w:` un límite como a `m:` (`roomLimits` en Node, `room_limits` en PHP): una sala de señalización admite 64 jugadores por defecto.
 
 ## Límites
 
