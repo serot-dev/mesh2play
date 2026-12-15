@@ -57,6 +57,13 @@ export interface JoinOptions {
   connect?: Connect;
   /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
+  /**
+   * Edge hubs (optional, for large games): the signalling goes to them instead of the home hub,
+   * each room to one edge (`pickEdge`). Node edges answer at once (long-poll) and, with `live`,
+   * carry live play between players nobody else can. See the hub guide: what they cost and when
+   * they are worth it.
+   */
+  edges?: readonly string[] | { readonly urls: readonly string[]; readonly live?: boolean };
   /** Milliseconds without news before a player's things move as Echoes, and before it is gone. */
   silence?: number;
   dropAfter?: number;
@@ -1126,7 +1133,8 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   }
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
-  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
+  const edges = o.edges === undefined ? undefined : 'urls' in o.edges ? o.edges : { urls: o.edges };
+  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}), ...(edges?.urls.length ? { edges } : {}) });
   const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
   world.start(clock);
   if (o.room) {

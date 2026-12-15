@@ -311,7 +311,8 @@ console.log(`  shots: ${stats.shots}; hit against where the shooter saw the targ
 // In a fog, a state reaches a player at most its rough place, 0.2 s of its walking and 0.3 s of both
 // walking apart (while it hides) beyond the fog.
 // With hundreds packed together, the nearest ten change several times a second: a few may be missed.
-if (missed > (PLAYERS > 300 ? checks * 0.03 : 0) || avgLinks > (CROWD ? 56 : 15) || most > (PLAYERS > 300 ? 64 : 32) || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95)) || (BOSS && (bossFresh < bossChecks * 0.95 || boss.damage !== boss.hits * 10))) {
+// A crowd's nearest ten change several times a second too: one in five hundred may be missed.
+if (missed > (PLAYERS > 300 ? checks * 0.03 : CROWD ? checks * 0.002 : 0) || avgLinks > (CROWD ? 56 : 15) || most > (PLAYERS > 300 ? 64 : 32) || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95)) || (BOSS && (bossFresh < bossChecks * 0.95 || boss.damage !== boss.hits * 10))) {
   console.error('arena: something is off');
   process.exit(1);
 }

@@ -32,6 +32,8 @@ export interface JoinOptions {
   crowd?: number;
   /** With `visibleTo` in a kind: the grid to which places are told (default a tenth of `sight`). */
   grain?: number;
+  /** Edge hubs (optional): the signalling goes to them, each room to one; `live` relays live play on Node edges. */
+  edges?: readonly string[] | { readonly urls: readonly string[]; readonly live?: boolean };
   /** Spawn this player's own things on entering a room (false: only in the matches the game starts). */
   spawn?: boolean;
   /** Replays every action locally and warns when the game is not deterministic. */

@@ -373,6 +373,34 @@ Puedes montar un hub edge con PHP (`'edge_only' => true` en `config.php`; basta 
 
 **Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<juego>`. Las salas con plazas se quedan en el hub principal, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
 
+### Con `joinWorld`: opcional, y cuándo merece la pena
+
+Un edge es **opcional**: un juego funciona sin él, solo con el hub principal (también PHP en un hosting compartido). Dale a `joinWorld` las direcciones de los edges y cada sala de señalización del juego va al edge que le toca: la malla del juego (`m:<juego>`), el mundo abierto (`w:<juego>`) y la presencia de cada sala (`r:<id>`). El hub principal se queda con las cuentas, las plazas, los guardados y la economía.
+
+```ts
+const world = await joinWorld({ hub: 'https://api.mijuego.com', game, things, edges: ['https://edge-eu1.mijuego.com'] });
+// En edges de Node que lo aguanten, también el relevo de emergencia para jugar en directo:
+const world2 = await joinWorld({ hub: 'https://api.mijuego.com', game, things, edges: { urls: ['https://edge-eu1.mijuego.com'], live: true } });
+```
+
+**Para qué sirve.** La mayor parte del trabajo de un hub es la señalización: jugadores diciendo que siguen ahí (consultas) y las señales que abren conexiones. Sacarla del hub principal permite que un hub PHP barato atienda a muchos más jugadores, y un edge de Node responde al momento (espera larga) en lugar de en la siguiente consulta.
+
+| | Sin edge (solo el hub principal) | Con un edge de Node |
+|---|---|---|
+| Una conexión que nadie conectado a los dos puede señalizar (las primeras que abre un jugador) | De 1 a 2 s por las consultas de un hub PHP | Unos cientos de ms |
+| Conexiones señalizadas a través de otro jugador (del 87 al 99 %, ver [Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)) | Igual: no tocan ningún hub | Igual |
+| Carga del hub principal | Cada consulta de cada jugador (~34 por minuto cada uno en PHP) | Solo inicios de sesión, plazas y guardados |
+| Jugadores que nadie puede llevar (redes que bloquean UDP) | Solo mensajes de la sala, por el hub | También el juego en directo, con `live: true` (unos 30 KB/s y 40 peticiones por segundo por pareja a través del edge) |
+| Jugadores a la vez, más o menos | ~200 en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
+
+**Lo que cuesta.**
+- **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub principal. Una cosa más que actualizar y vigilar.
+- **Ancho de banda cuando hace de relevo en directo** (`live: true`): el edge paga las parejas que lleva, como un TURN pequeño. Deja `live` desactivado si prefieres que esas parejas tengan solo mensajes de la sala.
+- **Un edge por sala.** Todos los de una sala coinciden en el mismo edge (`pickEdge`): un mundo abierto muy grande (`w:<juego>`) vive en un solo edge, así que sube su límite de sala allí (`roomLimits: { 'w:': 5000 }`). Un edge que no responde devuelve sus salas al hub principal, así que nada se para, pero pierden la velocidad del edge hasta que vuelve.
+- **Tickets.** Cada jugador pide un ticket al hub principal (15 minutos, se renueva solo); los baneos y las cuentas borradas llegan a los edges en ~10 s con `homeUrl`.
+
+**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub principal, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub principal, cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP, o cuando jugadores en redes que bloquean UDP tengan que jugar en directo sin un TURN.
+
 **Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 
 Sin espera larga (PHP en un hosting compartido), un jugador sin nada que hacer consulta cada 25 s, y uno que envía una señal pasa a consultar deprisa al momento. Un jugador que ya está en una sala pequeña se entera de que llama un recién llegado solo en su siguiente consulta, y un enlace que no se abre en 20 s se rinde, así que en las salas a las que entra gente (salas de espera, carreras) haz que todos saluden: `greeter: true, greeterPoll: 2000` (30 consultas por minuto mientras esperan, dentro del límite por defecto). Carrera de plataformas lo hace así.

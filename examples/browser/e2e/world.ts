@@ -15,7 +15,8 @@ const q = new URLSearchParams(location.search);
 const out = window as unknown as { state?: () => unknown; go?: (x: number, y: number) => void; create?: () => Promise<string>; join?: (code: string) => Promise<void>; error?: string };
 try {
   // `?bridge=0`: like a phone, two neighbours on the game's mesh and nothing carried for others.
-  const world = await joinWorld({ hub: q.get('hub')!, game: { id: `open-${q.get('run')}`, version: '1' }, things: { walker }, sight: 100, ...(q.get('bridge') === '0' ? { bridge: false } : {}) });
+  // `?edge=`: the signalling through that edge hub, not the home hub.
+  const world = await joinWorld({ hub: q.get('hub')!, game: { id: `open-${q.get('run')}`, version: '1' }, things: { walker }, sight: 100, ...(q.get('bridge') === '0' ? { bridge: false } : {}), ...(q.get('edge') ? { edges: [q.get('edge')!] } : {}) });
   out.go = (x, y) => world.move({ to: [x, y] });
   out.go(Number(q.get('x')), 0);
   // A big room (more than 16 seats) plays by areas too.

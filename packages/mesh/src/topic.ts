@@ -464,6 +464,9 @@ export class Topic<D = unknown, A = number> {
   }
 
   private lost(): void {
+    // Its reserve: the grandparent (it reaches the parent's siblings, or takes this one itself).
+    const grand = this.path && this.path.length >= 2 ? this.path[this.path.length - 2] : undefined;
+    if (this.hint === undefined && grand !== undefined) this.hint = grand;
     if (this.parentId) this.o.links.release(this.parentId);
     this.parentId = null;
     this.path = this.isRoot ? [] : null;

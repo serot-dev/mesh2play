@@ -154,7 +154,10 @@ describe('Topic: a tree for what many follow', () => {
     let total = 0;
     root.onTotal((n) => (total += n));
     for (const [id, t] of net.trees) if (id !== 'root') t.add(1);
-    net.run(8000);
+    // Each one whose parent went asks its grandparent first: back in the tree within 2 s.
+    net.run(2000);
+    expect([...net.trees.entries()].filter(([id]) => id !== 'root').every(([, t]) => t.parent !== null)).toBe(true);
+    net.run(6000);
     expect(total).toBe(net.trees.size - 1);
     const left = [...net.trees.entries()].filter(([id]) => id !== 'root');
     expect(left.every(([, t]) => t.parent !== null && t.depth < 10)).toBe(true);

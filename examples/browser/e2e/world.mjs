@@ -4,7 +4,7 @@
 // WebRTC only with the players near it, and sees one come into sight and go out of it; a fourth, with
 // two neighbours on the game's mesh only, comes near all three and links with the one it was not
 // linked with through another player, not the hub; then three enter a big room, which plays by
-// areas too.
+// areas too. All the signalling goes through an edge hub; the home hub only signs in and seats.
 //   node examples/browser/e2e/world.mjs
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
 import { createServer } from 'node:http';
@@ -20,9 +20,11 @@ await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
 const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], guests: { perIpPerHour: 100 }, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
-// The links' signals handed to the hub, by pair (the hub is asked for nothing else of them).
+// The links' signals handed to a hub, by pair; and every signalling request, by hub.
 const hubSignals = new Map();
-const hubFetch = async (req) => {
+const signalling = { home: 0, edge: 0 };
+const counted = (which, target) => async (req) => {
+  if (new URL(req.url).pathname.includes('/signal/')) signalling[which]++;
   if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/signal/send')) {
     const body = await req.clone().json().catch(() => null);
     const sig = (() => { try { return JSON.parse(body?.data ?? ''); } catch { return null; } })();
@@ -31,11 +33,16 @@ const hubFetch = async (req) => {
       hubSignals.set(pair, (hubSignals.get(pair) ?? 0) + 1);
     }
   }
-  return hub.fetch(req);
+  return target.fetch(req);
 };
-const hubSrv = createServer(toNodeHandler(hubFetch));
+const hubSrv = createServer(toNodeHandler(counted('home', hub)));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
+// An edge hub: signalling only, the same secret as the home hub (which hands out its tickets).
+const edgeHub = createHub({ secret: 'w'.repeat(40), edgeOnly: true, ratePerMinute: 1e6, allowedOrigins: [origin] });
+const edgeSrv = createServer(toNodeHandler(counted('edge', edgeHub)));
+await new Promise((r) => edgeSrv.listen(0, '127.0.0.1', r));
+const edgeUrl = `http://127.0.0.1:${edgeSrv.address().port}`;
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--headless=new'] });
 const run = Date.now().toString(36), errors = [];
@@ -44,7 +51,7 @@ const open = async (name, x, extra = '') => {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
-  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&run=${run}&x=${x}${extra}`);
+  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&edge=${encodeURIComponent(edgeUrl)}&run=${run}&x=${x}${extra}`);
   return p;
 };
 const state = (p) => p.evaluate(() => (window.error ? { error: window.error } : window.state ? window.state() : null));
@@ -99,8 +106,9 @@ await pages[2].evaluate((c) => window.join(c), code);
 for (const [i, x] of [0, 50, 400].entries()) await pages[i].evaluate((v) => window.go(v, 0), x);
 [a, b, c] = await until(([x, y, z]) => x.scene === 'room' && z.scene === 'room' && sees(x, y) && sees(y, x));
 steps.push({ room: a.scene === 'room' && c.scene === 'room' && sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
+steps.push({ edge: signalling.home === 0 && signalling.edge > 0 });
 const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean)) && inWorld;
-console.log(JSON.stringify({ steps, viaHub, ana: a, ben: b, cris: c, dan: d, errors }));
+console.log(JSON.stringify({ steps, viaHub, signalling, ana: a, ben: b, cris: c, dan: d, errors }));
 console.log(ok ? 'browser e2e: Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC; a link signalled through another player, not the hub' : 'browser e2e: FAILED');
-await browser.close(); page.close(); hubSrv.close();
+await browser.close(); page.close(); hubSrv.close(); edgeSrv.close();
 process.exit(ok ? 0 : 1);

@@ -109,7 +109,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 - **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**.
 - **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**. As an emergency relay for live play, each pair costs about 40 requests a second and 30 KB/s, so a few dozen pairs at a time.
 
-To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub.
+To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, [edge hubs](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it) take the signalling off the home hub (optional: what they are for, and what they cost).
 
 ## Not only games
 

@@ -373,6 +373,34 @@ Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enoug
 
 **Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<game>` too. Rooms with seats stay on the home hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
 
+### With `joinWorld`: optional, and when it is worth it
+
+An edge is **optional**: a game works without one, on the home hub alone (PHP on shared hosting included). Give `joinWorld` the edges' addresses and every signalling room of the game goes to the edge chosen for it: the game's mesh (`m:<game>`), the open world (`w:<game>`) and each room's presence (`r:<id>`). The home hub keeps accounts, seats, saves and the economy.
+
+```ts
+const world = await joinWorld({ hub: 'https://api.mygame.com', game, things, edges: ['https://edge-eu1.mygame.com'] });
+// On Node edges that can take it, also the emergency relay for live play:
+const world2 = await joinWorld({ hub: 'https://api.mygame.com', game, things, edges: { urls: ['https://edge-eu1.mygame.com'], live: true } });
+```
+
+**What it is for.** Most of a hub's work is signalling: players saying they are there (polls) and the signals that open links. Taking it off the home hub lets a cheap PHP hub serve many more players, and a Node edge answers at once (long-poll) instead of at the next poll.
+
+| | Without an edge (home hub only) | With a Node edge |
+|---|---|---|
+| A link that nobody linked to both can signal (the first ones a player opens) | 1 to 2 s through a PHP hub's polls | A few hundred ms |
+| Links signalled through another player (87 to 99 % of them, see [Weave](/guide/weave#links-opened-through-the-mesh)) | Unchanged: they do not touch any hub | Unchanged |
+| Load on the home hub | Every poll of every player (~34 a minute each on PHP) | Logins, seats, saves only |
+| Players nobody can carry (networks that block UDP) | Room messages only, through the hub | Live play too, with `live: true` (about 30 KB/s and 40 requests a second per pair through the edge) |
+| Players at once, roughly | ~200 on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
+
+**What it costs.**
+- **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the home hub's `secret`. One more thing to update and watch.
+- **Bandwidth when it relays live play** (`live: true`): the edge pays for the pairs it carries, like a small TURN. Leave `live` off if you would rather those pairs had room messages only.
+- **One edge per room.** Everyone in a room meets on the same edge (`pickEdge`): a very big open world (`w:<game>`) lives on one edge, so raise its room limit there (`roomLimits: { 'w:': 5000 }`). An edge that cannot be reached sends its rooms back to the home hub, so nothing stops, but they lose the edge's speed until it is back.
+- **Tickets.** Each player asks the home hub for a ticket (15 minutes, renewed by itself); bans and erased accounts reach the edges within ~10 s with `homeUrl`.
+
+**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the home hub is enough, and an edge only adds a server. Add one when the home hub's polls are what limits you, when first links must open faster than PHP's polls allow, or when players on networks that block UDP must play live without a TURN.
+
 **Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 
 Without long-poll (PHP on shared hosting), a player with nothing to do polls every 25 s, and one that sends a signal polls fast at once. A player already in a small room learns that a newcomer is knocking only at its next poll, and a link that is not open in 20 s gives up, so in rooms that people join (lobbies, races) make everyone a greeter: `greeter: true, greeterPoll: 2000` (30 polls a minute while waiting, within the default rate limit). Platform Race does this.

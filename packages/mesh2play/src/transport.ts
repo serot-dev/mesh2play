@@ -6,7 +6,7 @@
  * and serves every scene: a room, the open world, or neither. Any other way can be plugged in
  * (`JoinOptions.connect`).
  */
-import { DEFAULT_ICE_SERVERS, type HubClient } from '@mesh2play/hub';
+import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient } from '@mesh2play/hub';
 import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
@@ -66,6 +66,13 @@ export interface ConnectOptions {
    * one of this player's links reaches is opened through that player, sealed, not through the hub.
    */
   sign?: (value: unknown) => string;
+  /**
+   * Edge hubs (optional): the game's signalling rooms (its mesh, its open world, each room's
+   * presence) go to the edge chosen for each room (`pickEdge`), with long-poll on a Node edge; the
+   * home hub keeps accounts, seats and saves. `live`: on Node edges, the emergency relay for live
+   * play between players nobody else can carry. An edge that cannot be reached: the home hub.
+   */
+  edges?: { readonly urls: readonly string[]; readonly live?: boolean };
 }
 
 /** Opens a player's links in its game. */
@@ -83,15 +90,31 @@ const sceneKey = (s: Scene) => (s === null ? '' : s === 'world' ? 'w' : `r:${s.r
  * link with those their areas ask for. Each player tells the hub how it is connected (staff see all
  * of it, the other players its device, network and place), and leaves at once when the page closes.
  */
-export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
+export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }) => {
   const iceServers = await hub.iceServers().then(
     (r) => r.iceServers,
     () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
   );
   const carry = bridge ?? canCarry();
+  // The hub for a signalling room: its edge (the same for everyone in it), else the home hub.
+  const clients = new Map<string, Promise<HubClient>>();
+  const hubFor = async (room: string): Promise<HubClient> => {
+    if (!edges?.urls.length) return hub;
+    const url = pickEdge(room, edges.urls);
+    let c = clients.get(url);
+    if (!c) clients.set(url, (c = hub.edge(url)));
+    return c.catch(() => {
+      clients.delete(url); // tried again next time
+      return hub;
+    });
+  };
+  const signallerFor = async (room: string, o: { greeter: boolean; greeterPoll: number }) => {
+    const ss = new HubSignaler({ hub: await hubFor(room), room, peer: me, fastPoll: 300, ...o });
+    return ss;
+  };
   // In the game's mesh room, computers greet every 5 s (they get introduced as carriers); in a
   // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds.
-  const meshSignals = new HubSignaler({ hub, room: `m:${game}`.slice(0, 64), peer: me, fastPoll: 300, greeter: carry, greeterPoll: 5000 });
+  const meshSignals = await signallerFor(`m:${game}`.slice(0, 64), { greeter: carry, greeterPoll: 5000 });
   const signals = new SignalerSet({ fallback: 'mesh', prefer: 'scene' });
   signals.add('mesh', meshSignals);
   let scene: Scene = null;
@@ -119,6 +142,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
   };
   const weave = new Weave({
     links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member,
+    // On Node edges that take it, the emergency relay for live play too.
+    ...(edges?.live && edges.urls.length ? { hubLane: { live: true } } : {}),
     ...(sign ? { sign, relay } : {}),
     // Phones pass other players' signals on too, unless the player said not to help.
     carrySignals: bridge !== false,
@@ -206,7 +231,9 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
       scene = next;
       close(weave.tidy());
       if (next === null) return;
-      const ss = new HubSignaler({ hub, room: (next === 'world' ? `w:${game}` : `r:${next.room}`).slice(0, 64), peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
+      const room = (next === 'world' ? `w:${game}` : `r:${next.room}`).slice(0, 64);
+      let ss = await signallerFor(room, { greeter: true, greeterPoll: 2000 });
+      if (scene !== next) return; // another scene was entered meanwhile
       sceneSignals = ss;
       signals.add('scene', ss);
       offScene = ss.onMessage((m) => {
@@ -215,7 +242,22 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign }) => {
       });
       if (info) ss.setInfo(info);
       try {
-        admit(ss, await ss.start());
+        const peers = await ss.start().catch(async (e: unknown) => {
+          // The edge cannot be reached: the home hub instead.
+          if (!edges?.urls.length || ss !== sceneSignals || (e as { code?: string })?.code === 'room_full') throw e;
+          offScene();
+          signals.remove('scene');
+          ss.stop();
+          ss = new HubSignaler({ hub, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
+          sceneSignals = ss;
+          signals.add('scene', ss);
+          offScene = ss.onMessage((m) => {
+            const from = (m as { from?: unknown } | null)?.from;
+            if (typeof from === 'string' && ss === sceneSignals) present.add(from);
+          });
+          return ss.start();
+        });
+        admit(ss, peers);
       } catch (e) {
         // The open world's room full (more players than the hub's limit): no contacts, the areas
         // still find their way through the players met later. A room's: it cannot be played
