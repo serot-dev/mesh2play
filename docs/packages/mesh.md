@@ -86,6 +86,19 @@ boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt
 
 `links` needs `send`, `connect` and `release`. `merge` says how what is added combines (default: numbers add up); `latest` sends each player's whole part instead (a count, a vote); `cell` gives this player's cell, and the root sends everyone the count per cell once a second (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
 
+## SimNet: a simulated network, the same every time
+
+Runs players in one process on a simulated network, the same way every time for the same seed, and injects the faults a real game meets: a player whose game closes (`crash`: its links close at once), one whose network goes without a word (`vanish`: the others notice after `detectMs`, as with WebRTC), a network split in two (`split`, `heal`), a slow player (`slow`), a burst of loss (`lossBurst`), a player that changes or drops what it sends (`tamper`). A fault found once is found again with the same seed, so it can be fixed where it starts.
+
+```ts
+const sim = new SimNet({ seed: 7, latency: { base: 30, jitter: 20 }, loss: 0.02, openMs: 300, detectMs: 5000 });
+const links = sim.add('ana'); // send, connect, release, hold, unhold, onMessage, onStatus, peers
+sim.at(2000, () => sim.vanish('ben'));
+sim.run(10_000, (t) => tickEverything(t)); // every 10 ms of simulated time
+```
+
+The arena (`examples/arena/run.ts`) runs the same for the same `ARENA_SEED`: device keys from the seed, the hub on the simulated clock.
+
 ## WorldLinks
 
 A player's connections in a world of sectors: the rooms of its sector and of those it is close to, so the next host is connected before it crosses; one `Weave` underneath all of them; joins spread over a short random wait for crowds. See [Connecting players to a world](/guide/sectors#connecting-players-to-a-world).

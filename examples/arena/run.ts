@@ -15,6 +15,7 @@
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub';
+import { publicKeyOf } from '@mesh2play/trust';
 import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type Viewer, type World } from 'mesh2play';
 
 const PLAYERS = Number(process.argv[2] ?? 60);
@@ -146,14 +147,24 @@ const connect: Connect = async ({ me }) => {
 
 // ---------- the players ----------
 
-const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 } });
+// The same run every time for the same seed (ARENA_SEED): the hub's clock is the simulated one, and
+// each player's device key comes from the seed, so a fault seen once can be seen again.
+const SEED = Number(process.env.ARENA_SEED ?? 1);
+const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 }, now: () => Date.UTC(2026, 0, 1) + net.t });
+const keys = new Rng(SEED);
+/** A device key from the seed, in a store of its own (the session reads it as this device's key). */
+function seededStore() {
+  const secretKey = [...Array(32)].map(() => keys.int(0, 255).toString(16).padStart(2, '0')).join('');
+  const m = new Map<string, string>([['m2p.device', JSON.stringify({ secretKey, publicKey: publicKeyOf(secretKey) })]]);
+  return { get: async (k: string) => m.get(k) ?? null, set: async (k: string, v: string) => void m.set(k, v), remove: async (k: string) => void m.delete(k) };
+}
 const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(withClientIp(new Request(i, init), '127.0.0.1'))) as typeof globalThis.fetch;
 const worlds: World[] = [];
 const byId = new Map<string, World>();
 let bossOwner = '';
 const rng = new Rng(7);
 for (let i = 0; i < PLAYERS; i++) {
-  const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch });
+  const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch, store: seededStore() });
   worlds.push(await joinWorld({ hub: session, game: { id: 'arena', version: '1' }, things: { fighter }, sight: SIGHT, connect, run: false, now: () => net.t }));
 }
 /** Where each one enters the arena. */

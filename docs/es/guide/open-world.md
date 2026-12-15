@@ -147,11 +147,11 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la f
 ```
 
 - **Quién lo pasa.** Ocho debajo de un ordenador, dos debajo de un móvil, y un ordenador ocupa el sitio de un móvil más cerca de la raíz. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco. Nadie se conecta con la raíz salvo sus hijos; las conexiones del árbol siguen abiertas en cualquier escena.
-- **Cuando uno se va.** Sus hijos encuentran sitio nuevo en segundos, y no se pierde nada de lo que añadieron por el camino.
+- **Cuando uno se va.** Sus hijos encuentran sitio nuevo en segundos. Lo que aún no habían enviado hacia arriba espera al nuevo padre; lo que el que se fue había recibido y no había pasado se pierde. Una suma cuenta cada valor como mucho una vez: úsala para el daño, `latest` para recuentos y votos, y nunca un árbol para dinero u objetos (para eso están los recibos firmados del hub).
 - **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Lo que sube es una suma a la que cualquiera del árbol puede añadir: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más golpes de los que puede dar un jugador), como hará Proof-of-Play.
 - **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
 
-En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo; cada golpe contado una vez):
+En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo; cada golpe contado una vez, porque nadie se fue durante la prueba):
 
 | Jugadores | Estado del boss de menos de 0,5 s | Profundidad del árbol | Mensajes del árbol que recibe el jugador del boss por segundo | Multitud contada por el mapa |
 |---|---|---|---|---|

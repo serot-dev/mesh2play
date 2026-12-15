@@ -147,11 +147,11 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the 
 ```
 
 - **Who passes it on.** Eight below a computer, two below a phone, and a computer takes a phone's place nearer the root. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room. Nobody links with the root but its children; the tree's links stay open in any scene.
-- **When one goes.** Its children find a new place within seconds, and nothing they added is lost on the way.
+- **When one goes.** Its children find a new place within seconds. What they had not sent up yet waits for the new parent; what the one that went had received and not passed on is lost. A sum counts each value at most once: use it for damage, `latest` for counts and votes, and never a tree for money or items (the hub's signed receipts are for those).
 - **Trust.** What the root publishes is checked against its key: something else on the way is passed on but not taken. What comes up is a sum anyone in the tree could add to: check it at the root (no hit bigger than a weapon makes, no more hits than a player can), as Proof-of-Play will.
 - **The map.** With `map`, each player says its cell and the root counts them once a second; everyone gets the counts: the shape of the whole crowd, beyond those it sees one by one.
 
-In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500 in a square smaller than their sight, fighting each other and hitting the boss once a second while it publishes ten times a second; every hit counted once):
+In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500 in a square smaller than their sight, fighting each other and hitting the boss once a second while it publishes ten times a second; every hit counted once, as nobody left during the run):
 
 | Players | Boss state under 0.5 s old | Tree depth | Tree messages the boss's player gets a second | Crowd counted by the map |
 |---|---|---|---|---|

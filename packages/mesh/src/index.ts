@@ -28,3 +28,4 @@ export { Netplay, type NetplayOptions, type NetplayLinks } from './netplay';
 export { Chat, type ChatOptions, type ChatLinks, type ChatLine } from './chat';
 export { ChatInbox, type ChatInboxOptions } from './chat-inbox';
 export { Topic, TOPIC_TAG, type TopicOptions, type TopicLinks, type TopicCensus } from './topic';
+export { SimNet, type SimOptions, type SimLinks } from './sim';

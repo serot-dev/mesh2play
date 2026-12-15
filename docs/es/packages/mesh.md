@@ -86,6 +86,19 @@ boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt
 
 `links` necesita `send`, `connect` y `release`. `merge` dice cómo se combina lo que se añade (por defecto, los números se suman); `latest` envía en cambio la parte entera de cada jugador (un recuento, un voto); `cell` da la celda de este jugador, y la raíz envía a todos el recuento por celda una vez por segundo (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
 
+## SimNet: una red simulada, igual cada vez
+
+Ejecuta jugadores en un solo proceso sobre una red simulada, igual cada vez con la misma semilla, e inyecta los fallos que encuentra un juego de verdad: un jugador cuyo juego se cierra (`crash`: sus conexiones se cierran al momento), uno cuya red se va sin avisar (`vanish`: los demás lo notan tras `detectMs`, como con WebRTC), la red partida en dos (`split`, `heal`), un jugador lento (`slow`), una racha de pérdidas (`lossBurst`), un jugador que cambia o tira lo que envía (`tamper`). Un fallo encontrado una vez se vuelve a encontrar con la misma semilla, así que se puede arreglar donde empieza.
+
+```ts
+const sim = new SimNet({ seed: 7, latency: { base: 30, jitter: 20 }, loss: 0.02, openMs: 300, detectMs: 5000 });
+const links = sim.add('ana'); // send, connect, release, hold, unhold, onMessage, onStatus, peers
+sim.at(2000, () => sim.vanish('ben'));
+sim.run(10_000, (t) => tickEverything(t)); // cada 10 ms de tiempo simulado
+```
+
+La arena (`examples/arena/run.ts`) sale igual con la misma `ARENA_SEED`: las claves de los aparatos salen de la semilla y el hub usa el reloj simulado.
+
 ## WorldLinks
 
 Las conexiones de un jugador en un mundo de sectores: las salas de su sector y de los que tiene cerca, para que el siguiente anfitrión esté conectado antes de cruzar; un único `Weave` por debajo de todas; las entradas, repartidas en una breve espera aleatoria para las multitudes. Ver [Conectar a los jugadores a un mundo](/es/guide/sectors#conectar-a-los-jugadores-a-un-mundo).

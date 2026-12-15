@@ -138,7 +138,7 @@ describe('Topic: a tree for what many follow', () => {
     expect(last).toEqual({ a: 151, b: 150 });
   }, 60_000);
 
-  it('players that leave are replaced: their children find a new place, lose nothing they added, and still get what the root publishes', () => {
+  it('players that leave are replaced: their children find a new place, keep what they had not sent up yet, and still get what the root publishes', () => {
     const net = new Net();
     const root = net.add<number, number>('root', { name: 'boss', root: 'root' });
     const got = new Map<string, number>();
@@ -150,7 +150,7 @@ describe('Topic: a tree for what many follow', () => {
       net.remove(id);
       got.delete(id);
     }
-    // Everyone hits once at once, those just left without a parent too: no hit is lost.
+    // Everyone hits once at once, those just left without a parent too: what was not sent up yet waits.
     let total = 0;
     root.onTotal((n) => (total += n));
     for (const [id, t] of net.trees) if (id !== 'root') t.add(1);
