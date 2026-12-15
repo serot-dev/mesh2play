@@ -1,8 +1,21 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { generateKeyPair, signValue, verifyValue } from '@mesh2play/trust';
+import { publicKeyOf, signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
 import { DualTopic, Topic, type TopicOptions, type TopicValue } from '../src';
+
+const SEEDS = (process.env.TOPIC_SEEDS ?? '1,2,3,4,5').split(',').map(Number);
+
+/** Device keys from a seed: the same players, the same tree, every run. */
+function keysOf(seed: number, n: number): Map<string, KeyPair> {
+  const rng = new Rng(seed);
+  return new Map(
+    [...Array(n).keys()].map((i) => {
+      const secretKey = [...Array(32)].map(() => rng.int(0, 255).toString(16).padStart(2, '0')).join('');
+      return [i === 0 ? 'root' : `p${i}`, { secretKey, publicKey: publicKeyOf(secretKey) }] as const;
+    }),
+  );
+}
 
 /**
  * Players on a test network: a link opens 60 ms after either side asks for it, a message takes
@@ -187,7 +200,7 @@ describe('Topic: a tree for what many follow', () => {
 
   it('what the root publishes is signed: something else on the way is passed on but not taken', () => {
     const net = new Net();
-    const keys = new Map([...Array(31).keys()].map((i) => [i === 0 ? 'root' : `p${i}`, generateKeyPair()]));
+    const keys = keysOf(1, 31);
     const opts = (id: string) => ({ name: 'news', root: keys.get('root')!.publicKey, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue });
     const ids = [...keys.keys()];
     const pub = (id: string) => keys.get(id)!.publicKey;
@@ -256,8 +269,12 @@ describe('Topic: a tree for what many follow', () => {
   }, 60_000);
 
   it('a relay that forges the totals it passes on: never counted, found and let go; the rest still exact', () => {
+    for (const seed of SEEDS) forging(seed);
+  }, 120_000);
+
+  function forging(seed: number) {
     const net = new Net();
-    const keys = new Map([...Array(121).keys()].map((i) => [i === 0 ? 'root' : `p${i}`, generateKeyPair()]));
+    const keys = keysOf(seed, 121);
     const pub = (id: string) => keys.get(id)!.publicKey;
     const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue, checks: 400 });
     const root = net.add<never>(pub('root'), opts('root'));
@@ -289,10 +306,10 @@ describe('Topic: a tree for what many follow', () => {
     for (const [id, t] of net.trees) {
       if (id === pub('root') || id === liar) continue;
       if (below(id)) expect(root.totalOf(id)).toBeLessThanOrEqual(t.total);
-      else expect(root.totalOf(id), id).toBe(t.total);
+      else expect(root.totalOf(id), `seed ${seed} ${id}`).toBe(t.total);
     }
     expect(most).toBeLessThanOrEqual(real());
-  }, 60_000);
+  }
 
   it('ordered: every message reaches every player once and in order, while relays go (missed ones fetched from the new parent)', () => {
     const net = new Net();
@@ -355,8 +372,12 @@ describe('Topic: a tree for what many follow', () => {
   }, 60_000);
 
   it('two trees: a relay that forges totals and holds back what the root publishes harms nobody: every total exact, every message there', () => {
+    for (const seed of SEEDS) forgingTwo(seed);
+  }, 120_000);
+
+  function forgingTwo(seed: number) {
     const net = new Net();
-    const keys = new Map([...Array(121).keys()].map((i) => [i === 0 ? 'root' : `p${i}`, generateKeyPair()]));
+    const keys = keysOf(seed, 121);
     const pub = (id: string) => keys.get(id)!.publicKey;
     const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue });
     const root = net.dual<number>(pub('root'), opts('root'));
@@ -379,6 +400,27 @@ describe('Topic: a tree for what many follow', () => {
     for (const [id, t] of net.trees) if (id !== pub('root') && id !== liar) expect(root.totalOf(id), id).toBe(t.total);
     expect([...got].filter(([id]) => id !== liar).every(([, d]) => d === 19)).toBe(true);
     expect(got.size).toBe(120);
+  }
+
+  it('two trees: when one loses almost all its relays, those that were leaves in it carry it, and it brings every message again', () => {
+    const net = new Net();
+    const root = net.dual<number>('root', { name: 'boss', root: 'root', fanout: 3 });
+    for (let i = 0; i < 150; i++) net.dual<number>(`p${i}`, { name: 'boss', root: 'root', fanout: 3 });
+    net.run(8000);
+    // Every relay of tree 0 but two goes without a word.
+    const home0 = [...net.trees].filter(([id, t]) => id !== 'root' && (t as DualTopic<number>).home === 0).map(([id]) => id);
+    for (const id of home0.slice(2)) net.vanish(id);
+    net.run(10_000);
+    for (let k = 0; k < 5; k++) {
+      root.publish(k);
+      net.run(200);
+    }
+    net.run(1000);
+    const left = [...net.trees.values()].filter((t) => !t.isRoot) as DualTopic<number>[];
+    expect(left.length).toBe(150 - home0.length + 2);
+    // Everyone has a place in both trees, and tree 0 brought the last message too.
+    expect(left.filter((t) => t.both[0].depth === Infinity).length).toBe(0);
+    expect(left.filter((t) => t.both[0].seq !== 5).length).toBe(0);
   }, 60_000);
 
   it('two trees, ordered: every message once and in order while relays go', () => {

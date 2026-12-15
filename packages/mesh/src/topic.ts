@@ -44,6 +44,12 @@ export interface TopicOptions {
   /** How many players it passes things on to (default 8; 0: a leaf, as a phone should be). */
   fanout?: number;
   /**
+   * How many more it takes when the tree has no room left anywhere else (default 0). `DualTopic`
+   * gives each player its fanout here in the tree it is a leaf in: a tree whose relays went is
+   * carried by the others until it has room again.
+   */
+  spare?: number;
+  /**
    * Signs with this player's key: what the root publishes, and each player's total. The others
    * check with `verify` (the player's id is its key).
    */
@@ -155,7 +161,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   /** Its ancestors, from the root down to its parent (empty at the root; null while it has no place). */
   private path: string[] | null;
   /** Children: when last heard, their part of the values, how many below them (themselves too), how much room below, how many they take. */
-  private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; f: number; m?: Record<string, number> }>();
+  private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; sp: number; f: number; m?: Record<string, number> }>();
   private censusAt = -Infinity;
   private censusIn: { cells: Record<string, number>; at: number } | undefined;
   private asking: { id: string; at: number; sent: boolean; tried: Set<string> } | null = null;
@@ -185,6 +191,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   /** Children that passed on a forged total: checked until then; when they were told; who is let go. */
   private readonly careful = new Map<string, number>();
   private readonly accused = new Map<string, number>();
+  /** Told by its parent that a forged total came through it: until then it checks every total it passes on. */
+  private checkingUntil = -Infinity;
   private readonly banned = new Map<string, number>();
   /** At the root: each player's total counted, their sum, what grew since the last call, and those waiting to be checked. */
   private readonly totals = new Map<string, number>();
@@ -268,8 +276,16 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   /** Room in its part of the tree: how many more it and those below it can take. */
   private get room(): number {
     if (!this.path) return 0;
-    let n = this.fanout() - this.kids.size;
+    let n = Math.max(0, this.fanout() - this.kids.size);
     for (const k of this.kids.values()) n += k.r;
+    return n;
+  }
+
+  /** Spare room in its part of the tree (`spare`): used when there is no room left. */
+  private get spareRoom(): number {
+    if (!this.path) return 0;
+    let n = Math.max(0, this.fanout() + this.spare() - Math.max(this.kids.size, this.fanout()));
+    for (const k of this.kids.values()) n += k.sp;
     return n;
   }
 
@@ -395,6 +411,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         const to = Array.isArray(raw.to) ? raw.to.map(idOf).filter((x): x is string => !!x && x !== this.o.me && !tried.has(x) && !this.avoid.has(x)) : [];
         if (from !== this.o.root) this.o.links.release(from);
         if (to.length) this.ask(to[0]!, tried);
+        else if (!tried.has(this.o.root)) this.ask(this.o.root, tried);
         else {
           this.asking = null;
           this.retryAt = now + 500;
@@ -461,6 +478,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         k.heard = now;
         if (typeof raw.c === 'number' && Number.isSafeInteger(raw.c) && raw.c >= 1 && raw.c < 1e7) k.c = raw.c;
         k.r = typeof raw.r === 'number' && Number.isSafeInteger(raw.r) && raw.r >= 0 && raw.r < 1e7 ? raw.r : 0;
+        k.sp = typeof raw.sp === 'number' && Number.isSafeInteger(raw.sp) && raw.sp >= 0 && raw.sp < 1e7 ? raw.sp : 0;
         if (isObj(raw.m)) k.m = this.cellsOf(raw.m);
         if ('w' in raw) {
           const w = this.valueOf(raw.w);
@@ -478,6 +496,9 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         const e = this.pend.get(id) ?? this.sentUp.get(id);
         this.pend.delete(id);
         this.sentUp.delete(id);
+        // From now on it passes on only totals it checked itself (the forger may come back below it by another way).
+        this.checkingUntil = now + CAREFUL_MS;
+        for (const [k, x] of [...this.pend]) if (x.by !== this.o.me && !this.signed(k, x)) this.pend.delete(k);
         if (e && e.by !== this.o.me && this.kids.has(e.by)) this.accuse(e.by, id, now);
         return true;
       }
@@ -564,6 +585,10 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     return Math.max(0, this.o.fanout ?? 8);
   }
 
+  private spare(): number {
+    return Math.max(0, this.o.spare ?? 0);
+  }
+
   private get signedAs(): string {
     return this.o.signedAs ?? this.o.name;
   }
@@ -638,19 +663,27 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         this.kids.delete(leaf);
         this.send(leaf, { k: 'l', to: from });
       } else {
-        const open = [...this.kids].filter(([, k]) => k.r > 0);
-        const to: string[] = [];
-        while (open.length && to.length < 3) {
-          let x = this.rng.float() * open.reduce((n, [, k]) => n + k.r, 0);
-          const i = Math.max(0, open.findIndex(([, k]) => (x -= k.r) < 0));
-          to.push(open.splice(i, 1)[0]![0]);
-        }
-        return void this.send(from, { k: 'r', to });
+        const to = this.spread('r');
+        if (to.length) return void this.send(from, { k: 'r', to });
+        // No room left below: a spare place here, else below those that have one (the tree's leaves, when its relays went).
+        if (this.kids.size >= this.fanout() + this.spare()) return void this.send(from, { k: 'r', to: this.spread('sp') });
       }
     }
-    if (!this.kids.has(from)) this.kids.set(from, { heard: now, c: 1, r: f, f });
+    if (!this.kids.has(from)) this.kids.set(from, { heard: now, c: 1, r: f, sp: 0, f });
     this.send(from, { k: 'a', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}) });
     if (this.last) this.send(from, this.dOf(this.last));
+  }
+
+  /** Up to three children with room (or spare room) below, chosen at random by how much (so newcomers spread out). */
+  private spread(key: 'r' | 'sp'): string[] {
+    const open = [...this.kids].filter(([, k]) => k[key] > 0);
+    const to: string[] = [];
+    while (open.length && to.length < 3) {
+      let x = this.rng.float() * open.reduce((n, [, k]) => n + k[key], 0);
+      const i = Math.max(0, open.findIndex(([, k]) => (x -= k[key]) < 0));
+      to.push(open.splice(i, 1)[0]![0]);
+    }
+    return to;
   }
 
   /** With no place: asks its neighbours who is in the tree, then the shallowest with room, else the root. */
@@ -785,7 +818,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
 
   /** Totals from a child: at the root, counted once checked; elsewhere passed on (checked first if that child forged before). */
   private entries(from: string, list: unknown[], now: number): void {
-    const strict = this.careful.has(from) && this.o.verify;
+    const strict = (this.careful.has(from) || now < this.checkingUntil) && this.o.verify;
     for (const x of list) {
       if (!Array.isArray(x)) continue;
       const id = idOf(x[0]), v = totalOf(x[1]), s = typeof x[2] === 'string' && x[2].length <= 256 ? x[2] : undefined;
@@ -900,6 +933,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       this.pend.delete(id);
       this.sentUp.set(id, { ...x, at: now });
     }
-    this.send(this.parentId, { k: 'u', c: this.size, r: this.room, ...(e.length ? { e } : {}), ...(w !== undefined ? { w } : {}), ...(census ? { m: census } : {}) });
+    const sp = this.spareRoom;
+    this.send(this.parentId, { k: 'u', c: this.size, r: this.room, ...(sp ? { sp } : {}), ...(e.length ? { e } : {}), ...(w !== undefined ? { w } : {}), ...(census ? { m: census } : {}) });
   }
 }

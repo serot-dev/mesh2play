@@ -3,8 +3,9 @@
  * One thing followed through two trees at once. Each player passes things on in one of them only
  * and is a leaf in the other, so a player that goes, stalls or lies sits on one way of each player
  * at most: what the root publishes still arrives by the other way at once (nobody freezes while a
- * tree mends), and every player's total still reaches the root. Twice the messages down; the rest
- * costs about the same (each total is signed and checked once).
+ * tree mends), and every player's total still reaches the root. If one tree loses so many of its
+ * relays that it has no room left, its leaves take others too until it has. Twice the messages
+ * down; the rest costs about the same (each total is signed and checked once).
  */
 import { Topic, reduceValues, type TopicCensus, type TopicOptions, type TopicValue } from './topic';
 
@@ -73,6 +74,8 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
         ...(sign ? { sign } : {}),
         // A leaf in the other tree (the root passes on in both); counted (a cell, a value) in its own only.
         fanout: i === this.home || o.root === o.me ? (o.fanout ?? 8) : 0,
+        // Where it is a leaf, it still takes others when that tree has no room left (its relays went).
+        spare: i === this.home || o.root === o.me ? 0 : (o.fanout ?? 8),
         ...(cell && i === this.home ? { cell } : {}),
         counted: (p) => this.totals.get(p) ?? 0,
       });
