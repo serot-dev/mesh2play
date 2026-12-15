@@ -218,17 +218,26 @@ export class SimNet {
     if (node.open.has(peer)) this.close(node, peer, 0);
   }
 
-  /** Closes a link: the side that is up hears it after `ms` (0: at once). */
+  /**
+   * Closes a link: at once (0), or, when one side went without a word or the network split, after
+   * `ms`: until then the link still looks open, and what is sent on it is lost, as with WebRTC.
+   */
   private close(node: Node, peer: string, ms: number): void {
     const other = this.nodes.get(peer);
-    node.open.delete(peer);
-    other?.open.delete(node.id);
-    const tell = (n: Node | undefined, p: string) => {
-      if (!n || n.down) return;
-      this.push(this.t + ms, () => n.status.forEach((fn) => fn(p, 'closed')));
+    const shut = () => {
+      if (!node.open.has(peer) && !other?.open.has(node.id)) return;
+      node.open.delete(peer);
+      other?.open.delete(node.id);
+      for (const [n, p] of [[node, peer], [other, node.id]] as const) if (n && !n.down) n.status.forEach((fn) => fn(p, 'closed'));
     };
-    tell(node, peer);
-    tell(other, node.id);
+    if (ms <= 0) shut();
+    else this.push(this.t + ms, shut);
+  }
+
+  /** Closes a link at once from a player's side (a layer above saw it is dead). */
+  shut(id: string, peer: string): void {
+    const node = this.nodes.get(id);
+    if (node?.open.has(peer)) this.close(node, peer, 0);
   }
 
   private send(node: Node, peer: string, msg: unknown, reliable: boolean): boolean {

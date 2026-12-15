@@ -48,9 +48,9 @@ describe('SimNet: a simulated network, the same every time', () => {
     sim.run(100);
     sim.crash('b');
     sim.run(100);
-    expect(closed).toEqual(['1110:b']); // at the next step
+    expect(closed).toEqual(['1100:b']); // at once
     sim.run(3000);
-    expect(closed).toEqual(['1110:b', '4000:c']);
+    expect(closed).toEqual(['1100:b', '4000:c']);
     // A split, and back.
     const sim2 = new SimNet({ seed: 2, detectMs: 1000 });
     const [x, y] = ['x', 'y'].map((id) => sim2.add(id));

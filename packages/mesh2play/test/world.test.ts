@@ -578,10 +578,10 @@ describe('joinWorld: something many follow (a tree)', () => {
     await play(worlds, 300);
     const root = worlds[0]!;
     const got = new Map<string, unknown>();
-    const trees = worlds.map((w) => w.topic<{ hp: number }, number>('boss', { root: root.me, map: 500 }));
+    const trees = worlds.map((w) => w.topic<{ hp: number }>('boss', { root: root.me, map: 500 }));
     trees.forEach((t, i) => t.onData((d) => got.set(worlds[i]!.me, d)));
     let total = 0;
-    trees[0]!.onTotal((n) => (total += n));
+    trees[0]!.onTotal((n) => (total = n));
     await play(worlds, 3000);
     expect(trees.slice(1).every((t) => t.depth >= 1 && t.depth < 5)).toBe(true);
     trees[0]!.publish({ hp: 900 });
@@ -591,6 +591,7 @@ describe('joinWorld: something many follow (a tree)', () => {
     for (const t of trees.slice(1)) t.add(5);
     await play(worlds, 1500);
     expect(total).toBe(100);
+    expect(trees[0]!.totalOf(worlds[5]!.me)).toBe(5);
     const map = trees[7]!.map()!;
     expect(map.cells.reduce((n, c) => n + c.players, 0)).toBe(21);
     // Only the root signs: a member's own "publish" goes nowhere.

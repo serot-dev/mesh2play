@@ -76,15 +76,50 @@ areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; a
 
 ## Topic: algo que siguen muchos
 
-Un árbol para algo que siguen muchos jugadores a la vez (un boss, un marcador, un documento): lo que publica su raíz baja, firmado por la raíz, y cada jugador lo pasa a unos pocos (8 en un ordenador; un móvil toma menos, y un ordenador ocupa el sitio de un móvil más cerca de la raíz); lo que añaden los jugadores sube combinado, así que la raíz recibe pocos mensajes sea cual sea la multitud. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco (repartido al azar según cuánto); un jugador nunca toma a un antepasado como padre, y uno cuyo padre se va encuentra un sitio nuevo en segundos. Ver [Algo que siguen muchos](/es/guide/open-world#algo-que-siguen-muchos-un-boss-un-marcador-un-documento).
+Un árbol para algo que siguen muchos jugadores a la vez (un boss, un marcador, un documento): lo que publica su raíz baja, firmado por la raíz, y cada jugador lo pasa a unos pocos (8 en un ordenador; un móvil toma menos, y un ordenador ocupa el sitio de un móvil más cerca de la raíz); lo que envían los jugadores sube, así que la raíz recibe pocos mensajes sea cual sea la multitud. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco (repartido al azar según cuánto); un jugador nunca toma a un antepasado como padre, y uno cuyo padre se va pide primero a su abuelo. Ver [Algo que siguen muchos](/es/guide/open-world#algo-que-siguen-muchos-un-boss-un-marcador-un-documento).
 
 ```ts
-const boss = new Topic<BossState, number>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
-boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt(damage));
+const boss = new Topic<BossState>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
+boss.onData((state) => draw(state));
+boss.add(25); // el total de este jugador crece
+boss.onTotal((all, added) => hurt(added)); // en la raíz: lo que creció cada jugador, cada golpe una vez
 // cada mensaje con TOPIC_TAG: boss.receive(from, msg); una conexión cerrada: boss.gone(peer); unas veces por segundo: boss.tick()
 ```
 
-`links` necesita `send`, `connect` y `release`. `merge` dice cómo se combina lo que se añade (por defecto, los números se suman); `latest` envía en cambio la parte entera de cada jugador (un recuento, un voto); `cell` da la celda de este jugador, y la raíz envía a todos el recuento por celda una vez por segundo (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
+Lo que sube:
+
+| | `add(n)`: totales | `set(v)`: valores |
+|---|---|---|
+| Para | Golpes, puntos, votos emitidos: lo que tiene que ser exacto | Dónde están los jugadores, un voto que pueden cambiar, un nivel |
+| Cómo | El total acumulado de cada jugador, firmado por él. Cada jugador pasa el más nuevo que recibió de cada uno; la raíz se queda con el más alto de cada uno | La parte de cada jugador combinada por el camino (`reduce`: `'sum'`, `'max'`, `'min'`; números, o números por clave) |
+| Cuando uno se va | Sus hijos vuelven a enviar lo que pasaron en los últimos 10 s; cada jugador reenvía el suyo cada 4 s mientras cambia. Nada cuenta dos veces: exacto | Vuelve a estar bien un momento después; mientras tanto no es exacto |
+| Un mentiroso por el camino | La raíz comprueba cada total antes de contarlo (como mucho `checks` por segundo; el resto espera su turno). Se avisa al hijo del que vino; uno honrado comprueba lo que le llega de abajo, y al que vuelve a falsificar se le suelta y se le rechaza 10 minutos | Puede cambiar lo que pasa: nunca para lo que tiene que estar bien |
+| En la raíz | `onTotal(fn(all, added))`, `totalOf(player)` | `onValue(fn(value))` |
+
+Lo que baja: solo lo más nuevo (un estado), o con `ordered` cada mensaje en orden (un chat, las ediciones de un documento): cada jugador guarda los 256 últimos, y uno que falta se pide al padre (`onGap(from, to)` cuando es demasiado viejo). `cell` da la celda de este jugador, y la raíz envía a todos el recuento por celda una vez por segundo (`census`). `move()` deja al padre por otro (al que no vuelve a pedir en un minuto). `depth`, `size`, `parent`, `children`, `peers` (las conexiones que necesita), `latest`, `run` y `seq`, `leave()`.
+
+`links` necesita `send`, `connect` y `release`. Los totales y los datos son tan fiables como las claves: pasa `sign` (la clave del aparato de este jugador) y `verify`. `reduceValues(how, a, b)` es la combinación que hace `reduce`.
+
+### DualTopic: por dos árboles
+
+Lo mismo, por dos árboles a la vez: cada jugador pasa las cosas en uno solo y es una hoja en el otro. Un jugador que se va, se atasca o miente está como mucho en un camino de cada jugador, así que lo que publica la raíz sigue llegando al momento por el otro camino, el total de cada jugador sigue llegando a la raíz, y un árbol que se queda detrás del otro menos de un segundo (un padre que va lento o retiene cosas) se cambia por otro sitio en él. El doble de mensajes hacia abajo; los totales se firman y se comprueban una vez. `mesh2play` lo usa salvo que se le diga otra cosa.
+
+```ts
+const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
+```
+
+Con 200 jugadores que pasan a 3 cada uno, y la red de un repetidor yéndose sin avisar cada medio segundo: con un árbol el 11 % de los mensajes llega a un jugador con más de 0,4 s de retraso (los que están debajo esperan hasta notarlo); con dos, el 0,04 %.
+
+## Probe: quién sigue ahí
+
+Averigua como SWIM si los jugadores con los que está conectado este siguen ahí. Cualquier mensaje es señal de vida; una conexión callada un segundo recibe un ping cada 200 ms; si no contesta, se pide a dos jugadores conectados con ambos que le hagan ping también. Sin respuesta ninguna: caído. Una respuesta solo a través de ellos: el jugador está, pero esta conexión está rota. Un jugador cuya red se fue se detecta en unos dos segundos (WebRTC tarda de varios a treinta), una conexión que pierde un tercio de sus mensajes nunca se da por caída (pide más pings cuanto más pierde), y una conexión que habla no cuesta nada. `Weave` lleva uno en sus conexiones (`probe: false` para quitarlo) y cierra la conexión que encuentra caída. Sus mensajes llevan `PROBE_TAG`.
+
+```ts
+const probe = new Probe({ me, links, through: (peer) => linkedWithBoth(peer) });
+links.onMessage((from, msg) => probe.receive(from, msg) || game(from, msg));
+probe.onDown((peer, alive) => links.drop(peer)); // alive: llegar a él a través de otro jugador
+setInterval(() => probe.tick(), 200);
+```
 
 ## SimNet: una red simulada, igual cada vez
 

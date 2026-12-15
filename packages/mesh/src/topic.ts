@@ -2,8 +2,19 @@
 /**
  * A tree for something many players follow at once: a boss, a match's scoreboard, a document, a
  * gathering. What its root publishes goes down the tree, signed by the root, each player passing it
- * on to a few; what the players add goes up, merged on the way, so the root hears a few messages
- * whatever the crowd. Nobody links with the root but its children.
+ * on to a few; what the players send goes up, so the root hears a few messages whatever the crowd.
+ * Nobody links with the root but its children.
+ *
+ * Two things go up:
+ * - totals (`add`): each player's running total, which only grows (hits, points, votes cast). Every
+ *   player passes on the newest it got of each one, and the root keeps the highest of each: a copy
+ *   sent twice, by two ways, late or again after a player moved counts once, so the sum is exact.
+ *   Each player signs its own, and the root checks it before counting it.
+ * - values (`set`): each player's value now (where it is, a vote it may change), combined on the
+ *   way (`reduce`): cheap, and right again a moment after players move, but not exact meanwhile.
+ *
+ * Down, the newest only (a state), or every message in order (`ordered`: a chat, a document's
+ * edits), a missed one fetched again from the parent.
  */
 import { Rng } from '@mesh2play/core';
 
@@ -16,29 +27,41 @@ export interface TopicLinks {
   release(peer: string): void;
 }
 
+/** What a player sets (`Topic.set`): a number, or numbers by key (a count per cell, a vote per option). */
+export type TopicValue = number | Readonly<Record<string, number>>;
+
 /** Options for `Topic`. */
-export interface TopicOptions<A> {
+export interface TopicOptions {
   /** This player's id. */
   me: string;
   /** The tree's name, the same for every player in it. */
   name: string;
-  /** Who publishes (and hears what is added). */
+  /** Who publishes (and hears what goes up). */
   root: string;
   links: TopicLinks;
   /** Players this one is linked with now: a member among them is asked for a place first. */
   near?: () => Iterable<string>;
   /** How many players it passes things on to (default 8; 0: a leaf, as a phone should be). */
   fanout?: number;
-  /** Signs what the root publishes (the root's device key); the others check it with `verify`. */
+  /**
+   * Signs with this player's key: what the root publishes, and each player's total. The others
+   * check with `verify` (the player's id is its key).
+   */
   sign?: (value: unknown) => string;
   verify?: (player: string, value: unknown, signature: string) => boolean;
-  /** How what is added merges on the way up (default: numbers add up). */
-  merge?: (a: A, b: A) => A;
+  /** The name in what is signed (default `name`): the two trees of one thing (`DualTopic`) sign the same. */
+  signedAs?: string;
+  /** The root's run (default: the time it starts): a new one makes everyone number its messages from 1 again. */
+  run?: number;
+  /** At the root: a player's total already counted elsewhere (the other tree of the same thing): copies up to it are not checked again. */
+  counted?: (player: string) => number;
+  /** How the values players `set` combine on the way up: added (default), the largest or the smallest (by key for records). */
+  reduce?: 'sum' | 'max' | 'min';
   /**
-   * Each player sends up its whole part (its own value and its subtree's, kept per child), not
-   * what is new since last time: a count of who is where, not a sum of hits.
+   * Every message the root publishes reaches every player, in order: one missed is fetched from the
+   * parent (the last 256 are kept). Default: only the newest matters (a state), and older ones are skipped.
    */
-  latest?: boolean;
+  ordered?: boolean;
   /** How often what was added goes up (default 250 ms). */
   upMs?: number;
   /**
@@ -46,6 +69,11 @@ export interface TopicOptions<A> {
    * sends the counts down once a second (`census`), so each player sees the whole crowd's shape.
    */
   cell?: () => string | undefined;
+  /**
+   * At the root: how many players' totals it checks a second at most (one signature each; default:
+   * all at once). Those past it wait their turn: counted a little later, never unchecked.
+   */
+  checks?: number;
   now?: () => number;
 }
 
@@ -61,21 +89,54 @@ export const TOPIC_TAG = 'm2p.t';
 /** A member asks for a place above itself through a neighbour that is deeper than this: the root instead. */
 const DEEP = 4;
 /** No word from the parent for this long: it looks for another place. */
-const LOST_MS = 3000;
+const LOST_MS = 1500;
 /** A parent tells its children it is still there when it has nothing else to send. */
-const KEEP_MS = 1000;
+const KEEP_MS = 500;
+/** A parent left because it lagged or held things back is not asked again for this long. */
+const AVOID_MS = 60_000;
 /** A child not heard from for this long is dropped. */
 const CHILD_MS = 4000;
 /** A newcomer waits this long for its neighbours to say whether they are in the tree. */
 const QUERY_MS = 300;
 /** A tree this deep at most: a path longer than this is refused (something is wrong). */
 const MAX_DEPTH = 32;
-/** The census goes up and down once a second, and has at most this many cells. */
+/** The census goes up and down once a second, and has at most this many cells (and keys in a value). */
 const CENSUS_MS = 1000;
 const MAX_CELLS = 4096;
+/** Totals in one message up at most (the rest go next time). */
+const MAX_ENTRIES = 256;
+/** Totals passed on lately are sent again to a new parent (the old one may have lost them). */
+const SENT_MS = 10_000;
+/** A player sends its total again this often while it changed lately (a copy lost on the way is made good). */
+const REFRESH_MS = 4000;
+const ACTIVE_MS = 30_000;
+/** A child that passed on a forged total is checked for this long; one that does again after `GRACE_MS` is let go, for `BAN_MS`. */
+const CAREFUL_MS = 60_000;
+const GRACE_MS = 2000;
+const BAN_MS = 600_000;
+/** Ordered: messages kept to give again, and how often a missing one is asked for. */
+const KEPT = 256;
+const GAP_MS = 500;
+const MAX_EARLY = 1024;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const idOf = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 256 ? v : null);
+const seqOf = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const totalOf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1e15 ? v : null);
+
+/** Two values combined: added, the largest or the smallest (by key for records). */
+export function reduceValues<V extends TopicValue>(how: 'sum' | 'max' | 'min', a: V, b: V): V {
+  const one = (x: number, y: number) => (how === 'sum' ? x + y : how === 'max' ? Math.max(x, y) : Math.min(x, y));
+  if (typeof a === 'number' || typeof b === 'number') return (typeof a === 'number' && typeof b === 'number' ? one(a, b) : a) as V;
+  const out: Record<string, number> = { ...a };
+  for (const [k, y] of Object.entries(b)) Object.defineProperty(out, k, { value: k in out ? one(out[k]!, y) : y, enumerable: true, writable: true, configurable: true });
+  return out as V;
+}
+
+/** One player's total as it goes up: the newest that came, with its signature and who passed it on. */
+type Entry = { v: number; s?: string; by: string };
+/** A message of the root: the root's run (`e`), its number, the data, the root's signature. */
+type Msg<D> = { e: number; n: number; d: D; s?: string };
 
 /**
  * One tree. Every player in it makes one (`root` the same for all), passes it every message tagged
@@ -83,18 +144,18 @@ const idOf = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length 
  *
  * @example
  * ```ts
- * const boss = new Topic<BossState, number>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours });
- * boss.onData((state) => draw(state));     // what the root publishes, checked
- * boss.add(25);                            // a hit: summed on the way up
- * boss.onTotal((damage) => hurt(damage));  // at the root
+ * const boss = new Topic<BossState>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours });
+ * boss.onData((state) => draw(state));       // what the root publishes, checked
+ * boss.add(25);                              // a hit: this player's total grows
+ * boss.onTotal((all, added) => hurt(added)); // at the root: every player's new hits, each once
  * ```
  */
-export class Topic<D = unknown, A = number> {
+export class Topic<D = unknown, V extends TopicValue = number> {
   private parentId: string | null = null;
   /** Its ancestors, from the root down to its parent (empty at the root; null while it has no place). */
   private path: string[] | null;
-  /** Children: when last heard, what they sent up, how many below them (themselves too), how much room below, how many they take. */
-  private readonly kids = new Map<string, { heard: number; v?: A; c: number; r: number; f: number; m?: Record<string, number> }>();
+  /** Children: when last heard, their part of the values, how many below them (themselves too), how much room below, how many they take. */
+  private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; f: number; m?: Record<string, number> }>();
   private censusAt = -Infinity;
   private censusIn: { cells: Record<string, number>; at: number } | undefined;
   private asking: { id: string; at: number; sent: boolean; tried: Set<string> } | null = null;
@@ -106,24 +167,68 @@ export class Topic<D = unknown, A = number> {
   private heardParent = -Infinity;
   private sentDown = -Infinity;
   private upAt = -Infinity;
-  private own: A | undefined;
-  private seq = 0;
-  private lastSeq = -1;
-  private last: { n: number; d: D; s?: string } | undefined;
   private readonly have = new Map<string, { d: number; s: number; at: number }>();
-  private readonly dataFns = new Set<(data: D, n: number) => void>();
-  private readonly totalFns = new Set<(total: A) => void>();
+  private readonly avoid = new Map<string, number>();
   private readonly now: () => number;
   private readonly rng: Rng;
   private left = false;
 
-  constructor(private readonly o: TopicOptions<A>) {
+  // ---- totals
+  /** This player's own total, and its last signed copy. */
+  private mine = 0;
+  private mineSigned: { v: number; s?: string } | undefined;
+  private mineAt = -Infinity;
+  private refreshAt = -Infinity;
+  /** Totals to pass on, by player; and those passed on lately (again to a new parent). */
+  private readonly pend = new Map<string, Entry>();
+  private readonly sentUp = new Map<string, Entry & { at: number }>();
+  /** Children that passed on a forged total: checked until then; when they were told; who is let go. */
+  private readonly careful = new Map<string, number>();
+  private readonly accused = new Map<string, number>();
+  private readonly banned = new Map<string, number>();
+  /** At the root: each player's total counted, their sum, what grew since the last call, and those waiting to be checked. */
+  private readonly totals = new Map<string, number>();
+  private sum = 0;
+  private added = new Map<string, number>();
+  private readonly queue = new Map<string, Entry>();
+  private tokens = 0;
+  private tokensAt = -Infinity;
+  private readonly totalFns = new Set<(total: number, added: ReadonlyMap<string, number>) => void>();
+
+  // ---- values
+  private val: V | undefined;
+  private readonly valueFns = new Set<(value: V) => void>();
+
+  // ---- down
+  /** The root's run: a new root (or the same one started again) numbers from 1 again. */
+  private epoch = -1;
+  private published = 0;
+  private lastSeq = -1;
+  private last: Msg<D> | undefined;
+  /** Ordered: those that came before one missing, those kept to give again, the parent's newest. */
+  private readonly early = new Map<number, Msg<D>>();
+  private readonly kept = new Map<number, Msg<D>>();
+  private parentHead = -1;
+  private gapAt = -Infinity;
+  private readonly dataFns = new Set<(data: D, n: number) => void>();
+  private readonly gapFns = new Set<(from: number, to: number) => void>();
+
+  constructor(private readonly o: TopicOptions) {
     this.now = o.now ?? (() => Date.now());
     // Newcomers are spread at random over the room below: each player draws differently.
     let h = 7;
     for (const ch of `${o.me}|${o.name}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     this.rng = new Rng(h);
     this.path = o.root === o.me ? [] : null;
+    if (this.isRoot) this.epoch = Math.max(0, Math.floor(o.run ?? this.now()));
+  }
+
+  /** The root's run as this player knows it, and the number of the last message taken (or skipped): -1 before any. */
+  get run(): number {
+    return this.epoch;
+  }
+  get seq(): number {
+    return this.lastSeq;
   }
 
   /** Whether this player is the root. */
@@ -138,6 +243,14 @@ export class Topic<D = unknown, A = number> {
 
   get children(): string[] {
     return [...this.kids.keys()].sort();
+  }
+
+  /** The players it needs a link with now: its parent, the one it asks for a place, its children. */
+  get peers(): string[] {
+    const out = [...this.kids.keys()];
+    if (this.parentId) out.push(this.parentId);
+    if (this.asking && !out.includes(this.asking.id)) out.push(this.asking.id);
+    return out;
   }
 
   /** Steps from the root (Infinity while it has no place). */
@@ -163,30 +276,70 @@ export class Topic<D = unknown, A = number> {
   /** The root: sends `data` to everyone in the tree, signed. Returns its number. */
   publish(data: D): number {
     if (!this.isRoot || this.left) return -1;
-    const n = ++this.seq;
-    const s = this.o.sign?.({ t: this.o.name, n, d: data });
-    this.last = { n, d: data, ...(s !== undefined ? { s } : {}) };
-    this.down(this.last);
+    const n = ++this.published;
+    const s = this.o.sign?.({ t: this.signedAs, e: this.epoch, n, d: data });
+    const m: Msg<D> = { e: this.epoch, n, d: data, ...(s !== undefined ? { s } : {}) };
+    this.last = m;
+    this.lastSeq = n;
+    if (this.o.ordered) this.keep(m);
+    this.down(m);
     for (const fn of [...this.dataFns]) fn(data, n);
     return n;
   }
 
-  /** Adds to what goes up to the root (merged with the others'); with `latest`, sets this player's own part. */
-  add(value: A): void {
-    if (this.left) return;
-    this.own = this.o.latest || this.own === undefined ? value : this.merge(this.own, value);
+  /**
+   * Adds to this player's total (a hit, a point): it only grows. The root hears it once, signed,
+   * whatever happens on the way.
+   */
+  add(amount: number): void {
+    if (this.left || !(Number.isFinite(amount) && amount > 0)) return;
+    this.mine += amount;
+    this.mineAt = this.now();
+    if (this.isRoot) this.credit(this.o.me, this.mine);
   }
 
-  /** What the root published, once checked (the newest only). */
+  /** This player's own total so far. */
+  get total(): number {
+    return this.mine;
+  }
+
+  /** Sets this player's value (where it is, its vote): its part of what the root sees combined (`reduce`). */
+  set(value: V): void {
+    if (this.left) return;
+    const v = this.valueOf(value);
+    if (v !== undefined) this.val = v;
+  }
+
+  /** What the root published, once checked: the newest only, or every one in order (`ordered`). */
   onData(fn: (data: D, n: number) => void): () => void {
     this.dataFns.add(fn);
     return () => this.dataFns.delete(fn);
   }
 
-  /** At the root: what came up, merged, every `upMs` (with `latest`, everyone's part, its own included). */
-  onTotal(fn: (total: A) => void): () => void {
+  /** `ordered`: messages too old to be given again (the parent no longer had them): `from` to `to` were skipped. */
+  onGap(fn: (from: number, to: number) => void): () => void {
+    this.gapFns.add(fn);
+    return () => this.gapFns.delete(fn);
+  }
+
+  /**
+   * At the root, every `upMs` that something came: the sum of every player's total, and what each
+   * one's grew by since the last call (checked; each hit once).
+   */
+  onTotal(fn: (total: number, added: ReadonlyMap<string, number>) => void): () => void {
     this.totalFns.add(fn);
     return () => this.totalFns.delete(fn);
+  }
+
+  /** At the root: a player's total as counted (0 if none came). */
+  totalOf(player: string): number {
+    return this.totals.get(player) ?? 0;
+  }
+
+  /** At the root, every `upMs`: everyone's values combined (its own too). */
+  onValue(fn: (value: V) => void): () => void {
+    this.valueFns.add(fn);
+    return () => this.valueFns.delete(fn);
   }
 
   /** The last thing the root published, if any. */
@@ -224,18 +377,22 @@ export class Topic<D = unknown, A = number> {
         this.path = [...p, from];
         this.asking = null;
         this.heardParent = now;
+        this.parentHead = seqOf(raw.e) === this.epoch ? (seqOf(raw.h) ?? -1) : -1;
         if (old && old !== from) {
           this.send(old, { k: 'l' });
           this.o.links.release(old);
         }
-        this.keep(true);
+        // What it passed on lately goes again: the old parent may not have passed it on.
+        for (const [id, e] of this.sentUp) if (!this.pend.has(id)) this.pend.set(id, { v: e.v, by: e.by, ...(e.s ? { s: e.s } : {}) });
+        if (this.mineSigned) this.pend.set(this.o.me, { ...this.mineSigned, by: this.o.me });
+        this.keepAlive();
         return true;
       }
       case 'r': {
         // No room there: the next one to ask, or a moment's wait.
         if (!this.asking || this.asking.id !== from) return true;
         const tried = this.asking.tried;
-        const to = Array.isArray(raw.to) ? raw.to.map(idOf).filter((x): x is string => !!x && x !== this.o.me && !tried.has(x)) : [];
+        const to = Array.isArray(raw.to) ? raw.to.map(idOf).filter((x): x is string => !!x && x !== this.o.me && !tried.has(x) && !this.avoid.has(x)) : [];
         if (from !== this.o.root) this.o.links.release(from);
         if (to.length) this.ask(to[0]!, tried);
         else {
@@ -246,15 +403,30 @@ export class Topic<D = unknown, A = number> {
       }
       case 'd': {
         // From the parent: passed on at once, then checked.
-        if (from !== this.parentId || typeof raw.q !== 'number' || !Number.isSafeInteger(raw.q)) return true;
+        const e = seqOf(raw.e), q = seqOf(raw.q);
+        if (from !== this.parentId || e === null || q === null) return true;
         this.heardParent = now;
-        if (raw.q <= this.lastSeq) return true;
-        const m = { n: raw.q, d: raw.d as D, ...(typeof raw.s === 'string' ? { s: raw.s } : {}) };
-        this.down(m);
-        if (this.o.verify && !(typeof raw.s === 'string' && this.o.verify(this.o.root, { t: this.o.name, n: raw.q, d: raw.d }, raw.s))) return true;
-        this.lastSeq = raw.q;
-        this.last = m;
-        for (const fn of [...this.dataFns]) fn(m.d, m.n);
+        this.fromRoot({ e, n: q, d: raw.d as D, ...(typeof raw.s === 'string' ? { s: raw.s } : {}) });
+        return true;
+      }
+      case 'g': {
+        // Ordered: a child missed some; what is kept from there on, in order (and where the kept ones start).
+        const e = seqOf(raw.e), q = seqOf(raw.q);
+        if (!this.o.ordered || !this.kids.has(from) || e !== this.epoch || q === null) return true;
+        const oldest = this.kept.size ? Math.min(...this.kept.keys()) : Infinity;
+        // Older than all it keeps, and taken here long ago: gone for good, skipped to what it has.
+        if (q < oldest && q <= this.lastSeq) this.send(from, { k: 'z', e, q, to: Math.min(oldest, this.lastSeq + 1) });
+        for (const n of [...this.kept.keys()].filter((x) => x >= q).sort((a, b) => a - b)) this.send(from, this.dOf(this.kept.get(n)!));
+        return true;
+      }
+      case 'z': {
+        // Ordered: the parent no longer has those: skipped (the game is told).
+        const e = seqOf(raw.e), to = seqOf(raw.to);
+        if (from !== this.parentId || e !== this.epoch || to === null || to <= this.lastSeq + 1) return true;
+        const skip = this.lastSeq + 1;
+        this.lastSeq = to - 1;
+        for (const fn of [...this.gapFns]) fn(skip, to - 1);
+        this.drain();
         return true;
       }
       case 'm': {
@@ -274,11 +446,13 @@ export class Topic<D = unknown, A = number> {
         const p = raw.p === null ? null : this.pathOf(raw.p);
         const was = this.path?.join();
         this.path = p && !p.includes(this.o.me) ? [...p, from] : null;
-        if (this.path?.join() !== was) this.keep(true);
+        const e = seqOf(raw.e), h = seqOf(raw.h);
+        if (e === this.epoch && h !== null) this.parentHead = h;
+        if (this.path?.join() !== was) this.keepAlive();
         return true;
       }
       case 'u': {
-        // From a child: what its part added (or all of it), its size, and where there is room below it.
+        // From a child: totals passed on, its size, where there is room below it, its part of the values and the census.
         const k = this.kids.get(from);
         if (!k) {
           this.send(from, { k: 'l' });
@@ -288,7 +462,23 @@ export class Topic<D = unknown, A = number> {
         if (typeof raw.c === 'number' && Number.isSafeInteger(raw.c) && raw.c >= 1 && raw.c < 1e7) k.c = raw.c;
         k.r = typeof raw.r === 'number' && Number.isSafeInteger(raw.r) && raw.r >= 0 && raw.r < 1e7 ? raw.r : 0;
         if (isObj(raw.m)) k.m = this.cellsOf(raw.m);
-        if ('v' in raw) k.v = this.o.latest || k.v === undefined ? (raw.v as A) : this.merge(k.v, raw.v as A);
+        if ('w' in raw) {
+          const w = this.valueOf(raw.w);
+          if (w === undefined) delete k.w;
+          else k.w = w;
+        }
+        if (Array.isArray(raw.e) && raw.e.length <= MAX_ENTRIES) this.entries(from, raw.e, now);
+        return true;
+      }
+      case 'x': {
+        // The root found a forged total among those this player passed on: dropped, and the child it
+        // came from is told and checked from now on (an honest one does the same below it).
+        const id = idOf(raw.m);
+        if (from !== this.parentId || !id) return true;
+        const e = this.pend.get(id) ?? this.sentUp.get(id);
+        this.pend.delete(id);
+        this.sentUp.delete(id);
+        if (e && e.by !== this.o.me && this.kids.has(e.by)) this.accuse(e.by, id, now);
         return true;
       }
       case 'l':
@@ -319,15 +509,36 @@ export class Topic<D = unknown, A = number> {
         this.kids.delete(id);
         this.o.links.release(id);
       }
+    for (const [id, e] of this.sentUp) if (now - e.at > SENT_MS) this.sentUp.delete(id);
+    for (const m of [this.careful, this.banned, this.avoid]) for (const [id, until] of m) if (now > until) m.delete(id);
+    for (const [id, at] of this.accused) if (now - at > CAREFUL_MS) this.accused.delete(id);
     if (!this.isRoot) {
       if (this.parentId && now - this.heardParent > LOST_MS) this.lost();
       if (!this.parentId) this.seek(now);
+      // Ordered: missing ones asked for again (the parent has newer ones, or some came out of order).
+      if (this.o.ordered && this.parentId && this.lastSeq >= 0 && (this.early.size || this.parentHead > this.lastSeq) && now - this.gapAt >= GAP_MS) {
+        this.gapAt = now;
+        this.send(this.parentId, { k: 'g', e: this.epoch, q: this.lastSeq + 1 });
+      }
     }
+    if (this.isRoot) this.check(now);
     if (now - this.upAt >= (this.o.upMs ?? 250)) {
       this.upAt = now;
-      this.up();
+      this.up(now);
     }
-    if (this.kids.size && now - this.sentDown >= KEEP_MS) this.keep(false);
+    if (this.kids.size && now - this.sentDown >= KEEP_MS) this.keepAlive();
+  }
+
+  /**
+   * Leaves its parent for another place, and does not go back to it for a minute: it lags, or holds
+   * back what the root publishes (`DualTopic` sees it when the other tree is ahead).
+   */
+  move(): void {
+    const p = this.parentId;
+    if (this.left || !p) return;
+    if (p !== this.o.root) this.avoid.set(p, this.now() + AVOID_MS);
+    this.send(p, { k: 'l' });
+    this.lost();
   }
 
   /** Out of the tree: the parent and the children are told (the children find a new place). */
@@ -353,8 +564,30 @@ export class Topic<D = unknown, A = number> {
     return Math.max(0, this.o.fanout ?? 8);
   }
 
-  private merge(a: A, b: A): A {
-    return this.o.merge ? this.o.merge(a, b) : (((a as unknown as number) + (b as unknown as number)) as unknown as A);
+  private get signedAs(): string {
+    return this.o.signedAs ?? this.o.name;
+  }
+
+  /** At the root: counted already, here or in the other tree. */
+  private countedOf(id: string): number {
+    return Math.max(this.totals.get(id) ?? 0, this.o.counted?.(id) ?? 0);
+  }
+
+  /** A value from a player or the network, or undefined if it is not one (a number, or numbers by key). */
+  private valueOf(v: unknown): V | undefined {
+    if (typeof v === 'number') return Number.isFinite(v) ? (v as V) : undefined;
+    if (!isObj(v)) return undefined;
+    const out: Record<string, number> = {};
+    let n = 0;
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x !== 'number' || !Number.isFinite(x) || k.length > 64 || ++n > MAX_CELLS) continue;
+      Object.defineProperty(out, k, { value: x, enumerable: true, writable: true, configurable: true });
+    }
+    return out as V;
+  }
+
+  private reduce(a: V, b: V): V {
+    return reduceValues(this.o.reduce ?? 'sum', a, b);
   }
 
   private cellsOf(v: Record<string, unknown>): Record<string, number> {
@@ -362,7 +595,7 @@ export class Topic<D = unknown, A = number> {
     let n = 0;
     for (const [k, c] of Object.entries(v)) {
       if (typeof c !== 'number' || !Number.isSafeInteger(c) || c <= 0 || c > 1e7 || k.length > 64 || ++n > MAX_CELLS) continue;
-      out[k] = c;
+      Object.defineProperty(out, k, { value: c, enumerable: true, writable: true, configurable: true });
     }
     return out;
   }
@@ -397,8 +630,8 @@ export class Topic<D = unknown, A = number> {
    * much (so newcomers spread out).
    */
   private join(from: string, now: number, f: number): void {
-    // Not while this one has no place, and never an ancestor (a loop with no root).
-    if (from === this.o.root || !this.path || this.path.includes(from)) return void this.send(from, { k: 'r', to: [] });
+    // Not while this one has no place, never an ancestor (a loop with no root), nor one let go for forging.
+    if (from === this.o.root || !this.path || this.path.includes(from) || this.banned.has(from)) return void this.send(from, { k: 'r', to: [] });
     if (!this.kids.has(from) && this.kids.size >= this.fanout()) {
       const leaf = [...this.kids].find(([, k]) => k.f < f && k.c === 1)?.[0];
       if (leaf) {
@@ -416,8 +649,8 @@ export class Topic<D = unknown, A = number> {
       }
     }
     if (!this.kids.has(from)) this.kids.set(from, { heard: now, c: 1, r: f, f });
-    this.send(from, { k: 'a', p: this.path });
-    if (this.last) this.send(from, { k: 'd', q: this.last.n, d: this.last.d, ...(this.last.s ? { s: this.last.s } : {}) });
+    this.send(from, { k: 'a', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}) });
+    if (this.last) this.send(from, this.dOf(this.last));
   }
 
   /** With no place: asks its neighbours who is in the tree, then the shallowest with room, else the root. */
@@ -450,7 +683,7 @@ export class Topic<D = unknown, A = number> {
     if (now - this.queryAt < QUERY_MS) return;
     let best: [string, number] | undefined;
     for (const [id, h] of this.have) {
-      if (h.d >= DEEP || h.s <= 0) continue;
+      if (h.d >= DEEP || h.s <= 0 || this.avoid.has(id)) continue;
       if (!best || h.d < best[1]) best = [id, h.d];
     }
     this.ask(best ? best[0] : this.o.root, new Set());
@@ -466,55 +699,207 @@ export class Topic<D = unknown, A = number> {
   private lost(): void {
     // Its reserve: the grandparent (it reaches the parent's siblings, or takes this one itself).
     const grand = this.path && this.path.length >= 2 ? this.path[this.path.length - 2] : undefined;
-    if (this.hint === undefined && grand !== undefined) this.hint = grand;
+    if (this.hint === undefined && grand !== undefined && !this.avoid.has(grand)) this.hint = grand;
     if (this.parentId) this.o.links.release(this.parentId);
     this.parentId = null;
     this.path = this.isRoot ? [] : null;
     this.asking = null;
     this.retryAt = -Infinity;
     this.queryAt = -Infinity;
-    this.keep(true); // its children: no way to the root through it now
+    this.parentHead = -1;
+    this.keepAlive(); // its children: no way to the root through it now
   }
 
-  /** To its children: still here, with its way to the root. */
-  private keep(_force: boolean): void {
+  /** To its children: still here, with its way to the root and its newest message. */
+  private keepAlive(): void {
     this.sentDown = this.now();
-    for (const id of this.kids.keys()) this.send(id, { k: 'k', p: this.path });
+    for (const id of this.kids.keys()) this.send(id, { k: 'k', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}) });
   }
 
-  /** Down to the children, as it came. */
-  private down(m: { n: number; d: D; s?: string }): void {
+  // ---- down
+
+  private dOf(m: Msg<D>): Record<string, unknown> {
+    return { k: 'd', e: m.e, q: m.n, d: m.d, ...(m.s ? { s: m.s } : {}) };
+  }
+
+  /** Down to the children, as it came (ordered: so none is lost on the way). */
+  private down(m: Msg<D>): void {
     this.sentDown = this.now();
-    for (const id of this.kids.keys()) this.send(id, { k: 'd', q: m.n, d: m.d, ...(m.s ? { s: m.s } : {}) }, false);
+    for (const id of this.kids.keys()) this.send(id, this.dOf(m), !!this.o.ordered);
   }
 
-  /** Up to the parent (or, at the root, to whoever listens): its own part merged with its children's. */
-  private up(): void {
-    const now = this.now();
-    let v: A | undefined = this.own;
-    for (const k of this.kids.values()) {
-      if (k.v === undefined || now - k.heard > CHILD_MS) continue;
-      v = v === undefined ? k.v : this.merge(v, k.v);
-      if (!this.o.latest) delete k.v; // a sum: counted once
+  /** A message of the root, from the parent: passed on, then checked and taken (in order, if ordered). */
+  private fromRoot(m: Msg<D>): void {
+    if (m.e < this.epoch) return;
+    if (m.e > this.epoch) {
+      // The root started again: its numbers too.
+      this.epoch = m.e;
+      this.lastSeq = -1;
+      this.early.clear();
+      this.kept.clear();
+      this.parentHead = -1;
     }
-    if (!this.o.latest) this.own = undefined;
-    // Between two parents: what was added waits for the next one, not lost.
-    if (!this.isRoot && !this.parentId) {
-      if (!this.o.latest) this.own = v;
+    if (m.n <= this.lastSeq || this.early.has(m.n)) return;
+    this.down(m);
+    if (this.o.verify && !(typeof m.s === 'string' && this.o.verify(this.o.root, { t: this.signedAs, e: m.e, n: m.n, d: m.d }, m.s))) return;
+    if (!this.o.ordered) {
+      this.lastSeq = m.n;
+      this.take(m);
       return;
+    }
+    this.keep(m);
+    // A newcomer starts with the first it gets.
+    if (this.lastSeq < 0 && !this.early.size) this.lastSeq = m.n - 1;
+    this.early.set(m.n, m);
+    if (this.early.size > MAX_EARLY) {
+      // Too many waiting for one that never comes: skipped, the game is told.
+      const first = Math.min(...this.early.keys());
+      for (const fn of [...this.gapFns]) fn(this.lastSeq + 1, first - 1);
+      this.lastSeq = first - 1;
+    }
+    this.drain();
+  }
+
+  /** Ordered: those waiting that are next now, in order. */
+  private drain(): void {
+    for (let m = this.early.get(this.lastSeq + 1); m; m = this.early.get(this.lastSeq + 1)) {
+      this.early.delete(m.n);
+      this.lastSeq = m.n;
+      this.take(m);
+    }
+    for (const n of [...this.early.keys()]) if (n <= this.lastSeq) this.early.delete(n);
+  }
+
+  private take(m: Msg<D>): void {
+    this.last = m;
+    for (const fn of [...this.dataFns]) fn(m.d, m.n);
+  }
+
+  /** Ordered: kept to give again to a child that missed it (the newest `KEPT`). */
+  private keep(m: Msg<D>): void {
+    this.kept.set(m.n, m);
+    if (this.kept.size > KEPT) this.kept.delete(Math.min(...this.kept.keys()));
+  }
+
+  // ---- up
+
+  /** Totals from a child: at the root, counted once checked; elsewhere passed on (checked first if that child forged before). */
+  private entries(from: string, list: unknown[], now: number): void {
+    const strict = this.careful.has(from) && this.o.verify;
+    for (const x of list) {
+      if (!Array.isArray(x)) continue;
+      const id = idOf(x[0]), v = totalOf(x[1]), s = typeof x[2] === 'string' && x[2].length <= 256 ? x[2] : undefined;
+      if (!id || v === null || id === this.o.me) continue;
+      const e: Entry = { v, by: from, ...(s ? { s } : {}) };
+      if (this.isRoot) {
+        if (v <= this.countedOf(id)) continue;
+        // The newest that came waits its turn to be checked (a forged one does not hide a real one that comes after it).
+        this.queue.delete(id);
+        this.queue.set(id, e);
+        continue;
+      }
+      if (strict && !this.signed(id, e)) {
+        this.forged(from, id, now);
+        continue;
+      }
+      this.pend.set(id, e);
+    }
+    if (this.isRoot) this.check(now);
+  }
+
+  private signed(id: string, e: Entry): boolean {
+    return !this.o.verify || (typeof e.s === 'string' && this.o.verify(id, { t: this.signedAs, a: e.v }, e.s));
+  }
+
+  /** At the root: totals checked (as many as `checks` lets this second), counted when right. */
+  private check(now: number): void {
+    if (!this.queue.size) return;
+    const rate = this.o.checks ?? Infinity;
+    this.tokens = Math.min(rate, this.tokens + (Number.isFinite(this.tokensAt) ? ((now - this.tokensAt) * rate) / 1000 : rate));
+    this.tokensAt = now;
+    for (const [id, e] of this.queue) {
+      if (this.tokens < 1) break;
+      this.queue.delete(id);
+      if (e.v <= this.countedOf(id)) continue;
+      this.tokens--;
+      if (this.signed(id, e)) this.credit(id, e.v);
+      else this.forged(e.by, id, now);
+    }
+  }
+
+  private credit(id: string, v: number): void {
+    const old = this.totals.get(id) ?? 0;
+    if (v <= old) return;
+    this.totals.set(id, v);
+    this.sum += v - old;
+    this.added.set(id, (this.added.get(id) ?? 0) + v - old);
+  }
+
+  /**
+   * A forged total came from this child: told the first time (it drops it, and checks what comes
+   * from below it from then on); if it passes on another one after that, it is the one forging: let go.
+   */
+  private forged(child: string, id: string, now: number): void {
+    if (child === this.o.me) return;
+    const at = this.accused.get(child);
+    if (at === undefined) return this.accuse(child, id, now);
+    if (now - at < GRACE_MS) return;
+    this.kids.delete(child);
+    this.send(child, { k: 'l' });
+    this.o.links.release(child);
+    this.banned.set(child, now + BAN_MS);
+  }
+
+  private accuse(child: string, id: string, now: number): void {
+    this.accused.set(child, now);
+    this.careful.set(child, now + CAREFUL_MS);
+    this.send(child, { k: 'x', m: id });
+  }
+
+  /** Up to the parent (or, at the root, to whoever listens): totals, values, size and room, the census. */
+  private up(now: number): void {
+    // Its own total, signed once per change; again now and then while it changes (a copy lost on the way is made good).
+    if (!this.isRoot && this.mine > 0) {
+      const changed = this.mineSigned?.v !== this.mine;
+      if (changed || (now - this.refreshAt >= REFRESH_MS && now - this.mineAt <= ACTIVE_MS)) {
+        if (changed) {
+          const s = this.o.sign?.({ t: this.signedAs, a: this.mine });
+          this.mineSigned = { v: this.mine, ...(s !== undefined ? { s } : {}) };
+        }
+        this.pend.set(this.o.me, { ...this.mineSigned!, by: this.o.me });
+        this.refreshAt = now;
+      }
+    }
+    let w: V | undefined = this.val;
+    for (const k of this.kids.values()) {
+      if (k.w === undefined || now - k.heard > CHILD_MS) continue;
+      w = w === undefined ? k.w : this.reduce(w, k.w);
     }
     // The census once a second: up from everyone, and down from the root.
     const census = now - this.censusAt >= CENSUS_MS ? this.count(now) : undefined;
     if (census) this.censusAt = now;
     if (this.isRoot) {
-      if (v !== undefined) for (const fn of [...this.totalFns]) fn(v);
+      if (this.added.size) {
+        const added = this.added;
+        this.added = new Map();
+        for (const fn of [...this.totalFns]) fn(this.sum, added);
+      }
+      if (w !== undefined) for (const fn of [...this.valueFns]) fn(w);
       if (census) {
         this.censusIn = { cells: census, at: now };
         for (const id of this.kids.keys()) this.send(id, { k: 'm', m: census, a: 0 }, false);
       }
       return;
     }
+    // Between two parents: the totals wait for the next one.
     if (!this.parentId) return;
-    this.send(this.parentId, { k: 'u', c: this.size, r: this.room, ...(v !== undefined ? { v } : {}), ...(census ? { m: census } : {}) });
+    const e: unknown[] = [];
+    for (const [id, x] of this.pend) {
+      if (e.length >= MAX_ENTRIES) break;
+      e.push(x.s ? [id, x.v, x.s] : [id, x.v]);
+      this.pend.delete(id);
+      this.sentUp.set(id, { ...x, at: now });
+    }
+    this.send(this.parentId, { k: 'u', c: this.size, r: this.room, ...(e.length ? { e } : {}), ...(w !== undefined ? { w } : {}), ...(census ? { m: census } : {}) });
   }
 }

@@ -76,15 +76,50 @@ areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; a
 
 ## Topic: something many follow
 
-A tree for something many players follow at once (a boss, a scoreboard, a document): what its root publishes goes down, signed by the root, each player passing it on to a few (8 on a computer; a phone takes fewer, and a computer takes a phone's place nearer the root); what the players add goes up merged, so the root hears a few messages whatever the crowd. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room (spread at random by how much); a player never takes an ancestor as its parent, and one whose parent goes finds a new place within seconds. See [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document).
+A tree for something many players follow at once (a boss, a scoreboard, a document): what its root publishes goes down, signed by the root, each player passing it on to a few (8 on a computer; a phone takes fewer, and a computer takes a phone's place nearer the root); what the players send goes up, so the root hears a few messages whatever the crowd. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room (spread at random by how much); a player never takes an ancestor as its parent, and one whose parent goes asks its grandparent first. See [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document).
 
 ```ts
-const boss = new Topic<BossState, number>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
-boss.onData((state) => draw(state)); boss.add(25); boss.onTotal((damage) => hurt(damage));
+const boss = new Topic<BossState>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });
+boss.onData((state) => draw(state));
+boss.add(25); // this player's total grows
+boss.onTotal((all, added) => hurt(added)); // at the root: each player's growth, each hit once
 // every message tagged TOPIC_TAG: boss.receive(from, msg); a closed link: boss.gone(peer); a few times a second: boss.tick()
 ```
 
-`links` needs `send`, `connect` and `release`. `merge` says how what is added combines (default: numbers add up); `latest` sends each player's whole part instead (a count, a vote); `cell` gives this player's cell, and the root sends everyone the count per cell once a second (`census`). `depth`, `size`, `parent`, `children`, `latest`, `leave()`.
+What goes up:
+
+| | `add(n)`: totals | `set(v)`: values |
+|---|---|---|
+| For | Hits, points, votes cast: what must be exact | Where players are, a vote they may change, a level |
+| How | Each player's running total, signed by it. Every player passes on the newest it got of each; the root keeps the highest of each | Each player's part combined on the way (`reduce`: `'sum'`, `'max'`, `'min'`; numbers, or numbers by key) |
+| When one goes | Its children send again what they passed on in the last 10 s; each player sends its own again every 4 s while it changes. Nothing counts twice: exact | Right again a moment later; not exact meanwhile |
+| A liar on the way | The root checks each total before counting it (at most `checks` a second; the rest wait their turn). The child it came from is told; an honest one checks what comes from below it, and the one that forges again is let go and refused for 10 minutes | Can change what it passes on: never for what must be right |
+| At the root | `onTotal(fn(all, added))`, `totalOf(player)` | `onValue(fn(value))` |
+
+What goes down: the newest only (a state), or with `ordered` every message in order (a chat, a document's edits): each player keeps the last 256, and one missed is fetched from the parent (`onGap(from, to)` when it is too old). `cell` gives this player's cell, and the root sends everyone the count per cell once a second (`census`). `move()` leaves the parent for another (not asked again for a minute). `depth`, `size`, `parent`, `children`, `peers` (the links it needs), `latest`, `run` and `seq`, `leave()`.
+
+`links` needs `send`, `connect` and `release`. Totals and data are only as trusted as the keys: pass `sign` (this player's device key) and `verify`. `reduceValues(how, a, b)` is the combining `reduce` does.
+
+### DualTopic: through two trees
+
+The same, through two trees at once: each player passes things on in one of them only and is a leaf in the other. A player that goes, stalls or lies sits on one way of each player at most, so what the root publishes still arrives by the other way at once, every player's total still reaches the root, and one tree that stays behind the other for under a second (a parent that lags or holds things back) is left for another place there. Twice the messages down; totals are signed and checked once. `mesh2play` uses it unless told otherwise.
+
+```ts
+const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
+```
+
+With 200 players passing on to 3 each, a relay's network going without a word every half second: with one tree 11 % of the messages reach a player more than 0.4 s late (those below it wait until they notice); with two, 0.04 %.
+
+## Probe: who is still there
+
+Finds the way SWIM does whether the players this one is linked with are still there. Any message is a sign of life; a link silent for a second gets a ping every 200 ms; with no answer, two players linked with both are asked to ping it too. No answer at all: down. An answer only through them: the player is there, but this link is broken. A player whose network went is found within about two seconds (WebRTC takes from several to thirty), a link that loses a third of its messages is never taken down (it asks more pings the more a link loses), and a link that talks costs nothing. `Weave` runs one on its links (`probe: false` to turn it off) and drops a link it finds down. Its messages carry `PROBE_TAG`.
+
+```ts
+const probe = new Probe({ me, links, through: (peer) => linkedWithBoth(peer) });
+links.onMessage((from, msg) => probe.receive(from, msg) || game(from, msg));
+probe.onDown((peer, alive) => links.drop(peer)); // alive: reach it through another player
+setInterval(() => probe.tick(), 200);
+```
 
 ## SimNet: a simulated network, the same every time
 

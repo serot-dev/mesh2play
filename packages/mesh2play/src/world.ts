@@ -6,7 +6,7 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
-import { Areas, TOPIC_TAG, Topic, canCarry } from '@mesh2play/mesh';
+import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
 import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView, type Viewer } from '@mesh2play/verified';
@@ -121,33 +121,53 @@ export interface CrowdView {
 }
 
 /** Options of `World.topic`. */
-export interface WorldTopicOptions<A> {
-  /** Who publishes and hears what is added: the player that runs the thing (the boss's owner). */
+export interface WorldTopicOptions {
+  /** Who publishes and hears what goes up: the player that runs the thing (the boss's owner). */
   root: string;
-  /** How what is added merges on the way up (default: numbers add up). */
-  merge?: (a: A, b: A) => A;
-  /** Each player's value is its whole part, kept, not added (a vote, a count), instead of a sum. */
-  latest?: boolean;
-  /** How often what is added goes up (default 250 ms). */
+  /**
+   * Every message the root publishes reaches every player, in order (a chat, a document's edits);
+   * default: only the newest matters (a state), older ones are skipped.
+   */
+  ordered?: boolean;
+  /** How the values players `set` combine on the way up: added (default), the largest or the smallest. */
+  reduce?: 'sum' | 'max' | 'min';
+  /**
+   * Through two trees (default) or one. With two, each player passes things on in one only: a
+   * player that goes, stalls or lies is on one way of each at most, so nobody waits while a tree
+   * mends and every total still arrives. One: half the messages down, but those below a player that
+   * goes wait about a second, and those below a liar may not be counted.
+   */
+  paths?: 1 | 2;
+  /** How often totals and values go up (default 250 ms). */
   upMs?: number;
   /** How many players this one passes things on to (default 8 on computers, 2 on phones). */
   fanout?: number;
+  /** At the root: players' totals checked a second at most (default 1000 on computers, 200 on phones); the rest wait their turn. */
+  checks?: number;
   /** Counts the players in it by cells of this size (in the units of `position`): `map()`. */
   map?: number;
 }
 
 /** Something many follow at once (a boss, a scoreboard, a document): see `World.topic`. */
-export interface WorldTopic<D, A> {
+export interface WorldTopic<D, V extends TopicValue = number> {
   readonly name: string;
   readonly isRoot: boolean;
   /** The root: to everyone in the tree, signed with its device key. */
   publish(data: D): void;
-  /** Adds to what goes up to the root, merged with the others' on the way. */
-  add(value: A): void;
-  /** What the root published, checked (the newest only). */
-  onData(fn: (data: D) => void): () => void;
-  /** At the root: what came up, merged, every `upMs`. */
-  onTotal(fn: (total: A) => void): () => void;
+  /** Adds to this player's total (a hit, a point): the root counts it once, signed, whatever happens on the way. */
+  add(amount: number): void;
+  /** This player's value now (a vote, a level): the root sees everyone's combined (`reduce`). */
+  set(value: V): void;
+  /** What the root published, checked: the newest only, or every one in order (`ordered`). */
+  onData(fn: (data: D, n: number) => void): () => void;
+  /** `ordered`: messages too old to be given again (`from` to `to` were skipped): fetch the state another way. */
+  onGap(fn: (from: number, to: number) => void): () => void;
+  /** At the root, when totals grew: everyone's sum, and how much each player's grew (each hit once). */
+  onTotal(fn: (total: number, added: ReadonlyMap<string, number>) => void): () => void;
+  /** At the root: a player's total as counted. */
+  totalOf(player: string): number;
+  /** At the root, every `upMs`: everyone's values combined. */
+  onValue(fn: (value: V) => void): () => void;
   /** The last thing the root published. */
   readonly latest: D | undefined;
   /** Steps from the root, and players in this one's part of the tree (itself too). */
@@ -207,7 +227,7 @@ export interface World {
    * players add goes up merged, so the root hears a few messages whatever the crowd. Every player
    * that follows it calls this with the same name and root (the root too). In any scene.
    */
-  topic<D = unknown, A = number>(name: string, options: WorldTopicOptions<A>): WorldTopic<D, A>;
+  topic<D = unknown, V extends TopicValue = number>(name: string, options: WorldTopicOptions): WorldTopic<D, V>;
   /** Runs another thing for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;
@@ -291,8 +311,10 @@ class WorldImpl implements World, RoomHost {
   /** Players announced as here (`join`) in the open world or a big room: in sight, and seated in a room. */
   private readonly announced = new Set<string>();
   /** The trees this player is in (`topic`), by name. */
-  private readonly topics = new Map<string, Topic<unknown, unknown>>();
+  private readonly topics = new Map<string, Topic<unknown, TopicValue> | DualTopic<unknown, TopicValue>>();
   private topicsAt = -Infinity;
+  /** The links the trees need now (kept for them, let go when none does). */
+  private readonly topicLinks = new Set<string>();
   /** This player's place, as last given to the areas. */
   private here: { x: number; y: number } | null = null;
   /** A kind decides who may see its things (`visibleTo`): states go only to them, places are rough. */
@@ -492,6 +514,7 @@ class WorldImpl implements World, RoomHost {
       if (now - this.topicsAt >= 100) {
         this.topicsAt = now;
         for (const t of this.topics.values()) t.tick();
+        this.holdTopicLinks();
       }
     }
     if (!this.byAreas) {
@@ -553,27 +576,30 @@ class WorldImpl implements World, RoomHost {
     return out;
   }
 
-  topic<D = unknown, A = number>(name: string, o: WorldTopicOptions<A>): WorldTopic<D, A> {
+  topic<D = unknown, V extends TopicValue = number>(name: string, o: WorldTopicOptions): WorldTopic<D, V> {
     this.topics.get(name)?.leave();
     const links = this.links;
-    const t = new Topic<D, A>({
+    const options = {
       me: this.me, name, root: o.root,
       links: {
-        send: (p, m, x) => links.send(p, m, x),
-        connect: (p) => (links.hold ? links.hold(p) : links.connect(p)),
-        release: (p) => links.unhold?.(p),
+        send: (p: string, m: unknown, x?: { reliable?: boolean }) => links.send(p, m, x),
+        // Opened at once to ask for a place; kept and let go with the others' (`holdTopicLinks`).
+        connect: (p: string) => (links.hold ? links.hold(p) : links.connect(p)),
+        release: () => {},
       },
       near: () => links.peers,
       fanout: o.fanout ?? (canCarry() ? 8 : 2),
-      sign: (v) => signValue(this.secret, v),
+      sign: (v: unknown) => signValue(this.secret, v),
       verify: verifyValue,
-      ...(o.merge ? { merge: o.merge } : {}),
-      ...(o.latest ? { latest: true } : {}),
+      checks: o.checks ?? (canCarry() ? 1000 : 200),
+      ...(o.ordered ? { ordered: true } : {}),
+      ...(o.reduce ? { reduce: o.reduce } : {}),
       ...(o.upMs !== undefined ? { upMs: o.upMs } : {}),
       ...(o.map ? { cell: () => this.cellOf(o.map!) } : {}),
       now: this.clock,
-    });
-    this.topics.set(name, t as Topic<unknown, unknown>);
+    };
+    const t = o.paths === 1 ? new Topic<D, V>(options) : new DualTopic<D, V>(options);
+    this.topics.set(name, t as unknown as Topic<unknown, TopicValue>);
     const size = o.map;
     return {
       name,
@@ -581,9 +607,13 @@ class WorldImpl implements World, RoomHost {
         return t.isRoot;
       },
       publish: (data) => void t.publish(data),
-      add: (v) => t.add(v),
-      onData: (fn) => t.onData((d) => fn(d)),
+      add: (n) => t.add(n),
+      set: (v) => t.set(v),
+      onData: (fn) => t.onData(fn),
+      onGap: (fn) => t.onGap(fn),
       onTotal: (fn) => t.onTotal(fn),
+      totalOf: (p) => t.totalOf(p),
+      onValue: (fn) => t.onValue(fn),
       get latest() {
         return t.latest;
       },
@@ -604,9 +634,25 @@ class WorldImpl implements World, RoomHost {
       },
       close: () => {
         t.leave();
-        if (this.topics.get(name) === (t as Topic<unknown, unknown>)) this.topics.delete(name);
+        if (this.topics.get(name) === (t as unknown as Topic<unknown, TopicValue>)) this.topics.delete(name);
+        this.holdTopicLinks();
       },
     };
+  }
+
+  /** The links every tree needs now are held; those none needs any more are let go. */
+  private holdTopicLinks(): void {
+    const need = new Set<string>();
+    for (const t of this.topics.values()) for (const p of t.peers) need.add(p);
+    for (const p of need) if (!this.topicLinks.has(p)) {
+      this.topicLinks.add(p);
+      if (this.links.hold) this.links.hold(p);
+      else this.links.connect(p);
+    }
+    for (const p of [...this.topicLinks]) if (!need.has(p)) {
+      this.topicLinks.delete(p);
+      this.links.unhold?.(p);
+    }
   }
 
   /** This player's cell for a tree's map: where its own thing is now (in any scene). */

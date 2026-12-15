@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { generateKeyPair, signValue, verifyValue } from '@mesh2play/trust';
-import { Topic, type TopicOptions } from '../src';
+import { DualTopic, Topic, type TopicOptions, type TopicValue } from '../src';
 
 /**
  * Players on a test network: a link opens 60 ms after either side asks for it, a message takes
@@ -14,7 +14,9 @@ class Net {
   readonly rng = new Rng(3);
   private q: { at: number; from: string; to: string; msg: unknown }[] = [];
   readonly asks = new Map<string, Map<string, number>>();
-  readonly trees = new Map<string, Topic<unknown, unknown>>();
+  readonly trees = new Map<string, Topic<unknown, TopicValue> | DualTopic<unknown, TopicValue>>();
+  /** What each player sends goes through this first (a liar changes it). */
+  readonly tamper = new Map<string, (to: string, msg: Record<string, unknown>) => void>();
   readonly places = new Map<string, [number, number]>();
   sent = 0;
   linked(a: string, b: string): boolean {
@@ -25,27 +27,36 @@ class Net {
     const [x, y] = this.places.get(id)!;
     return [...this.places].filter(([o]) => o !== id && this.trees.has(o)).sort((a, b) => Math.hypot(a[1][0] - x, a[1][1] - y) - Math.hypot(b[1][0] - x, b[1][1] - y)).slice(0, n).map(([o]) => o);
   }
-  add<D, A>(id: string, o: Omit<TopicOptions<A>, 'me' | 'links' | 'now' | 'near'> & { alone?: boolean }): Topic<D, A> {
+  add<D, V extends TopicValue = number>(id: string, o: Omit<TopicOptions, 'me' | 'links' | 'now' | 'near'> & { alone?: boolean }): Topic<D, V> {
+    return this.make(id, o, false) as Topic<D, V>;
+  }
+  /** Through two trees (`DualTopic`). */
+  dual<D, V extends TopicValue = number>(id: string, o: Omit<TopicOptions, 'me' | 'links' | 'now' | 'near'>): DualTopic<D, V> {
+    return this.make(id, o, true) as DualTopic<D, V>;
+  }
+  private make<D, V extends TopicValue>(id: string, o: Omit<TopicOptions, 'me' | 'links' | 'now' | 'near'> & { alone?: boolean }, dual: boolean): Topic<D, V> | DualTopic<D, V> {
     const asks = new Map<string, number>();
     this.asks.set(id, asks);
     if (!this.places.has(id)) this.places.set(id, [this.rng.float() * 1000, this.rng.float() * 1000]);
     // Its neighbours on the map are linked from the start.
     const nearby = o.alone ? [] : this.near(id);
     for (const p of nearby) asks.set(p, -1000);
-    const tree = new Topic<D, A>({
+    const tree = new (dual ? DualTopic : Topic)<D, V>({
       ...o, me: id, now: () => this.t, ...(o.alone ? {} : { near: () => nearby.filter((p) => this.trees.has(p)) }),
       links: {
         send: (to, msg) => {
           if (!this.linked(id, to)) return false;
           this.sent++;
-          this.q.push({ at: this.t + 20, from: id, to, msg: structuredClone(msg) });
+          const m = structuredClone(msg) as Record<string, unknown>;
+          this.tamper.get(id)?.(to, m);
+          this.q.push({ at: this.t + 20, from: id, to, msg: m });
           return true;
         },
         connect: (p) => void (asks.has(p) || asks.set(p, this.t)),
         release: () => {}, // links stay (the areas may use them)
       },
     });
-    this.trees.set(id, tree as Topic<unknown, unknown>);
+    this.trees.set(id, tree as unknown as Topic<unknown, TopicValue>);
     return tree;
   }
   remove(id: string): void {
@@ -53,6 +64,10 @@ class Net {
     this.trees.delete(id);
     // Their links close: each player that had one hears of it.
     for (const t of this.trees.values()) t.gone(id);
+  }
+  /** Its network goes without a word: nobody hears its links close (they find out by its silence). */
+  vanish(id: string): void {
+    this.trees.delete(id);
   }
   run(ms: number): void {
     const end = this.t + ms;
@@ -90,19 +105,18 @@ describe('Topic: a tree for what many follow', () => {
     expect([...got.values()].every((v) => v === 42)).toBe(true);
   }, 60_000);
 
-  it('what the players add goes up merged: the root hears the sum of every hit, each once, from a few', () => {
+  it('what the players add goes up: the root hears every hit, each once, from a few', () => {
     const net = new Net();
-    const root = net.add<never, number>('root', { name: 'boss', root: 'root' });
+    const root = net.add<never>('root', { name: 'boss', root: 'root' });
     let total = 0;
-    const heard: number[] = [];
-    root.onTotal((n) => {
-      total += n;
-      heard.push(n);
+    let fromEach = 0;
+    root.onTotal((sum, added) => {
+      total = sum;
+      for (const n of added.values()) fromEach += n;
     });
     const ids = [...Array(500).keys()].map((i) => `p${i}`);
     for (const id of ids) net.add<never, number>(id, { name: 'boss', root: 'root' });
     net.run(8000);
-    total = 0;
     const sent = net.sent;
     // Every player hits ten times in two seconds.
     for (let k = 0; k < 10; k++) {
@@ -111,31 +125,35 @@ describe('Topic: a tree for what many follow', () => {
     }
     net.run(2000);
     expect(total).toBe(500 * 10 * 3);
+    expect(fromEach).toBe(total);
+    expect(ids.every((id) => root.totalOf(id) === 30)).toBe(true);
     expect(root.children.length).toBeLessThanOrEqual(8);
     // About one message up a player per quarter second: not one per hit.
     expect((net.sent - sent) / 500 / 4).toBeLessThan(12);
   }, 60_000);
 
-  it('`latest`: each player sends its whole part, so the root counts who is where at every moment, nobody twice', () => {
+  it('values: each player sets its own, combined on the way, so the root counts who is where at every moment, nobody twice', () => {
     const net = new Net();
     type Map = Record<string, number>;
-    const merge = (a: Map, b: Map) => {
-      const out = { ...a };
-      for (const [k, n] of Object.entries(b)) out[k] = (out[k] ?? 0) + n;
-      return out;
-    };
-    const root = net.add<never, Map>('root', { name: 'map', root: 'root', latest: true, merge, upMs: 500 });
+    const root = net.add<never, Map>('root', { name: 'map', root: 'root', upMs: 500 });
     let last: Map = {};
-    root.onTotal((m) => (last = m));
-    for (let i = 0; i < 300; i++) net.add<never, Map>(`p${i}`, { name: 'map', root: 'root', latest: true, merge, upMs: 500 });
-    root.add({ a: 1 });
-    for (let i = 0; i < 300; i++) net.trees.get(`p${i}`)!.add({ [i < 100 ? 'a' : 'b']: 1 });
+    root.onValue((m) => (last = m));
+    for (let i = 0; i < 300; i++) net.add<never, Map>(`p${i}`, { name: 'map', root: 'root', upMs: 500 });
+    root.set({ a: 1 });
+    for (let i = 0; i < 300; i++) net.trees.get(`p${i}`)!.set({ [i < 100 ? 'a' : 'b']: 1 });
     net.run(10_000);
     expect(last).toEqual({ a: 101, b: 200 });
     // 50 walk from b to a: the count follows.
-    for (let i = 100; i < 150; i++) net.trees.get(`p${i}`)!.add({ a: 1 });
+    for (let i = 100; i < 150; i++) net.trees.get(`p${i}`)!.set({ a: 1 });
     net.run(4000);
     expect(last).toEqual({ a: 151, b: 150 });
+    // The largest instead of the sum: the highest level anyone has.
+    const top = new Net();
+    let best = 0;
+    top.add<never>('root', { name: 'lvl', root: 'root', reduce: 'max' }).onValue((v) => (best = v));
+    for (let i = 0; i < 100; i++) top.add<never>(`p${i}`, { name: 'lvl', root: 'root', reduce: 'max' }).set(i === 57 ? 99 : i % 10);
+    top.run(6000);
+    expect(best).toBe(99);
   }, 60_000);
 
   it('players that leave are replaced: their children find a new place, keep what they had not sent up yet, and still get what the root publishes', () => {
@@ -152,7 +170,7 @@ describe('Topic: a tree for what many follow', () => {
     }
     // Everyone hits once at once, those just left without a parent too: what was not sent up yet waits.
     let total = 0;
-    root.onTotal((n) => (total += n));
+    root.onTotal((n) => (total = n));
     for (const [id, t] of net.trees) if (id !== 'root') t.add(1);
     // Each one whose parent went asks its grandparent first: back in the tree within 2 s.
     net.run(2000);
@@ -181,7 +199,7 @@ describe('Topic: a tree for what many follow', () => {
     expect(got.size).toBe(31); // the root too
     // A member makes up news to its children with the next number: they pass it on, nobody takes it.
     const [liar, tree] = [...net.trees].find(([, t]) => t.children.length > 0 && !t.isRoot)!;
-    for (const c of tree.children) net.trees.get(c)!.receive(liar, { t: 'm2p.t', n: 'news', k: 'd', q: 2, d: 'fake', s: 'ab'.repeat(64) });
+    for (const c of tree.children) net.trees.get(c)!.receive(liar, { t: 'm2p.t', n: 'news', k: 'd', e: 0, q: 2, d: 'fake', s: 'ab'.repeat(64) });
     net.run(500);
     expect([...got.values()].every((v) => v === 'the real news')).toBe(true);
   }, 60_000);
@@ -209,5 +227,178 @@ describe('Topic: a tree for what many follow', () => {
     const c = net.trees.get('p599')!.census!;
     expect(c.cells).toEqual({ north: 151, south: 450 });
     expect(c.age).toBeLessThan(2500);
+  }, 60_000);
+  it('totals stay exact while relays crash: what they held is sent again by those below, and nothing counts twice', () => {
+    const net = new Net();
+    const root = net.add<never>('root', { name: 'boss', root: 'root' });
+    for (let i = 0; i < 300; i++) net.add<never>(`p${i}`, { name: 'boss', root: 'root', fanout: 4 });
+    net.run(8000);
+    const hits = new Map<string, number>();
+    const removed = new Set<string>();
+    for (let k = 0; k < 40; k++) {
+      for (const [id, t] of net.trees) {
+        if (id === 'root' || net.rng.float() < 0.5) continue;
+        t.add(2);
+        hits.set(id, (hits.get(id) ?? 0) + 2);
+      }
+      // Every quarter second a relay with players below it goes without a word (what it held is lost with it).
+      const relays = [...net.trees].filter(([id, t]) => id !== 'root' && t.children.length > 0 && !removed.has(id));
+      const [gone] = relays[Math.floor(net.rng.float() * relays.length)]!;
+      removed.add(gone);
+      net.remove(gone);
+      net.run(250);
+    }
+    net.run(12_000);
+    for (const [id, n] of hits) {
+      if (removed.has(id)) expect(root.totalOf(id)).toBeLessThanOrEqual(n);
+      else expect(root.totalOf(id), id).toBe(n);
+    }
+  }, 60_000);
+
+  it('a relay that forges the totals it passes on: never counted, found and let go; the rest still exact', () => {
+    const net = new Net();
+    const keys = new Map([...Array(121).keys()].map((i) => [i === 0 ? 'root' : `p${i}`, generateKeyPair()]));
+    const pub = (id: string) => keys.get(id)!.publicKey;
+    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue, checks: 400 });
+    const root = net.add<never>(pub('root'), opts('root'));
+    for (const id of keys.keys()) if (id !== 'root') net.add<never>(pub(id), opts(id));
+    net.run(8000);
+    // A relay with players below it makes every total it passes on ten times larger, always.
+    const [liar, liarTree] = [...net.trees].find(([id, t]) => t.children.length >= 2 && t.depth >= 2 && id !== pub('root'))!;
+    const above = liarTree.parent!;
+    net.tamper.set(liar, (_to, m) => {
+      if (m.k === 'u' && Array.isArray(m.e)) m.e = (m.e as [string, number, string][]).map(([id, v, sig]) => (id === liar ? [id, v, sig] : [id, v * 10, sig]));
+    });
+    let most = 0;
+    const real = () => [...net.trees.values()].reduce((n, t) => n + t.total, 0);
+    root.onTotal((sum) => {
+      expect(sum).toBeLessThanOrEqual(real());
+      most = Math.max(most, sum);
+    });
+    for (let k = 0; k < 20; k++) {
+      for (const [id, t] of net.trees) if (id !== pub('root')) t.add(5);
+      net.run(500);
+    }
+    net.run(15_000);
+    // Its parent let it go; every player not below it is counted exactly, those below it never more than they hit.
+    expect(net.trees.get(above)!.children).not.toContain(liar);
+    const below = (id: string): boolean => {
+      for (let p = net.trees.get(id)!.parent; p; p = net.trees.get(p)!.parent) if (p === liar) return true;
+      return false;
+    };
+    for (const [id, t] of net.trees) {
+      if (id === pub('root') || id === liar) continue;
+      if (below(id)) expect(root.totalOf(id)).toBeLessThanOrEqual(t.total);
+      else expect(root.totalOf(id), id).toBe(t.total);
+    }
+    expect(most).toBeLessThanOrEqual(real());
+  }, 60_000);
+
+  it('ordered: every message reaches every player once and in order, while relays go (missed ones fetched from the new parent)', () => {
+    const net = new Net();
+    const root = net.add<number>('root', { name: 'chat', root: 'root', ordered: true });
+    const got = new Map<string, number[]>();
+    for (let i = 0; i < 200; i++) net.add<number>(`p${i}`, { name: 'chat', root: 'root', ordered: true, fanout: 3 }).onData((d) => got.set(`p${i}`, [...(got.get(`p${i}`) ?? []), d]));
+    net.run(8000);
+    for (let n = 1; n <= 60; n++) {
+      root.publish(n);
+      if (n % 6 === 0) {
+        const relays = [...net.trees].filter(([id, t]) => id !== 'root' && t.children.length > 0);
+        const [gone] = relays[Math.floor(net.rng.float() * relays.length)]!;
+        net.remove(gone);
+        got.delete(gone);
+      }
+      net.run(100);
+    }
+    net.run(6000);
+    const all = [...Array(60).keys()].map((i) => i + 1);
+    for (const [id, list] of got) expect(list, id).toEqual(all);
+  }, 60_000);
+  it('two trees: when relays go, almost nobody waits (the other tree still brings each message); with one, many wait a second or more', () => {
+    /** Of every message to every player still there, the share that came more than 400 ms after it was published (or never). */
+    const late = (dual: boolean) => {
+      const net = new Net();
+      const make = (id: string) => (dual ? net.dual<number>(id, { name: 'boss', root: 'root', fanout: 3 }) : net.add<number>(id, { name: 'boss', root: 'root', fanout: 3 }));
+      const root = make('root');
+      const at = new Map<string, Map<number, number>>();
+      for (let i = 0; i < 200; i++) {
+        const id = `p${i}`;
+        at.set(id, new Map());
+        make(id).onData((k) => at.get(id)!.set(k, net.t));
+      }
+      net.run(8000);
+      const sentAt: number[] = [];
+      for (let k = 0; k < 100; k++) {
+        sentAt.push(net.t);
+        root.publish(k);
+        // Every half second a relay's network goes without a word.
+        if (k % 5 === 4) {
+          const relays = [...net.trees].filter(([id, t]) => id !== 'root' && t.children.length > 0);
+          const [gone] = relays[Math.floor(net.rng.float() * relays.length)]!;
+          net.vanish(gone);
+          at.delete(gone);
+        }
+        net.run(100);
+      }
+      net.run(2000);
+      let n = 0, bad = 0;
+      for (const got of at.values())
+        for (let k = 0; k < 100; k++) {
+          n++;
+          if (!got.has(k) || got.get(k)! - sentAt[k]! > 400) bad++;
+        }
+      return bad / n;
+    };
+    const one = late(false), two = late(true);
+    expect(one).toBeGreaterThan(0.05);
+    expect(two).toBeLessThan(0.01);
+  }, 60_000);
+
+  it('two trees: a relay that forges totals and holds back what the root publishes harms nobody: every total exact, every message there', () => {
+    const net = new Net();
+    const keys = new Map([...Array(121).keys()].map((i) => [i === 0 ? 'root' : `p${i}`, generateKeyPair()]));
+    const pub = (id: string) => keys.get(id)!.publicKey;
+    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue });
+    const root = net.dual<number>(pub('root'), opts('root'));
+    const got = new Map<string, number>();
+    for (const id of keys.keys()) if (id !== 'root') net.dual<number>(pub(id), opts(id)).onData((d) => got.set(pub(id), d));
+    net.run(8000);
+    const [liar] = [...net.trees].find(([id, t]) => t.children.length >= 2 && t.depth >= 2 && id !== pub('root'))!;
+    net.tamper.set(liar, (_to, m) => {
+      if (m.k === 'u' && Array.isArray(m.e)) m.e = (m.e as [string, number, string][]).map(([id, v, sig]) => (id === liar ? [id, v, sig] : [id, v * 10, sig]));
+      if (m.k === 'd') m.k = 'nothing';
+    });
+    const real = () => [...net.trees.values()].reduce((n, t) => n + t.total, 0) / 1;
+    root.onTotal((sum) => expect(sum).toBeLessThanOrEqual(real()));
+    for (let k = 0; k < 20; k++) {
+      for (const [id, t] of net.trees) if (id !== pub('root')) t.add(5);
+      root.publish(k);
+      net.run(500);
+    }
+    net.run(6000);
+    for (const [id, t] of net.trees) if (id !== pub('root') && id !== liar) expect(root.totalOf(id), id).toBe(t.total);
+    expect([...got].filter(([id]) => id !== liar).every(([, d]) => d === 19)).toBe(true);
+    expect(got.size).toBe(120);
+  }, 60_000);
+
+  it('two trees, ordered: every message once and in order while relays go', () => {
+    const net = new Net();
+    const root = net.dual<number>('root', { name: 'chat', root: 'root', ordered: true });
+    const got = new Map<string, number[]>();
+    for (let i = 0; i < 200; i++) net.dual<number>(`p${i}`, { name: 'chat', root: 'root', ordered: true, fanout: 3 }).onData((d) => got.set(`p${i}`, [...(got.get(`p${i}`) ?? []), d]));
+    net.run(8000);
+    for (let n = 1; n <= 60; n++) {
+      root.publish(n);
+      if (n % 6 === 0) {
+        const relays = [...net.trees].filter(([id, t]) => id !== 'root' && t.children.length > 0);
+        const [gone] = relays[Math.floor(net.rng.float() * relays.length)]!;
+        net.remove(gone);
+        got.delete(gone);
+      }
+      net.run(100);
+    }
+    net.run(6000);
+    const all = [...Array(60).keys()].map((i) => i + 1);
+    for (const [id, list] of got) expect(list, id).toEqual(all);
   }, 60_000);
 });

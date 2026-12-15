@@ -5,6 +5,7 @@ import type { LinkPath, PeerLinks } from '../links';
 import { deviceKind } from '../connection-info';
 import type { NatInfo } from '../nat';
 import { estimate, validCoord, type Coord, type Netmap } from '../netmap';
+import { Probe } from '../probe';
 import { SealKeys, type Sealed } from './seal';
 import type { SignalRelay } from './relay';
 
@@ -112,6 +113,12 @@ export interface WeaveOptions {
    * carries no messages (`bridge: false`; default true).
    */
   carrySignals?: boolean;
+  /**
+   * Watches the direct links (`Probe`, default on): a player whose network went is dropped within
+   * about two seconds instead of the half minute a link takes to notice, and a link that broke
+   * while the player is still there is dropped too (its messages go through a player linked with both).
+   */
+  probe?: boolean;
   now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   setInterval?: (fn: () => void, ms: number) => unknown;
@@ -243,6 +250,7 @@ export class Weave {
   /** Per player: when a signal of its links last came through the hub (its own way to this player). */
   private readonly hubSignalled = new Map<string, number>();
   private ticks = 0;
+  private readonly probe: Probe | undefined;
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
   private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
   private readonly routeFns = new Set<(peer: string, route: WeaveRoute) => void>();
@@ -279,6 +287,17 @@ export class Weave {
       // Confirmations go out every 250 ms (or with the hub lane's own pace, if faster), lane or not.
       every(() => this.flushLane(), o.hubLane === false ? 250 : Math.min(250, o.hubLane?.everyMs ?? (o.hubLane?.live ? 50 : 250))),
     );
+    if (o.probe !== false) {
+      const links = o.links;
+      this.probe = new Probe({
+        me: o.me, now: this.now,
+        links: { send: (p, m, x) => links.send(p, m, x), get peers() { return links.open; } },
+        // Players linked with both, as they said: they ping it for this one.
+        through: (p) => links.open.filter((c) => c !== p && !!this.haves.get(c)?.has(p)),
+      });
+      this.offs.push(this.probe.onDown((peer) => links.drop(peer)));
+      this.timers.push(every(() => this.probe?.tick(), 200));
+    }
     for (const h of this.timers) (h as { unref?: () => void })?.unref?.();
     if (o.relay && o.sign) o.relay.use((m) => this.meshSignal(m), (from) => this.hubSignalled.set(from, this.now()));
   }
@@ -870,6 +889,8 @@ export class Weave {
   }
 
   private fromLink(from: string, raw: unknown): void {
+    // Any message is a sign of life; the probe's own stop here.
+    if (this.probe?.receive(from, raw)) return;
     const m = raw as { t?: unknown; to?: unknown; from?: unknown; open?: unknown } | null;
     if (m?.t === 'm2p.w.links') {
       const ids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string').slice(0, 64) : []);

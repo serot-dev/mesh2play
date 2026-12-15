@@ -132,34 +132,37 @@ De qué protege: un tramposo que lea la red ve solo lo que su propia pantalla pu
 
 ## Algo que siguen muchos: un boss, un marcador, un documento
 
-Cada jugador ve a unas pocas decenas de otros uno a uno. Algo que todos los de alrededor siguen a la vez (un boss del mundo, el marcador de un asedio, un documento compartido) obligaría a su dueño a enviar a miles y a escuchar a miles. Un árbol lo hace en su lugar (`world.topic`): la raíz publica, firmado con la clave de su aparato, cada jugador lo pasa a unos pocos, y lo que añaden los jugadores (golpes, votos) sube combinado.
+Cada jugador ve a unas pocas decenas de otros uno a uno. Algo que todos los de alrededor siguen a la vez (un boss del mundo, el marcador de un asedio, un documento compartido) obligaría a su dueño a enviar a miles y a escuchar a miles. Unos árboles lo hacen en su lugar (`world.topic`): la raíz publica, firmado con la clave de su aparato, cada jugador lo pasa a unos pocos, y lo que envían los jugadores sube.
 
 ```ts
 type BossState = { hp: number; phase: number };
-const boss: WorldTopic<BossState, number> = world.topic('boss:dragon', { root: ownerId, map: 100 });
+const boss: WorldTopic<BossState> = world.topic('boss:dragon', { root: ownerId, map: 100 });
 boss.onData((b) => drawBoss(b)); // todos, también el dueño
-boss.add(25); // un golpe: se suma por el camino hacia arriba
+boss.add(25); // un golpe: el total de este jugador crece
 if (boss.isRoot) {
-  boss.onTotal((damage) => (hp -= damage)); // pocos mensajes, sea cual sea la multitud
+  boss.onTotal((all, added) => (hp = maxHp - all)); // los golpes de cada jugador, cada uno contado una vez
   boss.publish({ hp, phase }); // diez veces por segundo
 }
 for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la forma de toda la multitud
 ```
 
-- **Quién lo pasa.** Ocho debajo de un ordenador, dos debajo de un móvil, y un ordenador ocupa el sitio de un móvil más cerca de la raíz. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco. Nadie se conecta con la raíz salvo sus hijos; las conexiones del árbol siguen abiertas en cualquier escena.
-- **Cuando uno se va.** Sus hijos encuentran sitio nuevo en segundos. Lo que aún no habían enviado hacia arriba espera al nuevo padre; lo que el que se fue había recibido y no había pasado se pierde. Una suma cuenta cada valor como mucho una vez: úsala para el daño, `latest` para recuentos y votos, y nunca un árbol para dinero u objetos (para eso están los recibos firmados del hub).
-- **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Lo que sube es una suma a la que cualquiera del árbol puede añadir: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más golpes de los que puede dar un jugador), como hará Proof-of-Play.
+- **Dos árboles.** Cada jugador pasa las cosas en uno de ellos y es una hoja en el otro, así que un jugador que se va, se atasca o miente está como mucho en un camino de cada jugador: lo que publica la raíz sigue llegando al momento por el otro camino, y un árbol que se queda detrás del otro menos de un segundo se arregla ahí. `paths: 1` reduce a la mitad los mensajes hacia abajo; entonces los que están debajo de un jugador cuya red se va esperan uno o dos segundos.
+- **Quién lo pasa.** Ocho debajo de un ordenador, dos debajo de un móvil, y un ordenador ocupa el sitio de un móvil más cerca de la raíz. Un recién llegado pide sitio a sus vecinos del árbol, y si no a la raíz, que lo manda hacia abajo a donde hay hueco; uno cuyo padre se va pide primero a su abuelo. Nadie se conecta con la raíz salvo sus hijos; las conexiones de los árboles siguen abiertas en cualquier escena.
+- **Totales, exactos.** `add` hace crecer el total acumulado de este jugador, firmado por él. Cada jugador pasa el más nuevo que recibió de cada uno y la raíz se queda con el más alto de cada uno, así que un total que llega dos veces, por los dos árboles, tarde u otra vez después de que un jugador se moviera cuenta una vez, y uno perdido con un jugador que se fue lo vuelven a enviar los de debajo (y su dueño cada 4 s mientras cambia). Para daño, puntos, votos emitidos. Nunca para dinero u objetos: para eso están los recibos firmados del hub.
+- **Valores, baratos.** `set` da el valor de este jugador ahora (dónde está, un voto que puede cambiar), combinado por el camino (`reduce`: sumado, el mayor o el menor; un número o números por clave) y visto en la raíz con `onValue`. Vuelve a estar bien un momento después de que los jugadores se muevan; mientras tanto no es exacto.
+- **Lo más nuevo, o cada mensaje.** Por defecto solo importa el mensaje más nuevo (un estado: los anteriores se saltan). Con `ordered`, cada mensaje llega a cada jugador una vez y en orden (un chat, las ediciones de un documento): cada jugador guarda los 256 últimos y uno que falta se pide a su padre; `onGap(from, to)` avisa de que algunos eran demasiado viejos para pedirlos (consigue el estado de otra forma). Un recién llegado empieza con el primer mensaje que recibe.
+- **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Cada total se comprueba en la raíz con la clave de su jugador antes de contar (como mucho 1000 por segundo en un ordenador y 200 en un móvil, `checks`; el resto espera su turno): uno falsificado por el camino nunca cuenta, se avisa al hijo del que vino, y al jugador que vuelve a falsificar se le suelta y se le rechaza diez minutos. Lo que una firma no puede decir es si los golpes eran posibles: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más de los que puede dar un jugador), como hará Proof-of-Play.
 - **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
 
-En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo; cada golpe contado una vez, porque nadie se fue durante la prueba):
+En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo):
 
-| Jugadores | Estado del boss de menos de 0,5 s | Profundidad del árbol | Mensajes del árbol que recibe el jugador del boss por segundo | Multitud contada por el mapa |
-|---|---|---|---|---|
-| 80 | 100 % | 3 | 26 | 100 % |
-| 1000 | 100 % | 4 | 104 | 100 % |
-| 2000 | 99,7 % | 4 | 187 | 100 % |
+| Jugadores | Estado del boss de menos de 0,5 s | Profundidad del árbol | Mensajes de los árboles que recibe el jugador del boss por segundo | Golpes contados | Multitud contada por el mapa |
+|---|---|---|---|---|---|
+| 80 | 100 % | 2 | 54 | 1120 de 1120 | 100 % |
+| 1000 | 100 % | 4 | 148 | 14000 de 14000 | 99,7 % |
+| 2000 | 100 % | 4 | 249 | 28000 de 28000 | 98,4 % |
 
-El jugador del boss recibe unos cientos de mensajes por segundo en lugar de miles de golpes, y cada jugador envía unos 200 mensajes por segundo en total, menos que en la aglomeración de 80 de arriba.
+El jugador del boss recibe unos cientos de mensajes por segundo en lugar de miles de golpes, cada golpe cuenta exactamente una vez, y cada jugador envía de 260 a 280 mensajes por segundo en total, algo más que en la aglomeración de 80 de arriba. Dos árboles duplican lo que oye el jugador del boss (26 por segundo con un árbol, para 80 jugadores) y lo que recibe cada jugador desde arriba, y mantienen a todos al día mientras un árbol se arregla.
 
 ## Las salas, encima
 

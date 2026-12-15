@@ -8,10 +8,12 @@
  * its signals on, 1.5 s when they go through the hub. With `crowd`, everyone is packed in
  * a small square: each player sees only its nearest 16 (and whoever it shoots or is shot by). With
  * `fog`, a fighter is seen only within 80 units (`visibleTo`): its states go to nobody further. With
- * `boss`, the crowd also fights a boss run by the first player: its state goes to everyone down a
- * tree (`World.topic`), the hits come up it summed, and a map counts the crowd.
+ * `boss`, the crowd also fights a boss run by the first player: its state goes to everyone down two
+ * trees (`World.topic`), each player's hits come up them, counted once, and a map counts the crowd.
  *
  * Run: npx tsx examples/arena/run.ts [players] [crowd|fog|boss]
+ * (every player runs in this one process: past 1000, give Node about 5 GB with
+ * NODE_OPTIONS=--max-old-space-size=5200).
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub';
@@ -172,9 +174,9 @@ for (const w of worlds) byId.set(w.me, w);
 // The boss: run by the first player. Its state goes down a tree to everyone; hits come up it summed.
 type Boss = { hp: number; n: number };
 bossOwner = worlds[0]!.me;
-const bossTrees = BOSS ? worlds.map((w) => w.topic<Boss, number>('boss', { root: bossOwner, map: 100 })) : [];
+const bossTrees = BOSS ? worlds.map((w) => w.topic<Boss>('boss', { root: bossOwner, map: 100 })) : [];
 const boss = { hp: 1_000_000, n: 0, hits: 0, damage: 0 };
-bossTrees[0]?.onTotal((d) => (boss.damage += d));
+bossTrees[0]?.onTotal((all) => (boss.damage = all));
 /** Per player: the newest boss state it got, when it was published. */
 const bossSeen = new Map<string, number>();
 const bossAt = new Map<number, number>();
@@ -251,13 +253,28 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
     mapChecks++;
     mapCounted += m ? Math.min(PLAYERS, m.cells.reduce((n, c) => n + c.players, 0)) / PLAYERS : 0;
   }
-  if (frame % 60 === 59 && net.t > 5000) {
+  // Which pairs stay among each other's nearest the whole time (a pair that drops out even for a
+  // moment starts its 2 s again): looked at four times a second up to 300 players, once past that.
+  if (frame % (PLAYERS > 300 ? 60 : 15) === 59 % (PLAYERS > 300 ? 60 : 15) && net.t > 5000) {
     const at = new Map(worlds.map((w) => [w, truth(w)]));
     const far = (a: Fighter, b: Fighter) => Math.hypot(a.x - b.x, a.y - b.y);
     for (const a of worlds) {
       const pa = at.get(a)!;
       // In a crowd, only its nearest 10 must be seen (it sees its 16 nearest; they move meanwhile).
       const nearest = new Set(worlds.filter((b) => b !== a).sort((b, c) => far(at.get(b)!, pa) - far(at.get(c)!, pa)).slice(0, 10));
+      for (const b of worlds) {
+        if (a === b) continue;
+        const key = `${a.me}>${b.me}`;
+        if (far(pa, at.get(b)!) > SIGHT * 0.9 || !nearest.has(b)) since.delete(key);
+        else if (!since.has(key)) since.set(key, net.t);
+      }
+    }
+  }
+  if (frame % 60 === 59 && net.t > 5000) {
+    const at = new Map(worlds.map((w) => [w, truth(w)]));
+    const far = (a: Fighter, b: Fighter) => Math.hypot(a.x - b.x, a.y - b.y);
+    for (const a of worlds) {
+      const pa = at.get(a)!;
       most = Math.max(most, a.players.length);
       const crowd = a.crowd();
       crowdSum += crowd.size;
@@ -283,14 +300,8 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
         }
       }
       for (const b of worlds) {
-        if (a === b) continue;
         const key = `${a.me}>${b.me}`;
-        if (far(pa, at.get(b)!) > SIGHT * 0.9 || !nearest.has(b)) {
-          since.delete(key);
-          continue;
-        }
-        if (!since.has(key)) since.set(key, net.t);
-        if (net.t - since.get(key)! < 2000) continue;
+        if (a === b || !since.has(key) || net.t - since.get(key)! < 2000) continue;
         checks++;
         if (!a.players.includes(b.me)) missed++;
       }
@@ -323,7 +334,7 @@ console.log(`  shots: ${stats.shots}; hit against where the shooter saw the targ
 // walking apart (while it hides) beyond the fog.
 // With hundreds packed together, the nearest ten change several times a second: a few may be missed.
 // A crowd's nearest ten change several times a second too: one in five hundred may be missed.
-if (missed > (PLAYERS > 300 ? checks * 0.03 : CROWD ? checks * 0.002 : 0) || avgLinks > (CROWD ? 56 : 15) || most > (PLAYERS > 300 ? 64 : 32) || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95)) || (BOSS && (bossFresh < bossChecks * 0.95 || boss.damage !== boss.hits * 10))) {
+if (missed > (PLAYERS > 300 ? checks * 0.03 : 0) || avgLinks > (CROWD ? 56 : 15) || most > (PLAYERS > 300 ? 64 : 32) || stats.shots === 0 || stats.fair < stats.shots * (CROWD ? 0.85 : 0.9) || (FOG && (farthest > 110 || inFogSeen < inFog * 0.95)) || (BOSS && (bossFresh < bossChecks * 0.95 || boss.damage !== boss.hits * 10))) {
   console.error('arena: something is off');
   process.exit(1);
 }

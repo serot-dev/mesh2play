@@ -1,0 +1,275 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/**
+ * One thing followed through two trees at once. Each player passes things on in one of them only
+ * and is a leaf in the other, so a player that goes, stalls or lies sits on one way of each player
+ * at most: what the root publishes still arrives by the other way at once (nobody freezes while a
+ * tree mends), and every player's total still reaches the root. Twice the messages down; the rest
+ * costs about the same (each total is signed and checked once).
+ */
+import { Topic, reduceValues, type TopicCensus, type TopicOptions, type TopicValue } from './topic';
+
+/** Ordered: one missing in both trees for this long is skipped (one tree alone may be mending). */
+const HOLD_MS = 2000;
+/**
+ * One tree behind the other for this long (plus a little per step from the root, so those above
+ * mend it first): its parent there lags or holds things back, and is left for another.
+ */
+const LAG_MS = 600;
+const LAG_STEP_MS = 250;
+
+/**
+ * Like `Topic`, through two trees (`${name}/0` and `${name}/1`). Every player of the thing makes
+ * one with the same name and root; messages, links and ticks as for `Topic`.
+ *
+ * @example
+ * ```ts
+ * const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify });
+ * boss.onData((state) => draw(state)); // the first of the two copies, checked
+ * boss.add(25);
+ * ```
+ */
+export class DualTopic<D = unknown, V extends TopicValue = number> {
+  private readonly trees: readonly [Topic<D, V>, Topic<D, V>];
+  /** The tree this player passes things on in. */
+  readonly home: 0 | 1;
+  private readonly now: () => number;
+  // ---- down: the root's run, the last taken (ordered: the next to take, those that came early, since when one is missing)
+  private run = -1;
+  private lastN = -1;
+  private next = -1;
+  private readonly early = new Map<number, D>();
+  private missingAt = -Infinity;
+  private readonly behind: [number, number] = [-Infinity, -Infinity];
+  private last: D | undefined;
+  private readonly dataFns = new Set<(data: D, n: number) => void>();
+  private readonly gapFns = new Set<(from: number, to: number) => void>();
+  // ---- up
+  private readonly totals = new Map<string, number>();
+  private sum = 0;
+  private readonly totalFns = new Set<(total: number, added: ReadonlyMap<string, number>) => void>();
+  private readonly values: [V | undefined, V | undefined] = [undefined, undefined];
+  private readonly valueFns = new Set<(value: V) => void>();
+
+  constructor(private readonly o: TopicOptions) {
+    this.now = o.now ?? (() => Date.now());
+    let h = 7;
+    for (const ch of o.me) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    this.home = (h & 1) as 0 | 1;
+    // Both trees sign the same things: signed once.
+    let memo: [string, string] | undefined;
+    const sign = o.sign && ((v: unknown) => {
+      const key = JSON.stringify(v);
+      if (memo?.[0] !== key) memo = [key, o.sign!(v)];
+      return memo[1];
+    });
+    const run = o.run ?? Math.max(0, Math.floor(this.now()));
+    const make = (i: 0 | 1) => {
+      const { cell, ...rest } = o;
+      return new Topic<D, V>({
+        ...rest,
+        name: `${o.name}/${i}`,
+        signedAs: o.name,
+        run,
+        ...(sign ? { sign } : {}),
+        // A leaf in the other tree (the root passes on in both); counted (a cell, a value) in its own only.
+        fanout: i === this.home || o.root === o.me ? (o.fanout ?? 8) : 0,
+        ...(cell && i === this.home ? { cell } : {}),
+        counted: (p) => this.totals.get(p) ?? 0,
+      });
+    };
+    this.trees = [make(0), make(1)];
+    this.trees.forEach((t, i) => {
+      t.onData((d, n) => this.taken(t, d, n));
+      t.onGap(() => this.flush());
+      t.onTotal((_, added) => this.counted(added));
+      t.onValue((v) => {
+        this.values[i] = v;
+        const [a, b] = this.values;
+        const all = a === undefined ? b! : b === undefined ? a : reduceValues(o.reduce ?? 'sum', a, b);
+        for (const fn of [...this.valueFns]) fn(all);
+      });
+    });
+  }
+
+  get isRoot(): boolean {
+    return this.trees[0].isRoot;
+  }
+
+  /** In the tree it passes things on in: its parent, children and steps from the root. */
+  get parent(): string | null {
+    return this.trees[this.home].parent;
+  }
+  get children(): string[] {
+    return this.trees[this.home].children;
+  }
+  get depth(): number {
+    return Math.min(this.trees[0].depth, this.trees[1].depth);
+  }
+  /** The players it needs a link with now, in either tree. */
+  get peers(): string[] {
+    return [...new Set([...this.trees[0].peers, ...this.trees[1].peers])];
+  }
+
+  /** Players in its part of its own tree (at the root: everyone). */
+  get size(): number {
+    return this.trees[this.home].size;
+  }
+
+  /** The two trees (to look inside: tests, tools). */
+  get both(): readonly [Topic<D, V>, Topic<D, V>] {
+    return this.trees;
+  }
+
+  publish(data: D): number {
+    const n = this.trees[0].publish(data);
+    this.trees[1].publish(data);
+    return n;
+  }
+
+  add(amount: number): void {
+    for (const t of this.trees) t.add(amount);
+  }
+
+  get total(): number {
+    return this.trees[0].total;
+  }
+
+  set(value: V): void {
+    this.trees[this.home].set(value);
+  }
+
+  onData(fn: (data: D, n: number) => void): () => void {
+    this.dataFns.add(fn);
+    return () => this.dataFns.delete(fn);
+  }
+
+  onGap(fn: (from: number, to: number) => void): () => void {
+    this.gapFns.add(fn);
+    return () => this.gapFns.delete(fn);
+  }
+
+  onTotal(fn: (total: number, added: ReadonlyMap<string, number>) => void): () => void {
+    this.totalFns.add(fn);
+    return () => this.totalFns.delete(fn);
+  }
+
+  totalOf(player: string): number {
+    return this.totals.get(player) ?? 0;
+  }
+
+  onValue(fn: (value: V) => void): () => void {
+    this.valueFns.add(fn);
+    return () => this.valueFns.delete(fn);
+  }
+
+  get latest(): D | undefined {
+    return this.last;
+  }
+
+  /** Both trees' counts (each player is counted in its own tree only). */
+  get census(): TopicCensus | undefined {
+    const [a, b] = [this.trees[0].census, this.trees[1].census];
+    if (!a || !b) return a ?? b;
+    const cells: Record<string, number> = { ...a.cells };
+    for (const [k, n] of Object.entries(b.cells)) cells[k] = (cells[k] ?? 0) + n;
+    return { cells, age: Math.max(a.age, b.age) };
+  }
+
+  receive(from: string, raw: unknown): boolean {
+    const a = this.trees[0].receive(from, raw);
+    return this.trees[1].receive(from, raw) || a;
+  }
+
+  gone(peer: string): void {
+    for (const t of this.trees) t.gone(peer);
+  }
+
+  tick(): void {
+    for (const t of this.trees) t.tick();
+    if (this.o.ordered) this.flush();
+    // A tree that stays behind the other: its parent there lags or holds back. Another place.
+    const now = this.now();
+    this.trees.forEach((t, i) => {
+      const other = this.trees[1 - i]!;
+      if (t.isRoot || !t.parent || other.run !== t.run || other.seq <= t.seq) return void (this.behind[i] = -Infinity);
+      if (!Number.isFinite(this.behind[i])) this.behind[i] = now;
+      if (now - this.behind[i]! < LAG_MS + LAG_STEP_MS * t.depth) return;
+      this.behind[i] = -Infinity;
+      t.move();
+    });
+  }
+
+  leave(): void {
+    for (const t of this.trees) t.leave();
+  }
+
+  // ---- inside
+
+  /** A message taken by one tree: the first copy is passed on to the game (in order, if ordered). */
+  private taken(t: Topic<D, V>, d: D, n: number): void {
+    if (t.run < this.run) return;
+    if (t.run > this.run) {
+      this.run = t.run;
+      this.lastN = -1;
+      this.next = -1;
+      this.early.clear();
+    }
+    if (!this.o.ordered) {
+      if (n <= this.lastN) return;
+      this.lastN = n;
+      this.give(d, n);
+      return;
+    }
+    if (this.next < 0) this.next = n;
+    if (n < this.next) return;
+    this.early.set(n, d);
+    this.flush();
+  }
+
+  /** Ordered: the next ones in order; one both trees went past (or one did, a while ago) is skipped. */
+  private flush(): void {
+    if (this.next < 0) return;
+    const now = this.now();
+    for (;;) {
+      const d = this.early.get(this.next);
+      if (d !== undefined || this.early.has(this.next)) {
+        this.early.delete(this.next);
+        this.missingAt = -Infinity;
+        this.give(d as D, this.next++);
+        continue;
+      }
+      const past = this.trees.filter((t) => t.run === this.run && t.seq >= this.next).length;
+      if (!past) return;
+      if (past < 2) {
+        if (!Number.isFinite(this.missingAt)) this.missingAt = now;
+        if (now - this.missingAt < HOLD_MS) return;
+      }
+      // Gone in both: skipped up to the next one there is (or the furthest either tree got).
+      let to = this.next;
+      const far = Math.max(this.trees[0].seq, this.trees[1].seq);
+      while (!this.early.has(to) && to <= far) to++;
+      for (const fn of [...this.gapFns]) fn(this.next, to - 1);
+      this.next = to;
+      this.missingAt = -Infinity;
+    }
+  }
+
+  private give(d: D, n: number): void {
+    this.last = d;
+    for (const fn of [...this.dataFns]) fn(d, n);
+  }
+
+  /** At the root: what either tree counted, each player's highest once. */
+  private counted(added: ReadonlyMap<string, number>): void {
+    const grew = new Map<string, number>();
+    for (const id of added.keys()) {
+      const v = Math.max(this.trees[0].totalOf(id), this.trees[1].totalOf(id));
+      const old = this.totals.get(id) ?? 0;
+      if (v <= old) continue;
+      this.totals.set(id, v);
+      this.sum += v - old;
+      grew.set(id, v - old);
+    }
+    if (grew.size) for (const fn of [...this.totalFns]) fn(this.sum, grew);
+  }
+}

@@ -191,15 +191,24 @@ export interface World {
   /** The players in sight beyond those seen closely, as the neighbours see them. */
   crowd(): ReadonlyMap<PlayerId, { readonly id: PlayerId; readonly place: Position; readonly look: unknown; readonly age: number }>;
   /**
-   * A tree for something many follow at once (a boss, a scoreboard): what `root` publishes reaches
-   * everyone in it, signed; what they add goes up merged; with `map`, everyone gets the crowd's counts per cell.
+   * Something many follow at once (a boss, a scoreboard, a document), through two trees: what `root`
+   * publishes reaches everyone in it, signed (every message in order with `ordered`); each player's
+   * total (`add`) is counted once at the root, signed and checked; values (`set`) combine on the
+   * way; with `map`, everyone gets the crowd's counts per cell.
    */
-  topic<D = unknown, A = number>(name: string, options: { root: PlayerId; merge?: (a: A, b: A) => A; latest?: boolean; upMs?: number; fanout?: number; map?: number }): {
+  topic<D = unknown, V extends number | Readonly<Record<string, number>> = number>(
+    name: string,
+    options: { root: PlayerId; ordered?: boolean; reduce?: 'sum' | 'max' | 'min'; paths?: 1 | 2; upMs?: number; fanout?: number; checks?: number; map?: number },
+  ): {
     readonly isRoot: boolean;
     publish(data: D): void;
-    add(value: A): void;
-    onData(fn: (data: D) => void): () => void;
-    onTotal(fn: (total: A) => void): () => void;
+    add(amount: number): void;
+    set(value: V): void;
+    onData(fn: (data: D, n: number) => void): () => void;
+    onGap(fn: (from: number, to: number) => void): () => void;
+    onTotal(fn: (total: number, added: ReadonlyMap<PlayerId, number>) => void): () => void;
+    totalOf(player: PlayerId): number;
+    onValue(fn: (value: V) => void): () => void;
     readonly latest: D | undefined;
     readonly depth: number;
     readonly size: number;
