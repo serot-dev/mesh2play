@@ -122,7 +122,7 @@ Voice player to player over WebRTC audio, with the game's signaling: only player
 
 Tells a host its line is being flooded (most peers losing half their packets for two seconds) so it hands over to its standby before it falls. See [Security](/guide/security#players-ip-addresses-at-no-cost).
 
-`Negotiator` is the signalling half of a WebRTC connection (offer, answer, candidates, IP privacy), shared by `RtcPeer` and `VoiceChat`; signals carry an optional `ch` so several connections to the same peer stay apart.
+`Negotiator` is the signalling half of a WebRTC connection (offer, answer, candidates, IP privacy), shared by `RtcPeer` and `VoiceChat`; signals carry an optional `ch` so several connections to the same peer stay apart. An `RtcPeer` not open after 3 s, and again after 8 s, sends again what may have been lost on the way (`resend`: its offer or answer and its candidates; `knock`: "I am here" to the side that offers), and the same offer arriving twice gets its answer again.
 
 ## Other helpers
 

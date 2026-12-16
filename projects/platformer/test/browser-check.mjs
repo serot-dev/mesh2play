@@ -71,6 +71,16 @@ const until = async (page, fn, ms, ...args) => {
     if (await page.evaluate(fn, ...args)) return true;
   return false;
 };
+/**
+ * Like `until`, for what may take longer on a busy machine: '' if it came within `ms`; else how
+ * long it took after all (waiting `more` ms longer), so a failure tells a slow machine from a fault.
+ */
+const miss = async (page, fn, ms, more, ...args) => {
+  const t0 = Date.now();
+  if (await until(page, fn, ms, ...args)) return '';
+  const came = await until(page, fn, more, ...args);
+  return came ? ` (it came after ${((Date.now() - t0) / 1000).toFixed(1)} s)` : ` (not after ${Math.round((ms + more) / 1000)} s)`;
+};
 const failures = [];
 
 /** A new page (in `context`, a separate browser profile, if given) that records its errors. */
@@ -131,7 +141,6 @@ async function pressReady(page) {
   await click(page, '[data-create]');
   await chooseRunner(page, 1);
   await page.waitForSelector('.lobby', { timeout: 10000 });
-  await pressReady(page);
   const code = await text(page, '.lobby .code');
   if (!/^[A-Z0-9]{6}$/.test(code)) failures.push(`game: the room shows no code (${code})`);
   // Rosa, alone, adds a bot: the friend who arrives sees it too and may take it out (bots are everyone's).
@@ -152,14 +161,12 @@ async function pressReady(page) {
     5000,
   );
   if (!met || !metToo) failures.push('game: the friend with the invite link did not reach the room');
-  if (
-    !(await until(
-      page,
-      () => [...document.querySelectorAll('.slot b')].some((b) => b.textContent.includes('Teo')),
-      5000,
-    ))
-  )
-    failures.push('game: the room does not show the friend');
+  // His name comes over the WebRTC link, which a busy machine takes several seconds to open.
+  const shown = await miss(page, () => [...document.querySelectorAll('.slot b')].some((b) => b.textContent.includes('Teo')), 20000, 40000);
+  if (shown) failures.push(`game: the room does not show the friend${shown}`);
+  // Rosa is ready only now: alone with a bot and ready, the vote opens 2 s later and takes her out of
+  // the waiting room (a friend who took longer than that to arrive, on a busy machine, was not seen).
+  await pressReady(page);
   const bots = (p) => p.evaluate(() => document.querySelectorAll('.slot.bot').length);
   if (!(await until(other.page, () => document.querySelectorAll('.slot.bot button[data-do=remove]').length === 1, 10000)))
     failures.push(`game: the friend who arrived does not see the bot, or cannot take it out (${await bots(other.page)} bots)`);
@@ -637,14 +644,9 @@ async function pressReady(page) {
   const gone = runners.pop();
   await gone.page.goto('about:blank'); // the tab goes away: 'pagehide' fires
   await gone.page.close();
-  if (
-    !(await until(
-      watcher.page,
-      () => document.querySelector('[data-rooms]')?.innerText.includes('1/8'),
-      8000,
-    ))
-  )
-    failures.push('game: the public rooms list still counted a player who had closed the tab');
+  // At once on the hub; the list asks every 3 s. Had the leave been lost, the place would stay a minute.
+  const freed = await miss(watcher.page, () => document.querySelector('[data-rooms]')?.innerText.includes('1/8'), 15000, 75000);
+  if (freed) failures.push(`game: the public rooms list still counted a player who had closed the tab${freed}`);
   await watcher.page.close();
   for (const r of runners) {
     if (r.errors.length) failures.push(`game (quick race): page errors: ${r.errors.join(' | ')}`);

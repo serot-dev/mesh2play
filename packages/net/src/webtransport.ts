@@ -285,6 +285,9 @@ export class WebTransportClient implements ClientChannel {
       const opts = this.o.serverCertificateHashes ? { serverCertificateHashes: this.o.serverCertificateHashes } : {};
       const session = new Impl(this.url, opts);
       this.session = session;
+      // A handshake that fails rejects `closed` too, before anything waits on it: unhandled, it
+      // stopped a Node process (a bot, a server).
+      session.closed.catch(() => {});
       await session.ready;
       const stream = await session.createBidirectionalStream();
       this.writer = stream.writable.getWriter();

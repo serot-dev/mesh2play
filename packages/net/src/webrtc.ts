@@ -74,6 +74,9 @@ export class Negotiator {
   readonly sid = toHex(crypto.getRandomValues(new Uint8Array(6)));
   /** The other side's connection id, from the first of its signals that had one. */
   remoteSid: string | null = null;
+  /** What it sent: its offer or answer (when), and its candidates, to send again if they were lost. */
+  private sentDesc: { d: NonNullable<RtcSignal['description']>; at: number } | null = null;
+  private readonly sentCandidates: NonNullable<RtcSignal['candidate']>[] = [];
 
   constructor(private readonly o: { signaler: Signaler; remote: string; iceServers?: RTCIceServer[]; privacy?: 'relay'; RTCPeerConnectionImpl?: RtcPeerConnectionCtor; ch?: string }) {
     const Impl = o.RTCPeerConnectionImpl ?? (globalThis as unknown as { RTCPeerConnection: RtcPeerConnectionCtor }).RTCPeerConnection;
@@ -81,14 +84,32 @@ export class Negotiator {
     const relayOnly = o.privacy === 'relay';
     this.pc = new Impl({ iceServers: o.iceServers ?? [], ...(relayOnly ? { iceTransportPolicy: 'relay' as const } : {}) });
     this.pc.onicecandidate = (e) => {
-      if (e.candidate && (!relayOnly || isRelay(e.candidate.candidate)))
-        this.send({ candidate: { candidate: relayOnly ? hideRelated(e.candidate.candidate) : e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } });
+      if (e.candidate && (!relayOnly || isRelay(e.candidate.candidate))) {
+        const candidate = { candidate: relayOnly ? hideRelated(e.candidate.candidate) : e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex };
+        if (this.sentCandidates.length < 64) this.sentCandidates.push(candidate);
+        this.send({ candidate });
+      }
     };
     this.off = o.signaler.onMessage((m) => void this.onSignal(m as RtcSignal));
   }
 
   private send(m: Pick<RtcSignal, 'description' | 'candidate'>) {
+    if (m.description) this.sentDesc = { d: m.description, at: Date.now() };
     this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
+  }
+
+  /**
+   * Its offer or answer and its candidates again, the same (a signal lost on the way left the
+   * other side waiting; a copy that did arrive changes nothing there). `candidates` only: just those.
+   */
+  resend(candidatesOnly = false): void {
+    if (!candidatesOnly && this.sentDesc) this.send({ description: this.sentDesc.d });
+    for (const candidate of this.sentCandidates) this.o.signaler.send({ t: 'rtc', to: this.o.remote, candidate, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
+  }
+
+  /** "I am here": the side that offers starts (again) when it gets this. */
+  knock(): void {
+    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
   }
 
   async offer(): Promise<void> {
@@ -116,8 +137,12 @@ export class Negotiator {
     try {
       if (m.description) {
         // The same description again (a signal delivered twice) changes nothing: applying it again
-        // made the browser answer again, or refuse the second answer, and the connection broke.
-        if (m.description.sdp === this.pc.remoteDescription?.sdp && m.description.type === this.pc.remoteDescription?.type) return;
+        // made the browser answer again, or refuse the second answer, and the connection broke. The
+        // same offer again does get the answer again (sent as before): the first may have been lost.
+        if (m.description.sdp === this.pc.remoteDescription?.sdp && m.description.type === this.pc.remoteDescription?.type) {
+          if (m.description.type === 'offer' && this.sentDesc?.d.type === 'answer') this.resend();
+          return;
+        }
         if (m.description.sdp === this.applying) return;
         if (m.description.type === 'answer' && this.pc.signalingState === 'stable') return; // already answered: no offer of ours waits
         this.applying = m.description.sdp ?? null;
@@ -129,6 +154,9 @@ export class Negotiator {
           const d = this.pc.localDescription!;
           this.send({ description: { type: d.type, sdp: this.sdpOut(d.sdp) } });
         }
+      } else if (!m.candidate && m.data === undefined && !(m as { hello?: unknown }).hello) {
+        // A knock while its offer waits for an answer (sent a while ago): the offer may have been lost.
+        if (this.pc.signalingState === 'have-local-offer' && this.sentDesc && Date.now() - this.sentDesc.at > 1000) this.resend();
       } else if (m.candidate) {
         if (this.o.privacy === 'relay' && !isRelay(String(m.candidate.candidate ?? ''))) return;
         if (this.pc.remoteDescription) await this.pc.addIceCandidate(m.candidate as RTCIceCandidateInit);
@@ -152,6 +180,11 @@ export class Negotiator {
 const READY = '\u0000m2p.ready';
 /** A peer that never says it is ready (an older version) is taken as open after this long. */
 const READY_FALLBACK_MS = 1500;
+/**
+ * Still not open this long after it started: its signals are sent again (a lost offer or answer
+ * kept a link waiting until it was given up on, 20 s later, on a busy machine).
+ */
+const NUDGE_MS = [3000, 8000];
 
 /**
  * Direct peer-to-peer channel over WebRTC (UDP). Two data channels:
@@ -190,6 +223,7 @@ export class RtcPeer implements ClientChannel {
   /** The other side said its channel is open (see READY). */
   private peerReady = false;
   private readyTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly nudges: ReturnType<typeof setTimeout>[] = [];
 
   constructor(o: RtcPeerOptions) {
     this.codec = o.codec ?? jsonCodec;
@@ -206,11 +240,26 @@ export class RtcPeer implements ClientChannel {
     } else {
       this.pc.ondatachannel = (e) => this.bind(e.channel);
     }
+    for (const ms of NUDGE_MS) {
+      const h = setTimeout(() => this.nudge(!!o.initiator), ms);
+      (h as { unref?: () => void })?.unref?.();
+      this.nudges.push(h);
+    }
+  }
+
+  /** Not open yet: what may have been lost goes again (the offer, or a knock for one, or the answer). */
+  private nudge(initiator: boolean): void {
+    if (this.status !== 'connecting') return;
+    const state = this.pc.signalingState;
+    if (initiator) this.neg.resend(state !== 'have-local-offer');
+    else if (!this.pc.remoteDescription) this.neg.knock();
+    else this.neg.resend();
   }
 
   private setStatus(s: ClientStatus, reason?: string) {
     if (this.status === s || this.status === 'closed') return; // closed is final
     clearTimeout(this.readyTimer);
+    for (const h of this.nudges) clearTimeout(h);
     this.status = s;
     // Given up on (disconnected, a channel closed): the connection itself is closed too. It used to
     // stay alive underneath, so the other side, which still reached it, went on seeing an open link

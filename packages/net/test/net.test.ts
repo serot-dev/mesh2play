@@ -290,6 +290,35 @@ describe.skipIf(!rtcImpl)('WebRTC (P2P over UDP)', () => {
     b.close();
   }, 20_000);
 
+  it('an offer or an answer lost on the way: sent again a few seconds later, and the link opens', async () => {
+    for (const lose of ['offer', 'answer'] as const) {
+      const server = new MemoryTransport<{ peer: string }>();
+      const hub = new SignalingRelay();
+      server.onConnection((c) => {
+        hub.register(c.meta.peer, c as Connection<unknown>);
+        c.onMessage((m) => hub.relay(c.meta.peer, m as RtcSignal));
+      });
+      let lost = 0;
+      const signaler = (peer: string) => {
+        const c = server.connect({ peer });
+        return {
+          // The first offer (or answer) never arrives, as a hub signal lost on a busy machine.
+          send: (m: RtcSignal) => (m.description?.type === lose && !lost ? void (lost = 1) : c.send(m)),
+          onMessage: (fn: (m: unknown) => void) => (c.onMessage(fn), () => {}),
+        };
+      };
+      const t0 = Date.now();
+      const a = new RtcPeer({ signaler: signaler(`a-${lose}`), remote: `b-${lose}`, initiator: true, RTCPeerConnectionImpl: rtcImpl! });
+      const b = new RtcPeer({ signaler: signaler(`b-${lose}`), remote: `a-${lose}`, initiator: false, RTCPeerConnectionImpl: rtcImpl! });
+      await until(() => a.status === 'open' && b.status === 'open', 10_000);
+      expect(lost, lose).toBe(1);
+      expect([a.status, b.status], lose).toEqual(['open', 'open']);
+      expect(Date.now() - t0, lose).toBeLessThan(6000);
+      a.close();
+      b.close();
+    }
+  }, 30_000);
+
   it('a message sent the moment a side turns open reaches the other side (both directions)', async () => {
     const server = new MemoryTransport<{ peer: string }>();
     const hub = new SignalingRelay();
@@ -361,6 +390,30 @@ describe.skipIf(!rtcImpl)('WebRTC (P2P over UDP)', () => {
   }, 30_000);
 });
 
+describe('WebTransport handshake that fails', () => {
+  it('leaves no unhandled rejection behind (in Node one stops the process)', async () => {
+    const unhandled: unknown[] = [];
+    const on = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', on);
+    // A session whose handshake fails: both `ready` and `closed` reject, as the polyfill's do.
+    class FailingWt {
+      readonly ready: Promise<void>;
+      readonly closed: Promise<never>;
+      constructor() {
+        const err = new Error('Opening handshake failed.');
+        this.ready = Promise.reject(err);
+        this.closed = Promise.reject(err);
+      }
+      close() {}
+    }
+    const client = new WebTransportClient('https://127.0.0.1:1/game', { ticket: async () => 't', reconnect: false, WebTransportImpl: FailingWt as never });
+    await new Promise((r) => setTimeout(r, 50));
+    process.off('unhandledRejection', on);
+    client.close();
+    expect(unhandled).toEqual([]);
+  });
+});
+
 describe('WebRTC signals delivered twice', () => {
   it('an offer or an answer received again changes nothing', async () => {
     let remoteSets = 0;
@@ -402,6 +455,8 @@ describe('WebRTC signals delivered twice', () => {
     const tick = () => new Promise((r) => setTimeout(r, 5));
     // The side that answers: the same offer twice is answered once.
     const b = signaler();
+    const sentAnswers: unknown[] = [];
+    b.s.send = ((m: { description?: { type: string } }) => m.description?.type === 'answer' && sentAnswers.push(m)) as never;
     const answerer = new RtcPeer({ signaler: b.s as never, remote: 'a', initiator: false, RTCPeerConnectionImpl: FakePc as never });
     const offer = { t: 'rtc', from: 'a', description: { type: 'offer', sdp: 'their-offer' } };
     b.deliver(offer);
@@ -410,6 +465,8 @@ describe('WebRTC signals delivered twice', () => {
     await tick();
     expect(answers).toBe(1);
     expect(remoteSets).toBe(1);
+    // The same answer goes again (the first may have been lost): made once, sent twice.
+    expect(sentAnswers.length).toBe(2);
     answerer.close();
     // The side that offers: the answer twice is applied once.
     remoteSets = 0;

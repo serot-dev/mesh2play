@@ -122,7 +122,7 @@ Voz de jugador a jugador con audio WebRTC y la señalización del juego: solo ha
 
 Avisa a un host de que su línea está siendo inundada (la mayoría de los pares pierden la mitad de sus paquetes durante dos segundos) para que ceda el puesto a su suplente antes de caer. Mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste).
 
-`Negotiator` es la mitad de señalización de una conexión WebRTC (oferta, respuesta, candidatos, privacidad de IP), compartida por `RtcPeer` y `VoiceChat`; las señales llevan un `ch` opcional para que varias conexiones con el mismo par no se mezclen.
+`Negotiator` es la mitad de señalización de una conexión WebRTC (oferta, respuesta, candidatos, privacidad de IP), compartida por `RtcPeer` y `VoiceChat`; las señales llevan un `ch` opcional para que varias conexiones con el mismo par no se mezclen. Un `RtcPeer` que no se ha abierto a los 3 s, y otra vez a los 8 s, vuelve a enviar lo que puede haberse perdido por el camino (`resend`: su oferta o respuesta y sus candidatos; `knock`: «estoy aquí» al lado que ofrece), y la misma oferta recibida dos veces vuelve a recibir su respuesta.
 
 ## Otras utilidades
 
