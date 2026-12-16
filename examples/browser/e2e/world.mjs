@@ -90,13 +90,16 @@ const inWorld = a.scene === 'world';
 // dan, like a phone (two neighbours on the game's mesh, linked through the hub as it arrives), comes
 // near all three: the link it lacks is signalled through a player linked to both.
 pages.push(await open('dan', 900, '&bridge=0'));
-await until(([, , , d]) => d.scene === 'world');
+// Its two neighbours linked first (on a slow machine, walking over sooner sent every link through the hub).
+await until(([, , , d]) => d.scene === 'world' && d.routes.length >= 2);
 await pages[2].evaluate(() => window.go(60, 30));
 await pages[3].evaluate(() => window.go(30, 10));
 let d;
 [a, b, c, d] = await until(([a, b, c, d]) => [a, b, c].every((x) => sees(d, x) && sees(x, d)));
 const viaHub = [a, b, c].map((x) => hubSignals.get([x.me, d.me].sort().join('|')) ?? 0);
-steps.push({ dan: [a, b, c].every((x) => sees(d, x) && sees(x, d)), throughTheMesh: viaHub.includes(0) });
+// A link signalled through the mesh: none of its signals through the hub, or one (the other side
+// may have started the same link at the same moment, before it knew a player linked to both).
+steps.push({ dan: [a, b, c].every((x) => sees(d, x) && sees(x, d)), throughTheMesh: viaHub.some((n) => n <= 1) });
 await pages[2].evaluate(() => window.go(400, 0));
 // The three enter a big room (50 seats): ana and ben, 50 apart, see each other; cris, 400 away, nobody.
 const code = await pages[0].evaluate(() => window.create());
