@@ -60,6 +60,8 @@ The heavy, fast part (the game itself) runs on the players' devices; the small, 
 | **Lag and desyncs** | Rollback netcode with prediction, tested at 80% packet loss with no desync; desyncs detected and repaired | [Online as easy as local](/recipes/netplay) |
 | **It does not scale** past a handful of players | Each player runs only its own things and links with those near it; what everyone shares is kept by a few and followed through trees | [The open world](/guide/open-world) |
 
+Every system, one by one, with diagrams: [How it works](/guide/how-it-works).
+
 ## And without a hub?
 
 Verified P2P also works with no hub at all, for games where nothing has to outlive the match:

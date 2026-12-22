@@ -104,7 +104,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Quitar el código viejo (el modelo de anfitrión de la 0.4: sectores, `CrowdShards`, `WorldLinks`, `TribunalSession` y el resto de la tabla del final), cuando las piezas nuevas lo superen en los mismos tests | hecho: el boss de mundo con 60 a 300 jugadores alrededor, el raid y el boss de la arena sobre comités y árboles |
 | Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | hecho: el boss de mundo (una multitud alrededor de un boss cuyo líder se cae, y una carrera por cofres), el raid (un comité con jueces que lo auditan), el boss de la arena, fuzzing de comités, árboles y mandatos |
 | Guía de migración de la 0.4 a la 0.5, en inglés y en español | por hacer |
-| Documentación completa; ninguna exportación sin documentar, ningún código sin usar | por hacer |
+| Documentación completa; ninguna exportación sin documentar, ningún código sin usar; cada sistema explicado en orden (Cómo funciona: conexiones, tipos de cosas, comités, árboles, hub, servidores opcionales), al día con cada parte | en parte |
 | Recetas reescritas para comités (drops, economía, gameplay, intercambios, compañeros, personajes) | por hacer |
 
 ### 6 · Platform Race

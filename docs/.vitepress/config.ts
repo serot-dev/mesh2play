@@ -47,6 +47,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
       text: t('Concepts', 'Conceptos'),
       collapsed: false,
       items: [
+        { text: t('How it works', 'Cómo funciona'), link: `${p}/guide/how-it-works` },
         { text: t('Determinism', 'Determinismo'), link: `${p}/guide/determinism` },
         { text: t('Architecture & scaling', 'Arquitectura y escalado'), link: `${p}/guide/architecture` },
         { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },

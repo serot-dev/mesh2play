@@ -60,6 +60,8 @@ La parte pesada y rápida (el juego) se ejecuta en los dispositivos de los jugad
 | **Lag y desincronizaciones** | Netcode de rollback con predicción, probado con un 80 % de pérdida de paquetes sin ninguna desincronización; se detectan y se reparan | [Online tan fácil como en local](/es/recipes/netplay) |
 | **No escala** más allá de unos pocos jugadores | Cada jugador ejecuta solo sus cosas y se enlaza con los que tiene cerca; lo que comparten todos lo llevan unos pocos y se sigue por árboles | [El mundo abierto](/es/guide/open-world) |
 
+Cada sistema, uno a uno, con diagramas: [Cómo funciona](/es/guide/how-it-works).
+
 ## ¿Y sin hub?
 
 El P2P verificado también funciona sin ningún hub, para juegos en los que nada tiene que sobrevivir a la partida:

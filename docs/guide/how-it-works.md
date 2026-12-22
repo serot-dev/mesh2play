@@ -1,0 +1,357 @@
+---
+description: "How Mesh2Play works, system by system: who links with whom, the three kinds of things, committees with their leader and substitute, the trees that carry a crowd, the hub and the optional servers."
+---
+# How it works
+
+A Mesh2Play game runs on the players' devices, linked with each other. The hub keeps only what must last and be neutral: accounts, saves, the economy and the final word on every receipt. This page goes through every system in the order a game meets them, says what each one does and why, and links to the detail. `joinWorld` sets all of it up: the game only says what its things are.
+
+<div class="how-it-works">
+<svg width="100%" viewBox="0 0 680 420" role="img" aria-labelledby="hiw-p-t hiw-p-d" style="max-width:680px;display:block;margin:1.5rem auto">
+  <title id="hiw-p-t">The pieces of a Mesh2Play game</title>
+  <desc id="hiw-p-d">Above, the players' devices, linked with each other: they play the game, keep shared things together and pass things on. Below, the hub keeps accounts, saves, the economy and receipts, and introduces players; an edge hub, optional, takes the signalling near the players. Receipts, saves and first signals go down to the hub; introductions and bans come up.</desc>
+  <defs><marker id="hiw-p-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <rect x="30" y="20" width="620" height="200" rx="20" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
+  <text x="340" y="44" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-brand-1)">The players' devices</text>
+  <text x="340" y="66" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Play the game, keep shared things together, pass things on</text>
+  <line x1="110" y1="130" x2="200" y2="105" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="200" y1="105" x2="290" y2="150" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="290" y1="150" x2="390" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="390" y1="110" x2="480" y2="150" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="480" y1="150" x2="570" y2="120" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="200" y1="105" x2="390" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="290" y1="150" x2="250" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="480" y1="150" x2="440" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="250" y1="190" x2="440" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="110" y1="130" x2="250" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="570" y1="120" x2="440" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="390" y1="110" x2="440" y2="190" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <circle cx="110" cy="130" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="200" cy="105" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="290" cy="150" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="390" cy="110" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="480" cy="150" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="570" cy="120" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="250" cy="190" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <circle cx="440" cy="190" r="13" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <line x1="300" y1="222" x2="300" y2="282" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-p-arrow)"/>
+  <text x="288" y="252" text-anchor="end" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Receipts, saves, first signals</text>
+  <line x1="380" y1="282" x2="380" y2="222" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-p-arrow)"/>
+  <text x="392" y="252" text-anchor="start" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Introductions, bans</text>
+  <rect x="30" y="286" width="420" height="120" rx="20" fill="var(--vp-c-default-soft)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
+  <text x="240" y="312" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">The hub · PHP or Node</text>
+  <text x="240" y="338" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Accounts, saves, inventories, the economy</text>
+  <text x="240" y="360" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">The final word on every receipt</text>
+  <text x="240" y="382" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Introduces players; STUN, TURN</text>
+  <rect x="470" y="286" width="180" height="120" rx="20" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="560" y="316" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">Edge hub</text>
+  <text x="560" y="340" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Optional</text>
+  <text x="560" y="362" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Signalling near</text>
+  <text x="560" y="384" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">the players</text>
+</svg>
+</div>
+
+| Piece | What it does | Where it runs | Needed |
+|---|---|---|---|
+| **Each player's device** | Runs its own things, shows the others', keeps shared things with other players, passes things on for others | The browser, a native app, a bot | Yes |
+| **The hub** | Accounts, saves, inventories, the economy, the final word on every receipt; introduces players (signalling) and hands out STUN and TURN. Never in the game loop: the game goes on while it is down | PHP on any web hosting, or Node, Bun, Deno, Cloudflare Workers | Yes, for anything that must last |
+| **Edge hubs** | Signalling near the players: faster first links, less load on the home hub | A small Node (or PHP) server per region | No ([when it is worth it](#optional-servers)) |
+| **TURN** | Relays the few pairs no player can carry | A provider or your own | No |
+
+## 1. Players link with each other
+
+- **Direct first.** Two players link with WebRTC, straight to each other, with the hub's STUN servers to learn each one's public address. That is almost always enough, and costs nothing.
+- **Introductions.** The first links are signalled through the hub. After that, a new link is signalled through a player already linked to both, sealed so that player sees nothing (87 % of the links in the arena, 98 % in a crowd): a few round trips instead of the hub's polls.
+- **Carried by others.** When two players cannot link (a router that blocks it, a phone behind its operator's shared address), a player linked to both carries their messages, sealed ([Weave](/guide/weave)). TURN goes last, for what no player can carry; room messages always get through, by the hub if nothing else.
+- **The Netmap.** Each player has a place on a map of the internet, worked out from a few round trips, so the distance between two places is about the round trip between them. It picks the nearest neighbours, the nearest way in, and the committee member nearest the others, without measuring every pair.
+- **Who links with whom.** In a small room, everyone. In the open world, and in rooms of more than 16 seats, each player links only with the players near it: those whose cells touch its own and those in sight ([the open world](/guide/open-world#how-players-find-each-other)). In a crowd it sees its nearest 16 one by one (10 on a phone) and the rest through its neighbours, twice a second. A player's work depends on what it sees, not on how many play.
+
+## 2. Three kinds of things
+
+Everything in the game is one of these. Pick by who should run it.
+
+| Kind | Who runs it | For | |
+|---|---|---|---|
+| **Own** (`own`) | Its owner, on its own device; the others predict it exactly | A character, a car, a bullet | [below](#_3-own-things-one-owner) |
+| **Shared** (`world.shared`) | A small committee of the players near it | A boss, the ball, a door, a chest, a capture point | [below](#_4-shared-things-a-committee) |
+| **Ambient** (`world.ambient`) | Nobody: every screen works it out from the shared clock | Day and night, the weather, a patrol's route | [below](#_6-ambient-things-nobody) |
+
+And for something many follow from one player (a scoreboard, a document), a **topic** (`world.topic`): a fixed root publishes down two trees ([section 5](#_5-crowds-two-trees)).
+
+## 3. Own things: one owner
+
+- **Mine at once.** Each player runs its own things with its input, every tick, and sees the result at once: nothing waits for anyone.
+- **The others, exact.** A player sends its input when it changes, and the others run the same `step` with it, so between changes they see it where it is, not a guess. A late change is smoothed in over 120 ms instead of jumping.
+- **A player that goes quiet** keeps moving as an Echo (its last input, then idle) and nobody else stops; after 10 s it is gone.
+- **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
+- **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
+
+Detail: [@mesh2play/verified](/packages/verified), [Hiding latency](/guide/latency).
+
+## 4. Shared things: a committee
+
+A thing that belongs to nobody would stop when its owner left. A shared thing is kept instead by a **committee**: a few players near it, one of whom leads.
+
+<div class="how-it-works">
+<svg width="100%" viewBox="0 0 680 310" role="img" aria-labelledby="hiw-c-t hiw-c-d" style="max-width:680px;display:block;margin:1.5rem auto">
+  <title id="hiw-c-t">A shared thing kept by a committee</title>
+  <desc id="hiw-c-d">Inside the committee, the leader sends each tick (its actions and the hash of the state after it) to the substitute and the members, who run it too and answer when they got the same hash. The leader sends the state to the players outside; while the leader is late, the substitute sends what it predicts. Players outside send their actions to the committee.</desc>
+  <defs><marker id="hiw-c-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <rect x="20" y="30" width="360" height="268" rx="20" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
+  <text x="200" y="52" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="var(--vp-c-brand-1)">The committee (three members)</text>
+  <circle cx="95" cy="130" r="44" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="95" y="122" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Leader</text>
+  <text x="95" y="141" text-anchor="middle" dominant-baseline="central" font-size="10.5" fill="var(--vp-c-text-2)">runs each tick</text>
+  <circle cx="300" cy="130" r="44" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="300" y="122" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Substitute</text>
+  <text x="300" y="141" text-anchor="middle" dominant-baseline="central" font-size="10.5" fill="var(--vp-c-text-2)">next in line</text>
+  <circle cx="197" cy="226" r="46" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="197" y="218" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Member</text>
+  <text x="197" y="237" text-anchor="middle" dominant-baseline="central" font-size="10.5" fill="var(--vp-c-text-2)">runs it too</text>
+  <line x1="141" y1="122" x2="252" y2="122" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="197" y="106" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">tick: actions + hash</text>
+  <line x1="254" y1="140" x2="143" y2="140" stroke="var(--vp-c-text-2)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="197" y="156" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">same hash</text>
+  <line x1="118" y1="168" x2="158" y2="198" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-c-arrow)"/>
+  <line x1="164" y1="210" x2="124" y2="180" stroke="var(--vp-c-text-2)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="200" y="282" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">A tick most of them have is confirmed</text>
+  <circle cx="560" cy="80" r="22" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <circle cx="620" cy="160" r="22" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <circle cx="560" cy="240" r="22" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="590" y="30" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Players outside it</text>
+  <line x1="384" y1="95" x2="532" y2="82" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="458" y="70" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">its state</text>
+  <line x1="344" y1="140" x2="594" y2="158" stroke="var(--vp-c-text-2)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="470" y="166" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">its prediction, while the leader is late</text>
+  <line x1="536" y1="250" x2="384" y2="262" stroke="var(--vp-c-text-2)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#hiw-c-arrow)"/>
+  <text x="462" y="276" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">actions, attempts, hits</text>
+</svg>
+</div>
+
+### Who is in it
+
+- **Those that may keep it.** The players near the thing that the game's `keep` allows (near it, alive). Players farther away follow it but never keep it.
+- **The same list on every screen.** A hash of the thing and each candidate, weighted by what each can carry (a computer before a phone), so every screen works out the same committee without voting. Once a second the leader chooses again, so the committee follows who is near.
+- **How many.** `importance` sets it: `normal` two, `high` three, `critical` five (`committeeSize`). With fewer players there it plays with those it has and says it is `provisional`.
+- **Not all on one Wi-Fi.** The other members are players on other networks than the leader's while there are enough, so the leader's network going takes only the leader.
+- **Who leads.** The member nearest the others on the Netmap: the lead goes to another member once it is nearer by 20 ms and a fifth, for 3 s running, past the leader's first 10 s, so it does not change back and forth. With `lead` (the ball), the player the state says, so what it does waits for nobody.
+
+### What each one does
+
+| Role | What it does |
+|---|---|
+| **Leader** | Gathers the actions and totals sent to the thing, runs each tick (100 ms by default), sends it to the members: its actions and the hash of the state after it. Sends the state to the players outside (or down the trees). Sends to the hub what a confirmed tick gives |
+| **Substitute** | The member after the leader: runs each tick as any member, and is first to take over. While the leader's ticks are late it sends what it predicts to the players outside; with a crowd, it is the root of the second tree |
+| **Members** | Run each tick too, check the hash and answer. Keep every action sent to the thing, so whoever leads next has those the leader never ran |
+| **Players outside** | Show the newest state they got and run it on while the next is late; send what they do to the committee (or up the trees) |
+| **Auditors** (optional) | Operator machines or witnesses that get every tick and check its hash; they never vote, confirm or lead |
+
+### A tick, step by step
+
+1. A player acts (`act`, `attempt`, `add`): the action goes to every member, with an id and when it was made.
+2. When the tick is due by the clock, the leader takes the waiting actions, each player's in turn (one that floods delays nobody else), puts them in the order they were made, and runs the game's `step`.
+3. It sends the tick to the members. Each runs it from the same state and answers when it gets the same hash.
+4. Once most of the committee has the tick it is **confirmed**: whoever leads next has it. Loot, quest steps and how an attempt went go by confirmed ticks only.
+5. The players outside get the state: every tick while it changes, once a second while it does not.
+
+### Nobody waits
+
+- **Members show the tick due by the clock.** Past the leader's last tick, a member predicts the next from the actions it has; the leader's tick replaces the prediction when it comes, and nothing shown goes back.
+- **Players outside** show the newest state they got and run it on by themselves while the next is late; meanwhile the substitute sends what it predicts.
+- **Measured.** With ticks of 100 ms, no member showed the same thing for more than 170 ms, whatever failed (leader, substitute, both, a member; crash, silent, slow, cut off, gone elsewhere), over a thousand seeds of each.
+
+### When the leader goes
+
+<div class="how-it-works">
+<svg width="100%" viewBox="0 0 720 300" role="img" aria-labelledby="hiw-g-t hiw-g-d" style="max-width:720px;display:block;margin:1.5rem auto">
+  <title id="hiw-g-t">When the leader goes</title>
+  <desc id="hiw-g-d">The leader sends a tick every 100 ms and then goes. After two late ticks the substitute predicts and sends its prediction; after six at most it stands and leads. The members' screens show the tick due by the clock all along, and so do the screens of the players outside: nobody sees the thing stop.</desc>
+  <defs><marker id="hiw-g-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <text x="150" y="50" text-anchor="end" dominant-baseline="central" font-size="12.5" font-weight="600" fill="var(--vp-c-text-1)">Leader</text>
+  <text x="150" y="100" text-anchor="end" dominant-baseline="central" font-size="12.5" font-weight="600" fill="var(--vp-c-text-1)">Substitute</text>
+  <text x="150" y="150" text-anchor="end" dominant-baseline="central" font-size="12.5" font-weight="600" fill="var(--vp-c-text-1)">Members' screens</text>
+  <text x="150" y="200" text-anchor="end" dominant-baseline="central" font-size="12.5" font-weight="600" fill="var(--vp-c-text-1)">Others' screens</text>
+  <line x1="170.0" y1="40" x2="170.0" y2="60" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="200.0" y1="40" x2="200.0" y2="60" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="230.0" y1="40" x2="230.0" y2="60" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="260.0" y1="40" x2="260.0" y2="60" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="290.0" y1="40" x2="290.0" y2="60" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <text x="298.0" y="50" text-anchor="start" dominant-baseline="central" font-size="12" fill="var(--vp-c-text-1)">goes</text>
+  <line x1="170.0" y1="92" x2="170.0" y2="108" stroke="var(--vp-c-text-3)" stroke-width="1.5"/>
+  <line x1="200.0" y1="92" x2="200.0" y2="108" stroke="var(--vp-c-text-3)" stroke-width="1.5"/>
+  <line x1="230.0" y1="92" x2="230.0" y2="108" stroke="var(--vp-c-text-3)" stroke-width="1.5"/>
+  <line x1="260.0" y1="92" x2="260.0" y2="108" stroke="var(--vp-c-text-3)" stroke-width="1.5"/>
+  <line x1="290.0" y1="92" x2="290.0" y2="108" stroke="var(--vp-c-text-3)" stroke-width="1.5"/>
+  <rect x="350.0" y="90" width="120.0" height="20" rx="4" fill="var(--vp-c-default-soft)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
+  <text x="410.0" y="100" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">predicts, sends it on</text>
+  <line x1="500.0" y1="90" x2="500.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="530.0" y1="90" x2="530.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="560.0" y1="90" x2="560.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="590.0" y1="90" x2="590.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="620.0" y1="90" x2="620.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="650.0" y1="90" x2="650.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="680.0" y1="90" x2="680.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <line x1="710.0" y1="90" x2="710.0" y2="110" stroke="var(--vp-c-brand-1)" stroke-width="2"/>
+  <text x="485.0" y="76" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-1)">stands, elected</text>
+  <rect x="170.0" y="140" width="540.0" height="20" rx="4" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
+  <text x="440.0" y="150" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-1)">the tick due by the clock: predicted while no tick comes</text>
+  <rect x="170.0" y="190" width="540.0" height="20" rx="4" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
+  <text x="440.0" y="200" text-anchor="middle" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-1)">the leader's state, then the substitute's prediction, then the new leader's</text>
+  <line x1="170.0" y1="240" x2="710.0" y2="240" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-g-arrow)"/>
+  <line x1="290.0" y1="236" x2="290.0" y2="244" stroke="var(--vp-c-text-2)" stroke-width="1"/>
+  <text x="290.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">0</text>
+  <line x1="350.0" y1="236" x2="350.0" y2="244" stroke="var(--vp-c-text-2)" stroke-width="1"/>
+  <text x="350.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">200 ms</text>
+  <line x1="470.0" y1="236" x2="470.0" y2="244" stroke="var(--vp-c-text-2)" stroke-width="1"/>
+  <text x="470.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">600 ms</text>
+  <line x1="590.0" y1="236" x2="590.0" y2="244" stroke="var(--vp-c-text-2)" stroke-width="1"/>
+  <text x="590.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">1 s</text>
+  <text x="350.0" y="272" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">late: 2 ticks</text>
+  <text x="470.0" y="288" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--vp-c-text-2)">gone: 6 ticks at most</text>
+</svg>
+</div>
+
+1. **Late.** A member knows each leader's usual gaps (their mean and deviation, as TCP's retransmission timer). Two ticks late, every member predicts, and the substitute sends its prediction to the players outside.
+2. **Gone.** Six ticks late at most (a lease, 1.5 s, at most), the substitute stands for the next **term**; the next member stands half a lease after it, in case the substitute went too.
+3. **Elected.** A member votes only once it no longer hears the leader itself, once per term, and only for a member at least as far along as itself, so one member with a bad link cannot unseat a leader. Most of the committee's signed votes make the new leader's **mandate**.
+4. **Carries on.** The new leader goes on from what it predicted, so nothing jumps back. Every action was sent to every member, so none is lost; which ran is in the state, so none runs twice.
+
+A planned change has no gap at all: a leader whose tab goes to the background, that the game's `keep` no longer allows (killed, and back elsewhere), that a nearer member should replace, or that the ball left, **hands the lead over**: the next one takes it with the votes of the old one and the members at once.
+
+| What happens | What players see | Measured in the tests |
+|---|---|---|
+| The leader crashes or its network goes | The thing keeps moving (predicted), then the new leader's ticks | Replaced within a second; no member showed the same thing for more than 170 ms |
+| The leader is slow (its messages 700 ms late) | Its late ticks predicted meanwhile | Replaced within 3.5 s |
+| The substitute goes | Nothing | Another member is the substitute within half a second |
+| A member goes without a word | Nothing | Taken out after two leases of silence and replaced |
+| The network splits | Only the side with most of the committee goes on | Never two leaders of one term; every action counted once after |
+| Two committees formed apart meet | One gives way and its players follow the other | One committee, followed by everyone, about 2 s later |
+| Of three, the leader and another at the same moment | It waits until one is back (no side may lead alone) | The one left shows its prediction for 4 s, then the last of it |
+
+### Terms and mandates: why nobody can fake a leader
+
+Every leader leads one **term**, a number that only grows. Its mandate is that term with the signed votes of most of the committee before it; every player checks a mandate before it follows a new leader. A forged one (votes of players outside the committee, votes for another term), an older one, or a rival of the same term is refused, so a player that is not elected cannot take anyone with it.
+
+### Quiet things
+
+A door nobody opens changes nothing tick after tick. After three such ticks the leader tells its members it is quiet and sends them a tick only every half a lease; players outside get the state once a second. The first action wakes it at once. In a room of six, a door nobody used cost 10 to 12 messages a second instead of 39.
+
+### What players do to it
+
+| | For | What it guarantees |
+|---|---|---|
+| `act(name, data)` | Most things: open, use, talk | Runs once, in the next tick of whoever leads |
+| `attempt(name, data)` | What may not work: picking a chest two players reach | Shown at once; `outcome` says `confirmed`, `conflict` (the step refused it with `ctx.refuse`: another got there first) or `undone` (it never ran: it runs within 3 s of being made or never, so `undone` is final) |
+| `add(amount)` | Points that must be exact: damage, score | This player's running total, signed by it: counted once whoever leads, however many times it arrives |
+
+Within a tick actions go in the order they were made, not the order they arrived (`fair` makes every action wait that long, so a player far from the leader that acted first goes first: for contested picks, not for fights).
+
+### What it gives
+
+`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, each within what it may vouch for an hour; players without standing only give and note, never take, move or score.
+
+Detail: [A thing kept by a few](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door), [Committee](/packages/verified#committee-a-shared-thing-kept-by-a-few).
+
+## 5. Crowds: two trees
+
+A world boss is followed by hundreds; its leader cannot send to each of them, nor hear each hit. With `crowd`, the state goes down **two trees** and what the players add goes up them.
+
+<div class="how-it-works">
+<svg width="100%" viewBox="0 0 680 300" role="img" aria-labelledby="hiw-t-t hiw-t-d" style="max-width:680px;display:block;margin:1.5rem auto">
+  <title id="hiw-t-t">Two trees for a crowd</title>
+  <desc id="hiw-t-d">Tree one is rooted at the leader, tree two at the substitute. Players A and B pass things on in tree one and are leaves in tree two; C and E pass things on in tree two and are leaves in tree one. The state goes down both trees; each player's totals go up.</desc>
+  <defs><marker id="hiw-t-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <text x="170" y="20" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Tree 1</text>
+  <text x="510" y="20" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Tree 2</text>
+  <line x1="170" y1="88" x2="100" y2="132" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="170" y1="88" x2="240" y2="132" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="100" y1="170" x2="60" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="100" y1="170" x2="135" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="240" y1="170" x2="205" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <line x1="240" y1="170" x2="280" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4"/>
+  <circle cx="170" cy="60" r="30" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="170" y="60" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="600" fill="var(--vp-c-text-1)">Leader</text>
+  <circle cx="100" cy="150" r="18" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="100" y="150" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">A</text>
+  <circle cx="240" cy="150" r="18" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="240" y="150" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">B</text>
+  <circle cx="60" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="60" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">C</text>
+  <circle cx="135" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="135" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">D</text>
+  <circle cx="205" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="205" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">E</text>
+  <circle cx="280" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="280" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">F</text>
+  <line x1="510" y1="88" x2="440" y2="132" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="510" y1="88" x2="580" y2="132" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="440" y1="170" x2="400" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="440" y1="170" x2="475" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="580" y1="170" x2="545" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="580" y1="170" x2="620" y2="222" stroke="var(--vp-c-brand-1)" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <circle cx="510" cy="60" r="30" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="510" y="60" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="600" fill="var(--vp-c-text-1)">Subst.</text>
+  <circle cx="440" cy="150" r="18" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="440" y="150" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">C</text>
+  <circle cx="580" cy="150" r="18" fill="var(--vp-c-bg)" stroke="var(--vp-c-brand-1)" stroke-width="1.2"/>
+  <text x="580" y="150" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">E</text>
+  <circle cx="400" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="400" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">A</text>
+  <circle cx="475" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="475" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">B</text>
+  <circle cx="545" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="545" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">D</text>
+  <circle cx="620" cy="240" r="16" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1.2"/>
+  <text x="620" y="240" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-1)">F</text>
+  <line x1="340" y1="90" x2="340" y2="230" stroke="var(--vp-c-text-2)" stroke-width="1.4" marker-end="url(#hiw-t-arrow)"/>
+  <text x="352" y="160" text-anchor="start" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">state</text>
+  <line x1="326" y1="230" x2="326" y2="90" stroke="var(--vp-c-text-2)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#hiw-t-arrow)"/>
+  <text x="314" y="160" text-anchor="end" dominant-baseline="central" font-size="11.5" fill="var(--vp-c-text-2)">totals</text>
+  <text x="340" y="282" text-anchor="middle" dominant-baseline="central" font-size="12" fill="var(--vp-c-text-2)">Each player passes things on in one tree and is a leaf in the other</text>
+</svg>
+</div>
+
+- **Two roots.** One tree is rooted at the leader, the other at the substitute, which passes the leader's state down it, signed by the leader so it cannot change it; while the leader is late, what it predicts.
+- **Two ways to each player.** Each player passes things on in one tree and is a leaf in the other: one that goes, stalls or lies is on one of a player's two ways at most, so what the root publishes still arrives by the other way at once, and the tree mends behind it.
+- **Who passes things on.** Eight below a computer, two below a phone, and a computer takes a phone's place nearer the root. A newcomer asks its neighbours for a place, else the root, which sends it down to where there is room.
+- **Totals go up, exact.** Every player passes on the newest total of each one below it, signed by its player; the root keeps the highest of each, so a hit that arrives twice, by both trees, counts once. Each total is checked against its player's key at the root: one forged on the way never counts, and a player that forges again is let go for ten minutes.
+- **A new leader takes the trees over.** It shows its mandate; every player checks it before it follows. The trees stay, each player sends its total again, and no hit is lost or counted twice. A new leader publishes every tick in its first second, so the crowd hears it at once.
+- **The crowd's shape.** With `map`, the root counts how many stand in each cell once a second, and everyone gets the counts, to draw those it does not see one by one.
+
+| World boss example | 60 players | 150 | 300 |
+|---|---|---|---|
+| Its leader crashes: the longest any screen waited for the boss | 0.23 s | 0.20 s | 0.23 s |
+| The whole crowd follows the new leader | 1.5 s | 1.5 s | 1.6 s |
+
+A topic (`world.topic`) uses the same trees with a fixed root (a scoreboard, a document): its trees stop if the root goes, so a thing that must outlive whoever runs it is a shared thing with `crowd`.
+
+Detail: [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document), [Followed by a crowd](/guide/open-world#followed-by-a-crowd-a-world-boss).
+
+## 6. Ambient things: nobody
+
+What depends only on time needs no committee and no message: `world.ambient(id, { at(tick, ctx) })` works its state out on every screen from the hub's clock, with the same random numbers everywhere, so every screen shows the same weather at the same moment.
+
+## 7. The hub
+
+- **What it keeps.** Accounts and their device keys, saves, inventories and balances, the ledger of final receipts, leaderboards, friends, guilds, rooms and their seats.
+- **What it decides.** Whether a receipt counts: who signed it (judges with standing, or a committee within its hourly cap), whether it was already kept, whether it breaks the economy's rules. Value never comes from what a screen says.
+- **What it never does.** Run the game. If it goes down, the players already linked keep playing; what a committee gave is sent again every few seconds, for ten minutes, until the hub has it.
+- **Two hubs, the same behaviour.** The PHP hub (shared hosting, MySQL, PostgreSQL or SQLite) and the Node hub pass the same conformance suite.
+
+Detail: [The hub](/guide/hub), [Economy you can trust](/recipes/economy).
+
+## Optional servers
+
+Every game works with the home hub alone. Add servers only for what they buy:
+
+| | What it buys | What it costs | When |
+|---|---|---|---|
+| **Edge hub** | Signalling near the players: first links in a few hundred ms instead of 1 to 2 s on PHP, and the home hub freed of polls (~10,000 players per small Node edge) | A server to run (about 5 € a month), sharing the home hub's secret; bandwidth if it also relays live play | When the home hub's polls are what limits you, or first links must open faster ([detail](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it)) |
+| **TURN** | Live play for the few pairs no player can carry (networks that block UDP) | The provider's price, for those pairs only | When those players must play live, not only see the room |
+
+## What it does not do yet
+
+- A leader that lies about a tick is noticed by its members (another hash) but not yet replaced: Proof-of-Play will ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
+- Without `crowd`, a player outside the committee takes the state from whoever says it leads; with `crowd`, it checks the leader's mandate.
+- Each player says where it is: a cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what will catch impossible moves.
+
+The [roadmap](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.md) keeps every part, what is done and what could go wrong.

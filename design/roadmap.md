@@ -104,7 +104,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Old code removed (the 0.4 host model: sectors, `CrowdShards`, `WorldLinks`, `TribunalSession` and the rest in the table at the end), once the new pieces beat it in the same tests | done: the world boss with 60 to 300 players around it, the raid and the arena's boss on committees and trees |
 | Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | done: the world boss (a crowd round a boss whose leader crashes, and a race for chests), the raid (a committee with judges auditing it), the arena's boss, fuzzing of committees, trees and mandates |
 | Migration guide 0.4 to 0.5, in English and Spanish | to do |
-| Full documentation; no undocumented export, no unused code | to do |
+| Full documentation; no undocumented export, no unused code; every system explained in order (How it works: links, kinds of things, committees, trees, hub, optional servers), kept up to date with each part | partly |
 | Recipes rewritten for committees (drops, economy, gameplay, trading, companions, characters) | to do |
 
 ### 6 · Platform Race

@@ -140,6 +140,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - `Replicator.reset(client)`: start a new session with `welcome()` / `ready()`, which also keeps the client from getting state before its own reset.
 
 ### Changed
+- Documentation: a new guide, **How it works** (English and Spanish), goes through every system in order with diagrams: who links with whom, the three kinds of things, committees (who is in one, what the leader, the substitute and the members do, a tick step by step, what happens when the leader goes, terms and mandates, quiet things, attempts, gifts), the two trees of a crowd, ambient things, the hub and the optional servers, with what it does not do yet.
 - `joinWorld` links with the game's players at once (the game's mesh, then the scene) instead of when entering a room; rooms are one scene on top of the same links, so leaving one no longer closes the mesh.
 - `@mesh2play/verified`: an action on another player's thing and the answer to a ping go to that player alone when the links can send to one (`Links.send`), not to everyone; every update says whether it is `urgent` and which thing it updates (`key`).
 - Platform Race no longer uses `Netplay` (rollback), its public rooms of signalling presence or `pf.ping` to pick an input delay; `pf.start` carries the hub time of the start instead of a delay. Its hub config uses `roomTypes: { race: … }` (PHP: `room_types`).

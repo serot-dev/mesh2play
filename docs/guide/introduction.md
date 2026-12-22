@@ -7,6 +7,8 @@ description: "What Mesh2Play is: a modular TypeScript library for developing onl
 
 Mesh2Play is **not a rendering engine**. It handles the hard, invisible parts — simulation, rules, networking, latency, security, accounts and verification — and leaves drawing to whatever you like (Phaser, PixiJS, Three.js, Canvas, a DOM UI…). `@mesh2play/client` gives you the engine-agnostic bits every client needs.
 
+[How it works](/guide/how-it-works) goes through every system, one by one: who links with whom, own and shared things, committees with their leader and substitute, the trees that carry a crowd, and what the hub does.
+
 ## Packages
 
 | Package | What it does |

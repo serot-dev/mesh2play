@@ -7,6 +7,8 @@ description: "Qué es Mesh2Play: una librería modular en TypeScript para desarr
 
 Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e invisibles (simulación, reglas, red, latencia, seguridad, cuentas y verificación) y deja el dibujado a lo que prefieras (Phaser, PixiJS, Three.js, Canvas, una interfaz DOM…). `@mesh2play/client` te da las piezas que todo cliente necesita, sin atarte a un motor.
 
+[Cómo funciona](/es/guide/how-it-works) recorre cada sistema, uno a uno: quién se conecta con quién, las cosas propias y compartidas, los comités con su líder y su suplente, los árboles que llevan a una multitud y lo que hace el hub.
+
 ## Paquetes
 
 | Paquete | Qué hace |
