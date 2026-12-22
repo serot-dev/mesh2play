@@ -164,6 +164,28 @@ En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apreta
 
 El jugador del boss recibe unos cientos de mensajes por segundo en lugar de miles de golpes, cada golpe cuenta exactamente una vez, y cada jugador envía de 260 a 280 mensajes por segundo en total, algo más que en la aglomeración de 80 de arriba. Dos árboles duplican lo que oye el jugador del boss (26 por segundo con un árbol, para 80 jugadores) y lo que recibe cada jugador desde arriba, y mantienen a todos al día mientras un árbol se arregla.
 
+## Una cosa que llevan unos pocos: un boss, la pelota, una puerta
+
+Una cosa que corre para todos se pararía cuando se va su dueño. `world.shared` se la da en su lugar a un comité pequeño de los jugadores de aquí (los de la sala, o los que ve este): uno dirige, reúne las acciones enviadas a la cosa y ejecuta cada tick; los demás también ejecutan cada tick y dicen si les salió lo mismo.
+
+```ts
+type Dragon = { hp: number };
+type Hit = { damage: number };
+const boss: WorldShared<Dragon, Hit> = world.shared('dragon', {
+  importance: 'high', // tres miembros (ver committeeSize)
+  spawn: () => ({ hp: 10_000 }),
+  step: (d: Dragon, hits: readonly Action<Hit>[]) => ({ hp: d.hp - hits.reduce((n, h) => n + h.data.damage, 0) }),
+});
+boss.act('hit', { damage: 7 }); // ejecutada una vez, en el siguiente tick de quien dirige
+boss.onState((d, tick, confirmed) => draw(d)); // todas las pantallas; el botín, solo confirmado
+```
+
+- **Que se vaya su líder no detiene a nadie.** El siguiente miembro toma el relevo en unos dos segundos, desde su propio último tick: cada acción se envía a cada miembro, así que ninguna se pierde ni se ejecuta dos veces. Con cinco jugadores en una sala y su líder yéndose en mitad del combate, los 32 golpes contaron una vez en cada pantalla.
+- **Lo que se guarda va por `confirmed`**: el último tick en el que coincidieron dos miembros. El daño se ve al momento; el botín, una puntuación o una victoria lo esperan.
+- **En una red partida** nunca dirigen los dos lados un comité de tres: solo el lado que tiene la mayoría, y después cada acción cuenta una vez.
+- **Quién.** Se elige con hashing de encuentro, igual en todas las pantallas, siguiendo a quien está cerca; un móvil cuenta menos que un ordenador. `importance` fija el tamaño: `normal` dos, `high` tres, `critical` cinco.
+- **Todavía no.** De tres, si se van dos en el mismo momento, la cosa espera hasta que vuelva uno. Los demás notan un líder que miente en un tick, pero todavía no lo sustituyen, y los de fuera del comité toman el estado de quien dice dirigirlo: Proof-of-Play cerrará las dos cosas.
+
 ## Las salas, encima
 
 Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. En el hub, da a `w:` un límite como a `m:` (`roomLimits` en Node, `room_limits` en PHP): una sala de señalización admite 64 jugadores por defecto.

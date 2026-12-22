@@ -5,12 +5,12 @@
  * `@mesh2play/verified`, `@mesh2play/proof`, the hub) stay usable on their own.
  */
 import type { NetReport, PlayerId } from '@mesh2play/weave';
-import type { AnyKind, MatchOptions, Position, ThingId } from '@mesh2play/verified';
+import type { AnyKind, MatchOptions, Position, SharedSpec, ThingId } from '@mesh2play/verified';
 import type { ActionId, ActionState } from '@mesh2play/proof';
 import type { RoomSummary, Seat, Visibility } from '@mesh2play/hub';
 
-export { own, shared, turns, doc, presence, secret } from '@mesh2play/verified';
-export type { Importance, Position, StepContext } from '@mesh2play/verified';
+export { own, turns, doc, presence, secret } from '@mesh2play/verified';
+export type { Importance, Position, StepContext, SharedSpec } from '@mesh2play/verified';
 export type { PlayerId, NetReport } from '@mesh2play/weave';
 
 export interface JoinOptions {
@@ -196,6 +196,24 @@ export interface World {
    * total (`add`) is counted once at the root, signed and checked; values (`set`) combine on the
    * way; with `map`, everyone gets the crowd's counts per cell.
    */
+  /**
+   * A thing run for everybody by a committee of the players here (a boss, the ball, a door): one
+   * leads, the others run each tick too and confirm it; its leader going pauses nobody, and no
+   * action is lost or run twice. What is kept (loot, a win) goes by `confirmed`.
+   */
+  shared<S, A = unknown>(
+    id: ThingId,
+    spec: SharedSpec<S, A>,
+  ): {
+    readonly state: S;
+    readonly tick: number;
+    readonly confirmed: number;
+    readonly leader: PlayerId | null;
+    readonly members: readonly PlayerId[];
+    act(name: string, data: A): string;
+    onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
+    close(): void;
+  };
   topic<D = unknown, V extends number | Readonly<Record<string, number>> = number>(
     name: string,
     options: { root: PlayerId; ordered?: boolean; reduce?: 'sum' | 'max' | 'min'; paths?: 1 | 2; upMs?: number; fanout?: number; checks?: number; map?: number },

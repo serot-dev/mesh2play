@@ -65,6 +65,24 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `stats()` | Jugadores, Echoes, correcciones, mensajes, idas y vueltas, y `waits: 0` |
 | `leave()`, `dispose()` | Irse avisando a los demás, o solo parar |
 
+## Committee: una cosa compartida que llevan unos pocos
+
+Una cosa compartida (un boss, la pelota, una puerta) que lleva un comité pequeño en lugar de un solo dueño. Un miembro dirige: reúne las acciones enviadas a la cosa, ejecuta un tick con ellas y envía el tick (sus acciones y el hash del estado después) a los demás, que también lo ejecutan y contestan si les salió lo mismo. Un tick en el que coinciden dos miembros queda confirmado: guardado en dos sitios.
+
+```ts
+const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
+links.onMessage((from, m) => boss.receive(from, m)); // cada mensaje con COMMITTEE_TAG
+boss.act({ name: 'hit', data: { damage: 12 } });     // a cada miembro, ejecutada una vez
+setInterval(() => boss.tick(), 50);
+```
+
+- **Quién la lleva.** Hashing de encuentro sobre los candidatos que da el juego (los que tienen la cosa cerca), con peso según lo que puede llevar cada uno: todas las pantallas llegan a la misma lista sin votar. Una vez por segundo el líder vuelve a elegir, así que el comité sigue a quien está cerca; un miembro que entra recibe el estado entero.
+- **Cuando se va el líder.** Tiene un arriendo (`leaseMs`, 1,5 s), que renueva cada tick que le contestan sus miembros. Si calla más tiempo, el siguiente miembro toma el relevo con el siguiente turno en cuanto la mayoría del comité está de acuerdo (cada uno concede un turno, solo a un miembro que vaya al menos tan adelantado como él; en un comité de dos, el que queda), y sigue desde su propio último tick. Cada acción se envía a cada miembro, así que el nuevo líder tiene las que el anterior no llegó a ejecutar, y ninguna se ejecuta dos veces. En los tests, un líder que se cae o desaparece se sustituye en 2,5 s, con cada golpe contado una vez.
+- **Una red partida.** Un líder que no oye a ninguno de sus miembros durante un arriendo para; uno que ve un turno más alto se retira y devuelve las acciones de los ticks en los que nadie coincidió. Con tres miembros o más, solo dirige el lado que tiene la mayoría, así que los dos lados nunca confirman a la vez; después de la partición cada acción cuenta una vez.
+- **Límites.** De tres, si se van dos en el mismo momento, la cosa espera hasta que vuelva uno (lo seguro: ningún lado puede dirigir solo). Los demás notan un líder que miente en un tick (otro hash), pero todavía no lo sustituyen: lo hará Proof-of-Play. Los jugadores de fuera del comité toman su estado de quien dice dirigirlo.
+
+`state`, `at` (su tick), `confirmed`, `leader`, `members`, `isLeader`, `currentTerm`, `onState(fn)`, `observe(term, members)` (lo que un jugador de fuera ha oído de él). `size` puede ser una función (tantos como candidatos haya).
+
 ## committeeSize
 
 Cuántos jugadores calculan una cosa compartida, según su importancia: ninguno para `ambient` (todas las pantallas la calculan igual), un dueño para `low`, y si no, el número más pequeño con tramposos^k igual o por debajo del riesgo aceptado (1 entre 100 para `normal`, 1 entre 1.000 para `high`, 1 entre 100.000 para `critical`), como mínimo 2 y como máximo los candidatos.

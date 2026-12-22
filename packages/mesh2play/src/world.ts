@@ -9,7 +9,7 @@ import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
-import { VerifiedWorld, type Action, type AnyKind, type Links, type OwnSpec, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Importance, type Links, type OwnSpec, type Position, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -120,6 +120,38 @@ export interface CrowdView {
   readonly age: number;
 }
 
+/** Options of `World.shared`: the thing's rules, run by its committee. */
+export interface WorldSharedOptions<S, A> {
+  spawn(id: string, ctx: StepContext): S;
+  /** One tick: depends only on its state, the actions that reached it and the positions given (`near`). */
+  step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: StepContext): S;
+  /** How much it is worth: the committee's size follows (`committeeSize`; default `normal`, two members). */
+  importance?: Importance;
+  /** Members, instead of `importance`. */
+  size?: number;
+  /** Milliseconds per tick (default 100). */
+  tickMs?: number;
+  /** Public positions each tick sees (the players near it): the leader's go with the tick. */
+  near?(): readonly Position[];
+}
+
+/** A shared thing (a boss, the ball, a door): see `World.shared`. */
+export interface WorldShared<S, A> {
+  readonly id: string;
+  /** The state as this screen has it (a member's own, or the last its leader sent), and its tick. */
+  readonly state: S;
+  readonly tick: number;
+  /** The last tick two members agreed on: what is kept (loot, a score) goes by it. */
+  readonly confirmed: number;
+  readonly leader: string | null;
+  readonly members: readonly string[];
+  /** Does something to it: run once, in the next tick of whoever leads. Returns the action's id. */
+  act(name: string, data: A): string;
+  /** Each new state this screen gets, its tick, and whether it is confirmed. */
+  onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
+  close(): void;
+}
+
 /** Options of `World.topic`. */
 export interface WorldTopicOptions {
   /** Who publishes and hears what goes up: the player that runs the thing (the boss's owner). */
@@ -228,6 +260,13 @@ export interface World {
    * that follows it calls this with the same name and root (the root too). In any scene.
    */
   topic<D = unknown, V extends TopicValue = number>(name: string, options: WorldTopicOptions): WorldTopic<D, V>;
+  /**
+   * A thing run for everybody by a small committee of the players here (a boss, the ball, a door):
+   * one leads and the others run each tick too and confirm it; when the leader goes, another carries
+   * on from the last tick, and no action is lost or run twice. Every player calls this with the
+   * same id and rules; the others see the state the leader sends.
+   */
+  shared<S, A = unknown>(id: string, options: WorldSharedOptions<S, A>): WorldShared<S, A>;
   /** Runs another thing for everybody (a bot), seen as `me/name`. */
   spawn(kind: string, name: string, state?: unknown): void;
   despawn(kind: string, name: string): void;
@@ -265,6 +304,16 @@ export interface World {
 }
 
 const APP = 'm2p.m';
+/** A shared thing's state, from its leader to the players not in its committee. */
+const SHARED = 'm2p.sh';
+/** A shared thing here: its committee, what its leader last sent (to a player not in it), when this one last sent it as leader. */
+type SharedEntry = {
+  c: Committee<unknown, unknown>;
+  seen?: { term: number; n: number; s: unknown; c: number; m: string[] };
+  sentAt: number;
+  tickMs: number;
+  fns: Set<(state: unknown, tick: number, confirmed: boolean) => void>;
+};
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
 /** The open world's tick 0 is the hub clock's 0: the same tick for every player, whenever it came. */
 const WORLD_EPOCH = 0;
@@ -312,6 +361,8 @@ class WorldImpl implements World, RoomHost {
   private readonly announced = new Set<string>();
   /** The trees this player is in (`topic`), by name. */
   private readonly topics = new Map<string, Topic<unknown, TopicValue> | DualTopic<unknown, TopicValue>>();
+  /** Shared things: each one's committee, what its leader last sent (to a player not in it), and when the leader last sent it. */
+  private readonly sharedThings = new Map<string, SharedEntry>();
   private topicsAt = -Infinity;
   /** The links the trees need now (kept for them, let go when none does). */
   private readonly topicLinks = new Set<string>();
@@ -509,6 +560,7 @@ class WorldImpl implements World, RoomHost {
   frame(): void {
     if (this.stopped) return;
     this.verified.frame();
+    if (this.sharedThings.size) this.tickShared();
     if (this.topics.size) {
       const now = this.clock();
       if (now - this.topicsAt >= 100) {
@@ -638,6 +690,73 @@ class WorldImpl implements World, RoomHost {
         this.holdTopicLinks();
       },
     };
+  }
+
+  shared<S, A = unknown>(id: string, o: WorldSharedOptions<S, A>): WorldShared<S, A> {
+    const tickMs = o.tickMs ?? 100;
+    // Who may keep it: this player and those here (the room's players, or those it sees); a phone counts less.
+    const candidates = () => [{ id: this.me, weight: canCarry() ? 1 : 0.3 }, ...this.players.map((p) => ({ id: p }))];
+    const size = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: this.players.length + 1 });
+    const c = new Committee<S, A>({
+      me: this.me, id, tickMs, links: { send: (p, m, x) => this.links.send(p, m, x) },
+      spec: { spawn: o.spawn, step: o.step },
+      candidates, size,
+      ...(o.near ? { near: o.near } : {}),
+      now: this.clock,
+    });
+    const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, sentAt: -Infinity, tickMs, fns: new Set() };
+    this.sharedThings.set(id, entry);
+    c.onState((st, n, ok) => {
+      if (!c.members.includes(this.me)) return;
+      for (const fn of [...entry.fns]) fn(st, n, ok);
+    });
+    const mine = () => c.members.includes(this.me) || !entry.seen;
+    return {
+      id,
+      get state() {
+        return (mine() ? c.state : entry.seen!.s) as S;
+      },
+      get tick() {
+        return mine() ? c.at : entry.seen!.n;
+      },
+      get confirmed() {
+        return mine() ? c.confirmed : entry.seen!.c;
+      },
+      get leader() {
+        return c.leader;
+      },
+      get members() {
+        return c.members;
+      },
+      act: (name, data) => c.act({ name, data }),
+      onState: (fn) => (entry.fns.add(fn as (s: unknown, n: number, ok: boolean) => void), () => entry.fns.delete(fn as (s: unknown, n: number, ok: boolean) => void)),
+      close: () => void (this.sharedThings.get(id) === entry && this.sharedThings.delete(id)),
+    };
+  }
+
+  /** The committees tick; a leader sends each new state to the players here that are not in its committee. */
+  private tickShared(): void {
+    const now = this.clock();
+    for (const [id, e] of this.sharedThings) {
+      e.c.tick();
+      if (!e.c.isLeader || now - e.sentAt < e.tickMs) continue;
+      e.sentAt = now;
+      const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.at, s: e.c.state, c: e.c.confirmed };
+      for (const p of this.players) if (!e.c.members.includes(p)) this.links.send(p, msg, { reliable: false });
+    }
+  }
+
+  /** A shared thing's state from its leader: what a player outside its committee shows. */
+  private sharedIn(from: string, msg: Record<string, unknown>): void {
+    const e = this.sharedThings.get(msg.i as string);
+    const term = msg.term, n = msg.n, c = msg.c, m = msg.m;
+    if (!e || typeof term !== 'number' || typeof n !== 'number' || typeof c !== 'number' || !Array.isArray(m) || m[0] !== from || m.length > 16) return;
+    if (e.seen && (term < e.seen.term || (term === e.seen.term && n <= e.seen.n))) return;
+    const members = m.filter((x): x is string => typeof x === 'string');
+    e.seen = { term, n, s: msg.s, c, m: members };
+    e.c.observe(term, members);
+    if (e.c.members.includes(this.me)) return;
+    for (const fn of [...e.fns]) fn(msg.s, n, n <= c);
   }
 
   /** The links every tree needs now are held; those none needs any more are let go. */
@@ -990,6 +1109,8 @@ class WorldImpl implements World, RoomHost {
       for (const t of this.topics.values()) t.receive(from, msg);
       return;
     }
+    if (isMsg(msg) && msg.t === COMMITTEE_TAG) return void this.sharedThings.get(msg.i as string)?.c.receive(from, msg);
+    if (isMsg(msg) && msg.t === SHARED) return this.sharedIn(from, msg);
     if (this.areas.receive(from, msg)) return;
     // Hidden by its owner: what the neighbours told of it before goes too.
     if (isMsg(msg) && msg.t === 'm2p.v' && msg.o === 'h' && msg.k === this.placeKind && msg.x === undefined) this.crowdSeen.delete(from);
@@ -1126,6 +1247,7 @@ class WorldImpl implements World, RoomHost {
   async leave(): Promise<void> {
     for (const t of this.topics.values()) t.leave();
     this.topics.clear();
+    this.sharedThings.clear();
     if (this.room) await this.room.leave();
     this.leaveWorld();
     ++this.moves;

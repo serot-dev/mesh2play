@@ -76,7 +76,7 @@ TURN stops being a piece. It stays available for whoever wants it, but no game n
 The developer writes the rules and declares what each thing is. Nothing else to choose.
 
 ```ts
-import { joinWorld, own, shared, presence } from 'mesh2play';
+import { joinWorld, own, presence } from 'mesh2play';
 
 type Runner = { x: number; vx: number };
 type Pad = { left: boolean; right: boolean };
@@ -90,16 +90,15 @@ const world = await joinWorld({
       spawn: () => ({ x: 0, vx: 0 }),
       step: (r, pad, ctx) => ({ vx: pad.right ? 4 : pad.left ? -4 : 0, x: r.x + r.vx * ctx.dt }),
     }),
-    boss: shared<{ hp: number }, { damage: number }>({
-      importance: 'high',
-      spawn: () => ({ hp: 5000 }),
-      step: (b, hits) => ({ hp: Math.max(0, b.hp - hits.reduce((s, h) => s + h.data.damage, 0)) }),
-      merge: (a, b) => ({ damage: a.damage + b.damage }), // damage adds up on the way
-    }),
     cursor: presence<{ x: number; y: number }>(),
   },
 });
 
+const boss = world.shared<{ hp: number }, { damage: number }>('boss-1', {
+  importance: 'high', // a committee of three keeps it
+  spawn: () => ({ hp: 5000 }),
+  step: (b, hits) => ({ hp: Math.max(0, b.hp - hits.reduce((s, h) => s + h.data.damage, 0)) }),
+});
 world.move({ left: false, right: true });                 // mine: at once, nobody waits
 const hit = world.act('hit', { target: 'boss-1', damage: 12 }); // provisional until confirmed
 console.log(await hit.settled);                           // 'confirmed', 'conflict' or 'undone'

@@ -23,3 +23,4 @@ export {
   type Importance,
 } from './kinds';
 export { VerifiedWorld, type VerifiedWorldOptions, type ThingView, type WorldStats, type Links } from './world';
+export { Committee, COMMITTEE_TAG, type CommitteeOptions, type CommitteeSpec, type CommitteeLinks } from './committee';

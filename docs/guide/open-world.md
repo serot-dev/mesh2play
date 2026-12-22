@@ -164,6 +164,28 @@ In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone pa
 
 The boss's player hears a few hundred messages a second instead of thousands of hits, every hit is counted exactly once, and each player sends 260 to 280 messages a second in all, a little more than in the crowd of 80 above. Two trees double what the boss's player hears (26 a second with one tree, for 80 players) and what each player gets from above, and keep everyone fed while a tree mends.
 
+## A thing kept by a few: a boss, the ball, a door
+
+A thing run for everybody would stop when its owner leaves. `world.shared` gives it to a small committee of the players here instead (the room's players, or those this one sees): one leads, gathering the actions sent to it and running each tick; the others run each tick too and say whether they got the same.
+
+```ts
+type Dragon = { hp: number };
+type Hit = { damage: number };
+const boss: WorldShared<Dragon, Hit> = world.shared('dragon', {
+  importance: 'high', // three members (see committeeSize)
+  spawn: () => ({ hp: 10_000 }),
+  step: (d: Dragon, hits: readonly Action<Hit>[]) => ({ hp: d.hp - hits.reduce((n, h) => n + h.data.damage, 0) }),
+});
+boss.act('hit', { damage: 7 }); // run once, in the next tick of whoever leads
+boss.onState((d, tick, confirmed) => draw(d)); // every screen; give loot only when confirmed
+```
+
+- **Its leader leaving pauses nobody.** The next member takes over within about two seconds, from its own last tick: every action is sent to every member, so none is lost and none is run twice. With five players in a room and its leader leaving mid-fight, all 32 hits were counted once on every screen.
+- **What is kept goes by `confirmed`**: the last tick two members agreed on. Damage shows at once; loot, a score or a win waits for it.
+- **A split network** never has two sides leading a committee of three: only the side with most of it does, and after it every action counts once.
+- **Who.** Chosen by rendezvous hashing, the same on every screen, following who is near; a phone counts less than a computer. `importance` sets the size: `normal` two, `high` three, `critical` five.
+- **Not yet.** Of three, two leaving at the same moment leave it waiting until one is back. A leader that lies about a tick is noticed by the others but not yet replaced, and those outside the committee take the state from whoever says it leads: Proof-of-Play will close both.
+
 ## Rooms on top
 
 A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.

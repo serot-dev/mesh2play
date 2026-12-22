@@ -65,6 +65,24 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `stats()` | Players, Echoes, corrections, messages, round trips, and `waits: 0` |
 | `leave()`, `dispose()` | Leave telling the others, or just stop |
 
+## Committee: a shared thing kept by a few
+
+A shared thing (a boss, the ball, a door) kept by a small committee instead of one owner. One member leads: it gathers the actions sent to the thing, runs one tick with them and sends the tick (its actions and the hash of the state after it) to the others, who run it too and answer whether they got the same. A tick two members agree on is confirmed: kept in two places.
+
+```ts
+const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
+links.onMessage((from, m) => boss.receive(from, m)); // every message tagged COMMITTEE_TAG
+boss.act({ name: 'hit', data: { damage: 12 } });     // to every member, run once
+setInterval(() => boss.tick(), 50);
+```
+
+- **Who keeps it.** Rendezvous hashing over the candidates the game gives (those with the thing near), weighted by what each can carry: every screen comes to the same list without voting. Once a second the leader chooses again, so the committee follows who is near; a member that joins gets the whole state.
+- **When the leader goes.** It holds a lease (`leaseMs`, 1.5 s), renewed by every tick its members answer. Silent for longer, the next member takes over with the next term once most of the committee agree (each grants one term, only to a member at least as far along as itself; a committee of two: the one left), and carries on from its own last tick. Every action is sent to every member, so the new leader has those the old one never ran, and none is run twice. In the tests a leader that crashes or vanishes is replaced within 2.5 s, with every hit counted once.
+- **A split network.** A leader that hears from none of its members for a lease stops; one that sees a higher term steps down and gives back the actions of the ticks nobody agreed on. Of three or more members, only the side with most of them leads, so two sides never both confirm; after the split every action counts once.
+- **Limits.** Of three, two that go at the same moment leave it waiting until one is back (the safe choice: no side may lead alone). A leader that lies about a tick is noticed by the others (another hash) but not yet replaced: Proof-of-Play will. The players outside the committee take its state from whoever says it leads.
+
+`state`, `at` (its tick), `confirmed`, `leader`, `members`, `isLeader`, `currentTerm`, `onState(fn)`, `observe(term, members)` (what a player outside it heard of it). `size` may be a function (as many as there are candidates for).
+
 ## committeeSize
 
 How many players compute a shared thing, from its importance: none for `ambient` (every screen computes it alike), one owner for `low`, and otherwise the smallest number with cheaters^k at or under the accepted risk (1 in 100 for `normal`, 1 in 1,000 for `high`, 1 in 100,000 for `critical`), at least 2 and at most the candidates.

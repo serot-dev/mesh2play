@@ -600,3 +600,47 @@ describe('joinWorld: something many follow (a tree)', () => {
     expect([...got.values()].every((d) => (d as { hp: number }).hp === 900)).toBe(true);
   }, 30_000);
 });
+
+type Dragon = { hp: number; hits: number };
+const dragon = {
+  importance: 'high' as const,
+  spawn: (): Dragon => ({ hp: 10_000, hits: 0 }),
+  step: (d: Dragon, acts: readonly { data: { damage: number } }[]): Dragon => ({ hp: d.hp - acts.reduce((n, a) => n + a.data.damage, 0), hits: d.hits + acts.length }),
+};
+
+describe('joinWorld: a shared thing (a committee)', () => {
+  it('a boss kept by three of the room: every screen sees it, every hit counts once, and its leader leaving pauses nobody', async () => {
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const others = [];
+    for (let i = 0; i < 4; i++) others.push(await join({ room: { join: a.room!.code } }));
+    const worlds = [a, ...others];
+    await play(worlds, 600);
+    const bosses = worlds.map((w) => w.shared<Dragon, { damage: number }>('dragon', dragon));
+    await play(worlds, 2500);
+    const leader = bosses.find((b, i) => b.leader === worlds[i]!.me)!;
+    expect(leader.members.length).toBe(3);
+    for (let k = 0; k < 4; k++) {
+      for (const b of bosses) b.act('hit', { damage: 7 });
+      await play(worlds, 250);
+    }
+    await play(worlds, 800);
+    for (const b of bosses) expect(b.state).toEqual({ hp: 10_000 - 7 * 20, hits: 20 });
+    expect(leader.confirmed).toBeGreaterThan(leader.tick - 10);
+    // The leader leaves: another member carries on from the last tick.
+    const gone = worlds[bosses.indexOf(leader)]!;
+    await gone.leave();
+    const left = worlds.filter((w) => w !== gone);
+    const rest = bosses.filter((b) => b !== leader);
+    await play(left, 2500);
+    for (let k = 0; k < 3; k++) {
+      for (const b of rest) b.act('hit', { damage: 7 });
+      await play(left, 250);
+    }
+    await play(left, 1000);
+    const next = rest.find((b, i) => b.leader === left[i]!.me);
+    expect(next).toBeDefined();
+    expect(next!.members).not.toContain(gone.me);
+    for (const b of rest) expect(b.state).toEqual({ hp: 10_000 - 7 * 32, hits: 32 });
+  }, 30_000);
+});

@@ -90,17 +90,20 @@ export interface OwnSpec<S, I> {
   position?(state: S): Position;
 }
 
-/** `shared`: what is simulated for everybody (a boss, the ball, an NPC). */
+/**
+ * A shared thing (a boss, the ball, an NPC): run for everybody by a committee of the players near
+ * it (`World.shared`). Actions that add up across a crowd go through a tree (`World.topic`) instead.
+ */
 export interface SharedSpec<S, A> {
+  /** How much it is worth: the committee's size follows (`committeeSize`). */
   importance?: Importance;
+  /** Members, instead of `importance`. */
+  size?: number;
+  tickMs?: number;
   spawn(id: ThingId, ctx: StepContext): S;
   /** Depends only on its state, the actions that reached it and public positions. */
   step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: StepContext): S;
-  /** For actions that add up (damage): summed on the way by aggregators. */
-  merge?(a: A, b: A): A;
-  position?(state: S): Position;
-  /** The ball: control passes to whoever touches it. */
-  followsContact?: boolean;
+  near?(): readonly Position[];
 }
 
 /** `turns`: actions in order, live or asynchronous. */
@@ -144,7 +147,6 @@ export interface SecretSpec {
 }
 
 export interface OwnKind<S, I> { readonly kind: 'own'; readonly spec: OwnSpec<S, I> }
-export interface SharedKind<S, A> { readonly kind: 'shared'; readonly spec: SharedSpec<S, A> }
 export interface TurnsKind<S, M> { readonly kind: 'turns'; readonly spec: TurnsSpec<S, M> }
 export interface DocKind { readonly kind: 'doc'; readonly spec: DocSpec }
 export interface PresenceKind<T> { readonly kind: 'presence'; readonly spec: PresenceSpec<T> }
@@ -153,7 +155,6 @@ export interface SecretKind<T> { readonly kind: 'secret'; readonly spec: SecretS
 /* eslint-disable @typescript-eslint/no-explicit-any -- a world mixes kinds of any state */
 export type AnyKind =
   | OwnKind<any, any>
-  | SharedKind<any, any>
   | TurnsKind<any, any>
   | DocKind
   | PresenceKind<any>
@@ -161,7 +162,6 @@ export type AnyKind =
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 export declare function own<S, I>(spec: OwnSpec<S, I>): OwnKind<S, I>;
-export declare function shared<S, A>(spec: SharedSpec<S, A>): SharedKind<S, A>;
 export declare function turns<S, M>(spec: TurnsSpec<S, M>): TurnsKind<S, M>;
 export declare function doc(spec: DocSpec): DocKind;
 export declare function presence<T>(spec?: PresenceSpec<T>): PresenceKind<T>;
