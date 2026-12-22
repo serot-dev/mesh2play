@@ -1656,42 +1656,58 @@ export function createHub(o: HubOptions) {
     if (!info.success) fail(400, 'bad_request');
     // Polling keeps the seat too; one that lapsed (a sleeping tab) is taken again, within the limits.
     if ((seats.get(a.id)?.get(peer)?.get(tab.data!) ?? 0) < now() + SEAT_MS / 2) takeSeat(a.id, peer, tab.data!);
+    // With `also`: another room this player is already in (a joinWorld player's mesh and scene),
+    // polled in the same request. One it is not in is left out (announcing there comes first).
+    const alsoP = url.searchParams.has('also') ? Room.safeParse(url.searchParams.get('also')) : null;
+    if (alsoP && !alsoP.success) fail(400, 'bad_request');
+    const also = alsoP?.data !== undefined && alsoP.data !== room && alive(alsoP.data).has(peer) ? alsoP.data : null;
     // Polling keeps a player present: without it, an idle player vanished from the room after
     // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
-    const pm = alive(room);
-    enterRoom(pm, room, peer);
-    if ((pm.get(peer) ?? 0) < now() + 30_000) {
-      pm.delete(peer);
-      pm.set(peer, now() + 60_000);
-      presence.set(room, pm);
-      peerInfo.set(`${room}|${peer}`, info.data!); // with the presence, as in the PHP hub: at most every 30 s
+    for (const r of also ? [room, also] : [room]) {
+      const pm = alive(r);
+      enterRoom(pm, r, peer);
+      if ((pm.get(peer) ?? 0) < now() + 30_000) {
+        pm.delete(peer);
+        pm.set(peer, now() + 60_000);
+        presence.set(r, pm);
+        peerInfo.set(`${r}|${peer}`, info.data!); // with the presence, as in the PHP hub: at most every 30 s
+      }
     }
-    const k = `${room}|${peer}`;
-    const pending = () => (inbox.get(k) ?? []).filter((m) => m.id > after && m.at > now() - 120_000);
+    const rooms = also ? [room, also] : [room];
+    const pending = () =>
+      rooms
+        .flatMap((r) => (inbox.get(`${r}|${peer}`) ?? []).filter((m) => m.id > after && m.at > now() - 120_000).map((m) => ({ ...m, room: r })))
+        .sort((x, y) => x.id - y.id);
     const maxWait = o.signalWaitMaxMs ?? 25_000;
     const wait = Math.min(maxWait, Math.max(0, qInt(url, 'wait', 0) * 1000));
     let q = pending();
     if (!q.length && wait > 0) {
-      // Long-poll: hold the request until a message arrives or `wait` passes.
-      const set = waiters.get(k) ?? new Set();
-      waiters.set(k, set);
-      if (set.size >= 4) fail(429, 'rate_limited'); // one device, a few tabs at most
+      // Long-poll: hold the request until a message arrives (in either room) or `wait` passes.
+      const sets = rooms.map((r) => {
+        const k = `${r}|${peer}`;
+        const set = waiters.get(k) ?? new Set();
+        waiters.set(k, set);
+        return [k, set] as const;
+      });
+      if (sets.some(([, set]) => set.size >= 4)) fail(429, 'rate_limited'); // one device, a few tabs at most
       await new Promise<void>((resolve) => {
         const done = () => {
           clearTimeout(timer);
-          set.delete(done);
-          if (!set.size) waiters.delete(k);
+          for (const [k, set] of sets) {
+            set.delete(done);
+            if (!set.size) waiters.delete(k);
+          }
           resolve();
         };
         const timer = setTimeout(done, wait);
-        set.add(done);
+        for (const [, set] of sets) set.add(done);
       });
       q = pending();
     }
     // With `mail=1`: the newest message waiting for this player (to it, its guild, its party). The
     // chat fetches its messages only when this grows, so a closed chat costs no requests at all.
     const mail = o.edgeOnly || url.searchParams.get('mail') !== '1' ? undefined : latestMail(a.id);
-    return { messages: q.map(({ id, from, data }) => ({ id, from, data })), cursor: q.at(-1)?.id ?? after, ...(maxWait > 0 ? { longPoll: true } : {}), ...(mail !== undefined ? { mail } : {}), st: status.rev };
+    return { messages: q.map(({ id, from, data, room: r }) => ({ id, from, data, ...(also ? { room: r } : {}) })), cursor: q.at(-1)?.id ?? after, ...(maxWait > 0 ? { longPoll: true } : {}), ...(mail !== undefined ? { mail } : {}), ...(also ? { also: true } : {}), st: status.rev };
   });
 
   // ----- saves -----

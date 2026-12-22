@@ -152,6 +152,8 @@ export class HubSignaler implements Signaler {
     this.stopped = true;
     this.polling = false;
     this.waiting = false;
+    this.carry(null);
+    this.carrier?.carry(null);
     if (this.timer !== null) this.ct(this.timer);
     // (A stand-in hub in a test may have no `leave`.)
     const hub = this.o.hub as Partial<HubClient>;
@@ -180,10 +182,39 @@ export class HubSignaler implements Signaler {
 
   /** Whether the hub answered as a long-poll last time. */
   private held = false;
+  /** Another room's signaller this one polls for too (`carry`). */
+  private carried: HubSignaler | null = null;
+  /** The signaller that polls for this one (`carry`), and whether its last poll did. */
+  private carrier: HubSignaler | null = null;
+  private covered = false;
+
+  /**
+   * Polls for `other` too: another room of this player on the same hub (a `joinWorld` player's mesh
+   * and its scene), in this one's polls, so the hub gets one request instead of two (`also`). While
+   * those polls cover it and it is idle, `other` does not poll by itself; it does while a handshake
+   * of its own is on, and whenever the hub did not take both rooms (a hub from before 0.5, or a room
+   * the player is not in yet). `null` stops; so does `stop()` on either.
+   */
+  carry(other: HubSignaler | null): void {
+    if (this.carried === other) return;
+    if (this.carried) {
+      this.carried.carrier = null;
+      this.carried.covered = false;
+    }
+    this.carried = null;
+    if (!other || other === this || other.o.hub !== this.o.hub) return;
+    other.carrier?.carry(null);
+    this.carried = other;
+    other.carrier = this;
+  }
 
   /** Polls once now (also used by tests). `wait` = seconds the hub may hold it. */
   async pollNow(wait = 0): Promise<number> {
-    const r = await this.o.hub.poll(this.o.room, this.o.peer, this.cursor, wait, { mail: this.o.mailHints, ...(this.info ? { info: this.info } : {}) });
+    const c = this.carried && !this.carried.stopped && this.carried.inRoom ? this.carried : null;
+    const r = await this.o.hub.poll(this.o.room, this.o.peer, this.cursor, wait, { mail: this.o.mailHints, ...(this.info ? { info: this.info } : {}), ...(c ? { also: c.o.room } : {}) });
+    // The hub polled both rooms: the other is covered until a poll says otherwise.
+    const both = c !== null && r.also === true;
+    if (this.carried) this.carried.covered = both;
     this.held = wait > 0 && r.longPoll === true;
     this.inMaintenance = false;
     if (typeof r.st === 'number' && r.st !== this.statusRev) void this.refreshStatus(r.st);
@@ -194,23 +225,33 @@ export class HubSignaler implements Signaler {
     // Never backwards (an older answer arriving late), and never a message twice (polls that
     // overlap read the same ones).
     this.cursor = Math.max(this.cursor, r.cursor);
+    let mine = 0;
     for (const m of r.messages) {
-      if (typeof m.id === 'number') {
-        if (m.id <= this.delivered) continue;
-        this.delivered = m.id;
+      if (both && m.room === c.o.room) c.deliver(m);
+      else if (!both || m.room === undefined || m.room === this.o.room) {
+        this.deliver(m);
+        mine++;
       }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(m.data);
-      } catch {
-        continue;
-      }
-      // The hub guarantees `from`; never trust the sender's claim.
-      if (parsed && typeof parsed === 'object') (parsed as RtcSignal).from = m.from;
-      this.heat();
-      for (const fn of this.listeners) fn(parsed);
     }
-    return r.messages.length;
+    return mine;
+  }
+
+  /** One message from the hub, to the listeners (never one twice). */
+  private deliver(m: { id: number; from: string; data: string }): void {
+    if (typeof m.id === 'number') {
+      if (m.id <= this.delivered) return;
+      this.delivered = m.id;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(m.data);
+    } catch {
+      return;
+    }
+    // The hub guarantees `from`; never trust the sender's claim.
+    if (parsed && typeof parsed === 'object') (parsed as RtcSignal).from = m.from;
+    this.heat();
+    for (const fn of this.listeners) fn(parsed);
   }
 
   private async refreshStatus(rev?: number): Promise<void> {
@@ -261,6 +302,8 @@ export class HubSignaler implements Signaler {
     this.dueAt = Date.now() + ms;
     this.timer = this.st(async () => {
       this.waiting = false;
+      // Covered by another room's polls and idle: nothing to ask the hub (a send brings it back).
+      if (this.carrier && this.covered && Date.now() >= this.hotUntil) return this.schedule(this.o.slowPoll ?? 25_000);
       try {
         await this.pollNow(this.o.longPoll ?? 20);
         this.failures = 0;
@@ -291,7 +334,10 @@ export class HubSignaler implements Signaler {
         return this.schedule(Math.min(slow, 1000 * 2 ** (this.failures - 1)) * (0.5 + Math.random() / 2));
       }
       if (this.held) return this.schedule(0); // the hub waited for us: ask again right away
-      this.schedule(Date.now() < this.hotUntil ? (this.o.fastPoll ?? 300) : this.greeting ? (this.o.greeterPoll ?? 5000) : (this.o.slowPoll ?? 25_000));
+      // Idle, at the pace of the faster of this room and the one it carries.
+      const idle = (s: HubSignaler) => (s.greeting ? (s.o.greeterPoll ?? 5000) : (s.o.slowPoll ?? 25_000));
+      const c = this.carried && !this.carried.stopped ? this.carried : null;
+      this.schedule(Date.now() < this.hotUntil ? (this.o.fastPoll ?? 300) : Math.min(idle(this), c ? idle(c) : Infinity));
     }, ms);
   }
 }

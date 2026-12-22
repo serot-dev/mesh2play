@@ -101,6 +101,10 @@ const TOTAL_ACTIVE_MS = 30_000;
 const CHAIN = 8;
 /** A member taken out for being silent is not chosen again for this long. */
 const BENCH_MS = 10_000;
+/** A leader most of its committee found lying: never followed, voted for or chosen again for this long. */
+const LIAR_MS = 10 * 60_000;
+/** Each member asks its leader for the signature of one total it counted, this often (only those it has none of). */
+const SAMPLE_MS = 2000;
 /** Ticks predicted at most past the last real one (a new leader is there long before). */
 const MAX_PREDICT = 40;
 /** Ticks running that change nothing before a leader sends one only now and then (`quietMs`). */
@@ -308,6 +312,18 @@ export interface CommitteeOptions<S, A> {
    */
   sameNetwork?(member: string): boolean;
   /**
+   * The leader of `term` sent `tick` with a hash most of the committee did not get from it (each ran
+   * it from the same state): it lied, or its step is not deterministic. It is no longer followed;
+   * the members elect another at once and leave it out for ten minutes. Report it (`World` tells
+   * the hub, `report(leader, 'dissent', …)`).
+   */
+  onLie?(leader: string, term: number, tick: number): void;
+  /**
+   * The other way players' totals are signed, when they come up a crowd's trees (`{ t: totalsAs, a:
+   * total }`, as `Topic` signs them): proofs of a total signed that way are taken too.
+   */
+  totalsAs?: string;
+  /**
    * Fair order, in ms (default 0): an action runs only once that long has passed since it was made,
    * so those made before it by players farther from the leader (up a tree, say) are in the same
    * tick and go first. Every action waits that much more for everyone; within a tick they always go
@@ -469,6 +485,21 @@ export class Committee<S, A> {
    */
   private readonly ackAt = new Map<string, number>();
   private readonly benched = new Map<string, number>();
+  /** Leaders most of their committee found lying, until when they are left out. */
+  private readonly caught = new Map<string, number>();
+  /** The leader whose term ended in a lie: not followed in that term. */
+  private deposed: { term: number; leader: string } | undefined;
+  /** A tick of the leader that came out otherwise here: waiting to hear whether most members got the same. */
+  private doubt: { term: number; n: number; at: number } | undefined;
+  /** What members got for a tick of the leader that came out otherwise (`term|tick|before|theirs|leader's`), and who. */
+  private readonly disputes = new Map<string, Set<string>>();
+  /** Each player's newest total with its signature (with `verify`): what shows a total counted is real. */
+  private readonly proofs = new Map<string, { v: number; s: string }>();
+  /** Totals the leader's ticks counted lately, for a member to ask for the signature of one. */
+  private recentTot: [string, number][] = [];
+  /** The signatures this member asked its leader for (four at most), and when it last chose one to ask for. */
+  private readonly asking = new Map<string, { p: string; v: number; at: number; term: number }>();
+  private sampledAt = -Infinity;
   // ---- as leader
   private readonly acks = new Map<number, Set<string>>();
   private ackedAt = -Infinity;
@@ -619,9 +650,18 @@ export class Committee<S, A> {
     return this.list.length < (i === undefined ? this.k() : Math.max(1, Math.min(16, Math.floor(typeof i === 'function' ? i() : i))));
   }
 
-  /** Ticks that came out otherwise here than at the leader that sent them (another hash): its whole state was asked for instead. */
+  /**
+   * Ticks that came out otherwise here than at the leader that sent them (another hash): its whole
+   * state was asked for instead, unless most of the committee got the same as this one (`liars`).
+   */
   get mismatches(): number {
     return this.wrong;
+  }
+
+  /** Leaders this member saw most of their committee find lying (another hash than all of them), left out for ten minutes. */
+  get liars(): readonly string[] {
+    const now = this.now();
+    return [...this.caught].filter(([, until]) => until > now).map(([id]) => id);
   }
 
   /** A player's total as the committee counted it (0 if none). */
@@ -654,8 +694,12 @@ export class Committee<S, A> {
     this.sendTotal(this.mineAt);
   }
 
-  /** At the leader: a player's total that came another way (up a tree), already checked: counted in the next tick. */
-  offer(player: string, total: number): void {
+  /**
+   * At the leader: a player's total that came another way (up a tree), already checked: counted in
+   * the next tick. With its signature (`proof`), the members that ask for it get it.
+   */
+  offer(player: string, total: number, proof?: { v: number; s: string }): void {
+    if (proof) this.keepProof(player, proof.v, proof.s);
     if (!idOf(player) || totalOf(total) === null || total <= this.countedOf(player)) return;
     if (total > (this.offered.get(player) ?? 0)) this.offered.set(player, total);
     if (this.offered.size > MAX_COUNTED) this.offered.delete(this.offered.keys().next().value!);
@@ -835,6 +879,7 @@ export class Committee<S, A> {
         const v = totalOf(raw.v);
         if (v === null || v <= this.countedOf(from) || v <= (this.offered.get(from) ?? 0)) return true;
         if (this.o.verify && !(typeof raw.s === 'string' && this.o.verify(from, this.totalSigned(v), raw.s))) return true;
+        if (typeof raw.s === 'string') this.keepProof(from, v, raw.s);
         this.offer(from, v);
         if (!this.isLeader) for (const m of this.leaderId ? [this.leaderId] : this.list) if (m !== this.o.me && m !== from) this.o.links.send(m, { t: COMMITTEE_TAG, i: this.o.id, k: 'u', p: from, v, s: raw.s }, { reliable: true });
         return true;
@@ -844,6 +889,7 @@ export class Committee<S, A> {
         const p = idOf(raw.p), v = totalOf(raw.v);
         if (!p || v === null || v <= this.countedOf(p) || v <= (this.offered.get(p) ?? 0)) return true;
         if (this.o.verify && !(typeof raw.s === 'string' && this.o.verify(p, this.totalSigned(v), raw.s))) return true;
+        if (typeof raw.s === 'string') this.keepProof(p, v, raw.s);
         this.offer(p, v);
         return true;
       }
@@ -852,6 +898,8 @@ export class Committee<S, A> {
         const n = intOf(raw.n);
         const list = this.listOf(raw.m);
         if (t === null || n === null || !list || list[0] !== from) return true;
+        // A leader found lying: not followed in that term (the members elect another).
+        if (this.deposed && this.deposed.leader === from && t <= this.deposed.term) return true;
         if (t < this.term) return this.send(from, { k: 'x', term: this.term, l: this.leaderId, m: this.list, ...this.shown() }), true;
         // A higher term is followed with its mandate only (it comes with the whole state): asked for.
         if (t > this.term && this.o.verify && !this.chain.some((m) => m.term === t && m.l === from)) return this.ask(from, now), true;
@@ -875,19 +923,64 @@ export class Committee<S, A> {
         if (w !== null && n !== null && w <= this.n + 1 && n > this.n + 1) this.n = n - 1;
         const c = intOf(raw.c);
         if (c !== null && c > this.confirmedN && c <= this.n) this.confirm(c);
+        // A tick of this leader came out otherwise here: nothing more of it is run until the others say what they got.
+        if (this.doubt?.term === t) return true;
         if (n <= this.n) return true;
         if (n > this.n + 1) return this.ask(from, now), true;
         const tick = this.tickOf(raw, n);
         if (!tick) return true;
         const next = this.run(this.st, tick);
-        if (this.hashOf(next) !== tick.h) {
+        const got = this.hashOf(next);
+        if (got !== tick.h) {
           this.wrong++;
-          return this.ask(from, now, true), true;
+          // The others told what they got: if most of the committee got this, the leader lied (it
+          // goes); if not within a moment, this one is the odd one and asks for the whole state.
+          const before = this.mix(hashState(this.st), (this.totalsHash + this.runsHash) >>> 0);
+          this.doubt = { term: t, n, at: now };
+          for (const m of list) if (m !== this.o.me && m !== from) this.send(m, { k: 'd', term: t, n, p: before, h: got, l: tick.h });
+          this.dispute(`${t}|${n}|${before}|${got}|${tick.h}`, this.o.me, now);
+          return true;
         }
         this.advance(next, tick, true);
         if (!this.o.audit) this.send(from, { k: 'k', term: t, n, h: tick.h });
         // The leader's tick replaces what was predicted; what is still ahead of it is predicted again from it.
         if (this.pv) this.repredict();
+        return true;
+      }
+      case 'p': {
+        // A member asks for the signature of a total this leader counted: shown if it has one at least that high.
+        const p = idOf(raw.p), v = totalOf(raw.v);
+        const proof = p ? this.proofs.get(p) : undefined;
+        // (To anyone that asks: a signed total is no secret, and one asking may be a member this leader does not count yet.)
+        if (!this.isLeader || !p || v === null || !proof || proof.v < v) return true;
+        this.send(from, { k: 'o', p, v: proof.v, s: proof.s });
+        return true;
+      }
+      case 'o': {
+        // A total's signature (from the leader, or a member that had it): kept once checked; the one asked for is shown.
+        const p = idOf(raw.p), v = totalOf(raw.v);
+        if (!p || v === null || typeof raw.s !== 'string' || !this.proofOk(p, v, raw.s)) return true;
+        this.keepProof(p, v, raw.s);
+        for (const [k, x] of this.asking) if (x.p === p && v >= x.v) this.asking.delete(k);
+        return true;
+      }
+      case 'd': {
+        // A member could not have the signature of a total its leader counted: this one asks too.
+        if (Array.isArray(raw.tq)) {
+          const p = idOf(raw.tq[0]), v = totalOf(raw.tq[1]);
+          if (t === null || t !== this.term || !p || v === null || !this.list.includes(from) || from === this.leaderId || !this.o.verify) return true;
+          const mine = this.proofs.get(p);
+          // Had here: shown to the one that asked (the leader's answer may have been lost).
+          if (mine && mine.v >= v) return this.send(from, { k: 'o', p, v: mine.v, s: mine.s }), true;
+          this.dispute(`${t}|t|${p}|${v}`, from, now);
+          this.askProof(p, v, now);
+          return true;
+        }
+        // A member got another hash than the leader for one of its ticks, from the same state: what it got.
+        const n = intOf(raw.n);
+        if (t === null || n === null || t !== this.term || !this.list.includes(from) || from === this.leaderId) return true;
+        if (typeof raw.p !== 'number' || typeof raw.h !== 'number' || typeof raw.l !== 'number') return true;
+        this.dispute(`${t}|${n}|${raw.p}|${raw.h}|${raw.l}`, from, now);
         return true;
       }
       case 'k': {
@@ -927,6 +1020,7 @@ export class Committee<S, A> {
         const n = intOf(raw.n), z = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : null;
         const list = this.listOf(raw.m);
         if (t === null || n === null || z === null || !list || list[0] !== from || t < this.term) return true;
+        if (this.deposed && this.deposed.leader === from && t <= this.deposed.term) return true;
         // A higher term with a mandate this member can check, or not at all.
         if (t > this.term && !this.proven(raw.md, t, from)) return true;
         // Its counted totals, checked with the rest by the hash (a big one came in pieces).
@@ -991,6 +1085,8 @@ export class Committee<S, A> {
         if (t === null || n === null || t <= this.term || this.o.audit) return true;
         // Not one of the committee any more: told who is.
         if (!this.list.includes(from)) return this.send(from, { k: 'x', term: this.term, l: this.leaderId, m: this.list }), true;
+        // Found lying: never voted for while left out.
+        if ((this.caught.get(from) ?? -Infinity) > now) return true;
         this.standTerm = Math.max(this.standTerm, t);
         // The lead handed to the one asking (the leader said so): it may stand while the leader is there.
         const handed = !!this.handing && this.handing.to === from && t >= this.handing.term && now - this.handing.at < this.lease();
@@ -1062,6 +1158,8 @@ export class Committee<S, A> {
         if (t === null || t < this.term || (t === this.term && !list)) return true;
         const l = idOf(raw.l);
         const xn = intOf(raw.n);
+        // The leader found lying, of that term: not followed.
+        if (this.deposed && (l === this.deposed.leader || from === this.deposed.leader) && t <= this.deposed.term) return true;
         // A higher term with a mandate this member can check (or its own leader's signed word that it
         // gave way to that one); without, the one named as leader is asked for its mandate.
         if (t > this.term && !this.proven(raw.md, t, l) && !this.gaveWayTo(raw.g, from, t, l)) {
@@ -1107,6 +1205,13 @@ export class Committee<S, A> {
     const now = this.now();
     // This member's attempts: how they went, from the ticks it ran.
     if (this.trying.size && this.list.includes(this.o.me)) this.settle((id) => this.tried.get(`${this.o.me}|${id}`), this.triedFrom, this.confirmedN, this.t0);
+    // A tick of the leader that came out otherwise here, and most of the others did not say the same:
+    // this one is the odd one (it missed something), and asks for the whole state.
+    if (this.doubt && now - this.doubt.at > Math.max(3 * this.tickMs(), 300)) {
+      this.doubt = undefined;
+      if (this.leaderId && this.leaderId !== this.o.me) this.ask(this.leaderId, now, true);
+    }
+    if (this.o.verify && this.leaderId && this.leaderId !== this.o.me && this.list.includes(this.o.me)) this.sampleTotals(now);
     if (this.mine > this.mineSent || (this.mine > 0 && now - this.mineSentAt >= TOTAL_AGAIN_MS && now - this.mineAt <= TOTAL_ACTIVE_MS)) this.sendTotal(now);
     // An auditor only follows.
     if (this.o.audit) return;
@@ -1195,6 +1300,7 @@ export class Committee<S, A> {
    * slow leader would slow everyone).
    */
   private leaderGone(now: number): boolean {
+    if (this.deposed && this.deposed.term === this.term && this.deposed.leader === this.leaderId) return true;
     if (now - this.heardAt >= this.standAfter()) return true;
     // How far behind the clock its last tick came (a quiet leader sends one only now and then; one that sends none is gone above).
     const at = Number.isFinite(this.tickAt) && this.gapOf === this.leaderId ? this.tickAt : now;
@@ -1363,8 +1469,9 @@ export class Committee<S, A> {
     if (this.mine <= 0) return;
     this.mineSent = this.mine;
     this.mineSentAt = now;
-    this.offer(this.o.me, this.mine);
     const s = this.o.sign?.(this.totalSigned(this.mine));
+    if (s !== undefined) this.keepProof(this.o.me, this.mine, s);
+    this.offer(this.o.me, this.mine);
     for (const m of this.targets()) if (m !== this.o.me) this.send(m, { k: 't', v: this.mine, ...(s !== undefined ? { s } : {}) });
   }
 
@@ -1591,7 +1698,7 @@ export class Committee<S, A> {
     this.weights.clear();
     for (const c of this.o.candidates()) {
       if (this.weights.size < MAX_POOL) this.weights.set(c.id, Math.max(1e-6, c.weight ?? 1));
-      if ((this.benched.get(c.id) ?? -Infinity) > now) continue;
+      if ((this.benched.get(c.id) ?? -Infinity) > now || (this.caught.get(c.id) ?? -Infinity) > now) continue;
       const u = (fnv1a(`${this.o.id}|${c.id}`) + 0.5) / 4294967296;
       scored.push([c.id, typeof c.rank === 'number' && Number.isFinite(c.rank) ? c.rank : Infinity, -Math.log(u) / Math.max(1e-6, c.weight ?? 1)]);
     }
@@ -1618,6 +1725,11 @@ export class Committee<S, A> {
     if (this.isLeader && leader !== this.o.me && this.handing?.to !== leader) this.giveWay(leader, term, list);
     this.handing = undefined;
     this.behindSince = -Infinity;
+    if (term !== this.term) {
+      this.doubt = undefined;
+      this.recentTot = [];
+      this.asking.clear();
+    }
     this.term = term;
     this.leaderId = leader;
     this.election = null;
@@ -1894,6 +2006,11 @@ export class Committee<S, A> {
       this.counted.set(id, v);
       if (v >= (this.offered.get(id) ?? 0)) this.offered.delete(id);
     }
+    // A member keeps the totals its leader counted lately (this term), to ask for the signature of one now and then.
+    if (member && this.o.verify && tick.tot.length) {
+      for (const [id, v] of tick.tot) if (id !== this.o.me) this.recentTot.push([id, v]);
+      if (this.recentTot.length > 64) this.recentTot = this.recentTot.slice(-64);
+    }
     this.totalsHash = r.th;
     for (const [id, x] of r.runs) this.runs.set(id, x);
     this.runsHash = r.rh;
@@ -1975,6 +2092,76 @@ export class Committee<S, A> {
     const n = (this.poolBy.get(a.by) ?? 1) - 1;
     if (n > 0) this.poolBy.set(a.by, n);
     else this.poolBy.delete(a.by);
+  }
+
+  /** The newest signed total of a player, kept (checked by whoever passes it on). */
+  private keepProof(p: string, v: number, s: string): void {
+    if ((this.proofs.get(p)?.v ?? 0) >= v) return;
+    this.proofs.delete(p);
+    this.proofs.set(p, { v, s });
+    if (this.proofs.size > MAX_COUNTED) this.proofs.delete(this.proofs.keys().next().value!);
+  }
+
+  /** Whether `s` is `p`'s signature of its total `v`, the committee's way or its trees' (`totalsAs`). */
+  private proofOk(p: string, v: number, s: string): boolean {
+    if (!this.o.verify) return false;
+    return this.o.verify(p, this.totalSigned(v), s) || (this.o.totalsAs !== undefined && this.o.verify(p, { t: this.o.totalsAs, a: v }, s));
+  }
+
+  /**
+   * A member's look at its leader's totals: every `SAMPLE_MS`, the signature of one it counted that
+   * this member has none of. One it cannot show within a lease means it made it up: the others are
+   * told, each asks too, and most of the committee not getting it deposes the leader.
+   */
+  private sampleTotals(now: number): void {
+    for (const [k, s] of [...this.asking]) {
+      if (s.term !== this.term) this.asking.delete(k);
+      else if (now - s.at > this.lease()) {
+        this.asking.delete(k);
+        for (const m of this.list) if (m !== this.o.me && m !== this.leaderId) this.send(m, { k: 'd', term: s.term, tq: [s.p, s.v] });
+        this.dispute(`${s.term}|t|${s.p}|${s.v}`, this.o.me, now);
+      }
+    }
+    if (now - this.sampledAt < SAMPLE_MS) return;
+    this.sampledAt = now;
+    const open = this.recentTot.filter(([p, v]) => (this.proofs.get(p)?.v ?? 0) < v);
+    if (!open.length) return;
+    const [p, v] = open[fnv1a(`${this.o.me}|${now}`) % open.length]!;
+    this.askProof(p, v, now);
+  }
+
+  /** Asks the leader for the signature of `p`'s total `v` (unless already asking: four at most). */
+  private askProof(p: string, v: number, now: number): void {
+    const k = `${p}|${v}`;
+    if (this.asking.has(k) || this.asking.size >= 4 || !this.leaderId || this.leaderId === this.o.me) return;
+    this.asking.set(k, { p, v, at: now, term: this.term });
+    this.send(this.leaderId, { k: 'p', p, v });
+  }
+
+  /**
+   * One more member got this (`term|tick|before|theirs|leader's`), or could not have the signature
+   * of a total the leader counted (`term|t|player|total`). Most of the committee, this one among
+   * them, saying the same: the leader lied.
+   */
+  private dispute(key: string, who: string, now: number): void {
+    let set = this.disputes.get(key);
+    if (!set) {
+      if (this.disputes.size >= 64) this.disputes.delete(this.disputes.keys().next().value!);
+      this.disputes.set(key, (set = new Set()));
+    }
+    set.add(who);
+    const parts = key.split('|');
+    const t = Number(parts[0]), n = parts[1] === 't' ? this.n : Number(parts[1]);
+    const liar = this.leaderId;
+    if (t !== this.term || !liar || liar === this.o.me || !set.has(this.o.me) || set.size < this.needed()) return;
+    // Not followed in this term, left out for a while, and gone: the members stand at once.
+    this.deposed = { term: t, leader: liar };
+    this.caught.set(liar, now + LIAR_MS);
+    if (this.caught.size > 64) this.caught.delete(this.caught.keys().next().value!);
+    this.doubt = undefined;
+    this.heardAt = -Infinity;
+    this.goneAt = now;
+    this.o.onLie?.(liar, t, n);
   }
 
   private ask(leader: string, now: number, diverged = false): void {

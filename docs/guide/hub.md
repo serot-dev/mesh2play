@@ -184,7 +184,7 @@ const hub = createHub({
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
 | `GET /v1/me` | Current account |
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
-| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s]` | WebRTC signalling and presence (polling keeps a player present; `announce` gives the public part of each one's note); `wait` = long-poll where enabled. Only a player in the room can send signals in it |
+| `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s&also=room]` | WebRTC signalling and presence (polling keeps a player present; `announce` gives the public part of each one's note); `wait` = long-poll where enabled; `also` = another room the player is in, polled in the same request (each message says its room, one cursor for both). Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
 | `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/key` | The hub's Ed25519 public key: seats and kicks are signed with it |
@@ -437,7 +437,7 @@ One small PHP server holds roughly **9,000 connected idle players** (2 vCPU); wi
 
 ### On a 5 € hosting or a Raspberry Pi
 
-Game traffic goes between players; the hub only sees logins, saves, receipt batches and signalling polls. With the defaults, an idle player polls every 25 s (2.4 requests per minute; each poll also keeps it present in the room), and greeters poll every 2 to 5 s so newcomers connect within a few seconds: everyone in a small room, about 16 of the computers in a big one (`greets`; the hub says how many are in a room), the others being reached through the mesh. A player of `joinWorld` polls two rooms (its game's mesh and its scene) and announces itself in the mesh every 30 s: about 7 requests a minute in the open world.
+Game traffic goes between players; the hub only sees logins, saves, receipt batches and signalling polls. With the defaults, an idle player polls every 25 s (2.4 requests per minute; each poll also keeps it present in the room), and greeters poll every 2 to 5 s so newcomers connect within a few seconds: everyone in a small room, about 16 of the computers in a big one (`greets`; the hub says how many are in a room), the others being reached through the mesh. A player of `joinWorld` polls its game's mesh and its scene in one request (`also`), and reads the mesh's presence every 30 s, every 2 minutes in a mesh of more than 50: about 3 requests a minute in a big open world (3.5 on a Node hub's long-poll), 7 before 0.5.
 
 Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **600 polls per second** at full load. A cheap host will not let you use a whole core all the time, so budget a quarter of it, about 150 requests per second:
 

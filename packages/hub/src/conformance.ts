@@ -471,6 +471,29 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(o.edgeClient!(t.ticket).announce(room, a.k.publicKey), 'unauthorized');
   });
 
+  await check('signalling: one poll for two rooms the player is in (`also`): the messages of both, each with its room; a room it is not in, nothing of it', async () => {
+    const a = await user(), b = await user(), c = await user();
+    const mesh = `m-${uniq()}`, scene = `w-${uniq()}`, other = `o-${uniq()}`;
+    await a.c.announce(mesh, a.k.publicKey);
+    await a.c.announce(scene, a.k.publicKey);
+    await b.c.announce(scene, b.k.publicKey);
+    await c.c.announce(mesh, c.k.publicKey);
+    await c.c.announce(other, c.k.publicKey);
+    await b.c.signal(scene, b.k.publicKey, a.k.publicKey, 'in-scene');
+    await c.c.signal(mesh, c.k.publicKey, a.k.publicKey, 'in-mesh');
+    const p = await a.c.poll(mesh, a.k.publicKey, 0, 0, { also: scene });
+    assert(p.also === true, 'it says it polled both');
+    const got = p.messages.map((m) => `${m.room}:${m.data}`).sort();
+    assert(got.join() === [`${mesh}:in-mesh`, `${scene}:in-scene`].sort().join(), `both rooms: ${got.join()}`);
+    assert(p.cursor === Math.max(...p.messages.map((m) => m.id)), 'one cursor for both');
+    assert((await a.c.poll(mesh, a.k.publicKey, p.cursor, 0, { also: scene })).messages.length === 0, 'none twice');
+    // A room this player is not in: polled as if it were not asked for.
+    const q = await a.c.poll(mesh, a.k.publicKey, 0, 0, { also: other });
+    assert(q.also !== true && q.messages.every((m) => m.data === 'in-mesh'), 'not a room it is in');
+    // Still the scene's player: its presence kept by those polls.
+    assert((await b.c.announce(scene, b.k.publicKey)).peers.includes(a.k.publicKey), 'present in the scene');
+  });
+
   await check('signalling: long-poll answers as soon as a signal arrives', async () => {
     const a = await user(), b = await user();
     const room = `lp-${uniq()}`;
@@ -484,6 +507,16 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await b.c.signal(room, b.k.publicKey, a.k.publicKey, 'now');
     const r = await held;
     assert(r.messages[0]?.data === 'now' && Date.now() - t0 < 3000, `long-poll delivered in ${Date.now() - t0} ms`);
+    // Held for two rooms (`also`): a signal in the other one answers it too.
+    const scene = `lps-${uniq()}`;
+    await a.c.announce(scene, a.k.publicKey);
+    await b.c.announce(scene, b.k.publicKey);
+    const t1 = Date.now();
+    const both = a.c.poll(room, a.k.publicKey, r.cursor, 5, { also: scene });
+    await new Promise((res) => setTimeout(res, 100));
+    await b.c.signal(scene, b.k.publicKey, a.k.publicKey, 'scene-now');
+    const s2 = await both;
+    assert(s2.messages[0]?.data === 'scene-now' && s2.messages[0]?.room === scene && Date.now() - t1 < 3000, `long-poll of two rooms delivered in ${Date.now() - t1} ms`);
   });
 
   await check('signalling: an account that signalled three attacked hosts is flagged, fresh reporters are ignored', async () => {

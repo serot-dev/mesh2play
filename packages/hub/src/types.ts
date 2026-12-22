@@ -102,6 +102,8 @@ export interface SignalMessage {
   id: number;
   from: string;
   data: string;
+  /** Its room, when the poll asked for two (`also`). */
+  room?: string;
 }
 
 /** Cloud save. `T` is the shape your game stores (not validated by the hub: check it). */

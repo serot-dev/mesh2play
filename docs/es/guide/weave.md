@@ -104,7 +104,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 | Un jugador… | Hub Node (long-poll) | Hub PHP (sin long-poll) |
 |---|---|---|
 | En una sala (esperando o jugando) | ~8 peticiones por minuto | ~34 por minuto (un sondeo cada 2 s) |
-| También en la sala de malla del juego | +~3 | +~12 en un ordenador (un sondeo cada 5 s), +~3 en un móvil |
+| También en la sala de malla del juego | +~2 (su presencia leída cada 30 s; sus consultas van en las de la sala) | +~2 (lo mismo; +~12 en un ordenador con un hub anterior a la 0.5) |
 
 - **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**.
 - **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**. Como relevo de emergencia en directo, cada pareja cuesta unas 40 peticiones por segundo y 30 KB/s, así que unas decenas de parejas a la vez.

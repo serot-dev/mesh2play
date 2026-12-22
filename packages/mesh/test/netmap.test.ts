@@ -114,6 +114,28 @@ describe('GameMesh', () => {
     expect(phone.mesh.neighbours).toEqual(['near1', 'near2']); // a phone keeps two
   });
 
+  it('in a big mesh (more than 50 in its room) reads the presence every fourth review while every neighbour is linked, and at once when one is missing', async () => {
+    const players = { a: at(5), b: at(8), c: at(12), d: at(20), e: at(30), f: at(40) };
+    let reads = 0;
+    const s = setup({ players });
+    const lobby = (s.mesh as unknown as { o: { lobby: MeshLobby & { size?: number } } }).o.lobby;
+    const start = lobby.start.bind(lobby);
+    Object.assign(lobby, { size: 400, start: async () => (reads++, start()) });
+    await s.mesh.review();
+    expect(s.mesh.neighbours).toHaveLength(4);
+    for (let i = 0; i < 8; i++) await s.mesh.review();
+    expect(reads).toBe(1 + 2); // the first, then one review in four
+    s.closeLink('b');
+    await s.mesh.review();
+    expect(reads).toBe(4); // a neighbour missing: read now, and another linked
+    expect(s.mesh.neighbours).toHaveLength(4);
+    expect(s.mesh.neighbours).not.toContain('b');
+    // A small mesh reads every time.
+    Object.assign(lobby, { size: 20 });
+    for (let i = 0; i < 3; i++) await s.mesh.review();
+    expect(reads).toBe(7);
+  });
+
   it('swaps its farthest neighbour for one at least 30 % nearer, one at a time, never one in use nor the random one', async () => {
     const s = setup({ players: { a: at(10), d: at(200) }, neighbours: 2 });
     await s.mesh.review();

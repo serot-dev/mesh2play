@@ -12,7 +12,7 @@
  * counted twice. `World` uses it; tests run it on `SimNet`.
  */
 import { DualTopic, TOPIC_TAG, type TopicLinks } from '@mesh2play/mesh';
-import { COMMITTEE_TAG, Committee, type CommitteeSpec, type Outcome, type Position } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, type CommitteeOptions, type CommitteeSpec, type Outcome, type Position } from '@mesh2play/verified';
 import { MandateRoots } from './mandates';
 
 /** A shared thing's state as its committee sends it to those outside it: its leader's, or, with `b`, one its substitute predicted on top of tick `b`. */
@@ -73,8 +73,8 @@ export interface CrowdLinks {
   readonly peers: readonly string[];
 }
 
-/** Options for `SharedCrowd`. */
-export interface SharedCrowdOptions<S, A> {
+/** Options for `SharedCrowd`: its committee's (`gives`, `lead`, `fair`, `sameNetwork`, `onLie` as for `Committee`), and its trees'. */
+export interface SharedCrowdOptions<S, A> extends Pick<CommitteeOptions<S, A>, 'gives' | 'lead' | 'fair' | 'sameNetwork' | 'onLie'> {
   me: string;
   id: string;
   spec: CommitteeSpec<S, A>;
@@ -143,6 +143,14 @@ export class SharedCrowd<S, A> {
       ...(o.near ? { near: o.near } : {}),
       ...(o.predict ? { predict: o.predict } : {}),
       ...(o.latency ? { latency: o.latency } : {}),
+      // What it gives, who leads it, the order and the networks, and what a leader that lies leads to: as for any committee.
+      ...(o.gives ? { gives: o.gives } : {}),
+      ...(o.lead ? { lead: o.lead } : {}),
+      ...(o.fair ? { fair: o.fair } : {}),
+      ...(o.sameNetwork ? { sameNetwork: o.sameNetwork } : {}),
+      ...(o.onLie ? { onLie: o.onLie } : {}),
+      // Totals that came up the trees are signed as the trees sign them: their signatures show a member they are real.
+      totalsAs: this.name,
       ...(o.sign ? { sign: o.sign } : {}),
       ...(o.verify ? { verify: o.verify } : {}),
     }));
@@ -175,7 +183,7 @@ export class SharedCrowd<S, A> {
       const head = c.mandate, cur = roots.current;
       if (r !== 'root' && r !== 'kept' && head && c.members.includes(o.me) && (cur?.root !== head.l || cur.run !== head.term)) roots.reset(c.mandates);
       // Leading now: what its tree counted goes to the committee (a substitute that took over counted the players of its tree).
-      if (c.isLeader) for (const [p, v] of t.totalsAll) c.offer(p, v);
+      if (c.isLeader) for (const [p, v] of t.totalsAll) c.offer(p, v, t.proofOf(p));
     });
     // This player gave way to another committee's leader: those following it are shown that one.
     c.onGiveWay((h) => {
@@ -201,7 +209,7 @@ export class SharedCrowd<S, A> {
     // substitute keeps it for what it predicts, and for when it leads).
     t.onTotal((_, added) => {
       if (!c.members.includes(o.me)) return;
-      for (const p of added.keys()) c.offer(p, t.totalOf(p));
+      for (const p of added.keys()) c.offer(p, t.totalOf(p), t.proofOf(p));
     });
   }
 

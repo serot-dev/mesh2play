@@ -104,7 +104,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 | A player… | Node hub (long-poll) | PHP hub (no long-poll) |
 |---|---|---|
 | In a room (waiting or playing) | ~8 requests a minute | ~34 a minute (a poll every 2 s) |
-| In the game's mesh room too | +~3 | +~12 on a computer (a poll every 5 s), +~3 on a phone |
+| In the game's mesh room too | +~2 (its presence read every 30 s; its polls go in the room's) | +~2 (the same; +~12 on a computer with a hub from before 0.5) |
 
 - **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**.
 - **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**. As an emergency relay for live play, each pair costs about 40 requests a second and 30 KB/s, so a few dozen pairs at a time.

@@ -1661,11 +1661,22 @@ final class App
         if (!$this->db->one('SELECT 1 FROM m2p_seats WHERE account = ? AND peer = ? AND tab = ? AND expires >= ?', [$a['id'], $peer, $tab, $this->now() + 30000])) {
             $this->takeSeat($a['id'], $peer, $tab);
         }
+        // With `also`: another room this player is already in (a joinWorld player's mesh and scene),
+        // polled in the same request. One it is not in is left out (announcing there comes first).
+        $t = $this->now();
+        $also = null;
+        if (array_key_exists('also', $q)) {
+            $x = self::match(self::ROOM, $q['also']);
+            if ($x !== $room && $this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$x, $peer, $t])) {
+                $also = $x;
+            }
+        }
         // Polling keeps a player present: without it, an idle player vanished from the room after
         // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
-        $t = $this->now();
-        if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t + 30000])) {
-            $this->present($room, $peer, $t, $info); // the note goes with the presence: at most every 30 s
+        foreach ($also === null ? [$room] : [$room, $also] as $r) {
+            if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$r, $peer, $t + 30000])) {
+                $this->present($r, $peer, $t, $info); // the note goes with the presence: at most every 30 s
+            }
         }
         // Long-poll (opt-in: it keeps a PHP worker busy, so only where workers are plentiful). At most
         // `signal_wait_slots` polls wait at once: 300 players waiting on 4 workers left none for
@@ -1679,16 +1690,21 @@ final class App
         }
         $until = microtime(true) + $wait;
         do {
-            $rows = $this->db->all('SELECT id, from_peer, data FROM m2p_signals WHERE room = ? AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $peer, $after, $this->now() - 120000]);
+            $rows = $also === null
+                ? $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room = ? AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $peer, $after, $this->now() - 120000])
+                : $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room IN (?, ?) AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $also, $peer, $after, $this->now() - 120000]);
         } while (!$rows && microtime(true) < $until && usleep(250000) === null && !connection_aborted());
         if ($slot !== null) {
             flock($slot, LOCK_UN);
             fclose($slot);
         }
-        $messages = array_map(static fn ($r) => ['id' => (int) $r['id'], 'from' => $r['from_peer'], 'data' => $r['data']], $rows);
+        $messages = array_map(static fn ($r) => ['id' => (int) $r['id'], 'from' => $r['from_peer'], 'data' => $r['data']] + ($also === null ? [] : ['room' => $r['room']]), $rows);
         $out = ['messages' => $messages, 'cursor' => $rows ? (int) end($rows)['id'] : $after];
         if ($wait > 0) {
             $out += ['longPoll' => true];
+        }
+        if ($also !== null) {
+            $out += ['also' => true];
         }
         // With `mail=1`: the newest message waiting for this player (to it, its guild, its party). The
         // chat fetches its messages only when this grows, so a closed chat costs no requests. Not on an edge.

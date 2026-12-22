@@ -8,6 +8,8 @@ import type { Weave } from './weave';
 export interface MeshLobby {
   /** Refreshes presence and returns the room's players (the most recently active, 50 at most). */
   start(): Promise<string[]>;
+  /** How many are in the room, from the last `start()` (undefined when the hub does not say). */
+  readonly size?: number | undefined;
   /** Their public notes (`publicNote`): device, network, place on the Netmap. */
   readonly notes: ReadonlyMap<string, string>;
 }
@@ -29,7 +31,11 @@ export interface GameMeshOptions {
   computer?: boolean;
   /** Most links to players outside the room (neighbours, those it carries for), default 3 × `neighbours`. */
   maxLinks?: number;
-  /** How often the neighbours are reviewed, in ms (default 30,000). */
+  /**
+   * How often the neighbours are reviewed, in ms (default 30,000). In a big mesh (more than 50
+   * players in its room) the room's presence is read every fourth review only, while every
+   * neighbour is linked: each read is a request to the hub.
+   */
   everyMs?: number;
   /** Called with each presence list (to tell a `SignalerSet` that these players are in the mesh room). */
   onPresence?: (peers: string[]) => void;
@@ -37,6 +43,9 @@ export interface GameMeshOptions {
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (h: unknown) => void;
 }
+
+/** A mesh this big (players in its room) reads its presence less often. */
+const BIG_MESH = 50;
 
 /** What a player's public note says. */
 interface Seen {
@@ -82,6 +91,8 @@ export class GameMesh {
   private timer: unknown = null;
   private closed = false;
   private reviewing = false;
+  /** Reviews in a row that did not read the presence (a big mesh). */
+  private skipped = 0;
   private readonly off: () => void;
 
   constructor(private readonly o: GameMeshOptions) {
@@ -115,6 +126,13 @@ export class GameMesh {
   /** One review: presence, missing neighbours, at most one swap, and unused links closed. */
   async review(): Promise<void> {
     if (this.closed || this.reviewing) return;
+    // A big mesh with every neighbour linked: the presence every fourth review (two minutes).
+    if ((this.o.lobby.size ?? 0) > BIG_MESH && this.neighbours.length >= this.size && ++this.skipped < 4) {
+      this.tidyChosen();
+      this.tidyExtras();
+      return;
+    }
+    this.skipped = 0;
     this.reviewing = true;
     try {
       // Players of this player's own room are linked anyway: neighbours reach outside it.

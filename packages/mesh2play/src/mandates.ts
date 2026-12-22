@@ -34,6 +34,8 @@ export class MandateRoots implements TopicRoots {
     /** Milliseconds since the root it follows was last heard (what it publishes). */
     private readonly quiet: () => number = () => 0,
     private readonly now: () => number = () => Date.now(),
+    /** Its root not heard for this long: a whole chain that holds together is taken (default 10 s). */
+    private readonly quietMs = QUIET_MS,
   ) {}
 
   /** Who leads now (the root of its tree), its term, and its mandate. */
@@ -147,7 +149,8 @@ export class MandateRoots implements TopicRoots {
       if (!checkMandate(head, next, this.verify)) {
         // Newer by more than one term: the ones between may be missing (asked for); else false.
         out = head && next.term > head.term + 1 ? 'gap' : 'bad';
-        if (out === 'bad') return out;
+        // (Unless its root has been silent long: then a chain that holds together, below.)
+        if (out === 'bad' && this.quiet() < this.quietMs) return out;
         continue;
       }
       // The same leader with a newer committee: what the leader before it signed when it gave way stays shown with it.
@@ -155,8 +158,8 @@ export class MandateRoots implements TopicRoots {
       else this.chain = [...this.chain, next].slice(-KEEP);
       out = 'kept';
     }
-    // Far behind, and its root silent: a whole chain that holds together, as a newcomer would.
-    if (out === 'gap' && this.quiet() >= QUIET_MS && this.holds(list)) {
+    // Far behind (or on a committee that gave way), and its root silent: a whole chain that holds together, as a newcomer would.
+    if ((out === 'gap' || out === 'bad') && this.quiet() >= this.quietMs && this.holds(list)) {
       this.chain = (list as Mandate[]).slice(-KEEP);
       out = 'kept';
     }

@@ -226,10 +226,15 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | La red se parte | Solo sigue el lado con la mayoría del comité | Nunca dos líderes de un mandato; cada acción cuenta una vez después |
 | Se encuentran dos comités formados por separado | Uno cede y sus jugadores siguen al otro | Un comité, seguido por todos, unos 2 s después |
 | De tres, el líder y otro en el mismo momento | Espera hasta que vuelva uno (ningún lado puede dirigir solo) | El que queda muestra su predicción 4 s, luego lo último de ella |
+| El líder miente: el hash de un tick, o un total que nadie firmó | Sus miembros eligen a otro; queda fuera diez minutos y se informa al hub | Sustituido en menos de un segundo (un hash), de seis (un total); nunca se tomó por mentiroso a un líder honrado |
 
 ### Mandatos: por qué nadie puede hacerse pasar por líder
 
-Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba es ese número con los votos firmados de la mayoría del comité anterior; cada jugador lo comprueba antes de seguir a un líder nuevo. Uno falsificado (votos de jugadores de fuera del comité, votos para otro mandato), uno más antiguo o un rival del mismo mandato se rechazan, así un jugador que no fue elegido no se lleva a nadie con él.
+Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba es ese número con los votos firmados de la mayoría del comité anterior; cada jugador lo comprueba antes de seguir a un líder nuevo (un líder enseña sus mandatos con sus primeros estados de un mandato a los de fuera de su comité, y a quien se los pide). Uno falsificado (votos de jugadores de fuera del comité, votos para otro mandato), uno más antiguo o un rival del mismo mandato se rechazan, así un jugador que no fue elegido no se lleva a nadie con él.
+
+### Un líder que miente
+
+Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le descubre al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo destituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos; el hub se entera). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder la firma de uno que contó; uno que no puede enseñar es un total que se inventó.
 
 ### Cosas quietas
 
@@ -319,8 +324,8 @@ A un boss de mundo lo siguen cientos; su líder no puede enviar a cada uno, ni o
 
 | Ejemplo del boss de mundo | 60 jugadores | 150 | 300 |
 |---|---|---|---|
-| Se cae su líder: lo más que esperó una pantalla al boss | 0,23 s | 0,20 s | 0,23 s |
-| Toda la multitud sigue al nuevo líder | 1,5 s | 1,5 s | 1,6 s |
+| Se cae su líder: lo más que esperó una pantalla al boss | 0,20 s | 0,23 s | 0,23 s |
+| Toda la multitud sigue al nuevo líder | 1,3 s | 1,4 s | 1,5 s |
 
 Un tema (`world.topic`) usa los mismos árboles con una raíz fija (un marcador, un documento): sus árboles se paran si se va la raíz, así que una cosa que tiene que sobrevivir a quien la ejecuta es una cosa compartida con `crowd`.
 
@@ -350,8 +355,8 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 
 ## Lo que todavía no hace
 
-- Un líder que miente en un tick lo notan sus miembros (otro hash), pero todavía no lo sustituyen: lo hará Proof-of-Play ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
-- Sin `crowd`, un jugador de fuera del comité toma el estado de quien dice dirigirlo; con `crowd`, comprueba el mandato del líder.
+- A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité; lo que ganan lo decide una auditoría de fuera ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
+- Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
 - Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play serán los que detecten movimientos imposibles.
 
 La [hoja de ruta](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.es.md) recoge cada parte, lo que está hecho y lo que podría fallar.

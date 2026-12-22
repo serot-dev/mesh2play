@@ -225,12 +225,16 @@ export class HubClient {
     return this.call<{ recorded: boolean }>('POST', '/signal/attacked', { peer });
   }
   /**
-   * Fetches signals sent to `peer`. With `waitSeconds`, a hub that supports
-   * long-polling holds the request until a message arrives (`longPoll: true`).
+   * Signals waiting for `peer` in `room` after `after` (an id), and keeps it present there. With
+   * `waitSeconds`, a hub that supports long-polling holds the request until a message arrives
+   * (`longPoll: true`). With
+   * `also`, another room it is already in, polled in the same request: its messages too (each with
+   * its `room`, one cursor for both) and its presence kept; the answer says `also: true` (hubs
+   * from before 0.5, or a room it is not in, answer for `room` alone).
    */
-  poll(room: string, peer: string, after = 0, waitSeconds = 0, o: { mail?: boolean; info?: string } = {}) {
-    return this.call<{ messages: SignalMessage[]; cursor: number; longPoll?: boolean; mail?: number; st?: number }>(
-      'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}${o.info ? `&info=${encodeURIComponent(o.info)}` : ''}&tab=${this.tab}`,
+  poll(room: string, peer: string, after = 0, waitSeconds = 0, o: { mail?: boolean; info?: string; also?: string } = {}) {
+    return this.call<{ messages: SignalMessage[]; cursor: number; longPoll?: boolean; mail?: number; st?: number; also?: boolean }>(
+      'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}${o.info ? `&info=${encodeURIComponent(o.info)}` : ''}${o.also ? `&also=${encodeURIComponent(o.also)}` : ''}&tab=${this.tab}`,
     );
   }
 

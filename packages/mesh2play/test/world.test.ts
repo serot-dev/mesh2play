@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHub } from '@mesh2play/hub';
 import { Mesh2Play } from '@mesh2play/sdk';
 import { fnv1a } from '@mesh2play/core';
@@ -895,6 +895,29 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of left) await w.leave();
   }, 30_000);
 
+  it('a world boss followed by a crowd (`crowd`) gives what it gives, the same as a thing in a room: the hub keeps it once', async () => {
+    type Boss = { hp: number; by: string };
+    const { join } = setup();
+    const a = await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 4; i++) worlds.push(await join({ account: true, room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const bosses = worlds.map((w) => w.shared<Boss, null>('boss', {
+      importance: 'high',
+      crowd: true,
+      spawn: () => ({ hp: 1, by: '' }),
+      step: (b, acts) => (b.hp > 0 && acts.length ? { hp: 0, by: acts[0]!.by } : b),
+      gives: (before, after) => (before.hp > 0 && after.hp <= 0 ? [{ id: 'world-boss-1/kill', player: after.by, items: [{ kind: 'loot.crown' }] }] : []),
+    }));
+    await play(worlds, 4000);
+    const killer = worlds.find((w, i) => !bosses[i]!.members.includes(w.me))!;
+    bosses[worlds.indexOf(killer)]!.act('hit', null);
+    await play(worlds, 4000);
+    for (const b of bosses) expect(b.state).toEqual({ hp: 0, by: killer.me });
+    expect((await killer.hub.assets()).items.map((x) => x.kind)).toEqual(['loot.crown']);
+    for (const w of worlds) await w.leave();
+  }, 30_000);
+
   it('attempts: a chest picked by two at once, a member and a player outside the committee: one is told confirmed, the other conflict, as the chest says on every screen', async () => {
     type Chest = { owner: string };
     const { join } = setup();
@@ -921,6 +944,67 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const c of chests) expect(c.state.owner).toBe(owner);
     for (const w of worlds) await w.leave();
   }, 30_000);
+
+  it('a player outside the committee follows only a leader its mandates show: one that just says it leads (a higher term) is not shown', async () => {
+    type Boss = { hp: number };
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 5; i++) worlds.push(await join({ room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const bosses = worlds.map((w) => w.shared<Boss, number>('boss', { importance: 'high', spawn: () => ({ hp: 1000 }), step: (b, acts) => ({ hp: b.hp - acts.reduce((n, x) => n + x.data, 0) }) }));
+    await play(worlds, 3000);
+    const outside = worlds.filter((w, i) => !bosses[i]!.members.includes(w.me));
+    const [cheat, victim] = [outside[0]!, outside[1]!];
+    bosses[0]!.act('hit', 7);
+    await play(worlds, 1000);
+    // The cheat says it leads a later term, with a boss nearly dead.
+    const send = (cheat as unknown as { links: { send: (p: string, m: unknown, o: unknown) => boolean } }).links;
+    for (let i = 0; i < 20; i++) {
+      send.send(victim.me, { t: 'm2p.sh', i: 'boss', term: 99, m: [cheat.me], n: 10_000 + i, s: { hp: 1 }, c: 10_000 + i, z: 0 }, { reliable: false });
+      await play(worlds, 50);
+    }
+    await play(worlds, 500);
+    const v = bosses[worlds.indexOf(victim)]!;
+    expect(v.state).toEqual({ hp: 993 });
+    expect(v.leader).toBe(bosses[0]!.leader);
+    // A real change of leader is followed (its mandate comes with its states).
+    const lead = worlds.find((w, i) => bosses[i]!.leader === w.me)!;
+    await lead.leave();
+    const left = worlds.filter((w) => w !== lead);
+    await play(left, 4000);
+    bosses[worlds.indexOf(left[0]!)]!.act('hit', 3);
+    await play(left, 1500);
+    expect(v.state).toEqual({ hp: 990 });
+    for (const w of left) await w.leave();
+  }, 40_000);
+
+  it('a leader that lies about its ticks is replaced on every screen, and its committee tells the hub', async () => {
+    type Boss = { hp: number };
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 4; i++) worlds.push(await join({ room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const bosses = worlds.map((w) => w.shared<Boss, number>('boss', { importance: 'high', spawn: () => ({ hp: 1000 }), step: (b, acts) => ({ hp: b.hp - acts.reduce((n, x) => n + x.data, 0) }) }));
+    await play(worlds, 3000);
+    const at = worlds.findIndex((w) => bosses[0]!.leader === w.me);
+    const liar = worlds[at]!;
+    const reports: string[] = [];
+    for (const w of worlds) vi.spyOn(w.hub, 'report').mockImplementation(async (node) => (reports.push(node), {} as never));
+    // Its ticks say they came out otherwise than they do.
+    const c = (liar as unknown as { sharedThings: Map<string, { c: { send: (to: string, m: unknown) => void } }> }).sharedThings.get('boss')!.c;
+    const send = c.send.bind(c);
+    c.send = (to, m) => send(to, (m as { k?: string }).k === 'b' ? { ...(m as object), h: ((m as { h: number }).h + 1) >>> 0 } : m);
+    for (let i = 0; i < 6; i++) {
+      bosses[(at + 1 + i) % 5]!.act('hit', 5);
+      await play(worlds, 300);
+    }
+    await play(worlds, 2000);
+    for (const [i, b] of bosses.entries()) if (i !== at) expect(b.leader).not.toBe(liar.me);
+    expect(new Set(reports)).toEqual(new Set([liar.me]));
+    for (const w of worlds) await w.leave();
+  }, 40_000);
 
   it('the ball (`lead`): its lead goes to whoever kicks it last, on every screen, each kick counted once', async () => {
     type Ball = { holder: string; kicks: number };

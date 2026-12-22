@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPair } from '@mesh2play/trust';
 import { HubClient, createHub } from '@mesh2play/hub';
 import { HubSignaler, ReceiptBatcher, greets } from '@mesh2play/mesh';
@@ -63,6 +63,60 @@ describe('HubSignaler', () => {
     a.stop();
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 2));
     expect(await c.start()).toHaveLength(1); // in, next to `b`
+  });
+
+  it('carry: one poll for two rooms (the mesh and its scene) halves the requests of an idle player; the scene gets its messages, and polls by itself when the hub does not take two', async () => {
+    const run = async (also: boolean) => {
+      const polls: { room: string; also?: string }[] = [];
+      let pending: { id: number; from: string; data: string; room: string }[] = [];
+      const hub = {
+        announce: async () => ({ peers: [] }),
+        poll: async (room: string, _peer: string, after: number, _w: number, o: { also?: string } = {}) => {
+          polls.push({ room, ...(o.also ? { also: o.also } : {}) });
+          const mine = pending.filter((m) => m.id > after && (m.room === room || (also && m.room === o.also)));
+          pending = pending.filter((m) => !mine.includes(m));
+          return { messages: mine.map((m) => (also && o.also ? m : { id: m.id, from: m.from, data: m.data })), cursor: Math.max(after, ...mine.map((m) => m.id)), ...(also && o.also ? { also: true } : {}) };
+        },
+      } as unknown as HubClient;
+      // A clock of our own: each poll waits for its timer.
+      let t = 0;
+      const timers: { at: number; fn: () => void }[] = [];
+      const st = (fn: () => void, ms: number) => timers.push({ at: t + ms, fn });
+      const now = vi.spyOn(Date, 'now').mockImplementation(() => t);
+      const mesh = new HubSignaler({ hub, room: 'm:g', peer: 'me', setTimeout: st, clearTimeout: () => {} });
+      const scene = new HubSignaler({ hub, room: 'w:g', peer: 'me', setTimeout: st, clearTimeout: () => {} });
+      const heard: unknown[] = [];
+      scene.onMessage((m) => heard.push(m));
+      await mesh.start();
+      await scene.start();
+      mesh.carry(scene);
+      const until = async (end: number) => {
+        while (timers.length) {
+          timers.sort((x, y) => x.at - y.at);
+          if (timers[0]!.at > end) break;
+          const next = timers.shift()!;
+          t = next.at;
+          next.fn();
+          for (let i = 0; i < 5; i++) await Promise.resolve();
+        }
+        t = end;
+      };
+      await until(60_000); // settle in
+      const before = polls.length;
+      await until(660_000); // ten idle minutes
+      const perMinute = (polls.length - before) / 10;
+      pending.push({ id: 99, from: 'ana', data: JSON.stringify({ t: 'rtc', to: 'me' }), room: 'w:g' });
+      await until(720_000);
+      mesh.stop();
+      scene.stop();
+      now.mockRestore();
+      return { perMinute, heard };
+    };
+    const both = await run(true);
+    const old = await run(false);
+    expect(both.perMinute).toBeCloseTo(2.4, 1); // one poll every 25 s
+    expect(old.perMinute).toBeCloseTo(4.8, 1); // a hub that does not take two: each room its own
+    for (const r of [both, old]) expect(r.heard).toEqual([{ t: 'rtc', to: 'me', from: 'ana' }]);
   });
 
   it('backs off with jitter while the hub is down, and goes back to its pace when it answers', async () => {

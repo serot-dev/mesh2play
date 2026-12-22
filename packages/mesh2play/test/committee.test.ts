@@ -1043,6 +1043,89 @@ describe('Committee: a shared thing kept by a few', () => {
     }
   });
 
+  it('a leader that lies about a tick (another hash than every member gets) is replaced within a second, left out and reported; a member that alone gets another catches up instead', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const f = fight(seed, 5, 6, 3, { signed: true });
+      const lies: string[] = [];
+      for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+      // (Hits from when the links are up: one sent while linked to nobody goes nowhere.)
+      f.run(3000);
+      f.run(2000, 100);
+      const liar = f.leaders()[0]!;
+      const who = meOf(liar);
+      const saw = liar.members.filter((m) => m !== who);
+      // From now on it says its ticks came out otherwise than they do.
+      f.sim.tamper(who, (_to, m) => ((m as { k?: string }).k === 'b' ? { ...(m as object), h: ((m as { h: number }).h + 1) >>> 0 } : m));
+      const at = f.sim.t;
+      let replaced = -1;
+      for (let i = 0; i < 40 && replaced < 0; i++) {
+        f.run(50, 100);
+        const l = f.leaders().filter((c) => c !== liar);
+        if (l.length && l[0]!.currentTerm > liar.currentTerm) replaced = f.sim.t - at;
+      }
+      expect(replaced, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(replaced, `seed ${seed}`).toBeLessThanOrEqual(1000);
+      f.run(3000, 100);
+      const lead = f.leaders().find((c) => c !== liar)!;
+      expect(lead.members, `seed ${seed}`).not.toContain(who);
+      expect(new Set(lies), `seed ${seed}`).toEqual(new Set([who]));
+      for (const m of saw) expect(f.all.get(m)!.liars, `seed ${seed}`).toContain(who);
+      // Every hit sent counted once, and every member agrees.
+      f.sim.tamper(who, undefined);
+      f.run(3000);
+      const hp = lead.state.hp;
+      expect(lead.state.hits, `seed ${seed}`).toBe(f.sent());
+      expect(hp, `seed ${seed}`).toBe(100_000 - 5 * f.sent());
+      for (const c of f.up()) if (c.members.includes(meOf(c))) expect(c.state.hp, `seed ${seed}`).toBe(hp);
+    }
+    // One member alone gets another hash (its messages from the leader altered): it is the odd one, asks for the state, and nobody is replaced.
+    const f = fight(9, 5, 6, 3, { signed: true });
+    f.run(3000);
+    f.run(1000, 100);
+    const leader = f.leaders()[0]!;
+    const odd = leader.members.find((m) => m !== meOf(leader))!;
+    let once = true;
+    f.sim.tamper(meOf(leader), (to, m) => (to === odd && once && (m as { k?: string }).k === 'b' && (m as { a: unknown[] }).a.length ? ((once = false), { ...(m as object), h: ((m as { h: number }).h + 1) >>> 0 }) : m));
+    const term = leader.currentTerm;
+    f.run(3000, 100);
+    f.run(1000);
+    expect(leader.isLeader).toBe(true);
+    expect(leader.currentTerm).toBe(term);
+    expect(f.all.get(odd)!.mismatches).toBe(1);
+    expect(f.all.get(odd)!.state.hp).toBe(leader.state.hp);
+  });
+
+  it('a leader that counts a total nobody signed (damage a player never did) is caught by its members asking for signatures, and replaced', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const f = fight(seed, 5, 6, 3, { signed: true, add: true });
+      const lies: string[] = [];
+      for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+      f.run(3000);
+      f.run(3000, 100);
+      const liar = f.leaders()[0]!;
+      const who = meOf(liar);
+      // A fighter's total made up (as one that came up a tree, with no signature): the hash agrees, it is counted.
+      liar.offer('f6', 1_000_000);
+      const at = f.sim.t;
+      let replaced = -1;
+      for (let i = 0; i < 160 && replaced < 0; i++) {
+        f.run(50, 100);
+        const l = f.leaders().filter((c) => c !== liar);
+        if (l.length && l[0]!.currentTerm > liar.currentTerm) replaced = f.sim.t - at;
+      }
+      expect(replaced, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(replaced, `seed ${seed}`).toBeLessThanOrEqual(6000);
+      expect(new Set(lies), `seed ${seed}`).toEqual(new Set([who]));
+    }
+    // An honest leader whose totals come with signatures is never taken for a liar.
+    const f = fight(7, 5, 6, 3, { signed: true, add: true });
+    const lies: string[] = [];
+    for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+    f.run(3000);
+    f.run(20_000, 100);
+    expect(lies).toEqual([]);
+  });
+
   it('fair order (`fair`): a far player that picks a chest before a member gets it, as it never does without', () => {
     type Chest = { owner: string };
     const chest: CommitteeSpec<Chest, null> = { spawn: () => ({ owner: '' }), step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }) };

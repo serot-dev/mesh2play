@@ -283,6 +283,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private readonly banned = new Map<string, number>();
   /** At the root: each player's total counted, their sum, what grew since the last call, and those waiting to be checked. */
   private readonly totals = new Map<string, number>();
+  /** The signature of each total counted, when it came with one. */
+  private readonly proofs = new Map<string, string>();
   private sum = 0;
   private added = new Map<string, number>();
   private readonly queue = new Map<string, Entry>();
@@ -527,6 +529,17 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   /** At the root: a player's total as counted (0 if none came). */
   totalOf(player: string): number {
     return this.totals.get(player) ?? 0;
+  }
+
+  /**
+   * At the root: the total counted for a player with that player's signature (`{ t: signedAs, a:
+   * total }`), when one came signed: what shows someone else the total is real.
+   */
+  proofOf(player: string): { v: number; s: string } | undefined {
+    // Its own: signed now.
+    if (player === this.o.me && this.mine > 0 && this.o.sign) return { v: this.mine, s: this.o.sign({ t: this.signedAs, a: this.mine }) };
+    const s = this.proofs.get(player);
+    return s === undefined ? undefined : { v: this.totals.get(player) ?? 0, s };
   }
 
   /** At the root, every `upMs`: everyone's values combined (its own too). */
@@ -1194,15 +1207,17 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       this.queue.delete(id);
       if (e.v <= this.countedOf(id)) continue;
       this.tokens--;
-      if (this.signed(id, e)) this.credit(id, e.v);
+      if (this.signed(id, e)) this.credit(id, e.v, e.s);
       else this.forged(e.by, id, now);
     }
   }
 
-  private credit(id: string, v: number): void {
+  private credit(id: string, v: number, s?: string): void {
     const old = this.totals.get(id) ?? 0;
     if (v <= old) return;
     this.totals.set(id, v);
+    if (s !== undefined) this.proofs.set(id, s);
+    else this.proofs.delete(id);
     this.sum += v - old;
     this.added.set(id, (this.added.get(id) ?? 0) + v - old);
   }

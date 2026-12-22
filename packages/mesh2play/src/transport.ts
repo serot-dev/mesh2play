@@ -276,6 +276,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
           return ss.start();
         });
         admit(ss, peers);
+        // The scene's room polled in the mesh room's polls (when both are on one hub): one request, not two.
+        if (ss === sceneSignals) meshSignals.carry(ss);
       } catch (e) {
         // The open world's room full (more players than the hub's limit): no contacts, the areas
         // still find their way through the players met later. A room's: it cannot be played

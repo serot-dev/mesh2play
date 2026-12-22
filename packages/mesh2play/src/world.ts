@@ -15,6 +15,7 @@ import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, t
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
 import { Following, SharedCrowd, type SharedDown } from './shared-crowd';
+import { MandateRoots } from './mandates';
 
 /** How to enter a room right away. */
 export type RoomChoice =
@@ -426,6 +427,12 @@ export interface World {
 const APP = 'm2p.m';
 /** A shared thing's state, from its leader (or, predicted, its substitute) to the players not in its committee. */
 const SHARED = 'm2p.sh';
+/** A player outside a committee asks its leader for its mandates (it is shown them with its next states). */
+const SHARED_MD = 'm2p.sm';
+/** A leader shows its mandates to each player outside its committee with this many of its first states of a term. */
+const MD_SENDS = 5;
+/** A player outside a committee whose leader has been silent this long takes another chain of mandates that holds together (the committee gave way to another). */
+const ROOTS_QUIET_MS = 2000;
 /** Signatures of a committee's receipts, to its leader; and, from it, which ones the hub has. */
 const GIFT = 'm2p.gf';
 /** A receipt not taken by the hub within this long is let go (its gift is lost: a member keeps trying meanwhile). */
@@ -461,6 +468,12 @@ type SharedEntry = {
   gifts: Map<string, GiftReceipt>;
   /** The leader its signatures last went to. */
   giftsTo?: string | null;
+  /** Outside the committee (in a room): who leads it, by the mandates its leaders showed; when that one was last heard, and when they were last asked for. */
+  roots?: MandateRoots;
+  rootAt?: number;
+  mdAskedAt?: number;
+  /** At the leader: to whom it showed its mandates in this term (with its first few states). */
+  mdTo?: Map<string, { term: number; n: number }>;
 };
 type GiftReceipt = { receipt: Receipt; members: string[]; sigs: Map<string, string>; at: number; done: boolean; sending: boolean; triedAt: number };
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
@@ -950,6 +963,8 @@ class WorldImpl implements World, RoomHost {
       ...(o.lead ? { lead: o.lead as (state: unknown) => string | null | undefined } : {}),
       ...(o.fair ? { fair: o.fair } : {}),
       ...(this.links.sameNetwork ? { sameNetwork: (m: string) => this.links.sameNetwork!(m) } : {}),
+      // A leader most of its committee found lying: replaced, and told to the hub (its reputation, the operator's flags).
+      onLie: (leader: string, term: number, n: number) => void this.hub.report(leader, 'dissent', `shared ${id.slice(0, 64)}: term ${term}, tick ${n}: another hash than most of its committee`).catch(() => {}),
       ...(this.links.placeOf ? { latency } : {}),
       // In the open world a newcomer waits to see those near it before it may start a committee.
       ...(this.room ? {} : { waitMs: 4000 }),
@@ -977,6 +992,8 @@ class WorldImpl implements World, RoomHost {
       : undefined;
     const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, links: { send: (p, m, x) => links.send(p, m, x) } });
     const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, follow: crowd ? crowd.following : new Following(tickMs), sentAt: -Infinity, tickMs, fns: new Set(), gifts: new Map(), ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
+    // Outside its committee (without a crowd, whose trees check them): followed by the leader's mandates.
+    if (!crowd) entry.roots = new MandateRoots(id, verifyValue, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
     if (o.gives) c.onGift((g) => this.gave(id, entry, g));
     this.sharedThings.set(id, entry);
@@ -1065,11 +1082,20 @@ class WorldImpl implements World, RoomHost {
       e.sentAt = now;
       e.sentN = e.c.viewAt;
       const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}) };
+      const term = e.c.currentTerm;
       for (const p of this.players) {
         if (e.c.members.includes(p)) continue;
-        // With the leader's state, how each one's attempts went (its own only).
+        // With the leader's state, how each one's attempts went (its own only), and its mandates
+        // with its first few states of a term (or when asked): nobody follows a leader without them.
         const tr = lead ? e.c.triedBy(p) : undefined;
-        this.links.send(p, tr && tr.tried.length ? { ...msg, o: tr.tried, os: tr.since } : msg, { reliable: false });
+        const shown = e.mdTo?.get(p);
+        const md = lead && (!shown || shown.term !== term || shown.n < MD_SENDS);
+        if (md) {
+          const to = (e.mdTo ??= new Map());
+          to.set(p, { term, n: shown?.term === term ? shown.n + 1 : 1 });
+          if (to.size > 256) to.delete(to.keys().next().value!);
+        }
+        this.links.send(p, { ...msg, ...(tr && tr.tried.length ? { o: tr.tried, os: tr.since } : {}), ...(md ? { md: e.c.mandates.slice(-2) } : {}) }, { reliable: false });
       }
     }
   }
@@ -1083,6 +1109,21 @@ class WorldImpl implements World, RoomHost {
     const members = m.filter((x): x is string => typeof x === 'string');
     // A leader's state (from the leader it names); a prediction from the substitute it names.
     if (members[0] !== from && (b === undefined || members[1] !== from)) return;
+    // Only from the leader its mandates show (signed by most of the committee before it), or that
+    // leader's substitute: one that just says it leads is not followed, and is asked for them.
+    if (e.roots) {
+      if (Array.isArray(msg.md) && msg.md.length <= 8) e.roots.take(msg.md);
+      const cur = e.roots.current;
+      if (!cur || cur.run !== term || cur.root !== members[0] || (b !== undefined && !(cur.proof.r?.m ?? cur.proof.m).includes(from))) {
+        const now = this.clock();
+        if (now - (e.mdAskedAt ?? -Infinity) >= 1000 && (!cur || term >= cur.run)) {
+          e.mdAskedAt = now;
+          this.links.send(from, { t: SHARED_MD, i: msg.i }, { reliable: true });
+        }
+        return;
+      }
+      e.rootAt = this.clock();
+    }
     const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}) };
     // How this player's attempts went (from the leader, with its state).
     if (b === undefined && z !== undefined) e.c.heard(triedOf(msg.o), typeof msg.os === 'number' ? msg.os : n, c, z);
@@ -1573,6 +1614,8 @@ class WorldImpl implements World, RoomHost {
       return void (e?.crowd ? e.crowd.receive(from, msg) : e?.c.receive(from, msg));
     }
     if (isMsg(msg) && msg.t === SHARED) return this.sharedIn(from, msg);
+    // Asked for its mandates: shown with its next states.
+    if (isMsg(msg) && msg.t === SHARED_MD) return void this.sharedThings.get(msg.i as string)?.mdTo?.delete(from);
     if (isMsg(msg) && msg.t === GIFT) return this.giftIn(from, msg);
     if (this.areas.receive(from, msg)) return;
     // Hidden by its owner: what the neighbours told of it before goes too.

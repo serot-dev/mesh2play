@@ -61,6 +61,8 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
   private readonly gapFns = new Set<(from: number, to: number) => void>();
   // ---- up
   private readonly totals = new Map<string, number>();
+  /** The signature of each total counted (when it came with one). */
+  private readonly proofs = new Map<string, { v: number; s: string }>();
   private sum = 0;
   private readonly totalFns = new Set<(total: number, added: ReadonlyMap<string, number>) => void>();
   private readonly values: [V | undefined, V | undefined] = [undefined, undefined];
@@ -254,6 +256,14 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     return this.totals;
   }
 
+  /**
+   * At the root: the highest total counted for a player with its signature (see `Topic.proofOf`),
+   * kept here when a tree starts over (a new root): what shows someone else that total is real.
+   */
+  proofOf(player: string): { v: number; s: string } | undefined {
+    return [this.trees[0].proofOf(player), this.trees[1].proofOf(player), this.proofs.get(player)].filter((x): x is { v: number; s: string } => !!x).sort((x, y) => y.v - x.v)[0];
+  }
+
   onValue(fn: (value: V) => void): () => void {
     this.valueFns.add(fn);
     return () => this.valueFns.delete(fn);
@@ -377,6 +387,9 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
       const old = this.totals.get(id) ?? 0;
       if (v <= old) continue;
       this.totals.set(id, v);
+      // Its signature, kept with it (a tree that starts over forgets its own).
+      const proof = [this.trees[0].proofOf(id), this.trees[1].proofOf(id)].find((x) => x?.v === v);
+      if (proof) this.proofs.set(id, proof);
       this.sum += v - old;
       grew.set(id, v - old);
     }

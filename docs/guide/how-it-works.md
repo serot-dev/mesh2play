@@ -226,10 +226,15 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | The network splits | Only the side with most of the committee goes on | Never two leaders of one term; every action counted once after |
 | Two committees formed apart meet | One gives way and its players follow the other | One committee, followed by everyone, about 2 s later |
 | Of three, the leader and another at the same moment | It waits until one is back (no side may lead alone) | The one left shows its prediction for 4 s, then the last of it |
+| The leader lies: a tick's hash, or a total nobody signed | Its members elect another; it is left out for ten minutes and reported to the hub | Replaced within a second (a hash), within six (a total); an honest leader never taken for a liar |
 
 ### Terms and mandates: why nobody can fake a leader
 
-Every leader leads one **term**, a number that only grows. Its mandate is that term with the signed votes of most of the committee before it; every player checks a mandate before it follows a new leader. A forged one (votes of players outside the committee, votes for another term), an older one, or a rival of the same term is refused, so a player that is not elected cannot take anyone with it.
+Every leader leads one **term**, a number that only grows. Its mandate is that term with the signed votes of most of the committee before it; every player checks a mandate before it follows a new leader (a leader shows its mandates with its first states of a term to those outside its committee, and to any that asks). A forged one (votes of players outside the committee, votes for another term), an older one, or a rival of the same term is refused, so a player that is not elected cannot take anyone with it.
+
+### A leader that lies
+
+Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is caught at once: a member that gets another hash tells the others what it got, and most of the committee saying the same depose it (they stop following it, elect another and leave it out for ten minutes; the hub hears of it). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signature of one it counted; one it cannot show is a total it made up.
 
 ### Quiet things
 
@@ -319,8 +324,8 @@ A world boss is followed by hundreds; its leader cannot send to each of them, no
 
 | World boss example | 60 players | 150 | 300 |
 |---|---|---|---|
-| Its leader crashes: the longest any screen waited for the boss | 0.23 s | 0.20 s | 0.23 s |
-| The whole crowd follows the new leader | 1.5 s | 1.5 s | 1.6 s |
+| Its leader crashes: the longest any screen waited for the boss | 0.20 s | 0.23 s | 0.23 s |
+| The whole crowd follows the new leader | 1.3 s | 1.4 s | 1.5 s |
 
 A topic (`world.topic`) uses the same trees with a fixed root (a scoreboard, a document): its trees stop if the root goes, so a thing that must outlive whoever runs it is a shared thing with `crowd`.
 
@@ -350,8 +355,8 @@ Every game works with the home hub alone. Add servers only for what they buy:
 
 ## What it does not do yet
 
-- A leader that lies about a tick is noticed by its members (another hash) but not yet replaced: Proof-of-Play will ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
-- Without `crowd`, a player outside the committee takes the state from whoever says it leads; with `crowd`, it checks the leader's mandate.
+- Two of three lying together (the leader and a member) are not caught by their committee; an outside audit decides what they win ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
+- A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).
 - Each player says where it is: a cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what will catch impossible moves.
 
 The [roadmap](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.md) keeps every part, what is done and what could go wrong.
