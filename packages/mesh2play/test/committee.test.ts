@@ -242,6 +242,48 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(f.leaders().map(meOf)).toEqual([first]);
   });
 
+  it('a thing nobody touches is quiet: its leader sends a tick only now and then, nobody stands, the first hit after it runs at once, and a leader that goes meanwhile is replaced', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = fight(seed, 5, 6, 3);
+      f.run(400);
+      f.run(3000, 200);
+      const leader = f.leaders()[0]!;
+      const term = leader.currentTerm;
+      // Messages a second while it is hit (every 200 ms by each fighter), and while nobody touches it.
+      let from = f.sim.sent;
+      f.run(3000, 200);
+      const busy = (f.sim.sent - from) / 3;
+      f.run(1000);
+      from = f.sim.sent;
+      f.run(5000);
+      const quiet = (f.sim.sent - from) / 5;
+      if (process.env.QUIET_SHOW) console.log(`seed ${seed}: ${busy.toFixed(0)} messages a second while hit, ${quiet.toFixed(0)} while nobody touches it`);
+      expect(quiet, `seed ${seed}`).toBeLessThanOrEqual(12);
+      expect(f.leaders(), `seed ${seed}`).toEqual([leader]);
+      expect(leader.currentTerm, `seed ${seed}`).toBe(term);
+      for (const m of leader.members) expect(f.all.get(m)!.late, `seed ${seed} ${m}`).toBe(false);
+      // The first hit after it: on every member within two ticks.
+      const hits = leader.state.hits;
+      f.all.get('f5')!.act({ name: 'hit', data: { damage: 5 } });
+      f.run(250);
+      for (const m of leader.members) expect(f.all.get(m)!.state.hits, `seed ${seed} ${m}`).toBe(hits + 1);
+      // Its leader goes while it is quiet: another leads within two leases, and every hit counts once.
+      f.run(2000);
+      const id = meOf(leader);
+      f.sim.crash(id);
+      const at = f.sim.t;
+      let next = -1;
+      for (let i = 0; i < 60 && next < 0; i++) {
+        f.run(50);
+        if (f.leaders().length === 1 && meOf(f.leaders()[0]!) !== id) next = f.sim.t;
+      }
+      expect(next - at, `seed ${seed}`).toBeLessThanOrEqual(2000);
+      f.run(2000, 200);
+      f.run(2000);
+      expect(f.leaders()[0]!.state.hits, `seed ${seed}`).toBe(f.sent() + 1);
+    }
+  });
+
   it('a late tick of the leader replaces what was predicted: the leader stays, nothing is run twice', () => {
     for (const seed of [1, 2, 3, 4]) {
       const f = fight(seed, 5, 6, 3);

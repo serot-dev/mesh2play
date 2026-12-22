@@ -61,11 +61,12 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Ritmo de ticks según la cosa | hecho | Una guía en [el mundo abierto](../docs/es/guide/open-world.md#cada-cuanto-hace-tick): un combate 50 ms, un boss 100 ms (por defecto), una puerta o un cofre de 250 a 500 ms; menos ticks son menos mensajes, y con la predicción continua nadie los espera |
 | Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional` (menos de los que pide su importancia, haya quien haya); por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
 | Dormir y despertar | por hacer | Lo que nadie ve deja de hacer ticks; al despertar se pone al día con la fórmula del juego para el tiempo pasado. Despertar dos veces no puede crear dos |
+| Quieto mientras nada cambia | hecho | Tras tres ticks que no cambian nada, el líder de un comité envía a sus miembros un tick solo cada medio arriendo (los de en medio no cambiaron nada) y los demás reciben el estado una vez por segundo; la primera acción lo despierta. Un comité de tres que nadie tocaba: 10 mensajes por segundo en vez de 42; una puerta en una sala de seis: de 10 a 12 en vez de 39. Un líder que se va estando quieto se sustituye en menos de dos arriendos |
 | `turns` | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas; en directo, o asíncronas guardadas en el hub (los dos hubs) |
 | `doc` | por hacer | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
 | `secret` | por hacer | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
 | Lockstep para la partida (`match: { lockstep }`) | por hacer | Rollback para juegos de lucha sobre `RollbackSession`; solo órdenes para estrategia en tiempo real |
-| Cosas ambientales | por hacer | Sin dueño: cada pantalla las calcula con la semilla y el tiempo |
+| Cosas ambientales (`world.ambient`) | hecho | Sin dueño y sin mensajes: cada pantalla calcula el estado a partir de la hora del hub con `at(tick, ctx)`, con números aleatorios iguales en todas para el mismo tick; una cosa `shared` de importancia `ambient` se rechaza |
 
 ### 3 · Confianza (Proof-of-Play, fase 4)
 
@@ -77,9 +78,9 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Deshacer en cadena en el hub | por hacer | Se deshace todo lo que causó una trampa |
 | Un líder de comité que miente | por hacer | Los miembros que obtienen otro hash lo demuestran con las entradas firmadas; se sustituye al líder y se le denuncia. Los totales que cuenta un tick van sin firmas (harían cada tick diez veces más grande): el líder las guarda un tiempo y los miembros le piden una muestra; una que no pueda enseñar demuestra que mintió |
 | Estados firmados por el comité | por hacer | Hoy un jugador de fuera de un comité toma el estado de quien dice dirigirlo |
-| Recibos de los comités | por hacer | Lo que da de valor un tick confirmado (botín, la recompensa de una misión) pasa a recibos `grant` o `consume` firmados por la mayoría del comité, nunca por quien lo recibe; el hub mantiene sus reglas (cuentas distintas, firmantes con reputación, nada para invitados, auditoría a partir de un valor) |
-| El valor que puede dar un comité | por hacer | Unos pocos amigos solos con una cosa son todo su comité: lo que da un comité provisional espera a una auditoría de fuera, y cada cosa da como mucho tanto por hora |
-| Misiones y drops en comités | por hacer | Una misión cuenta lo que dicen los ticks confirmados (una muerte, una recogida, una entrega), nunca lo que dice una pantalla; los drops se tiran en el paso con una semilla que nadie conoce antes (el botín personal con `game.loot`); las recompensas por recibos del comité |
+| Recibos de los comités (`gives`) | hecho | Lo que da de valor un tick confirmado pasa a un recibo `grant` firmado por el comité menos quien lo recibe, que su líder envía al hub (y el siguiente si se va), guardado una vez. El beneficiario de un recibo puede ser una clave de dispositivo: va a su cuenta (AUDIT #443, #444) |
+| El valor que puede dar un comité | hecho | `committeeValuePerHour` (0 por defecto: solo jueces con reputación): los recibos firmados por jugadores sin reputación necesitan dos cuentas firmantes, ninguna invitada, y cada firmante y el beneficiario dentro de ese valor por hora (los dos hubs); un comité de dos cuyo otro miembro recibe el botín no da nada |
+| Misiones y drops en comités | en parte | Drops y recompensas: `gives`, solo de ticks confirmados. Por hacer: el progreso de una misión contado con ticks confirmados (una muerte, una recogida, una entrega), nunca con lo que dice una pantalla |
 | Reputación, apelaciones, veredictos y denuncias en el panel, listas de baneo firmadas en la malla | por hacer | |
 
 ### 4 · El hub y llevar el juego (fase 5)
@@ -117,7 +118,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Fase 5: rankings de mejor tiempo y de victorias | por hacer |
 | Fase 5: el nombre de corredor ligado a la cuenta; la misma cuenta en dos aparatos | por hacer |
 | Fase 6: el juego como zip descargable; nombres genéricos en la receta del kart | por hacer |
-| La licencia de la música (`projects/platformer/public/music/*.mp3`) | por responder |
+| La licencia de la música (`projects/platformer/public/music/*.mp3`) | hecho: es del autor, o se usa con licencia; se queda, fuera de la licencia MIT del código (dicho en el README del juego) |
 
 ### 7 · Publicación
 

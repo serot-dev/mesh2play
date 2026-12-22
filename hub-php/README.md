@@ -39,6 +39,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `market_fee_bp` | `0` | Market fee in basis points (gold sink) |
 | `trade_ttl_ms` | `600000` | Default lifetime of trade offers |
 | `judge_min_reputation` | `min_reputation_to_host` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
+| `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) may move an hour, per signer and per beneficiary; two signer accounts at least, none a guest. 0: never |
 | `trusted_auditors_only` | `false` | Only operator-trusted keys may audit (recommended with real-money value) |
 | `economy_values` | currency 1, item 100, entitlement day 10, permanent 10000, modify 100 | Value floor of economy receipts (`currencies` => per-currency overrides) |
 | `on_receipt_final` | `null` | Callable `fn ($receipt, $id, $db)` run after each final receipt |

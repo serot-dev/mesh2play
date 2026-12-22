@@ -36,11 +36,11 @@ Press **Run it**: 60 players, the same code as `examples/worldboss`, bundled for
 
 Simulated network (the same contract as WebRTC and the hub, a real hub in memory), one run each:
 
-| Players | Leader crash: the longest any screen waited for the boss | Whole crowd on the next leader | Boss state under 0.5 s old | Its trees' root receives | Each player sends | Nearest heroes drawn one by one |
+| Players | Leader crash: the longest any screen waited for the boss | Whole crowd on the next leader | Every change of the boss older than 0.5 s | Its trees' root receives | Each player sends | Nearest heroes drawn one by one |
 |---|---|---|---|---|---|---|
-| 60 | 0.20 s | 1.4 s | 100 % | 41 messages/s | 198 messages/s | 100 % |
-| 150 | 0.23 s | 1.6 s | 100 % | 45 messages/s | 215 messages/s | 99.9 % |
-| 300 | 0.23 s | 1.8 s | 99.9 % | 49 messages/s | 217 messages/s | 99.8 % |
+| 60 | 0.23 s | 1.5 s | 100 % | 38 messages/s | 188 messages/s | 100 % |
+| 150 | 0.20 s | 1.5 s | 100 % | 44 messages/s | 204 messages/s | 100 % |
+| 300 | 0.23 s | 1.6 s | 100 % | 46 messages/s | 208 messages/s | 99.9 % |
 
 Before the substitute, every screen waited for the next leader: about 3 s; with it, before every screen ran the boss on while its states were late, 0.47 to 0.63 s. In every run: each hit counts once (except perhaps the last one the crashed leader sent itself, which never left it), no chest goes to two players, and the committee has three members again 5 s after the crash. The trees' root, a player's home connection, receives tens of messages a second, however many players there are.
 

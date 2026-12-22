@@ -5,7 +5,7 @@
  * `@mesh2play/verified`, `@mesh2play/proof`, the hub) stay usable on their own.
  */
 import type { NetReport, PlayerId } from '@mesh2play/weave';
-import type { AnyKind, MatchOptions, Position, SharedSpec, ThingId } from '@mesh2play/verified';
+import type { AnyKind, MatchOptions, Position, SharedSpec, StepContext, ThingId } from '@mesh2play/verified';
 import type { ActionId, ActionState } from '@mesh2play/proof';
 import type { RoomSummary, Seat, Visibility } from '@mesh2play/hub';
 
@@ -205,6 +205,16 @@ export interface World {
    * member shows the tick due by the clock, a screen outside the committee runs the newest state on
    * while the next is late (`predicted`, `newest`).
    */
+  /**
+   * A thing nobody owns and nobody keeps (day and night, the weather, a patrol): every screen works
+   * out its state from the hub's time, the same everywhere, with no committee and no message.
+   */
+  ambient<S>(id: ThingId, options: { at(tick: number, ctx: StepContext): S; tickMs?: number; config?: Readonly<Record<string, unknown>> }): {
+    readonly state: S;
+    readonly tick: number;
+    onState(fn: (state: S, tick: number) => void): () => void;
+    close(): void;
+  };
   shared<S, A = unknown>(
     id: ThingId,
     spec: SharedSpec<S, A>,

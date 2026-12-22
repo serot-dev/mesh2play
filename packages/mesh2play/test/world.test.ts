@@ -31,6 +31,8 @@ class Bus {
   readonly claims = new Map<string, Coord>();
   /** Players whose messages are lost on the way, for now. */
   readonly muted = new Set<string>();
+  /** Messages sent, by their kind (`t`). */
+  readonly sent = new Map<string, number>();
   /** Lets an outsider (with no seat) talk to `me` directly, as a neighbour might introduce it. */
   inject(from: string, to: string, msg: unknown): void {
     for (const fn of this.members.get(to)?.msg ?? []) fn(from, structuredClone(msg));
@@ -51,6 +53,8 @@ class Bus {
     const send = (to: string, msg: unknown) => {
       if (!reach(to)) return false;
       if (this.muted.has(me)) return true;
+      const kind = String((msg as { t?: unknown } | null)?.t ?? '');
+      this.sent.set(kind, (this.sent.get(kind) ?? 0) + 1);
       const copy = structuredClone(msg);
       setTimeout(() => {
         if (this.members.get(me) === self) for (const fn of this.members.get(to)?.msg ?? []) fn(me, copy);
@@ -140,14 +144,16 @@ async function play(worlds: World[], ms: number): Promise<void> {
 
 function setup(clock?: { t: number }, delayMs = 0) {
   const hub = createHub({
-    secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 },
+    secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000,
     roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private'], holdSeconds: 5 }, party: { max: 8, visibility: ['public', 'private'] }, royale: { max: 100, visibility: ['public', 'private'] } },
     ...(clock ? { now: () => clock.t } : {}),
   });
   const bus = new Bus(delayMs);
   const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof globalThis.fetch;
-  const join = async (o: Partial<Parameters<typeof joinWorld>[0]> = {}) => {
+  const join = async (o: Partial<Parameters<typeof joinWorld>[0]> & { account?: boolean } = {}) => {
     const session = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch });
+    // (A player with an account: what a guest is given is never kept.)
+    if (o.account) await session.register(`p${Math.random().toString(36).slice(2)}@test.dev`, 'a-good-password');
     return joinWorld({ hub: session, game: { id: 'test', version: '1' }, things: { runner, cursor }, connect: bus.connect, run: false, now: () => clock?.t ?? Date.now(), ...o });
   };
   return { bus, join };
@@ -801,6 +807,86 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const x of things) expect(x.state.hits).toBe(5 * 50);
     for (const w of worlds) await w.leave();
   }, 60_000);
+
+  it('a thing nobody owns (the weather): every screen works out the same state from the hub\'s time, with no message, told once a tick', async () => {
+    const clock = { t: 1_000_000 };
+    const { bus, join } = setup(clock);
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const b = await join({ room: { join: a.room!.code } });
+    await fast([a, b], clock, 600);
+    type Weather = { sky: 'clear' | 'rain'; wind: number };
+    const at = (tick: number, ctx: { random(): number }): Weather => ({ sky: Math.floor(tick / 30) % 2 ? 'rain' : 'clear', wind: Math.round(ctx.random() * 100) });
+    const sent = [...bus.sent.values()].reduce((x, y) => x + y, 0);
+    const skies = [a, b].map((w) => w.ambient<Weather>('weather', { at }));
+    const told: number[] = [];
+    skies[0]!.onState((_, tick) => told.push(tick));
+    for (let i = 0; i < 10; i++) {
+      await fast([a, b], clock, 1000);
+      expect(skies[0]!.state).toEqual(skies[1]!.state);
+      expect(skies[0]!.tick).toBe(Math.floor(clock.t / 1000));
+    }
+    // Once a tick: the one it was at, then each of the ten after.
+    expect(told.length).toBe(11);
+    expect(new Set(told).size).toBe(11);
+    // No message for it (the room's own messages aside).
+    expect([...bus.sent.entries()].filter(([k]) => k.includes('amb')).length).toBe(0);
+    expect(sent).toBeGreaterThan(0);
+    expect(() => a.shared('weather2', { importance: 'ambient', spawn: () => 0, step: (x: number) => x })).toThrow(/world.ambient/);
+    for (const w of [a, b]) await w.leave();
+  }, 30_000);
+
+  it('a door nobody touches is quiet: its committee sends a tick now and then, the others get its state once a second, and the first use after it shows on every screen at once', async () => {
+    type Door = { open: boolean; uses: number };
+    const { bus, join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 5; i++) worlds.push(await join({ room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const doors = worlds.map((w) => w.shared<Door, null>('door', { spawn: () => ({ open: false, uses: 0 }), step: (d, acts) => (acts.length ? { open: !d.open, uses: d.uses + acts.length } : d), size: 3 }));
+    await play(worlds, 3000);
+    const count = () => (bus.sent.get('m2p.sh') ?? 0) + (bus.sent.get('m2p.cm') ?? 0);
+    const from = count();
+    await play(worlds, 3000);
+    // Ten ticks a second would be about 100 messages a second here (each tick to two members and
+    // back, and the state to three players); quiet, a few.
+    const perSecond = (count() - from) / 3;
+    if (process.env.QUIET_SHOW) console.log(`door: ${perSecond.toFixed(1)} messages a second`);
+    expect(perSecond).toBeLessThanOrEqual(15);
+    doors[4]!.act('use', null);
+    await play(worlds, 400);
+    for (const d of doors) expect(d.state).toEqual({ open: true, uses: 1 });
+    for (const w of worlds) await w.leave();
+  }, 30_000);
+
+  it('a chest picked: once the tick is confirmed, the committee signs the item for whoever picked it and the hub keeps it once, its leader leaving right after too', async () => {
+    type Chest = { owner: string };
+    const { join } = setup();
+    const a = await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 4; i++) worlds.push(await join({ account: true, room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const chests = worlds.map((w) => w.shared<Chest, null>('chest', {
+      importance: 'high',
+      spawn: () => ({ owner: '' }),
+      step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }),
+      gives: (before, after) => (!before.owner && after.owner ? [{ id: 'fight-1/chest-1', player: after.owner, items: [{ kind: 'loot.chest' }] }] : []),
+    }));
+    await play(worlds, 3000);
+    const leader = worlds.find((w, i) => chests[i]!.leader === w.me)!;
+    const picker = worlds.find((w, i) => !chests[i]!.members.includes(w.me))!;
+    chests[worlds.indexOf(picker)]!.act('pick', null);
+    await play(worlds, 300);
+    // Its leader leaves at once: whoever leads next sends it (the hub keeps it once).
+    await leader.leave();
+    const left = worlds.filter((w) => w !== leader);
+    await play(left, 4000);
+    for (const [i, w] of worlds.entries()) if (w !== leader) expect(chests[i]!.state.owner).toBe(picker.me);
+    const mine = await picker.hub.assets();
+    expect(mine.items.map((x) => x.kind)).toEqual(['loot.chest']);
+    // Nobody else got anything.
+    for (const w of left) if (w !== picker) expect((await w.hub.assets()).items).toEqual([]);
+    for (const w of left) await w.leave();
+  }, 30_000);
 
   it('a room of two keeping what asks for three is provisional on every screen; a third player makes it whole', async () => {
     const { join } = setup();

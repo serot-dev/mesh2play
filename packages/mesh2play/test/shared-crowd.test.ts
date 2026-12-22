@@ -6,17 +6,18 @@ import { COMMITTEE_TAG, type CommitteeSpec } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 import { SharedCrowd } from '../src/shared-crowd';
 
-type Boss = { hp: number; dmg: number; picks: Record<string, string> };
+type Boss = { hp: number; dmg: number; picks: Record<string, string>; age: number };
 type Pick = { c: number };
 const spec: CommitteeSpec<Boss, Pick> = {
-  spawn: () => ({ hp: 1_000_000, dmg: 0, picks: {} }),
+  spawn: () => ({ hp: 1_000_000, dmg: 0, picks: {}, age: 0 }),
   step: (b, acts, _near, ctx) => {
     let d = 0;
     for (const n of ctx.added.values()) d += n;
     // A chest goes to the first that picks it.
     const picks = { ...b.picks };
     for (const a of acts) if (a.name === 'pick' && !picks[a.data.c]) picks[a.data.c] = a.by;
-    return { hp: b.hp - d, dmg: b.dmg + d, picks };
+    // It moves every tick, as a boss does (one that changed nothing would be sent only now and then).
+    return { hp: b.hp - d, dmg: b.dmg + d, picks, age: b.age + 1 };
   },
 };
 

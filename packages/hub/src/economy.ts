@@ -398,7 +398,7 @@ export class Economy {
    * - `modify`:   `data.items` `[{ uid, attrs: { level: 2, broken: null } }]` (merge; null deletes)
    * - `transact`: any mix in ONE atomic step — `remove`, `destroy` (uids), `modify`, `add`, `items`, `entitle`
    *   (crafting, paid upgrades, NPC trades: nothing is created unless everything is paid)
-   * All are all-or-nothing. `player` must be an account id. Item uids default to `<receiptId>:<index>`.
+   * All are all-or-nothing. `player` is the account (the hub gives it the account of a device key). Item uids default to `<receiptId>:<index>`.
    */
   applyReceipt(id: string, r: Receipt): void {
     if (!['grant', 'consume', 'modify', 'transact'].includes(r.kind)) return;

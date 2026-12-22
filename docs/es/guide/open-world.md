@@ -173,9 +173,11 @@ boss.onState((d, tick, confirmed) => draw(d)); // todas las pantallas; el botín
 ```
 
 - **Nadie espera a sus ticks.** Un miembro muestra el tick que toca por el reloj (`boss.tick`), predicho con las acciones que tiene, y nada de lo que mostró va hacia atrás. Una pantalla de fuera del comité muestra el estado más nuevo que recibió, y mientras el siguiente llega tarde (dos ticks después de cuando llegó) lo corre por sí sola, sin acciones, sin posiciones y sin nada sumado (lo que la cosa hace por sí sola: temporizadores, ataques que caen, movimiento), así que nunca se para; no decide nada por los jugadores (a quién atacar después), que espera al estado del líder. El estado del líder sustituye a una predicción cuando llega (`boss.predicted`, `boss.newest`: el tick más nuevo del líder que tiene esta pantalla). `predict: 'late'`: un miembro muestra el tick más nuevo del líder, predicho solo mientras sus ticks llegan tarde.
+- **Una cosa que nadie toca está quieta.** Mientras sus ticks no cambian nada (una puerta que nadie abre, un cofre que nadie coge), su líder envía a sus miembros un tick solo de vez en cuando y los demás reciben su estado una vez por segundo; el primer uso la despierta en el acto. En una sala de seis, una puerta que nadie usaba costó de 10 a 12 mensajes por segundo en vez de 39.
 - **Que se vaya su líder no detiene a nadie.** Su suplente (el miembro que va después, un ordenador antes que un móvil) toma el relevo en menos de un segundo, desde lo que predijo; mientras los ticks del líder llegan tarde, el suplente envía a los demás lo que predice. Cada acción se envía a cada miembro, así que ninguna se pierde ni se ejecuta dos veces. Con cinco jugadores en una sala y su líder yéndose en mitad del combate, los 32 golpes contaron una vez en cada pantalla; un líder cuya pestaña pasa a segundo plano pasa antes el mando a su suplente.
 - **Un líder lento no ralentiza a nadie**: uno cuyos ticks se quedan atrás se sustituye igual, y a un miembro lento sencillamente no se le espera.
 - **Lo que se guarda va por `confirmed`**: el último tick que tiene la mayoría del comité, nunca una predicción. El daño se ve al momento; el botín, una puntuación o una victoria lo esperan.
+- **Botín que guarda el hub** (`gives`): di lo que da de valor cada tick (`gives: (before, after) => (!before.owner && after.owner ? [{ id: 'fight-12/chest-3', player: after.owner, items: [{ kind: 'loot.chest' }] }] : [])`). Cuando el tick está confirmado, sus miembros firman un recibo `grant` por cada regalo (nunca el que lo recibe) y su líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, cada uno dentro de lo que puede avalar por hora: unos pocos amigos solos con una cosa pueden darse eso y no más, y un comité de dos cuyo otro miembro recibe el botín no da nada. En una sala de cinco, un cofre cogido estaba en las posesiones de quien lo cogió unos segundos después, una vez.
 - **En una red partida** nunca dirigen los dos lados un comité de tres: solo el lado que tiene la mayoría, y después cada acción cuenta una vez.
 - **Quién.** Se elige con hashing de encuentro, igual en todas las pantallas, siguiendo a quien está cerca; un móvil cuenta menos que un ordenador. `importance` fija el tamaño: `normal` dos, `high` tres, `critical` cinco. Su líder es el miembro más cercano a los demás en el Netmap: uno lejos de ellos (en otro continente, por ejemplo) pasa el mando a un miembro más cercano a los pocos segundos, sin que nadie espere, y uno que dice estar más cerca de lo que dicen sus idas y vueltas nunca se toma por cercano. En el mundo abierto, cerca incluye también a la multitud que ven sus vecinos, así que en una multitud apiñada, donde los que pueden llevarla rara vez están entre los pocos más cercanos de uno, sigue teniendo todos sus miembros.
 - **Un miembro que se va sin decir nada** (se fue su red y aún no se ve cerrado su enlace) sale tras dos arriendos en silencio y se sustituye, así que el siguiente que se vaya no deja al comité sin su mayoría. Al que sale se le avisa, y nunca se presenta solo.
@@ -190,8 +192,24 @@ boss.onState((d, tick, confirmed) => draw(d)); // todas las pantallas; el botín
 | Tipo de cosa | `tickMs` | |
 |---|---|---|
 | Un combate donde cada golpe debe verse al momento (un duelo, un boss pequeño) | 50 | Una acción espera 25 ms de media; el doble de mensajes que por defecto |
-| Un boss, un boss de mundo | 100 | Por defecto: el ejemplo del boss de mundo con 300 jugadores, 49 mensajes por segundo en la raíz de los árboles |
+| Un boss, un boss de mundo | 100 | Por defecto: el ejemplo del boss de mundo con 300 jugadores, 46 mensajes por segundo en la raíz de los árboles |
 | Una puerta, un cofre, un ascensor, un punto de captura | 250 a 500 | Cambia unas pocas veces por minuto: una quinta parte de los mensajes, o menos |
+
+
+#### Cosas que no lleva nadie: `ambient`
+
+Lo que solo depende de la hora no necesita comité: el día y la noche, el tiempo, la ruta de una patrulla, los precios de un mercado. `world.ambient` lo calcula en cada pantalla a partir de la hora del hub, igual en todas, sin mensajes.
+
+```ts
+type Weather = { sky: 'clear' | 'rain'; wind: number };
+const weather: WorldAmbient<Weather> = world.ambient('weather', {
+  tickMs: 60_000, // un estado nuevo cada minuto
+  at: (minute, ctx) => ({ sky: Math.floor(minute / 30) % 2 ? 'rain' : 'clear', wind: Math.round(ctx.random() * 40) }),
+});
+weather.onState((w) => drawSky(w));
+```
+
+`at(tick, ctx)` recibe el tick (el 0 es el 0 del reloj del hub) y números aleatorios iguales en todas las pantallas para el mismo tick. Lo que cambian los jugadores (una puerta que abren, un recurso que recogen) es en cambio una cosa compartida; su calendario (un boss cada dos horas) es un `EventCalendar` con el mismo reloj.
 
 ### La sigue una multitud: un boss de mundo
 
@@ -215,9 +233,9 @@ raid.add(25); // un golpe, de cualquiera que la siga
 
 En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apiñados, a partir de 500 tan juntos como 500, luchando entre sí y golpeando al boss una vez por segundo; ocho jugadores que guardan su guarida lo llevan, y a mitad de camino su líder se cae):
 
-| Jugadores | Estado del boss de menos de 0,5 s | Profundidad de los árboles | Mensajes de los árboles que recibe su raíz por segundo | Toda la multitud ve el estado del siguiente líder | Golpes contados |
+| Jugadores | Cada cambio del boss de más de 0,5 s, en pantalla | Profundidad de los árboles | Mensajes de los árboles que recibe su raíz por segundo | Toda la multitud ve el estado del siguiente líder | Golpes contados |
 |---|---|---|---|---|---|
-| 80 | 100 % | 2 a 3 | 35 a 43 | entre 1,3 y 1,6 s tras la caída (11 de 12 semillas; 3,2 s la otra) | cada uno que salió de su jugador, una vez |
+| 80 | 99,9 a 100 % | 2 a 4 | 32 a 39 | entre 1,2 y 1,4 s tras la caída (12 semillas) | cada uno que salió de su jugador, una vez |
 | 1000 | 99,9 % | 5 | 115 | 2,8 s | cada uno que salió de su jugador, una vez |
 
 El líder oye un par de cientos de mensajes por segundo en vez de miles de golpes; lo que se pierde en una caída es el último golpe del jugador que se cayó, si aún no había salido de él.

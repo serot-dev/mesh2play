@@ -173,9 +173,11 @@ boss.onState((d, tick, confirmed) => draw(d)); // every screen; give loot only w
 ```
 
 - **Nobody waits for its ticks.** A member shows the tick due by the clock (`boss.tick`), predicted from the actions it has, and nothing it showed goes back. A screen outside the committee shows the newest state it got, and while the next is late (two ticks past when it came) runs it on by itself, with no actions, no positions and nothing added (what the thing does on its own: timers, attacks landing, movement), so it never stops; it decides nothing from players (whom to attack next), which waits for the leader's state. The leader's state replaces a prediction when it comes (`boss.predicted`, `boss.newest`: the leader's newest tick this screen has). `predict: 'late'`: a member shows the leader's newest tick, predicted only while its ticks are late.
+- **A thing nobody touches is quiet.** While its ticks change nothing (a door nobody opens, a chest nobody takes), its leader sends its members a tick only now and then and the others get its state once a second; the first use wakes it at once. In a room of six, a door nobody used cost 10 to 12 messages a second instead of 39.
 - **Its leader leaving pauses nobody.** Its substitute (the member after it, a computer before a phone) takes over within a second, from what it predicted; while the leader's ticks are late, the substitute sends what it predicts to the others. Every action is sent to every member, so none is lost and none is run twice. With five players in a room and its leader leaving mid-fight, all 32 hits were counted once on every screen; a leader whose tab goes to the background hands the lead to its substitute first.
 - **A slow leader slows nobody**: one whose ticks fall behind is replaced the same way, and a slow member is simply not waited for.
 - **What is kept goes by `confirmed`**: the last tick most of the committee has, never a prediction. Damage shows at once; loot, a score or a win waits for it.
+- **Loot the hub keeps** (`gives`): say what each tick gives of value (`gives: (before, after) => (!before.owner && after.owner ? [{ id: 'fight-12/chest-3', player: after.owner, items: [{ kind: 'loot.chest' }] }] : [])`). Once the tick is confirmed, its members sign a `grant` receipt for each gift (never the one that gets it) and its leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or, with `committeeValuePerHour`, from two players at least, each within what it may vouch for an hour: a few friends alone with a thing can give each other that much and no more, and a committee of two whose other member gets the loot gives nothing. In a room of five, a chest picked was in the picker's holdings a few seconds later, once.
 - **A split network** never has two sides leading a committee of three: only the side with most of it does, and after it every action counts once.
 - **Who.** Chosen by rendezvous hashing, the same on every screen, following who is near; a phone counts less than a computer. `importance` sets the size: `normal` two, `high` three, `critical` five. Its leader is the member nearest the others on the Netmap: one far from them (on another continent, say) hands the lead to a nearer member after a few seconds, with nobody waiting, and one that claims a place nearer than its round trips is never taken for near. In the open world those near also include the crowd its neighbours see, so in a packed crowd, where those that may keep it are seldom among one's nearest few, it still gets all its members.
 - **A member gone without a word** (its network went, and its link is not yet found closed) is taken out after two leases of silence and replaced, so the next one going does not leave the committee without most of it. One taken out is told, and never stands on its own.
@@ -189,8 +191,23 @@ boss.onState((d, tick, confirmed) => draw(d)); // every screen; give loot only w
 | Kind of thing | `tickMs` | |
 |---|---|---|
 | A fight where each hit must show at once (a duel, a small boss) | 50 | An action waits 25 ms on average; twice the messages of the default |
-| A boss, a world boss | 100 | The default: the world boss example with 300 players, 49 messages a second at the trees' root |
+| A boss, a world boss | 100 | The default: the world boss example with 300 players, 46 messages a second at the trees' root |
 | A door, a chest, a lift, a capture point | 250 to 500 | It changes a few times a minute: a fifth of the messages, or less |
+
+#### Things nobody keeps: `ambient`
+
+What depends only on the time needs no committee: day and night, the weather, a patrol's route, a market's prices. `world.ambient` works it out on every screen from the hub's time, the same everywhere, with no message.
+
+```ts
+type Weather = { sky: 'clear' | 'rain'; wind: number };
+const weather: WorldAmbient<Weather> = world.ambient('weather', {
+  tickMs: 60_000, // a new state each minute
+  at: (minute, ctx) => ({ sky: Math.floor(minute / 30) % 2 ? 'rain' : 'clear', wind: Math.round(ctx.random() * 40) }),
+});
+weather.onState((w) => drawSky(w));
+```
+
+`at(tick, ctx)` gets the tick (0 is the hub clock's 0) and random numbers that are the same on every screen for the same tick. What players change (a door they open, a resource they gather) is a shared thing instead; its schedule (a boss every two hours) is an `EventCalendar` on the same clock.
 
 ### Followed by a crowd: a world boss
 
@@ -214,9 +231,9 @@ raid.add(25); // a hit, from anyone following it
 
 In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500, fighting each other and hitting the boss once a second; eight players guarding its lair keep it, and halfway its leader crashes):
 
-| Players | Boss state under 0.5 s old | Trees' depth | Trees' messages their root gets a second | The whole crowd shows the next leader's state | Hits counted |
+| Players | Every change of the boss older than 0.5 s, on screen | Trees' depth | Trees' messages their root gets a second | The whole crowd shows the next leader's state | Hits counted |
 |---|---|---|---|---|---|
-| 80 | 100 % | 2 to 3 | 35 to 43 | 1.3 to 1.6 s after the crash (11 of 12 seeds; 3.2 s the other) | every one that left its player, once |
+| 80 | 99.9 to 100 % | 2 to 4 | 32 to 39 | 1.2 to 1.4 s after the crash (12 seeds) | every one that left its player, once |
 | 1000 | 99.9 % | 5 | 115 | 2.8 s | every one that left its player, once |
 
 The leader hears a couple of hundred messages a second instead of thousands of hits; what is lost in a crash is the last hit of the player that crashed, if it had not left it yet.

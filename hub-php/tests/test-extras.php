@@ -3,7 +3,7 @@
 
 /**
  * Adds to a test hub's config.php what the gated conformance checks need (M2P_PHP_MONEY,
- * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3, M2P_PHP_GUESTS=4, M2P_PHP_ROOMCAP=1, M2P_PHP_ROOMS=1): the same options as the Node test hub.
+ * M2P_PHP_STAFF, M2P_PHP_LOWER, M2P_PHP_GUILD_CAP=3, M2P_PHP_COMMITTEE=1000, M2P_PHP_GUESTS=4, M2P_PHP_ROOMCAP=1, M2P_PHP_ROOMS=1): the same options as the Node test hub.
  * Usage: php hub-php/tests/test-extras.php /path/to/config.php
  */
 
@@ -27,6 +27,7 @@ $c['economy_policy'] = static fn (array $e) => (str_starts_with((string) ($e['ki
 $c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms'], 'lead' => ['roles', 'mute', 'kick']];
 $c['lower_is_better'] = ['laps.*'];
 $c['guild_max_members'] = 3;
+$c['committee_value_per_hour'] = 1000;
 $c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];
 $c['room_limits'] = ['cap-' => 2];
 $c['room_types'] = ['duel' => ['max' => 2, 'spectators' => 1, 'visibility' => ['public', 'private', 'friends', 'guild', 'invite'], 'hold_seconds' => 10], 'trio' => ['max' => 3, 'reserved' => 1, 'visibility' => ['private']], 'hall' => ['max' => 20, 'visibility' => ['guild', 'invite'], 'persistent' => true, 'guests' => false]];

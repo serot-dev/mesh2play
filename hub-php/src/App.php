@@ -60,7 +60,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -2166,6 +2166,7 @@ final class App
             }
         }
         $this->db->run('DELETE FROM m2p_loot_counts WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_vouched WHERE account = ?', [$id]);
         $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
         // Personal data erased; the pseudonymous id stays only in receipts/orders (fraud and accounting records).
         $this->db->run('UPDATE m2p_accounts SET email = NULL, hash = NULL, google_sub = NULL, banned = 1, banned_until = 0, roles = \'\', sv = sv + 1 WHERE id = ?', [$id]);
@@ -2254,8 +2255,12 @@ final class App
     private function finalize(string $id, \stdClass $r): void
     {
         $this->db->run('UPDATE m2p_receipts SET status = ? WHERE id = ?', ['final', $id]);
-        $this->db->upsert('m2p_ledger', ['player' => $r->player, 'receipt' => $id, 'at' => $this->now()], ['receipt'], []);
-        $this->economy()->applyReceipt($id, $r);
+        // Its beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's.
+        $owner = (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
+        $this->db->upsert('m2p_ledger', ['player' => $owner, 'receipt' => $id, 'at' => $this->now()], ['receipt'], []);
+        $mine = clone $r;
+        $mine->player = $owner;
+        $this->economy()->applyReceipt($id, $mine);
         $hook = $this->cfg['on_receipt_final'];
         if (is_callable($hook)) {
             try {
@@ -2306,7 +2311,7 @@ final class App
                     $signers[$node] = true;
                 }
             }
-            $status = $this->decide($receipt, count($signers) >= intdiv(count($members), 2) + 1, $members);
+            $status = $this->decide($receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
@@ -2426,8 +2431,54 @@ final class App
         return max((int) $r->value, $v);
     }
 
+    /**
+     * Signed by players without standing (a committee near a thing): by two accounts at least, none
+     * a guest, and within what each signer and the beneficiary may move an hour
+     * (`committee_value_per_hour`). Counted when it is.
+     */
+    private function vouch(\stdClass $r, array $signers): bool
+    {
+        $cap = (int) ($this->cfg['committee_value_per_hour'] ?? 0);
+        if ($cap <= 0) {
+            return false;
+        }
+        $by = [];
+        foreach ($signers as $k) {
+            $row = $this->db->one('SELECT a.id, a.guest FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ?', [$k]);
+            if (!$row || (int) $row['guest'] === 1) {
+                return false;
+            }
+            $by[$row['id']] = true;
+        }
+        $player = $this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player]);
+        if (count($by) < 2 || !$player) {
+            return false;
+        }
+        $who = array_values(array_unique([...array_keys($by), (string) $player['id']]));
+        $hour = intdiv($this->now(), 3_600_000);
+        $w = $this->worth($r);
+        return $this->db->tx(function () use ($who, $hour, $w, $cap) {
+            foreach ($who as $a) {
+                $this->db->upsert('m2p_vouched', ['account' => $a, 'hour' => $hour, 'value' => 0], ['account', 'hour'], []);
+            }
+            $this->db->lockRows('m2p_vouched', 'account', $who);
+            foreach ($who as $a) {
+                $used = (int) ($this->db->one('SELECT value FROM m2p_vouched WHERE account = ? AND hour = ?', [$a, $hour])['value'] ?? 0);
+                if ($used + $w > $cap) {
+                    return false;
+                }
+            }
+            foreach ($who as $a) {
+                $this->db->run('UPDATE m2p_vouched SET value = value + ? WHERE account = ? AND hour = ?', [$w, $a, $hour]);
+            }
+            // Only this hour's counts are kept.
+            $this->db->run('DELETE FROM m2p_vouched WHERE hour < ?', [$hour]);
+            return true;
+        });
+    }
+
     /** Status of a receipt: judges must be distinct, standing accounts that do not benefit from it. */
-    private function decide(\stdClass $r, bool $quorumOk, array $members): string
+    private function decide(\stdClass $r, bool $quorumOk, array $members, array $signers = []): string
     {
         if (!$quorumOk) {
             return 'rejected';
@@ -2446,8 +2497,15 @@ final class App
             $owners[$row['account']] = true;
             $eligible += $this->eligibleKey($m) ? 1 : 0;
         }
-        if (isset($owners[(string) $r->player]) || $eligible < intdiv(count($members), 2) + 1) {
-            return 'rejected'; // self-judging, or judges without standing (fresh Sybil accounts)
+        // Its beneficiary's account: one of its device keys is that account too.
+        $player = (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
+        if (isset($owners[$player])) {
+            return 'rejected'; // self-judging
+        }
+        // Judges without standing (fresh Sybil accounts) cannot mint, but the players of a committee
+        // may within what each vouches for an hour (`committee_value_per_hour`).
+        if ($eligible < intdiv(count($members), 2) + 1 && !$this->vouch($r, $signers)) {
+            return 'rejected';
         }
         return $this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final';
     }
@@ -2488,7 +2546,7 @@ final class App
             }
         }
         $ok = count($signers) >= intdiv(count($members), 2) + 1;
-        return $this->db->tx(function () use ($receipts, $ok, $members, $root) {
+        return $this->db->tx(function () use ($receipts, $ok, $members, $root, $signers) {
             $results = [];
             foreach ($receipts as $r) {
                 $id = Canonical::sha256($r);
@@ -2497,7 +2555,7 @@ final class App
                     $results[] = ['id' => $id, 'status' => $existing['status']];
                     continue;
                 }
-                $status = $this->decide($r, $ok, $members);
+                $status = $this->decide($r, $ok, $members, array_keys($signers));
                 $won = $this->storeReceipt($id, $r, $status, $members);
                 if (!$won && $status !== 'rejected') {
                     // A current read: under MariaDB's repeatable read a plain SELECT would not see the row a

@@ -6,7 +6,7 @@
  * it controls, so nobody waits for anybody.
  * @packageDocumentation
  */
-export { joinWorld, type JoinOptions, type RoomChoice, type World, type PresenceHandle, type NetReport, type LinkReport, type CrowdView, type WorldTopic, type WorldTopicOptions, type WorldShared, type WorldSharedOptions } from './world';
+export { joinWorld, type JoinOptions, type RoomChoice, type World, type PresenceHandle, type NetReport, type LinkReport, type CrowdView, type WorldTopic, type WorldTopicOptions, type WorldShared, type WorldSharedOptions, type WorldAmbient, type WorldAmbientOptions } from './world';
 export { parseRoomRef, type LeaveReason, type Room, type Rooms, type RoomOptions, type Waiting } from './rooms';
 export { connectWeb, type Connect, type ConnectOptions, type GameLinks, type NatInfo, type Route, type Scene } from './transport';
 export { SeatedLinks, type Seated, type SeatedLinksOptions } from './seats';

@@ -61,11 +61,12 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Tick rate by kind of thing | done | A guide in [the open world](../docs/guide/open-world.md#how-often-it-ticks): a fight 50 ms, a boss 100 ms (the default), a door or a chest 250 to 500 ms; fewer ticks are fewer messages, and with continuous prediction nobody waits for them |
 | Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional` (fewer than its importance asks for, whoever is there); to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
 | Sleep and wake | to do | What nobody sees stops ticking; on waking it catches up with the game's formula for the time passed. Waking twice must not make two |
+| Quiet while nothing changes | done | After three ticks that change nothing, a committee's leader sends its members a tick only every half a lease (those between changed nothing) and the others get the state once a second; the first action wakes it. A committee of three nobody touched: 10 messages a second instead of 42; a door in a room of six: 10 to 12 instead of 39. A leader that goes while quiet is replaced within two leases |
 | `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
 | `doc` | to do | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
 | `secret` | to do | Commit, then reveal; nobody reads or changes it before its time |
 | Lockstep for the match (`match: { lockstep }`) | to do | Rollback for fighting games on `RollbackSession`; orders only for real-time strategy |
-| Ambient things | to do | No owner: every screen computes them from the seed and the time |
+| Ambient things (`world.ambient`) | done | No owner and no message: every screen works out the state from the hub's time with `at(tick, ctx)`, random numbers the same everywhere for the same tick; a `shared` thing of importance `ambient` is refused |
 
 ### 3 · Trust (Proof-of-Play, phase 4)
 
@@ -77,9 +78,9 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Undo in a chain on the hub | to do | Everything a cheat caused is undone with it |
 | A committee leader that lies | to do | Members that get another hash prove it with the signed inputs; the leader is replaced and reported. The totals a tick counts carry no signatures (they would make each tick ten times bigger): the leader keeps them for a while and members ask for a sample; one it cannot show proves it lied |
 | States signed by the committee | to do | Today a player outside a committee takes the state from whoever says it leads |
-| Receipts from committees | to do | What a confirmed tick gives of value (loot, a quest's reward) becomes `grant` or `consume` receipts signed by most of the committee, never by whoever gets it; the hub keeps its rules (distinct accounts, signers with standing, nothing for guests, an audit above a value) |
-| Value a committee can give | to do | A few friends alone with a thing are its whole committee: what a provisional committee gives waits for an outside audit, and each thing gives at most so much an hour |
-| Quests and drops on committees | to do | A quest counts what confirmed ticks say (a kill, a pickup, a delivery), never what a screen says; drops rolled in the step from a seed nobody knows before (personal loot by `game.loot`); rewards by committee receipts |
+| Receipts from committees (`gives`) | done | What a confirmed tick gives of value becomes a `grant` receipt signed by the committee but whoever gets it, sent to the hub by its leader (again by the next if it leaves), kept once. A receipt's beneficiary may be a device key: it goes to its account (AUDIT #443, #444) |
+| Value a committee can give | done | `committeeValuePerHour` (default 0: only judges with standing): receipts signed by players without standing need two signer accounts, none a guest, each signer and the beneficiary within that value an hour (both hubs); a committee of two whose other member gets the loot gives nothing |
+| Quests and drops on committees | partly | Drops and rewards: `gives`, from confirmed ticks only. To do: a quest's progress counted from confirmed ticks (a kill, a pickup, a delivery), never from what a screen says |
 | Reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | to do | |
 
 ### 4 · The hub and running the game (phase 5)
@@ -117,7 +118,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Phase 5: best time and wins rankings | to do |
 | Phase 5: runner name tied to the account; the same account on two devices | to do |
 | Phase 6: the game as a downloadable zip; generic names in the kart recipe | to do |
-| The music's licence (`projects/platformer/public/music/*.mp3`) | to answer |
+| The music's licence (`projects/platformer/public/music/*.mp3`) | done: the author's, or used under licence; it stays, outside the code's MIT licence (said in the game's README) |
 
 ### 7 · Release
 

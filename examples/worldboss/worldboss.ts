@@ -18,7 +18,7 @@
  * `runWorldBoss()` returns a report and can draw frames (SVG) of the truth next to what chosen
  * players see. `examples/worldboss/run.ts` prints it; the docs' page runs it in the browser.
  */
-import { Rng } from '@mesh2play/core';
+import { Rng, hashState } from '@mesh2play/core';
 import { own, type World, type WorldShared } from 'mesh2play';
 import { SimWorldNet, simPlayers } from '../arena/sim';
 
@@ -100,6 +100,8 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
   });
 
   let rootIn = 0, root = '';
+  let lastHash = NaN;
+  const changes: { n: number; at: number }[] = [];
   const net = new SimWorldNet((_from, to, msg) => {
     if (to === root && (msg as { t?: unknown }).t === 'm2p.t') rootIn++;
   });
@@ -265,6 +267,13 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
       const b = bosses[index.get(lead.me)!]!;
       root = lead.me;
       if (!tickAt.has(b.tick)) tickAt.set(b.tick, net.t);
+      // When its state last changed (a boss whose ticks change nothing is sent once a second).
+      const h = hashState(b.state);
+      if (h !== lastHash) {
+        lastHash = h;
+        changes.push({ n: b.tick, at: net.t });
+        if (changes.length > 64) changes.shift();
+      }
       for (const key of [...dodging]) {
         const [id, attack] = key.split('|');
         const a = b.state.attacks.find((x) => x.id === Number(attack));
@@ -293,9 +302,10 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
       const nowNear = new Set<string>();
       for (const [w, me] of up) {
         freshN++;
-        // The leader's newest tick it has (what it shows runs on from it, to the tick due by the clock).
-        const at = tickAt.get(bosses[index.get(w.me)!]!.newest);
-        if (at !== undefined && net.t - at <= 500) freshOk++;
+        // It has every change its leader made more than 0.5 s ago (the trees' own delay included):
+        // the leader's newest tick it has is at least the last of those.
+        const old = changes.filter((c) => c.at <= net.t - 500).at(-1);
+        if (!old || bosses[index.get(w.me)!]!.newest >= old.n) freshOk++;
         const view = w.view<Hero>('hero');
         const nearest = up.filter(([o, h]) => o !== w && Math.hypot(h.x - me.x, h.y - me.y) <= 20).sort((a, b) => Math.hypot(a[1].x - me.x, a[1].y - me.y) - Math.hypot(b[1].x - me.x, b[1].y - me.y)).slice(0, 6);
         for (const [o, h] of nearest) {

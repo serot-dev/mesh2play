@@ -105,6 +105,8 @@ export interface SharedCrowdOptions<S, A> {
   now(): number;
 }
 
+/** What the leader publishes while its ticks change nothing goes down the trees this often. */
+const QUIET_SEND_MS = 1000;
 /** A newcomer is first shown the committee that keeps the thing, if there is one, for this long. */
 const SETTLE_MS = 1000;
 
@@ -118,6 +120,10 @@ export class SharedCrowd<S, A> {
   private sentAt = -Infinity;
   private predAt = -Infinity;
   private predN = -1;
+  /** The tick it last published (as leader), and the term it leads and since when. */
+  private sentN = -1;
+  private ledTerm = -1;
+  private ledAt = -Infinity;
   private readonly fns = new Set<(d: SharedDown) => void>();
   private readonly name: string;
 
@@ -247,7 +253,15 @@ export class SharedCrowd<S, A> {
       this.trees.publish({ term: c.currentTerm, n: c.viewAt, s: c.view, c: c.confirmed, m: [...c.members], b: c.at, z: c.origin });
     }
     if (!c.isLeader || mine === undefined || now - this.sentAt < (this.o.tickMs ?? 100)) return;
+    // Nothing changed since the last it published (a scoreboard nobody scores on): once a second,
+    // but every tick in its first second as leader (the crowd hears the new one at once).
+    if (c.currentTerm !== this.ledTerm) {
+      this.ledTerm = c.currentTerm;
+      this.ledAt = now;
+    }
+    if (c.changedAt <= this.sentN && now - this.sentAt < QUIET_SEND_MS && now - this.ledAt >= QUIET_SEND_MS) return;
     this.sentAt = now;
+    this.sentN = c.at;
     this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin });
     const sub = c.substitute;
     const msg = this.trees.messageOf(mine);

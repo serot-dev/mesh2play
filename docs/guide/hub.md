@@ -266,6 +266,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
+| `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least, none a guest) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
 | `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |

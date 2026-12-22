@@ -99,7 +99,7 @@ El juego ocupa toda la ventana, tenga la forma que tenga: un móvil en vertical 
 
 ## Sonido
 
-Cada circuito tiene su música y los menús otra; al pasar de una a otra se funden. Efectos de sonido para saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás y la meta, y para los menús. **Ajustes → Sonido** (también en el menú de pausa) tiene un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página después del primer toque, clic o tecla, así que la música empieza entonces.
+Cada circuito tiene su música y los menús otra; al pasar de una a otra se funden. Efectos de sonido para saltos, monedas, cajas, cada objeto, golpes, explosiones, muelles, caídas, checkpoints, la cuenta atrás y la meta, y para los menús. **Ajustes → Sonido** (también en el menú de pausa) tiene un volumen y un interruptor para la música y otro para los efectos, guardados en el dispositivo. Los navegadores solo dejan sonar una página después del primer toque, clic o tecla, así que la música empieza entonces. La música (`public/music/*.mp3`) es del autor, o se usa con licencia: no está bajo la licencia MIT del código.
 
 ## Objetos
 

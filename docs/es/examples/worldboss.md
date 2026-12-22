@@ -36,11 +36,11 @@ Pulsa **Ejecutar**: 60 jugadores, el mismo código que `examples/worldboss`, emp
 
 Red simulada (el mismo contrato que WebRTC y el hub, un hub real en memoria), una ejecución de cada:
 
-| Jugadores | Caída del líder: lo más que esperó una pantalla al jefe | Toda la multitud con el siguiente líder | Estado del jefe de menos de 0,5 s | Recibe la raíz de sus árboles | Envía cada jugador | Héroes más cercanos dibujados uno a uno |
+| Jugadores | Caída del líder: lo más que esperó una pantalla al jefe | Toda la multitud con el siguiente líder | Cada cambio del jefe de más de 0,5 s | Recibe la raíz de sus árboles | Envía cada jugador | Héroes más cercanos dibujados uno a uno |
 |---|---|---|---|---|---|---|
-| 60 | 0,20 s | 1,4 s | 100 % | 41 mensajes/s | 198 mensajes/s | 100 % |
-| 150 | 0,23 s | 1,6 s | 100 % | 45 mensajes/s | 215 mensajes/s | 99,9 % |
-| 300 | 0,23 s | 1,8 s | 99,9 % | 49 mensajes/s | 217 mensajes/s | 99,8 % |
+| 60 | 0,23 s | 1,5 s | 100 % | 38 mensajes/s | 188 mensajes/s | 100 % |
+| 150 | 0,20 s | 1,5 s | 100 % | 44 mensajes/s | 204 mensajes/s | 100 % |
+| 300 | 0,23 s | 1,6 s | 100 % | 46 mensajes/s | 208 mensajes/s | 99,9 % |
 
 Antes del suplente, todas las pantallas esperaban al siguiente líder: unos 3 s; con él, antes de que cada pantalla corriera el jefe por sí sola mientras sus estados llegaban tarde, de 0,47 a 0,63 s. En todas las ejecuciones: cada golpe cuenta una vez (salvo quizá el último que envió el propio líder caído, que nunca salió de él), ningún cofre va para dos jugadores y el comité vuelve a tener tres miembros 5 s después de la caída. La raíz de los árboles, la conexión de casa de un jugador, recibe decenas de mensajes por segundo, haya los jugadores que haya.
 

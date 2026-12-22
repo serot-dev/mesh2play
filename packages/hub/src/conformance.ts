@@ -47,6 +47,8 @@ export interface ConformanceOptions {
   lowerBoards?: boolean;
   /** The hub's `guildMaxMembers` when it is small enough to fill in a test (e.g. 3). */
   guildCap?: number;
+  /** The hub's `committeeValuePerHour` (`committee_value_per_hour`) when it is set: 1000 in the tests. */
+  committeeCap?: number;
   /**
    * The hub has guests on with this `perIpPerHour` (small, e.g. 4: the checks use them all and
    * then expect `rate_limited`), and the tests reach it from one address.
@@ -1093,6 +1095,10 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const sameAcc = [j[0]!, j[0]!, j[1]!];
     const r3 = await me.c.submitBatch({ receipts: [twice], members: sameAcc.map((x) => x.k.publicKey), signatures: sameAcc.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [twice])) });
     assert(r3.results[0]!.status === 'rejected', 'one account cannot fill several judge seats');
+    // A judge's own device key is the judge too: no score (or anything) for itself through it.
+    const mine: Receipt = { kind: 'score', player: j[0]!.k.publicKey, data: { board: `self-${uniq()}`, score: 99 }, sector: 1, tick: 5, checkpoint: `s-${uniq()}`, value: 0 };
+    const r4 = await me.c.submitBatch({ receipts: [mine], members: self.map((x) => x.k.publicKey), signatures: self.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [mine])) });
+    assert(r4.results[0]!.status === 'rejected', "a judge's own key cannot be the beneficiary");
     assert((await me.c.assets()).balances.gold === undefined && (await alt1.c.assets()).balances.gold === undefined, 'nothing minted');
   });
 
@@ -1763,6 +1769,33 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     // Nobody makes guests by the thousand: `perIpPerHour` from one address.
     while (made < o.guests!.perIpPerHour) await guest();
     await expectError(o.client().guest(), 'rate_limited');
+  });
+
+  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least, never to one of them', async () => {
+    const a = await user(), b = await user(), c = await user(), winner = await user();
+    const fight = `fight-${uniq()}`;
+    const grant = (n: number, tag: string, to = winner.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: 0, tick: 1, checkpoint: `${fight}/${tag}`, value: 1 });
+    const signed = (r: Receipt, by: (typeof a)[]) => ({ receipt: r, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) });
+    // Two players of the committee give the winner three items (worth 300, within 1000 an hour).
+    const first = grant(3, 'chest-1');
+    const ok = await a.c.submitReceipts([signed(first, [a, b])]);
+    assert(ok.results[0]!.status === 'final', `given (${ok.results[0]!.status})`);
+    assert((await winner.c.assets()).items.length === 3, "the items are the winner's");
+    // One alone (a committee of two, the other the winner) gives nothing.
+    const alone = await a.c.submitReceipts([signed(grant(1, 'chest-2'), [c])]);
+    assert(alone.results[0]!.status === 'rejected', 'one signer is not enough');
+    // Never to one of them.
+    const own = await a.c.submitReceipts([signed(grant(1, 'chest-3', a.k.publicKey), [a, b])]);
+    assert(own.results[0]!.status === 'rejected', 'a signer cannot give itself loot');
+    // Past what the winner may get in an hour (300 + 800 > 1000): refused; what is left still goes.
+    const over = await a.c.submitReceipts([signed(grant(8, 'chest-4'), [b, c])]);
+    assert(over.results[0]!.status === 'rejected', "past the hour's cap");
+    const left = await a.c.submitReceipts([signed(grant(7, 'chest-5'), [b, c])]);
+    assert(left.results[0]!.status === 'final', 'within it');
+    // The first one again (another member sends it too): the same answer, nothing twice.
+    const again = await b.c.submitReceipts([signed(first, [a, b])]);
+    assert(again.results[0]!.status === 'final' && again.results[0]!.id === ok.results[0]!.id, 'the same receipt');
+    assert((await winner.c.assets()).items.length === 10, 'ten items in all');
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

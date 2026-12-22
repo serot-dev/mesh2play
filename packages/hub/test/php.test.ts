@@ -21,6 +21,7 @@ describe.skipIf(!url)('PHP hub', () => {
       leadRole: process.env.M2P_PHP_STAFF === '1',
       lowerBoards: process.env.M2P_PHP_LOWER === '1',
       guildCap: Number(process.env.M2P_PHP_GUILD_CAP ?? 0) || undefined,
+      committeeCap: Number(process.env.M2P_PHP_COMMITTEE ?? 0) || undefined,
       guests: Number(process.env.M2P_PHP_GUESTS ?? 0) ? { perIpPerHour: Number(process.env.M2P_PHP_GUESTS) } : undefined,
       roomCap: process.env.M2P_PHP_ROOMCAP ? { prefix: 'cap-', max: 2 } : undefined,
       rooms: process.env.M2P_PHP_ROOMS === '1',

@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 26; // 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 27; // 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -313,6 +313,8 @@ final class Db
             "m2p_audit_votes (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, agree INT NOT NULL, PRIMARY KEY (receipt, account))",
             "m2p_loot_counts (account VARCHAR(36) NOT NULL, box VARCHAR(128) NOT NULL, n INT NOT NULL, PRIMARY KEY (account, box))",
             "m2p_reports (reporter VARCHAR(36) NOT NULL, node CHAR(64) NOT NULL, value INT NOT NULL, PRIMARY KEY (reporter, node))",
+            // What each account moved this hour with receipts signed by players without standing (committee_value_per_hour).
+            "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, PRIMARY KEY (account, hour))",
             "m2p_audits (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (receipt, account))",
             "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
             "m2p_staff_log (id $auto, at BIGINT NOT NULL, actor VARCHAR(36) NOT NULL, action VARCHAR(16) NOT NULL, target VARCHAR(128) NOT NULL, detail VARCHAR(512) NOT NULL)",

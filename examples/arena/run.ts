@@ -17,7 +17,7 @@
  * (every player runs in this one process: past 1000, give Node about 5 GB with
  * NODE_OPTIONS=--max-old-space-size=5200).
  */
-import { Rng } from '@mesh2play/core';
+import { Rng, hashState } from '@mesh2play/core';
 import { own, type Viewer, type World } from 'mesh2play';
 import { SimWorldNet, simPlayers } from './sim';
 
@@ -105,6 +105,9 @@ const boss = { hits: 0 };
 const hitsBy = new Map<string, number>();
 /** When each of the leader's ticks ran (to tell how fresh what a player shows is), and the crash. */
 const bossAt = new Map<string, number>();
+/** When its state changed, by its leader (a boss whose ticks change nothing is sent once a second). */
+const bossChanges: { n: number; at: number }[] = [];
+let bossHash = NaN;
 let crashed: World | undefined, crashAt = 0, followedAt = 0;
 let bossChecks = 0, bossFresh = 0, depthMax = 0;
 const alive = () => worlds.filter((w) => w !== crashed);
@@ -175,6 +178,12 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
       bossRoot = lead.me;
       const key = `${b.tick}`;
       if (!bossAt.has(key)) bossAt.set(key, net.t);
+      const h = hashState(b.state);
+      if (h !== bossHash) {
+        bossHash = h;
+        bossChanges.push({ n: b.tick, at: net.t });
+        if (bossChanges.length > 64) bossChanges.shift();
+      }
     }
     // Halfway, the leader crashes: its links go dead and it runs no more.
     if (!crashed && lead && net.t >= (SECONDS / 2) * 1000) {
@@ -189,11 +198,11 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
     }
   }
   if (BOSS && frame % 60 === 59 && net.t > 8000 && (!crashed || net.t > crashAt + 4000)) {
-    // Fresh: the newest tick it has of its leader ran at most 0.5 s ago (the trees' own delay included).
+    // Fresh: it has every change its leader made more than 0.5 s ago (the trees' own delay included).
+    const old = bossChanges.filter((c) => c.at <= net.t - 500).at(-1);
     for (const w of alive()) {
       bossChecks++;
-      const at = bossAt.get(`${bosses[worlds.indexOf(w)]!.newest}`);
-      if (at !== undefined && net.t - at <= 500) bossFresh++;
+      if (!old || bosses[worlds.indexOf(w)]!.newest >= old.n) bossFresh++;
     }
     depthMax = Math.max(depthMax, ...alive().map((w) => bosses[worlds.indexOf(w)]!.depth).map((d) => (Number.isFinite(d) ? d : 99)));
   }

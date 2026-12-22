@@ -182,6 +182,13 @@ export interface HubOptions {
    * `minReputationToHost` (100). Fresh accounts can therefore never mint value.
    */
   judgeMinReputation?: number;
+  /**
+   * Receipts signed by players without standing (a committee of the players near a shared thing,
+   * giving its loot): how much value (in `economyValues` units) each signer and each beneficiary
+   * may move with them an hour. Such a receipt needs two signer accounts at least, none a guest.
+   * Default 0: never (receipts need judges with standing).
+   */
+  committeeValuePerHour?: number;
   /** Only trusted keys (operator-run auditors) may audit. Recommended in production. */
   trustedAuditorsOnly?: boolean;
   /**
@@ -877,13 +884,40 @@ export function createHub(o: HubOptions) {
     if (Array.isArray(d.modify)) v += d.modify.length * V.modify;
     return Math.max(r.value, v);
   }
+  /** What each account moved this hour with receipts signed by players without standing: `account|hour` → value. */
+  const vouched = new Map<string, number>();
+  /**
+   * Signed by players without standing (a committee near a thing): by two accounts at least, none a
+   * guest, and within what each signer and the beneficiary may move an hour. Counted when it is.
+   */
+  function vouch(r: Receipt, signers: readonly string[]): boolean {
+    const cap = o.committeeValuePerHour ?? 0;
+    if (!(cap > 0)) return false;
+    const by = new Set<string>();
+    for (const k of signers) {
+      const owner = keyOwner.get(k);
+      if (!owner || accounts.get(owner)?.guest) return false;
+      by.add(owner);
+    }
+    const player = accounts.has(r.player) ? r.player : keyOwner.get(r.player);
+    if (by.size < 2 || !player) return false;
+    const hour = Math.floor(now() / 3_600_000), w = worth(r);
+    const who = [...by, player];
+    if (who.some((a) => (vouched.get(`${a}|${hour}`) ?? 0) + w > cap)) return false;
+    for (const a of who) vouched.set(`${a}|${hour}`, (vouched.get(`${a}|${hour}`) ?? 0) + w);
+    // Only this hour's counts are kept.
+    for (const k of vouched.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) < hour) vouched.delete(k);
+    return true;
+  }
   /** Final status of one receipt given the quorum result. */
-  function decide(r: Receipt, quorumOk: boolean, members: string[]): ReceiptStatus {
-    if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : null)) return 'rejected';
+  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = []): ReceiptStatus {
+    // (Its beneficiary's account: one of its device keys is that account too.)
+    if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : (keyOwner.get(r.player) ?? null))) return 'rejected';
     // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
     if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return 'rejected';
-    // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint).
-    if (members.filter(eligibleKey).length < Math.floor(members.length / 2) + 1) return 'rejected';
+    // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint), or the
+    // players of a committee within what each may vouch for an hour (`committeeValuePerHour`).
+    if (members.filter(eligibleKey).length < Math.floor(members.length / 2) + 1 && !vouch(r, signers)) return 'rejected';
     return worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final';
   }
 
@@ -895,10 +929,12 @@ export function createHub(o: HubOptions) {
   function finalize(id: string) {
     const e = receipts.get(id)!;
     e.status = 'final';
-    const list = ledger.byPlayer.get(e.r.player) ?? [];
-    ledger.byPlayer.set(e.r.player, list);
+    // Its beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's.
+    const owner = accounts.has(e.r.player) ? e.r.player : (keyOwner.get(e.r.player) ?? e.r.player);
+    const list = ledger.byPlayer.get(owner) ?? [];
+    ledger.byPlayer.set(owner, list);
     list.push({ seq: ++ledger.seq, id, at: now() });
-    economy.applyReceipt(id, e.r);
+    economy.applyReceipt(id, owner === e.r.player ? e.r : { ...e.r, player: owner });
     try {
       o.hooks?.onReceiptFinal?.(e.r, id);
     } catch (err) {
@@ -1740,8 +1776,8 @@ export function createHub(o: HubOptions) {
       const existing = known(id);
       // A rejected receipt is not remembered as such: whoever saw it first cannot block the legit submission.
       if (existing && existing.status !== 'rejected') return { id, status: existing.status };
-      const quorum = evaluateReceipt(receipt, signatures, members, {}).status !== 'rejected';
-      let status: ReceiptStatus = decide(receipt, quorum, members);
+      const ev = evaluateReceipt(receipt, signatures, members, {});
+      let status: ReceiptStatus = decide(receipt, ev.status !== 'rejected', members, ev.signers);
       receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
       if (status === 'final') finalize(id);
       status = receipts.get(id)!.status;
@@ -1760,7 +1796,7 @@ export function createHub(o: HubOptions) {
       const id = receiptId(receipt);
       const existing = known(id);
       if (existing && existing.status !== 'rejected') return { id, status: existing.status };
-      const status: ReceiptStatus = decide(receipt, ev.statuses[i] !== 'rejected', members);
+      const status: ReceiptStatus = decide(receipt, ev.statuses[i] !== 'rejected', members, ev.signers);
       receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
       if (status === 'final') finalize(id);
       return { id, status };

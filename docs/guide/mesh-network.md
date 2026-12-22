@@ -68,7 +68,7 @@ Press → seen is the round trip to the leader, plus waiting for the next tick, 
 
 </Shot>
 
-With 60 to 300 players, no screen waited more than 0.20 to 0.23 s for the boss after the crash (each ran it on by itself meanwhile, and the substitute sent what it predicted; before the substitute, every screen waited about 3 s), the whole crowd showed the next leader's state 1.4 to 1.8 s after it; every hit counted once (but the last one the crashed leader had not yet sent), no chest went to two players, and the trees' root received 41 to 49 messages a second. In the arena, 1,000 players packed round a boss gave the same: the crowd on the next leader 2.8 s after the crash, every hit counted ([numbers](/guide/open-world#followed-by-a-crowd-a-world-boss)).
+With 60 to 300 players, no screen waited more than 0.20 to 0.23 s for the boss after the crash (each ran it on by itself meanwhile, and the substitute sent what it predicted; before the substitute, every screen waited about 3 s), the whole crowd showed the next leader's state 1.5 to 1.6 s after it; every hit counted once (but the last one the crashed leader had not yet sent), no chest went to two players, and the trees' root received 38 to 46 messages a second. In the arena, 1,000 players packed round a boss gave the same: the crowd on the next leader 2.8 s after the crash, every hit counted ([numbers](/guide/open-world#followed-by-a-crowd-a-world-boss)).
 
 What it does not show yet: real players on real networks.
 

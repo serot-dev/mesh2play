@@ -9,8 +9,8 @@ import type { PlayerId } from '@mesh2play/weave';
 export type ThingId = string;
 
 /**
- * How much a shared thing is worth. `ambient` has no owner (every screen computes it alike);
- * the others get a committee sized from the accepted risk (see `committeeSize`).
+ * How much a shared thing is worth. `ambient` has no owner (every screen computes it alike:
+ * `World.ambient`); the others get a committee sized from the accepted risk (see `committeeSize`).
  */
 export type Importance = 'ambient' | 'low' | 'normal' | 'high' | 'critical';
 
@@ -120,6 +120,8 @@ export interface SharedSpec<S, A> {
   predict?: 'always' | 'late';
   /** Whether a player may keep it now (near it); one that may not is never in its committee. */
   keep?(player: PlayerId): boolean;
+  /** What a tick gives of value: once confirmed, signed by the committee for the hub (a `grant`, kept once). */
+  gives?(before: S, after: S, tick: number): readonly { readonly id: string; readonly player: PlayerId; readonly add?: Readonly<Record<string, number>>; readonly items?: readonly { readonly kind: string; readonly attrs?: Readonly<Record<string, unknown>> }[] }[];
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
   crowd?: boolean | { readonly fanout?: number; readonly checks?: number; readonly map?: number };
 }

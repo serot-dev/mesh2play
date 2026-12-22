@@ -99,7 +99,7 @@ The game fills the window, whatever its shape: a phone held upright or sideways,
 
 ## Sound
 
-Each circuit has its own music, and the menus another; changing from one to the other fades across. Sound effects for jumps, coins, boxes, every item, hits, explosions, springs, falls, checkpoints, the countdown and the finish, and for the menus. **Settings → Sound** (also in the pause menu) has a volume and a switch for the music and for the effects, kept on the device. Browsers only let a page play sound after the first touch, click or key, so the music starts then.
+Each circuit has its own music, and the menus another; changing from one to the other fades across. Sound effects for jumps, coins, boxes, every item, hits, explosions, springs, falls, checkpoints, the countdown and the finish, and for the menus. **Settings → Sound** (also in the pause menu) has a volume and a switch for the music and for the effects, kept on the device. Browsers only let a page play sound after the first touch, click or key, so the music starts then. The music (`public/music/*.mp3`) is the author's, or used under licence: it is not under the code's MIT licence.
 
 ## Items
 

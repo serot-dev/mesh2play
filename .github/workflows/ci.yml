@@ -119,6 +119,7 @@ jobs:
           M2P_PHP_STAFF: '1'
           M2P_PHP_LOWER: '1'
           M2P_PHP_GUILD_CAP: '3'
+          M2P_PHP_COMMITTEE: '1000'
           M2P_PHP_GUESTS: '4'
           M2P_PHP_ROOMCAP: '1'
           M2P_PHP_ROOMS: '1'

@@ -95,9 +95,13 @@ const CHAIN = 8;
 const BENCH_MS = 10_000;
 /** Ticks predicted at most past the last real one (a new leader is there long before). */
 const MAX_PREDICT = 40;
+/** Ticks running that change nothing before a leader sends one only now and then (`quietMs`). */
+const QUIET_AFTER = 3;
 /** Rounds (seconds) running a substitute must be much nearer the others before the lead goes to it, and the least a leader leads first. */
 const NEARER_ROUNDS = 3;
 const LEAD_AT_LEAST_MS = 10_000;
+/** Gifts waiting here for their ticks to be confirmed, at most. */
+const MAX_GIFTS = 256;
 /** Nothing added (a tick run with no totals). */
 const NOTHING: ReadonlyMap<string, number> = new Map();
 /** Another committee's mandate passed to the leader at most this often by a member. */
@@ -173,6 +177,21 @@ export interface SharedContext extends StepContext {
   readonly added: ReadonlyMap<string, number>;
 }
 
+/**
+ * Something of value a tick gives a player (`CommitteeOptions.gives`), told on each member once
+ * that tick is confirmed (`onGift`): what `World` has the committee sign for the hub (a `grant`).
+ */
+export interface Gift {
+  /** Unique for what it gives, for good (a chest of one fight: `fight-12/chest-3`): the hub keeps each once. */
+  readonly id: string;
+  /** Who gets it: its id in the mesh (its device key). */
+  readonly player: string;
+  /** Currencies (`{ gold: 120 }`). */
+  readonly add?: Readonly<Record<string, number>>;
+  /** Items (`{ kind: 'weapon.sword', attrs: { dmg: 7 } }`). */
+  readonly items?: readonly { readonly kind: string; readonly attrs?: Readonly<Record<string, unknown>> }[];
+}
+
 /** What a committee runs: the `shared` kind's rules. */
 export interface CommitteeSpec<S, A> {
   spawn(id: ThingId, ctx: StepContext): S;
@@ -232,6 +251,11 @@ export interface CommitteeOptions<S, A> {
   waitMs?: number;
   /** Public positions the step sees (those near the thing): the leader's go with each tick. */
   near?(): readonly Position[];
+  /**
+   * What a tick gives of value, from the state before it and after it (a chest picked: an item to
+   * whoever picked it). Run on each member with each tick; told once the tick is confirmed (`onGift`).
+   */
+  gives?(before: S, after: S, tick: number): readonly Gift[];
   /**
    * How far a member is from the players near the thing, in ms (the round trip on the Netmap to
    * them, say; undefined: not known), asked at the leader once a second. The substitute is the
@@ -403,11 +427,21 @@ export class Committee<S, A> {
   // ---- predicted: ticks this member ran itself past its last real one while the leader's were late
   private pv: { base: number; ticks: { tick: Tick<A>; ran: Ran<S> }[]; tot: Map<string, number>; runs: Map<string, Ran32>; used: Set<string> } | undefined;
   private readonly viewFns = new Set<(state: S, n: number, predicted: boolean) => void>();
+  /** What ticks run here gave (`gives`), waiting for them to be confirmed; and who is told. */
+  private gifts: { g: Gift; n: number }[] = [];
+  private readonly giftFns = new Set<(gift: Gift, tick: number) => void>();
   /** The leader's ticks as they come here: whose, when the last came, and the gaps between them (smoothed mean and deviation). */
   private gapOf: string | null = null;
   private tickAt = -Infinity;
   private gapMean = 0;
   private gapDev = 0;
+  /** The leader said its ticks change nothing now: it sends one only now and then (`quietMs`). */
+  private leaderQuiet = false;
+  /** At the leader: the last tick it sent, when, how many ticks running changed nothing, and the last that changed it. */
+  private sentN = -1;
+  private sentAt = -Infinity;
+  private quietRun = 0;
+  private changed = 0;
   /** At the leader: which of the two trees it is the root of (in its roster). */
   private treeX: 0 | 1 = 0;
   /** At the leader: what each candidate can carry, as last given (the substitute is a computer before a phone). */
@@ -439,6 +473,14 @@ export class Committee<S, A> {
   /** The last tick two members agreed on. */
   get confirmed(): number {
     return this.confirmedN;
+  }
+  /**
+   * At the leader: the last tick that changed the thing (an action, a total, or its own step). While
+   * its ticks change nothing it is quiet: it sends its members a tick only now and then, and those
+   * that show it to others need send it only when this moves (and now and then).
+   */
+  get changedAt(): number {
+    return this.changed;
   }
   get leader(): string | null {
     return this.leaderId;
@@ -481,7 +523,7 @@ export class Committee<S, A> {
     const now = this.now();
     // The leader said it hands the lead over (it pauses until the other takes it): late after one tick.
     const handing = this.handing?.told && now - this.handing.at <= this.lease();
-    return now - this.tickAt >= (handing ? this.tickMs() : this.fillAfter());
+    return now - this.tickAt >= (handing ? this.tickMs() : this.fillAfter() + (this.quietHere() ? this.quietMs() : 0));
   }
   /** When its tick 0 was due, on the clock (`now`): tick `n` is due at `origin + n · tickMs`. */
   get origin(): number {
@@ -498,6 +540,12 @@ export class Committee<S, A> {
     let s = state;
     for (let n = from + 1; n <= last; n++) s = this.o.spec.step(s, [], [], this.ctx(n, NOTHING));
     return s;
+  }
+
+  /** Each gift (`gives`) once the tick that gave it is confirmed here, with that tick. */
+  onGift(fn: (gift: Gift, tick: number) => void): () => void {
+    this.giftFns.add(fn);
+    return () => this.giftFns.delete(fn);
   }
 
   /** Each time what to show changes: a tick, or a prediction (`predicted`; a newer one replaces it). */
@@ -662,8 +710,11 @@ export class Committee<S, A> {
         if (t > this.term || this.leaderId !== from) this.follow(from, t, list);
         this.list = list;
         this.heardAt = now;
-        this.gap(from, now);
+        this.gap(from, now, raw.u === 1);
         this.rosterIn(raw.r, from, t);
+        // The ticks the leader did not send (from `w` on) changed nothing: the state before this tick is as it is here.
+        const w = intOf(raw.w);
+        if (w !== null && n !== null && w <= this.n + 1 && n > this.n + 1) this.n = n - 1;
         const c = intOf(raw.c);
         if (c !== null && c > this.confirmedN && c <= this.n) this.confirm(c);
         if (n <= this.n) return true;
@@ -753,6 +804,8 @@ export class Committee<S, A> {
         for (const [id, v] of [...this.offered]) if (v <= this.countedOf(id)) this.offered.delete(id);
         this.ran.clear();
         this.pv = undefined;
+        // What its own ticks gave, not yet confirmed, may not be what the leader's did: the others give it.
+        this.gifts = [];
         this.confirmedN = Math.min(this.confirmedN, n);
         const c = intOf(raw.c);
         this.confirm(Math.min(n, c ?? n));
@@ -975,7 +1028,9 @@ export class Committee<S, A> {
    */
   private leaderGone(now: number): boolean {
     if (now - this.heardAt >= this.standAfter()) return true;
-    const behind = (Math.floor((now - this.t0) / this.tickMs()) - this.n) * this.tickMs();
+    // How far behind the clock its last tick came (a quiet leader sends one only now and then; one that sends none is gone above).
+    const at = Number.isFinite(this.tickAt) && this.gapOf === this.leaderId ? this.tickAt : now;
+    const behind = (Math.floor((at - this.t0) / this.tickMs()) - this.n) * this.tickMs();
     if (behind <= this.lease() / 2) {
       this.behindSince = -Infinity;
       return false;
@@ -992,9 +1047,21 @@ export class Committee<S, A> {
 
   /** The leader silent this long: gone. Six ticks at least, a lease at most (and a lease until its ticks have been seen). */
   private standAfter(): number {
-    if (this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt)) return this.lease();
+    if (this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt) || this.quietHere()) return this.lease();
     const t = this.tickMs();
     return Math.min(this.lease(), Math.max(6 * t, this.fillAfter() + 2 * t, this.gapMean + 8 * this.gapDev));
+  }
+
+  /** A quiet leader sends a tick at least this often (half a lease: its members still renew its lease). */
+  private quietMs(): number {
+    return this.lease() / 2;
+  }
+
+  /** The leader is quiet and nothing waits here for it to run (no action, no total): its ticks come only now and then. */
+  private quietHere(): boolean {
+    if (!this.leaderQuiet || this.pool.size) return false;
+    for (const [id, v] of this.offered) if (v > this.countedOf(id)) return false;
+    return true;
   }
 
   /** At the leader: a substitute that has not answered for this long is the substitute no more. */
@@ -1002,9 +1069,15 @@ export class Committee<S, A> {
     return Math.max(5 * this.tickMs(), this.lease() / 3);
   }
 
-  /** A tick from the leader: the gaps between its ticks, smoothed (mean and deviation, as TCP's retransmission timer). */
-  private gap(from: string, now: number): void {
+  /**
+   * A tick from the leader: the gaps between its ticks, smoothed (mean and deviation, as TCP's
+   * retransmission timer). Not those around a quiet run (`quiet`: it said its ticks change nothing,
+   * and sends one only now and then).
+   */
+  private gap(from: string, now: number, quiet = false): void {
     if (from !== this.leaderId) return;
+    const wasQuiet = this.leaderQuiet;
+    this.leaderQuiet = quiet;
     if (this.gapOf !== from) {
       this.gapOf = from;
       this.gapMean = this.tickMs();
@@ -1014,6 +1087,7 @@ export class Committee<S, A> {
     }
     const g = Math.min(now - this.tickAt, 4 * this.lease());
     this.tickAt = now;
+    if (quiet || wasQuiet) return;
     const err = g - this.gapMean;
     this.gapMean += err / 8;
     this.gapDev += (Math.abs(err) - this.gapDev) / 4;
@@ -1390,6 +1464,7 @@ export class Committee<S, A> {
   private lead(term: number, now: number): void {
     this.ledAt = now;
     this.nearer = { of: '', rounds: 0 };
+    this.quietRun = 0;
     const pv = this.pv;
     this.pv = undefined;
     if (pv && pv.base === this.n) {
@@ -1426,6 +1501,10 @@ export class Committee<S, A> {
     this.rosterSent = this.roster!.n;
     for (const m of [...this.list, ...this.auditing()]) if (m !== this.o.me) this.send(m, this.snapshot(term));
     for (const m of was) if (m !== this.o.me && !this.list.includes(m)) this.send(m, { k: 'x', term, l: this.o.me, m: this.list, ...this.shown() });
+    // Its members have the state as of now (the snapshot): its ticks go on from here.
+    this.sentN = this.n;
+    this.sentAt = now;
+    this.changed = this.n;
   }
 
   /**
@@ -1512,9 +1591,20 @@ export class Committee<S, A> {
     if (this.orderSub(this.now(), gone)) this.signRoster();
     const r = this.roster && this.roster.n !== this.rosterSent ? this.roster : undefined;
     if (r) this.rosterSent = r.n;
-    const b = { k: 'b', term: this.term, n, a: partial.acts, p: partial.near, ...(partial.tot.length ? { q: partial.tot } : {}), h: tick.h, m: this.list, c: this.confirmedN, ...(r ? { r } : {}) };
-    for (const m of this.list) if (m !== this.o.me) this.send(m, b);
-    for (const m of this.auditing()) this.send(m, b);
+    // A tick that changed nothing (no action, no total, the same state): after a few, the members
+    // are told the leader is quiet (`u`) and sent one only now and then, with the first of those
+    // between that changed nothing (`w`).
+    const quiet = !partial.acts.length && !partial.tot.length && !r && !this.handing && tick.h === this.ran.get(n - 1)?.h;
+    this.quietRun = quiet ? this.quietRun + 1 : 0;
+    if (!quiet) this.changed = n;
+    const now = this.now();
+    if (this.quietRun <= QUIET_AFTER || now - this.sentAt >= this.quietMs()) {
+      const b = { k: 'b', term: this.term, n, a: partial.acts, p: partial.near, ...(partial.tot.length ? { q: partial.tot } : {}), h: tick.h, m: this.list, c: this.confirmedN, ...(r ? { r } : {}), ...(this.sentN >= 0 && this.sentN < n - 1 ? { w: this.sentN + 1 } : {}), ...(this.quietRun >= QUIET_AFTER ? { u: 1 } : {}) };
+      for (const m of this.list) if (m !== this.o.me) this.send(m, b);
+      for (const m of this.auditing()) this.send(m, b);
+      this.sentN = n;
+      this.sentAt = now;
+    }
     // The committee follows who is near: one more round of choosing each second (and at once when
     // a member may keep it no more). The other candidates hear who keeps it (where their actions
     // go; they never start one of their own).
@@ -1592,6 +1682,7 @@ export class Committee<S, A> {
 
   private advance(r: Ran<S>, tick: Tick<A>, member: boolean): void {
     const next = r.s;
+    if (this.o.gives) for (const g of this.o.gives(this.st, next, tick.n)) if (this.gifts.length < MAX_GIFTS) this.gifts.push({ g, n: tick.n });
     this.st = next;
     this.n = tick.n;
     for (const [id, v] of r.tot) {
@@ -1609,7 +1700,7 @@ export class Committee<S, A> {
     // three or fewer (larger ones go by what the leader says is confirmed).
     if (member) {
       this.agreedN = Math.max(this.agreedN, tick.n);
-      if (this.needed() <= 2) this.confirmedN = Math.max(this.confirmedN, tick.n);
+      if (this.needed() <= 2) this.confirm(tick.n);
     }
     for (const fn of [...this.fns]) fn(next, tick.n, tick.n <= this.confirmedN);
     if (!this.pv && !this.adopting) this.showView();
@@ -1636,6 +1727,11 @@ export class Committee<S, A> {
   private confirm(n: number): void {
     if (n <= this.confirmedN) return;
     this.confirmedN = n;
+    // What the ticks now confirmed gave: told.
+    if (!this.gifts.length || this.gifts[0]!.n > n) return;
+    const due = this.gifts.filter((x) => x.n <= n);
+    this.gifts = this.gifts.filter((x) => x.n > n);
+    for (const { g, n: at } of due) for (const fn of [...this.giftFns]) fn(g, at);
   }
 
   /**
