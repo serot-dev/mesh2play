@@ -1,52 +1,20 @@
 # Pocos jugadores, solo y offline
 
-Un sistema P2P suele empeorar con pocos jugadores. Mesh2Play baja **un peldaño cada vez** y nunca deja de funcionar.
-
-## La escalera de modos
-
-| Modo | Cuándo | Quién simula | Protección |
-|---|---|---|---|
-| `tribunal` | ≥ 3 anfitriones elegibles | tribunal elegido por VRF | quórum + auditorías al azar (5 %) |
-| `mixed` | 1–2 anfitriones elegibles | los que haya | quórum de lo que hay + 30 % de auditorías + loot sellado; con un solo anfitrión, los resultados quedan provisionales |
-| `hub` | varios jugadores, ningún anfitrión elegible | un jugador | todo resultado valioso se audita, provisional |
-| `solo` | un jugador, hub accesible | el jugador | loot sellado + cadena de intentos |
-| `offline` | sin hub | el jugador | cadena de intentos, validada al volver |
-
-```ts
-import { ModeController } from '@mesh2play/mesh';
-const modes = new ModeController({ players: 1, eligibleHosts: 0, hubReachable: true });
-const changed = modes.update({ players, eligibleHosts, hubReachable }, now);
-if (changed) applyPolicy(changed); // { mode, quorum, auditRateBp, sealedLoot, attemptChain, provisional }
-```
-
-Para subir de modo espera 5 s de estabilidad (sin parpadeos). Baja de inmediato cuando el modo actual ya no puede funcionar: se ha ido el hub, se han ido todos los anfitriones o quedan menos anfitriones que el quórum.
+Un sistema P2P suele empeorar con pocos jugadores. Mesh2Play mantiene el juego a velocidad normal con los que haya; lo que cambia es cuánto de lo que tiene valor se puede confirmar al momento.
 
 ## ¿Cuántos jugadores hacen falta?
 
-Los anfitriones elegibles de un sector son los jugadores de **fuera** de él (nadie juzga el sector en el que juega). Así que lo que recibe un sector depende de cuántos jugadores hay en otros sitios:
+Cada jugador ejecuta lo que controla, así que el juego nunca espera a otros. Lo que comparten todos (un jefe, una puerta, la pelota) lo lleva un comité de los jugadores que hay ([`world.shared`](/es/guide/open-world#una-cosa-que-llevan-unos-pocos-un-boss-la-pelota-una-puerta)), tan grande como pide su `importance` (dos, tres o cinco) y como jugadores haya:
 
-| Jugadores fuera del sector | Modo | Quién valida |
+| Jugadores que hay | Quién lleva una cosa compartida | Lo que tiene valor (botín, una puntuación, una victoria) |
 |---|---|---|
-| 0, y 1 jugador dentro | `solo` | el hub: loot sellado, cadena de intentos |
-| 0, y varios dentro | `hub` | el hub audita todo resultado valioso |
-| 1 | `mixed`, **provisional** | ese jugador, y el hub lo confirma |
-| 2 | `mixed` | los dos (quórum 2), 30 % auditado |
-| 3 o más | `tribunal` | 3 sorteados en privado, quórum 2, 5 % auditado |
+| 1 | ese jugador solo | `provisional`: el loot sellado y la cadena de intentos impiden repetir tiradas y partidas |
+| 2 | los dos: uno dirige, el otro confirma | lo confirman los dos; `provisional` si su importancia pide más (`high`: tres) |
+| tantos como pide su importancia, o más | un comité de ese tamaño | confirmado cuando coincide la mayoría |
 
-El ejemplo `examples/few` comprueba todos los casos de 1 a 6 jugadores, juntos, de dos en dos y cada uno en su sector. En todos **el juego en sí va a velocidad normal**: la validación siempre ocurre por detrás del juego, así que tener pocos jugadores cambia cuánto se comprueba, nunca si se puede jugar.
+`provisional` en una cosa compartida dice que tiene menos miembros de los que pide su importancia: guarda lo que da de valor hasta que los tenga, o hasta que lo compruebe el hub (Proof-of-Play, que llega en esta versión). El juego en sí nunca espera: con menos jugadores cambia cuánto se confirma, nunca si se puede jugar. Un tick confirmado dice que los miembros coinciden, no que sean honrados: dos amigos, o una persona con dos cuentas, pueden coincidir en cualquier cosa, y por eso lo que tiene valor pasa también por los recibos del hub.
 
-<Shot src="/frames/few-players.png" alt="De 1 a 6 jugadores: el modo de cada sector y quién lo valida">
-
-**Qué ves:** todas las situaciones de 1 a 6 jugadores conectados: todos juntos, por parejas y cada uno en su propio sector. Cada caja es un sector: qué jugadores tiene, su modo y quién lo valida.
-
-**Leyenda:** morado *solo*, un jugador solo (no hay contra quién validar); naranja *hub*, valida el hub; azul *mixed*, validan otros jugadores con ayuda del hub (*provisional* significa que el hub lo confirma después); verde *tribunal*, valida un tribunal de otros jugadores. Los nombres después del modo son los validadores.
-
-**Fíjate en:** ningún sector lo validan sus propios jugadores, y el juego funciona en todos los casos: con menos jugadores solo cambia quién comprueba, nunca si se puede jugar.
-
-</Shot>
-
-Dos jugadores en dos sectores son el único juez el uno del otro, así que ahí los resultados quedan provisionales hasta que el hub los confirma: dos amigos, o una persona con dos cuentas, no pueden firmarse valor sin control.
-
+Sin conexión (sin hub): el jugador lo lleva todo, y la cadena de intentos lo registra hasta que se pueda comprobar.
 
 ## Loot sellado: sin repetir tiradas
 

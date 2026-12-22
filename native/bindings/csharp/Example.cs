@@ -19,8 +19,6 @@ class P {
     var bytes = codec.Encode("{\"tick\":7,\"update\":[[3,{\"x\":1.25,\"hp\":90}]]}");
     if (codec.Decode(bytes) != "{\"tick\":7,\"update\":[[3,{\"hp\":90,\"x\":1.25}]]}") return Fail("delta " + codec.Decode(bytes));
     try { codec.Decode(new byte[] { 1, 0xff, 0xff, 0x03 }); return Fail("hostile"); } catch (Mesh2PlayException) { }
-    var grid = new SectorGrid(512, 512, 64);
-    if (grid.OwnerOf(0, 65, 10) != 0 || grid.OwnerOf(0, 70, 10) != 1) return Fail("sectors");
     using var s = Rng.Sealed(new string('a', 2).Replace("aa", "ab") + string.Concat(System.Linq.Enumerable.Repeat("ab", 31)), "[\"boss\",7]");
     Console.WriteLine($"C# binding OK — core {Core.Version}, sealed roll {s.Int(1, 1000)}, head {c.Head.Substring(0, 12)}…");
     return 0;

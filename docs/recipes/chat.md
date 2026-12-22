@@ -28,7 +28,7 @@ Every line that reaches `onLine` has passed these checks on your screen:
 | Whispers | only a line sent to you alone counts as a whisper |
 | Mutes, blocks, your filter | dropped |
 
-Channels are just names: `'say'`, `'party'`, `'trade'`, `'guild'`. Who is connected decides who hears it: in a sector-based world, connect the players around you and `say` is local chat.
+Channels are just names: `'say'`, `'party'`, `'trade'`, `'guild'`. Who is connected decides who hears it: in the open world each player links with the players around it, so `say` is local chat.
 
 ## Which chat for which game
 
@@ -36,7 +36,7 @@ Pick the ones your game needs; each is a few lines.
 
 | Chat | How | Reaches |
 |---|---|---|
-| Local / say | `chat.say('say', …)` over the links to the players around you | whoever is connected (in a sector world: the players near you) |
+| Local / say | `chat.say('say', …)` over the links to the players around you | whoever is connected (in the open world: the players near you) |
 | Party (group) | `chat.say('party', …)` in the party's room, or `sendPartyMessage` | the party, even members not connected to you |
 | Guild (clan) | `sendGuildMessage` | every member, online now or later |
 | Global, trade, looking for group | `sendChannelMessage('global', …)` | everyone who reads that channel (`messages(cursor, ['global'])`) |

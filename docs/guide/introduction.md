@@ -13,7 +13,7 @@ Mesh2Play is **not a rendering engine**. It handles the hard, invisible parts �
 |---|---|
 | [`@mesh2play/core`](/packages/core) | Seeded RNG, integer math, fixed-step loop, typed events, state hashing |
 | [`@mesh2play/ecs`](/packages/ecs) | Deterministic, serializable entities–components–systems |
-| [`@mesh2play/world`](/packages/world) | Tile maps, terrain generation, sectors, area of interest, pathfinding |
+| [`@mesh2play/world`](/packages/world) | Tile maps, terrain generation, area of interest, pathfinding, voxels, fixed-point physics |
 | [`@mesh2play/rules`](/packages/rules) | Stats, validated content, inventory, equipment, combat, loot, skills, effects, levels |
 | [`@mesh2play/sync`](/packages/sync) | Predict/rollback, input relay, reconciliation, delta replication |
 | [`@mesh2play/net`](/packages/net) | WebSocket, WebTransport (UDP), WebRTC (P2P), memory; validated routing; tickets |

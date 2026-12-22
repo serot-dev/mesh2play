@@ -41,7 +41,7 @@ Cada versión se comprueba con estas preguntas, cada una desde un ángulo distin
 ## 7. Tiempo real
 
 19. ¿Alguna llamada de la librería bloquea un fotograma (criptografía síncrona en rutas críticas, bucles sin límite)?
-20. Con pérdida, duplicación y desorden de paquetes, ¿convergen el rollback, el traspaso de sectores, el gossip y la replicación?
+20. Con pérdida, duplicación y desorden de paquetes, ¿convergen el rollback, los comités, los árboles y la replicación?
 
 ## 8. Límites y recursos
 

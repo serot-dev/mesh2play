@@ -19,6 +19,6 @@ Reference run (cloud sandbox with 2 vCPU Xeon @ 2.3 GHz, Node 22; the server loo
 
 ## Reading the numbers
 
-- At 20 ticks per second the budget is **50 ms per tick**. Around 2000 active players the p99 approaches it, so that is where you split the world into more sectors/processes.
+- At 20 ticks per second the budget is **50 ms per tick**. Around 2000 active players the p99 approaches it, so that is where a server split its world into more processes. Played over Verified P2P, no process runs the world: each player runs its own things.
 - Bandwidth is low because only changed fields of nearby entities travel. Real players act more than these bots, so expect several times more.
 - The benchmark does not include real sockets or a database. Measure your own game: run it on your hardware with your logic.

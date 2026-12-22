@@ -201,7 +201,8 @@ export interface World {
    * leads, the others run each tick too and confirm it; its leader going pauses nobody, and no
    * action is lost or run twice. What is kept (loot, a win) goes by `confirmed`. `add` grows this
    * player's total for it, counted once whoever leads; with `crowd`, a crowd follows it through
-   * two trees whose root is its leader.
+   * two trees, one rooted at its leader and one at its substitute. While the leader's ticks are
+   * late, `state` is what the substitute predicts (`predicted`).
    */
   shared<S, A = unknown>(
     id: ThingId,
@@ -209,11 +210,18 @@ export interface World {
   ): {
     readonly state: S;
     readonly tick: number;
+    /** The leader's ticks are late: `state` is predicted, and replaced by the leader's when it comes. */
+    readonly predicted: boolean;
     readonly confirmed: number;
+    /** Fewer members than its importance asks for: what it gives of value waits. */
+    readonly provisional: boolean;
     readonly leader: PlayerId | null;
     readonly members: readonly PlayerId[];
     act(name: string, data: A): string;
     add(amount: number): void;
+    readonly depth: number;
+    /** With `crowd.map`: the players following it, counted by cells. */
+    map(): { readonly cells: readonly { readonly x: number; readonly y: number; readonly players: number }[]; readonly age: number } | undefined;
     onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
     close(): void;
   };

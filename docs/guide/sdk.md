@@ -1,6 +1,6 @@
 # SDK quick start
 
-`@mesh2play/sdk` is the single entry point: accounts, device keys, saves, sealed loot, offline attempt chains and the mode ladder, wired with safe defaults. Everything it does is also available piece by piece in the other packages.
+`@mesh2play/sdk` is the single entry point: accounts, device keys, saves, sealed loot and offline attempt chains, wired with safe defaults. Everything it does is also available piece by piece in the other packages.
 
 ```bash
 npm i @mesh2play/sdk
@@ -24,9 +24,6 @@ const rng = await game.loot('chest:forest:17');   // same result on every retry�
 await game.claimLoot('chest:forest:17');           // …until claimed
 await game.record(tick, { attack: 42 });          // while solo/offline
 await game.sync();                                 // replay detection on return
-
-game.observe({ players, eligibleHosts }, now);     // mode ladder
-game.mode;                                         // { mode: 'tribunal' | 'mixed' | 'hub' | 'solo' | 'offline', … }
 ```
 
 **Several games on one origin** (itch.io serves every HTML game from the same one): each keeps its data under its own prefix. The first game there keeps `m2p`; a game with another hub gets `m2p@<hub host>` and says so in the console, so neither logs the other out or sends the other's offline log to its hub. Pass `namespace` to choose the prefix yourself, and pass `namespace: 'm2p'` if you move your hub to a new address.

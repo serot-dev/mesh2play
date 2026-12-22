@@ -74,7 +74,7 @@ As a game grows: one PHP hub holds thousands of players online, then a VPS, then
 | **Browser** (desktop and mobile; Chrome, Edge, Firefox, Safari) | **Everything**: P2P mesh, rollback, Proof-of-Play, hub, voice | TypeScript or JavaScript with any web engine: Phaser, PixiJS, Three.js, Babylon.js, PlayCanvas, or your own canvas |
 | **Mobile and desktop apps** | **Everything**, because it is the same web build | PWA (installed from the browser), Capacitor or a WebView (Android Studio, Xcode), Electron |
 | **React Native** | The pure TypeScript packages; you add a WebSocket or WebRTC module for the network | See [mobile apps](#mobile-apps) |
-| **Unity** (C#), **Godot** (.NET), **Unreal** (C++) | **Partial**: the hub API, and through the native core the pieces that must match the web clients bit for bit (random numbers, signatures, receipts, replication packets, sectors) | [Native engines](/recipes/engines). The P2P mesh, rollback, ECS and rules are TypeScript only today: an engine client can talk to the hub and to a Mesh2Play server, but cannot yet join the player mesh as a peer |
+| **Unity** (C#), **Godot** (.NET), **Unreal** (C++) | **Partial**: the hub API, and through the native core the pieces that must match the web clients bit for bit (random numbers, signatures, receipts, replication packets) | [Native engines](/recipes/engines). The P2P mesh, rollback, ECS and rules are TypeScript only today: an engine client can talk to the hub and to a Mesh2Play server, but cannot yet join the player mesh as a peer |
 
 If your game must ship as a native engine build with full P2P today, the browser route (a web build of your game wrapped as an app) is the one that has everything.
 

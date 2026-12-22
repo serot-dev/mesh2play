@@ -2,7 +2,7 @@
 import { Rng, hashState } from '@mesh2play/core';
 import { SimNet } from '@mesh2play/mesh';
 import { publicKeyOf, signValue, verifyValue } from '@mesh2play/trust';
-import { Committee, checkMandate, type CommitteeSpec, type Mandate } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, checkMandate, type CommitteeSpec, type Mandate } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 
 type Boss = { hp: number; hits: number; dmg: number };
@@ -30,8 +30,8 @@ function keysOf(seed: number, ids: readonly string[]) {
  * network. `add`: the fighters' hits go as their totals (`add`) instead of actions; `signed`:
  * votes, committees and totals signed and checked.
  */
-function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean } = {}) {
-  const sim = new SimNet({ seed, detectMs: 3000 });
+function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean; detectMs?: number } = {}) {
+  const sim = new SimNet({ seed, detectMs: o.detectMs ?? 3000 });
   const ids = [...Array(keepers + fighters).keys()].map((i) => (i < keepers ? `k${i}` : `f${i}`));
   const keys = keysOf(seed, ids);
   const verify = (p: string, v: unknown, sig: string) => !!keys.get(p) && verifyValue(keys.get(p)!.publicKey, v, sig);
@@ -117,6 +117,142 @@ describe('Committee: a shared thing kept by a few', () => {
     }
   });
 
+  it('its leader crashes or vanishes: every member shows the thing going on (predicted) within a few ticks, its substitute takes over within a second and carries on from what it predicted, every hit once', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const f = fight(seed, 5, 6, 3, { detectMs: 30_000 });
+      // (Hits once the links are open: one sent before reaches nobody.)
+      f.run(400);
+      f.run(2600, 200);
+      const old = f.leaders()[0]!;
+      const oldId = meOf(old);
+      const sub = old.substitute!;
+      expect(sub, `seed ${seed}`).toBe(old.members[1]);
+      // What each member of the committee shows, and when it changed.
+      const seen = new Map<string, { at: number; n: number }[]>();
+      for (const m of old.members) if (m !== oldId) {
+        const list: { at: number; n: number }[] = [];
+        seen.set(m, list);
+        f.all.get(m)!.onView((_, n) => list.push({ at: f.sim.t, n }));
+      }
+      if (seed % 2) f.sim.crash(oldId);
+      else f.sim.vanish(oldId);
+      const at = f.sim.t;
+      let backAt = -1;
+      for (let i = 0; i < 40 && backAt < 0; i++) {
+        f.run(50, 200);
+        const ls = f.leaders();
+        if (ls.length === 1 && meOf(ls[0]!) !== oldId) backAt = f.sim.t;
+      }
+      expect(backAt - at, `seed ${seed}`).toBeLessThanOrEqual(1000);
+      expect(meOf(f.leaders()[0]!), `seed ${seed}`).toBe(sub);
+      f.run(2000, 200);
+      for (const [m, list] of seen) {
+        // Never more than 400 ms without something new to show, and the new leader never went back.
+        let gap = 0;
+        for (let i = 1; i < list.length; i++) gap = Math.max(gap, list[i]!.at - list[i - 1]!.at);
+        gap = Math.max(gap, list[0]!.at - at);
+        expect(gap, `seed ${seed} ${m}`).toBeLessThanOrEqual(400);
+        if (m === sub) for (let i = 1; i < list.length; i++) expect(list[i]!.n, `seed ${seed}`).toBeGreaterThanOrEqual(list[i - 1]!.n);
+      }
+      f.run(6000, 200);
+      f.run(2000);
+      const leader = f.leaders()[0]!;
+      expect(f.leaders().length, `seed ${seed}`).toBe(1);
+      expect(leader.state.hits, `seed ${seed}`).toBe(f.sent());
+      expect(leader.state.hp, `seed ${seed}`).toBe(100_000 - 5 * f.sent());
+      for (const m of leader.members) expect(f.all.get(m)!.predicted, `seed ${seed}`).toBe(false);
+    }
+  });
+
+  it('a late tick of the leader replaces what was predicted: the leader stays, nothing is run twice', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const f = fight(seed, 5, 6, 3);
+      f.run(400);
+      f.run(2600, 200);
+      const leader = f.leaders()[0]!;
+      const id = meOf(leader);
+      const term = leader.currentTerm;
+      // 300 ms late, for a moment: past three ticks, short of six.
+      let predicted = 0;
+      for (const m of leader.members) if (m !== id) f.all.get(m)!.onView((_, __, p) => void (p && predicted++));
+      f.sim.slow(id, 300);
+      f.run(1000, 200);
+      f.sim.slow(id, 0);
+      f.run(4000, 200);
+      f.run(2000);
+      expect(predicted, `seed ${seed}`).toBeGreaterThan(0);
+      expect(f.leaders().map(meOf), `seed ${seed}`).toEqual([id]);
+      expect(leader.currentTerm, `seed ${seed}`).toBe(term);
+      for (const m of leader.members) {
+        const c = f.all.get(m)!;
+        expect(c.predicted, `seed ${seed}`).toBe(false);
+        expect(hashState(c.state), `seed ${seed}`).toBe(hashState(leader.state));
+      }
+      expect(leader.state.hits, `seed ${seed}`).toBe(f.sent());
+    }
+  });
+
+  it('its substitute crashes: within a second the next member is the substitute, and the leader goes on', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = fight(seed, 5, 4, 3);
+      f.run(3000, 500);
+      const leader = f.leaders()[0]!;
+      const sub = leader.substitute!;
+      f.sim.crash(sub);
+      const at = f.sim.t;
+      let next = -1;
+      for (let i = 0; i < 30 && next < 0; i++) {
+        f.run(50, 500);
+        if (leader.substitute && leader.substitute !== sub) next = f.sim.t;
+      }
+      expect(next - at, `seed ${seed}`).toBeLessThanOrEqual(1000);
+      expect(f.leaders(), `seed ${seed}`).toEqual([leader]);
+      // Every member knows the new substitute (it is in the committee the leader signed).
+      const members = [...leader.members];
+      f.run(500, 500);
+      for (const m of leader.members) if (f.sim.isUp(m) && members.includes(m)) expect(f.all.get(m)!.substitute, `seed ${seed} ${m}`).toBe(leader.substitute);
+    }
+  });
+
+  it('a member that only lost its link to the leader cannot unseat it: the others still hear the leader, and the leader votes for nobody', () => {
+    const f = fight(4, 5, 4, 3);
+    f.run(3000, 500);
+    const leader = f.leaders()[0]!;
+    const id = meOf(leader);
+    const term = leader.currentTerm;
+    const cut = leader.members[2]!;
+    f.sim.split([cut], [id]);
+    f.run(4000, 500);
+    expect(f.leaders().map(meOf)).toEqual([id]);
+    expect(leader.currentTerm).toBe(term);
+  });
+
+  it('a committee of five confirms a tick only once most of it has it: a leader with one member left confirms nothing, and the rest elect one that has every confirmed tick', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = fight(seed, 6, 4, 5);
+      f.run(3000, 500);
+      const leader = f.leaders()[0]!;
+      expect(leader.members.length).toBe(5);
+      const [l, a, ...rest] = leader.members as string[];
+      const ids = [...f.all.keys()];
+      const side = [l!, a!, ...ids.filter((x) => x.startsWith('f'))];
+      f.sim.split(side, ids.filter((x) => !side.includes(x)));
+      const before = leader.confirmed;
+      f.run(1500, 500);
+      // The leader and one member: two of five, not most.
+      expect(leader.confirmed, `seed ${seed}`).toBeLessThanOrEqual(before + 1);
+      f.run(3000, 500);
+      const others = rest.map((m) => f.all.get(m)!);
+      expect(others.filter((c) => c.isLeader).length, `seed ${seed}`).toBe(1);
+      f.sim.heal();
+      for (const x of ids) for (const y of ids) if (x < y) f.links.get(x)!.hold(y);
+      f.run(6000);
+      f.run(3000);
+      expect(f.leaders().length, `seed ${seed}`).toBe(1);
+      expect(f.leaders()[0]!.state.hits, `seed ${seed}`).toBe(f.sent());
+    }
+  }, 60_000);
+
   it('a network split: never two leaders that both confirm, and after it every hit counts once', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const f = fight(seed);
@@ -168,6 +304,180 @@ describe('Committee: a shared thing kept by a few', () => {
     f.run(6000, 500);
     f.run(2000);
     expect(f.leaders()[0]!.state.hits).toBe(f.sent());
+  });
+
+  it('two committees started apart that share a member (each sees only some of the keepers) become one, in the same term too, and no hit is lost', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const sim = new SimNet({ seed, detectMs: 3000 });
+      const ids = ['k0', 'k1', 'k2', 'k3', 'k4', 'f5', 'f6'];
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+      // k0 and k1 know of k2 and each other; k3 and k4 too; k2 of all five.
+      const sees: Record<string, string[]> = { k0: ['k0', 'k1', 'k2'], k1: ['k0', 'k1', 'k2'], k2: ['k0', 'k1', 'k2', 'k3', 'k4'], k3: ['k2', 'k3', 'k4'], k4: ['k2', 'k3', 'k4'], f5: ['k0', 'k1', 'k2'], f6: ['k2', 'k3', 'k4'] };
+      const all = new Map(ids.map((id) => {
+        const l = links.get(id)!;
+        const c = new Committee<Boss, { damage: number }>({
+          me: id, id: 'boss-1', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+          candidates: () => sees[id]!.map((p) => ({ id: p })),
+        });
+        l.onMessage((from, m) => c.receive(from, m));
+        return [id, c] as const;
+      }));
+      let added = 0;
+      sim.run(12_000, (t) => {
+        if (t % 50 === 0) for (const c of all.values()) c.tick();
+        if (t % 500 === 0 && t >= 2000 && t <= 9000) for (const f of ['f5', 'f6']) {
+          all.get(f)!.add(3);
+          added += 3;
+        }
+      });
+      const leaders = [...all.values()].filter((c) => c.isLeader);
+      expect(leaders, `seed ${seed}`).toHaveLength(1);
+      // Every keeper knows who leads (the players that only hit it need not: their hits find it).
+      for (const [id, c] of all) if (id.startsWith('k')) expect(c.leader, `seed ${seed} ${id}`).toBe(meOf(leaders[0]!));
+      for (const m of leaders[0]!.members) expect(all.get(m)!.state.dmg, `seed ${seed}`).toBe(added);
+    }
+  });
+
+  it('a newcomer that started its own committee before it saw the one there is (the same term, a lower id) gives way to it: the older state goes on, no hit lost', () => {
+    for (const seed of [1, 2, 3]) {
+      const sim = new SimNet({ seed, detectMs: 3000 });
+      const ids = ['k0', 'k1', 'f2', 'a0'];
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b && a !== 'a0' && b !== 'a0') links.get(a)!.hold(b);
+      const all = new Map<string, Committee<Boss, { damage: number }>>();
+      // a0 comes 10 s later, and at first sees nobody but itself.
+      let seesOthers = false;
+      const join = (id: string) => {
+        const l = links.get(id)!;
+        const c = new Committee<Boss, { damage: number }>({
+          me: id, id: 'boss-1', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+          candidates: () => (id === 'a0' && !seesOthers ? ['a0'] : [id, ...l.peers].filter((p) => p !== 'f2')).map((p) => ({ id: p })),
+        });
+        l.onMessage((from, m) => c.receive(from, m));
+        all.set(id, c);
+      };
+      for (const id of ['k0', 'k1', 'f2']) join(id);
+      let sent = 0;
+      const run = (ms: number, hits: boolean) => sim.run(ms, (t) => {
+        if (t % 50 === 0) for (const c of all.values()) c.tick();
+        if (hits && t % 500 === 0) {
+          all.get('f2')!.act({ name: 'hit', data: { damage: 5 } });
+          sent++;
+        }
+      });
+      run(500, false);
+      run(10_000, true);
+      const term = [...all.values()].find((c) => c.isLeader)!.currentTerm;
+      join('a0');
+      run(2500, true);
+      expect(all.get('a0')!.isLeader, `seed ${seed}`).toBe(true);
+      expect(all.get('a0')!.currentTerm, `seed ${seed}`).toBe(term);
+      seesOthers = true;
+      for (const id of ['k0', 'k1', 'f2']) links.get('a0')!.hold(id);
+      run(4000, true);
+      run(2000, false);
+      const leaders = [...all.values()].filter((c) => c.isLeader);
+      expect(leaders.length, `seed ${seed}`).toBe(1);
+      expect(meOf(leaders[0]!), `seed ${seed}`).not.toBe('a0');
+      expect(leaders[0]!.state.hits, `seed ${seed}`).toBe(sent);
+    }
+  });
+
+  it('a player that may keep it and claims to lead a higher term without a mandate takes nobody: the leader stays, nobody follows it, every hit once', () => {
+    for (const how of ['x', 'b', 's'] as const) {
+      const f = fight(3, 5, 4, 3, { signed: true });
+      f.run(400);
+      f.run(3600, 500);
+      const leader = f.leaders()[0]!;
+      const id = meOf(leader);
+      const term = leader.currentTerm;
+      // A keeper outside the committee (it may keep the boss) says it leads term 99, to everyone.
+      const evil = ['k0', 'k1', 'k2', 'k3', 'k4'].find((k) => !leader.members.includes(k))!;
+      const m = [evil, ...leader.members.filter((x) => x !== id)];
+      for (let i = 0; i < 10; i++) {
+        for (const to of f.all.keys()) if (to !== evil) {
+          const body = how === 'x' ? { k: 'x', term: 99, l: evil, m } : how === 'b' ? { k: 'b', term: 99, n: leader.at + 1, m, a: [], p: [], h: 0 } : { k: 's', term: 99, n: leader.at, s: leader.state, m, c: 0, z: 0, h: 0, md: [{ i: 'boss-1', term: 99, l: evil, m, v: [[evil, 'x']] }] };
+          f.links.get(evil)!.send(to, { ...body, t: COMMITTEE_TAG, i: 'boss-1' }, { reliable: true });
+        }
+        f.run(200, 500);
+      }
+      f.run(3000, 500);
+      f.run(2000);
+      expect(f.leaders().map(meOf), how).toEqual([id]);
+      expect(leader.currentTerm, how).toBe(term);
+      for (const k of leader.members) expect(f.all.get(k)!.leader, how).toBe(id);
+      expect(leader.state.hits, how).toBe(f.sent());
+    }
+  });
+
+  it('a term out of reach (2^53, or past 2^40) is refused: one sent would leave no next term, and stop every election', () => {
+    const f = fight(8, 3, 2, 3);
+    f.run(3000, 500);
+    const leader = f.leaders()[0]!;
+    const member = [...f.all.values()].find((c) => c !== leader && c.members.includes(meOf(c)))!;
+    const before = member.currentTerm;
+    for (const term of [2 ** 53, 2 ** 53 - 1, 2 ** 41]) member.receive('k2', { t: 'm2p.cm', i: 'boss-1', k: 'x', term, l: 'k2', m: ['k2'] });
+    expect(member.currentTerm).toBe(before);
+    expect(member.leader).toBe(meOf(leader));
+  });
+
+  it('a member the leader takes out (a better one came) is told, and never stands: in a committee of two it would lead alone', () => {
+    const sim = new SimNet({ seed: 3, detectMs: 3000 });
+    const ids = ['k0', 'k1', 'k2'];
+    const links = new Map(ids.map((id) => [id, sim.add(id)]));
+    for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+    // k2 comes later, and is the best ranked after k0.
+    const visible = new Set(['k0', 'k1']);
+    const rank: Record<string, number> = { k0: 0, k2: 1, k1: 2 };
+    const all = new Map<string, Committee<Boss, { damage: number }>>();
+    // A player that arrives first waits to be shown who keeps it (`settleMs`), as one does in a game.
+    const join = (id: string) => {
+      const l = links.get(id)!;
+      const c = new Committee<Boss, { damage: number }>({
+        me: id, id: 'boss-1', spec, links: l, size: 2, tickMs: 100, leaseMs: 500, settleMs: 1500, now: () => sim.t,
+        candidates: () => [...visible].map((p) => ({ id: p, rank: rank[p]! })),
+      });
+      l.onMessage((from, m) => c.receive(from, m));
+      all.set(id, c);
+    };
+    join('k0');
+    join('k1');
+    const run = (ms: number, check?: () => void) => sim.run(ms, (t) => {
+      if (t % 50 === 0) for (const c of all.values()) c.tick();
+      if (check && t % 100 === 0) check();
+    });
+    run(3000);
+    expect(all.get('k0')!.isLeader).toBe(true);
+    expect(all.get('k0')!.members).toEqual(['k0', 'k1']);
+    visible.add('k2');
+    join('k2');
+    let others = 0;
+    run(8000, () => {
+      if (all.get('k1')!.isLeader || all.get('k2')!.isLeader) others++;
+    });
+    expect(all.get('k0')!.members).toEqual(['k0', 'k2']);
+    expect(others).toBe(0);
+    expect(all.get('k0')!.isLeader).toBe(true);
+    expect(all.get('k1')!.members).not.toContain('k1');
+  });
+
+  it('a member gone without a word (its links not found closed for 30 s) is taken out within seconds and replaced, so one more going stops nothing', () => {
+    const f = fight(6, 5, 6, 3, { detectMs: 30_000 });
+    f.run(3000, 500);
+    const leader = f.leaders()[0]!;
+    const gone = leader.members[1]!;
+    f.sim.vanish(gone);
+    f.run(5000, 500);
+    expect(leader.isLeader).toBe(true);
+    expect(leader.members).not.toContain(gone);
+    expect(leader.members).toHaveLength(3);
+    // Another member goes too: the two left still make most of the committee, and go on.
+    const next = leader.members.find((m) => m !== meOf(leader))!;
+    f.sim.vanish(next);
+    f.run(5000, 500);
+    expect(leader.members).not.toContain(next);
+    expect(leader.confirmed).toBeGreaterThan(leader.at - 5);
   });
 
   it('a member that crashes is replaced by the next candidate, which gets the state and agrees', () => {

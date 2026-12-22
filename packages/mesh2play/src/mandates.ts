@@ -6,18 +6,25 @@
  * choose. A player that knows none takes the first right one it is shown. One that missed more
  * changes than it can be shown, and has not heard its root for `QUIET_MS`, takes a whole chain
  * that holds together, as a newcomer would: a player that hears its root is never moved off it.
+ * A mandate of another committee, better than its own (`onRival`), is for its leader to judge.
+ * The thing's two trees have their own roots (`tree`): its leader of one, its substitute of the
+ * other, as the leader signed it in its committee (`treeRoots`).
  */
 import type { TopicRoots } from '@mesh2play/mesh';
-import { checkMandate, handedOver, type Handover, type Mandate } from '@mesh2play/verified';
+import { checkMandate, handedOver, treeRoots, type Handover, type Mandate } from '@mesh2play/verified';
 
 /** Mandates kept (the newest last), and given to a player that missed some. */
 const KEEP = 8;
 /** Its root not heard for this long: a chain it cannot link to its own is taken as a newcomer takes one. */
 const QUIET_MS = 10_000;
+/** The same rival told of once in this long at most. */
+const RIVAL_MS = 3000;
 
 export class MandateRoots implements TopicRoots {
   private chain: Mandate[] = [];
   private readonly fns = new Set<() => void>();
+  private readonly rivalFns = new Set<(m: Mandate) => void>();
+  private readonly rivals = new Map<string, number>();
   /** This player led, and gave way to another committee's leader: what it signed, shown with that one's mandate. */
   private gave: Handover | undefined;
 
@@ -26,11 +33,45 @@ export class MandateRoots implements TopicRoots {
     private readonly verify?: (player: string, value: unknown, signature: string) => boolean,
     /** Milliseconds since the root it follows was last heard (what it publishes). */
     private readonly quiet: () => number = () => 0,
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
+  /** Who leads now (the root of its tree), its term, and its mandate. */
   get current(): { root: string; run: number; proof: Mandate } | undefined {
     const m = this.chain[this.chain.length - 1];
     return m && { root: m.l, run: m.term, proof: m };
+  }
+
+  /** The roots of one of the thing's two trees, for that tree (`DualTopic` with `treeRoots`). */
+  tree(i: 0 | 1): TopicRoots {
+    const chain = () => this.chain;
+    return {
+      get current() {
+        const m = chain()[chain().length - 1];
+        return m && { root: treeRoots(m)[i], run: m.term, proof: m };
+      },
+      take: (list) => this.take(list),
+      since: (run) => this.since(run),
+      heirs: () => this.heirsOf(i),
+    };
+  }
+
+  /**
+   * Who takes over a tree if its root goes: of the leader's, its members (the substitute first); of
+   * the substitute's, the members that would be the substitute next, then the leader.
+   */
+  private heirsOf(i: 0 | 1): readonly string[] {
+    const m = this.chain[this.chain.length - 1];
+    if (!m) return [];
+    const all = m.r?.m ?? m.m;
+    const root = treeRoots(m)[i];
+    return root === m.l ? all.filter((id) => id !== m.l) : [...all.filter((id) => id !== m.l && id !== root), m.l];
+  }
+
+  /** What tells the trees their roots changed: the leader, its term, or the substitute. */
+  private key(): string {
+    const m = this.chain[this.chain.length - 1];
+    return m ? `${m.term}|${treeRoots(m).join('|')}` : '';
   }
 
   /**
@@ -50,8 +91,36 @@ export class MandateRoots implements TopicRoots {
     return () => this.fns.delete(fn);
   }
 
+  /**
+   * A mandate that does not follow from this player's own, from a leader other than its own, with a
+   * higher term (or the same and a lower id), signed by most of its committee: another committee for
+   * the same thing (two that started apart), or a change this player missed. Its leader decides
+   * (`Committee.met`); the same one is told of once in a few seconds.
+   */
+  onRival(fn: (m: Mandate) => void): () => void {
+    this.rivalFns.add(fn);
+    return () => this.rivalFns.delete(fn);
+  }
+
   take(list: readonly unknown[]): 'root' | 'kept' | 'old' | 'gap' | 'bad' {
-    const before = this.current;
+    const out = this.taken(list);
+    if (out !== 'root' && out !== 'kept') this.rival(list);
+    return out;
+  }
+
+  private rival(list: readonly unknown[]): void {
+    const head = this.chain[this.chain.length - 1];
+    const m = list[list.length - 1] as Mandate | undefined;
+    if (!head || !m || typeof m !== 'object' || m.i !== this.thing || m.l === head.l || !(m.term > head.term || (m.term === head.term && m.l < head.l))) return;
+    const key = `${m.term}|${m.l}`, now = this.now();
+    if (now - (this.rivals.get(key) ?? -Infinity) < RIVAL_MS || !checkMandate(undefined, m, this.verify)) return;
+    this.rivals.set(key, now);
+    if (this.rivals.size > 64) this.rivals.delete(this.rivals.keys().next().value!);
+    for (const fn of [...this.rivalFns]) fn(m);
+  }
+
+  private taken(list: readonly unknown[]): 'root' | 'kept' | 'old' | 'gap' | 'bad' {
+    const before = this.key();
     let out: 'kept' | 'old' | 'gap' | 'bad' = 'old';
     for (const m of list.slice(-KEEP)) {
       const head = this.chain[this.chain.length - 1];
@@ -91,21 +160,26 @@ export class MandateRoots implements TopicRoots {
       this.chain = (list as Mandate[]).slice(-KEEP);
       out = 'kept';
     }
-    const now = this.current;
-    if (now && (!before || now.root !== before.root || now.run !== before.run)) {
+    if (this.key() !== before) {
       for (const fn of [...this.fns]) fn();
       return 'root';
     }
     return out;
   }
 
-  /** Its own committee's mandates (it is a member, and the committee chose): taken as they are, if they hold together. */
+  /**
+   * Its own committee's mandates (it is a member, and the committee chose): taken as they are, from
+   * the oldest on which the rest hold together (the newest alone, signed by most of its committee,
+   * at least).
+   */
   reset(list: readonly Mandate[]): void {
-    if (!this.holds(list)) return;
-    const before = this.current;
-    this.chain = list.slice(-KEEP);
-    const now = this.current!;
-    if (!before || now.root !== before.root || now.run !== before.run) for (const fn of [...this.fns]) fn();
+    const kept = list.slice(-KEEP);
+    let from = 0;
+    while (from < kept.length && !this.holds(kept.slice(from))) from++;
+    if (from >= kept.length) return;
+    const before = this.key();
+    this.chain = kept.slice(from);
+    if (this.key() !== before) for (const fn of [...this.fns]) fn();
   }
 
   private holds(list: readonly unknown[]): boolean {

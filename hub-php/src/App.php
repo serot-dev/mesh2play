@@ -1296,7 +1296,10 @@ final class App
         // with the public part of each one's note (device, network, place on the Netmap): a player
         // chooses its neighbours before linking. The rest of the note stays for staff.
         $rows = $this->db->all('SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]);
-        return ['peers' => array_column($rows, 'peer'), 'notes' => array_map(fn ($r) => self::publicNote((string) ($r['info'] ?? '')), $rows)];
+        // And how many are in it (this one too): in a big room only a few greet (`HubSignaler`).
+        // Counted only when the list is full; otherwise it is the list and this one.
+        $n = count($rows) < 50 ? count($rows) + 1 : (int) ($this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'] ?? 0);
+        return ['peers' => array_column($rows, 'peer'), 'notes' => array_map(fn ($r) => self::publicNote((string) ($r['info'] ?? '')), $rows), 'n' => $n];
     }
 
     /** The part of a presence note other players see: device (`d`), network (`m`, `v`), place on the Netmap (`g`). */
@@ -2510,6 +2513,19 @@ final class App
         });
     }
 
+    /**
+     * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<game>` and
+     * `w:<world>:<game>`; none for a game with no world (`m:<game>`) or a room with seats (`r:…`).
+     */
+    private static function worldOf(string $room): ?string
+    {
+        $parts = explode(':', $room);
+        if ($parts[0] === 'm' || $parts[0] === 'w') {
+            return count($parts) >= 3 ? $parts[1] : null;
+        }
+        return $parts[0] === 'r' ? null : $parts[0];
+    }
+
     /** Configured worlds with players online on this hub (server picker). */
     private function worlds(): array
     {
@@ -2520,15 +2536,19 @@ final class App
             // No configured worlds (e.g. an edge hub): report every room prefix in use.
             $ids = [];
             foreach ($this->db->all('SELECT DISTINCT room FROM m2p_presence WHERE expires >= ?', [$t]) as $r) {
-                $ids[explode(':', (string) $r['room'])[0]] = true;
+                $id = self::worldOf((string) $r['room']);
+                if ($id !== null) {
+                    $ids[$id] = true;
+                }
             }
             ksort($ids, SORT_STRING);
             $worlds = array_map(static fn ($id) => ['id' => (string) $id, 'name' => (string) $id], array_keys($ids));
         }
         foreach ($worlds as $w) {
             $id = (string) ($w['id'] ?? '');
+            // Its rooms: `<world>:…`, and `joinWorld`'s mesh and open world, `m:<world>:…` and `w:<world>:…`.
             $like = strtr($id, ['!' => '!!', '%' => '!%', '_' => '!_']) . ':%';
-            $online = (int) $this->db->one("SELECT COUNT(DISTINCT peer) AS n FROM m2p_presence WHERE (room = ? OR room LIKE ? ESCAPE '!') AND expires >= ?", [$id, $like, $t])['n'];
+            $online = (int) $this->db->one("SELECT COUNT(DISTINCT peer) AS n FROM m2p_presence WHERE (room = ? OR room LIKE ? ESCAPE '!' OR room LIKE ? ESCAPE '!' OR room LIKE ? ESCAPE '!') AND expires >= ?", [$id, $like, 'm:' . $like, 'w:' . $like, $t])['n'];
             $view = ['id' => $id, 'name' => (string) ($w['name'] ?? $id)];
             if (isset($w['region'])) {
                 $view['region'] = (string) $w['region'];

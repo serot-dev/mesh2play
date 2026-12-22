@@ -58,4 +58,4 @@ for (const key of chunksAround(me.x, me.y, me.z, 4)) { /* carga primero los troz
 
 ## Juegos 3D
 
-La zona de interés (`AOIGrid`) y los sectores son 2D: para un juego 3D, usa el plano del suelo (x, z). Eso encaja en casi cualquier mundo abierto; para un mundo con muchas plantas o vuelo, da a cada capa sus propios sectores o sala.
+La zona de interés (`AOIGrid`, y las áreas del mundo abierto) es 2D: para un juego 3D, usa el plano del suelo (x, z). Eso encaja en casi cualquier mundo abierto; para un mundo con muchas plantas o vuelo, da a cada capa su propia sala.

@@ -31,7 +31,7 @@ Antes de publicar una versión, y después de cambiar algo que lea datos de otro
 
 | Script | Qué prueba |
 |---|---|
-| `library.ts` | Valores hostiles, y mensajes reales con campos cambiados por otros hostiles, en todo lo que lee de otros pares: `DeltaCodec`, `ReplicaStore`, `RemoteActions`, distribuciones, `Chat`, `Netplay` |
+| `library.ts` | Valores hostiles, y mensajes reales con campos cambiados por otros hostiles, en todo lo que lee de otros pares: `DeltaCodec`, `ReplicaStore`, `Committee`, los árboles (`DualTopic`), `MandateRoots`, `Chat`, `Netplay` |
 | `edges.ts` | Los ajustes más pequeños, más grandes y más raros de cada pieza (un jugador, sin retardo, alcances enormes, costes NaN) |
 | `query.ts`, `body.ts`, `auth.ts` | Peticiones raras a los dos hubs; muestra cualquier 5xx o diferencia entre ellos |
 

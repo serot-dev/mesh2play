@@ -160,8 +160,8 @@ class Reader {
  * The native core (`m2p_delta_*`) writes the same bytes, so engines and
  * browsers can share packets. Use ASCII field names.
  *
- * In the siege benchmark (`npm run bench:sectors`) it is ~3.5× smaller than
- * JSON and ~2.7× smaller than MessagePack for the same packets.
+ * For a crowd of 48 moving entities a tick it takes about a third of the
+ * bytes JSON does (tested).
  *
  * @example
  * ```ts

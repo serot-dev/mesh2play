@@ -2,202 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateKeyPair } from '@mesh2play/trust';
 import { HubClient, createHub } from '@mesh2play/hub';
-import {
-  ElasticSectors, HubSignaler, type MeshNode, ModeController, ReceiptBatcher, TimeDilation, TribunalSession, buildSimMesh, chooseMode,
-} from '@mesh2play/mesh';
+import { HubSignaler, ReceiptBatcher, greets } from '@mesh2play/mesh';
 import { linkStatsOf, pathOf } from '../src/links';
-
-describe('MeshNode overlay', () => {
-  it('gossip reaches every node of a 2000-node mesh in few hops', () => {
-    const mesh = buildSimMesh({ nodes: 2000, seed: 'g' });
-    mesh.run(500);
-    const got = new Map<string, number>();
-    for (const n of mesh.nodes) n.subscribe('news', (_d, m) => got.set(n.id, m.hops));
-    mesh.nodes[1234]!.publish('news', { hello: 1 });
-    mesh.run(2000);
-    expect(got.size).toBe(1999);
-    expect(Math.max(...got.values())).toBeLessThanOrEqual(12);
-  });
-
-  it('measures RTT and relays to 2-hop nodes', () => {
-    const mesh = buildSimMesh({ nodes: 50, seed: 'r', pingEvery: 200 });
-    mesh.run(1500);
-    const a = mesh.nodes[10]!;
-    const nb = a.neighbours()[0]!;
-    expect(a.rtt(nb)).toBeGreaterThan(10);
-    expect(a.rtt(nb)).toBeLessThan(400);
-    const target = a.twoHop()[0]!;
-    let got: unknown = null;
-    mesh.byId.get(target)!.onDirect((from, d) => (got = { from, d }));
-    expect(a.sendTo(target, 'offer-sdp')).toBe(true);
-    mesh.run(500);
-    expect(got).toEqual({ from: a.id, d: 'offer-sdp' });
-  });
-
-  it('gossip repair reaches every node with 30% packet loss', () => {
-    const mesh = buildSimMesh({ nodes: 1000, seed: 'loss', lossBp: 3000, pingEvery: 200 });
-    mesh.run(1500);
-    const got = new Set<string>();
-    for (const n of mesh.nodes) n.subscribe('x', () => got.add(n.id));
-    mesh.nodes[7]!.publish('x', 1);
-    mesh.run(3000);
-    expect(got.size).toBe(999);
-    expect(mesh.nodes.reduce((n, x) => n + x.stats.repaired, 0)).toBeGreaterThan(0);
-  });
-
-  it('drops malformed wire messages and strikes the sender', () => {
-    const mesh = buildSimMesh({ nodes: 3, seed: 'bad' });
-    mesh.run(100);
-    const [a, b] = mesh.nodes as [MeshNode, MeshNode];
-    for (const bad of [{ t: 'peers', list: 'x' }, { t: 'gossip', id: 1 }, { t: 'nope' }]) mesh.net.transport(b.id).send(a.id, bad as never);
-    mesh.run(500);
-    expect(a.stats.dropped).toBe(3);
-    expect(a.neighbours()).not.toContain(b.id);
-  });
-
-  it('survives 30% of nodes crashing and heals through introductions', () => {
-    const mesh = buildSimMesh({ nodes: 600, seed: 'c', pingEvery: 200 });
-    mesh.run(1000);
-    for (let i = 0; i < 600; i += 3) mesh.net.setDown(`n${i}`);
-    mesh.run(1500); // dead neighbours detected and dropped
-    mesh.heal();
-    mesh.run(500);
-    const alive = mesh.nodes.filter((n) => !mesh.net.isDown(n.id));
-    const got = new Set<string>();
-    for (const n of alive) n.subscribe('x', () => got.add(n.id));
-    alive[0]!.publish('x', 1);
-    mesh.run(2000);
-    expect(got.size / (alive.length - 1)).toBeGreaterThan(0.99);
-  });
-});
-
-describe('mode ladder', () => {
-  it('degrades step by step', () => {
-    expect(chooseMode({ players: 20, eligibleHosts: 9, hubReachable: true }).mode).toBe('tribunal');
-    expect(chooseMode({ players: 3, eligibleHosts: 2, hubReachable: true }).mode).toBe('mixed');
-    expect(chooseMode({ players: 2, eligibleHosts: 0, hubReachable: true }).mode).toBe('hub');
-    expect(chooseMode({ players: 1, eligibleHosts: 0, hubReachable: true }).mode).toBe('solo');
-    expect(chooseMode({ players: 1, eligibleHosts: 0, hubReachable: false }).mode).toBe('offline');
-    expect(chooseMode({ players: 9, eligibleHosts: 5, hubReachable: false }).mode).toBe('tribunal');
-  });
-
-  it('uses hysteresis for upgrades, immediate for losing every host', () => {
-    const c = new ModeController({ players: 3, eligibleHosts: 1, hubReachable: true }, 5000);
-    expect(c.update({ players: 9, eligibleHosts: 4, hubReachable: true }, 0)).toBeNull();
-    expect(c.update({ players: 9, eligibleHosts: 4, hubReachable: true }, 6000)?.mode).toBe('tribunal');
-    expect(c.update({ players: 9, eligibleHosts: 0, hubReachable: true }, 6001)?.mode).toBe('hub');
-  });
-});
-
-describe('TribunalSession failover', () => {
-  it('replaces silent members with verifiable standbys', () => {
-    const candidates = Array.from({ length: 12 }, (_, i) => ({ id: `node${i}`, weight: 100 }));
-    const s = new TribunalSession({ sector: 7, beacon: 'b'.repeat(64), candidates }, 0);
-    const [m0, m1, m2] = s.members;
-    const firstStandby = s.standby[0]!;
-    s.commit(100, 'root-100');
-    for (let t = 0; t <= 4000; t += 500) for (const n of [m1!, m2!, ...s.standby]) s.heartbeat(n, t);
-    const ev = s.check(4000);
-    expect(ev).toEqual([{ failed: m0, replacement: firstStandby, resumeFrom: { tick: 100, root: 'root-100' } }]);
-    expect(s.members).toContain(firstStandby);
-    expect(s.standby).toHaveLength(2);
-    expect(s.isLegitimate(firstStandby)).toBe(true);
-    expect(s.isLegitimate(m0!)).toBe(false); // failed member can no longer sign
-    const outsider = candidates.map((c) => c.id).find((id) => !s.members.includes(id) && !s.standby.includes(id))!;
-    expect(s.isLegitimate(outsider)).toBe(false); // a later pick cannot jump the queue
-  });
-});
-
-describe('ElasticSectors', () => {
-  it('splits crowds and merges empty areas', () => {
-    const e = new ElasticSectors({ width: 1024, height: 1024, maxLoad: 50 });
-    const crowd = Array.from({ length: 400 }, (_, i) => ({ x: 100 + (i % 20), y: 100 + Math.floor(i / 20) }));
-    for (let i = 0; i < 6; i++) e.update(crowd);
-    const s = e.sectorAt(110, 110);
-    expect(s.w).toBeLessThan(1024);
-    expect(e.sectors().length).toBeGreaterThan(4);
-    for (let i = 0; i < 6; i++) e.update([{ x: 5, y: 5 }]);
-    expect(e.sectors()).toHaveLength(1);
-    expect(ElasticSectors.numericId('0213')).not.toBe(ElasticSectors.numericId('213'));
-  });
-
-  it('never cuts a pinned encounter, even on the world centre line', () => {
-    const e = new ElasticSectors({ width: 1024, height: 1024, maxLoad: 50 });
-    const fight = Array.from({ length: 300 }, (_, i) => ({ x: 492 + (i % 40), y: 492 + Math.floor(i / 40) * 5 }));
-    e.update(fight); // without a pin the fight is cut in four
-    expect(new Set(fight.map((p) => e.sectorAt(p.x, p.y).id)).size).toBeGreaterThan(1);
-    e.pin('boss', { x: 480, y: 480, w: 64, h: 64 });
-    e.update(fight);
-    expect(new Set(fight.map((p) => e.sectorAt(p.x, p.y).id)).size).toBe(1);
-    expect(e.sectors().length).toBeGreaterThan(1); // the rest of the world still splits
-    e.unpin('boss');
-    e.update(fight);
-    expect(new Set(fight.map((p) => e.sectorAt(p.x, p.y).id)).size).toBeGreaterThan(1);
-  });
-
-  it('everyone adopts one published layout', () => {
-    const a = new ElasticSectors({ width: 512, height: 512, maxLoad: 20 });
-    a.pin('siege', { x: 250, y: 0, w: 20, h: 40 });
-    a.update(Array.from({ length: 200 }, (_, i) => ({ x: (i * 37) % 512, y: (i * 91) % 512 })));
-    const b = new ElasticSectors({ width: 512, height: 512, maxLoad: 20 });
-    b.load(JSON.parse(JSON.stringify(a.toJSON())));
-    expect(b.toJSON()).toEqual(a.toJSON());
-    expect(b.sectors().map((s) => [s.id, s.x, s.y, s.w, s.h])).toEqual(a.sectors().map((s) => [s.id, s.x, s.y, s.w, s.h]));
-    expect(() => b.load({ cuts: [['', 0, 5]], pins: [] })).toThrow();
-    expect(() => b.load({ cuts: [['7', 1, 1]], pins: [] })).toThrow();
-    expect(() => b.load({ cuts: [], pins: [['x', { x: 0, y: 0, w: -1, h: 5 }]] })).toThrow(/pin/);
-  });
-
-  it('ownership is sticky on borders and follows merges', () => {
-    const e = new ElasticSectors({ width: 256, height: 256, maxLoad: 4 });
-    e.update(Array.from({ length: 20 }, (_, i) => ({ x: i * 12, y: i * 12 })));
-    let owner = e.ownerOf(undefined, 127, 10);
-    let handoffs = 0;
-    for (let t = 0; t < 200; t++) {
-      const next = e.ownerOf(owner, 128 + ((t % 3) - 1), 10, 2);
-      if (next !== owner) handoffs++;
-      owner = next;
-    }
-    expect(handoffs).toBeLessThanOrEqual(1);
-    for (let i = 0; i < 4; i++) e.update([]);
-    expect(e.ownerOf(owner, 128, 10)).toBe(''); // its sector merged away: goes to the one it stands in
-  });
-});
-
-describe('TimeDilation', () => {
-  it('slows down under load and recovers', () => {
-    const d = new TimeDilation({ budgetMs: 50 });
-    for (let i = 0; i < 20; i++) d.record(100);
-    expect(d.speedBp).toBeLessThan(5000);
-    expect(d.intervalMs).toBeGreaterThan(100);
-    for (let i = 0; i < 60; i++) d.record(10);
-    expect(d.speedBp).toBe(10_000);
-  });
-
-  it('ignores a single spike (GC pause) but reacts to sustained load', () => {
-    const d = new TimeDilation({ budgetMs: 50 });
-    for (let i = 0; i < 10; i++) d.record(10);
-    d.record(400);
-    expect(d.speedBp).toBe(10_000);
-    for (let i = 0; i < 3; i++) d.record(120);
-    expect(d.speedBp).toBeLessThan(5000);
-  });
-
-  it('follows the slowest neighbour sharing the fight', () => {
-    const busy = new TimeDilation({ budgetMs: 50 });
-    const calm = new TimeDilation({ budgetMs: 50 });
-    for (let i = 0; i < 10; i++) {
-      busy.record(100);
-      calm.record(5, busy.speedBp);
-    }
-    expect(calm.speedBp).toBe(busy.speedBp);
-    for (let i = 0; i < 40; i++) {
-      busy.record(5);
-      calm.record(5, busy.speedBp);
-    }
-    expect(calm.speedBp).toBe(10_000);
-  });
-});
 
 describe('HubSignaler', () => {
   it('a fourth device is refused, and a poll that hits the limit stops and says so', async () => {
@@ -393,6 +199,45 @@ describe('HubSignaler', () => {
     expect(await held).toBe(1);
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(got[1]).toMatchObject({ candidate: { candidate: 'c1' } });
+  });
+});
+
+describe('Greeters in a big room (greets)', () => {
+  it('everyone greets in a small room; in a big one about 16 of its computers, never a phone, others the next hour', () => {
+    const ids = [...Array(2000).keys()].map((i) => `player-${i}`);
+    const hour = 3_600_000;
+    expect(ids.slice(0, 20).every((id) => greets(id, 'w:game', 20, false, 0))).toBe(true);
+    expect(ids.every((id) => greets(id, 'w:game', undefined, false, 0))).toBe(true);
+    // 2000 players, half of them computers.
+    const computers = ids.filter((_, i) => i % 2 === 0);
+    const now = computers.filter((id) => greets(id, 'w:game', 2000, true, 5 * hour));
+    expect(now.length).toBeGreaterThanOrEqual(8);
+    expect(now.length).toBeLessThanOrEqual(28);
+    expect(ids.filter((_, i) => i % 2 === 1).some((id) => greets(id, 'w:game', 2000, false, 5 * hour))).toBe(false);
+    const next = new Set(computers.filter((id) => greets(id, 'w:game', 2000, true, 6 * hour)));
+    expect(now.filter((id) => next.has(id)).length).toBeLessThan(now.length / 2);
+  });
+
+  it('the hub says how many are in the room; a greeter by room size polls fast only while the room is small', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, guests: { perIpPerHour: 1000 } });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('greet@x.dev', 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    const waits: number[] = [];
+    const sig = new HubSignaler({ hub: c, room: 'big-1', peer: k.publicKey, greeter: (n) => n !== undefined && n <= 1, greeterPoll: 2000, slowPoll: 25_000, fastPoll: 300, setTimeout: (_, ms) => void waits.push(ms), clearTimeout: () => {} });
+    await sig.start();
+    expect(sig.size).toBe(1);
+    expect(sig.greeting).toBe(true);
+    // Another player comes: two in the room, past what this greeter greets for.
+    const c2 = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c2.register('greet2@x.dev', 'a-good-password');
+    const k2 = generateKeyPair();
+    await c2.registerKey(k2.secretKey, k2.publicKey);
+    await c2.announce('big-1', k2.publicKey);
+    await sig.start();
+    expect(sig.size).toBe(2);
+    expect(sig.greeting).toBe(false);
   });
 });
 
@@ -660,17 +505,6 @@ describe('Netplay', () => {
 });
 
 describe('abuse resistance', () => {
-  it('a flooding neighbour is throttled and then disconnected', async () => {
-    const { MeshNode } = await import('@mesh2play/mesh');
-    let deliver: (from: string, m: unknown) => void = () => {};
-    const node = new MeshNode({ id: 'me', now: () => 0, maxPerSecond: 50, transport: { send: () => true, onMessage: (fn) => ((deliver = fn as typeof deliver), () => {}) } });
-    node.addPeer('bad');
-    for (let i = 0; i < 300; i++) deliver('bad', { t: 'gossip', id: `x${i}`, origin: 'bad', topic: 't', ttl: 3, hops: 0, data: i });
-    expect(node.stats.received).toBe(50);
-    expect(node.stats.dropped).toBe(250);
-    expect(node.neighbours()).not.toContain('bad');
-  });
-
   it('PeerLinks does not open a data link for another connection\'s signals (voice)', async () => {
     const { PeerLinks } = await import('@mesh2play/mesh');
     let push: (m: unknown) => void = () => {};
@@ -698,97 +532,6 @@ describe('abuse resistance', () => {
     for (let i = 0; i < 10; i++) push({ t: 'rtc', from: `p${i}` });
     expect(made).toEqual(['p0', 'p1', 'p2']);
     links.close();
-  });
-});
-
-describe('peer penalties', () => {
-  it('bans a neighbour that keeps sending invalid gossip, and stops the spread', async () => {
-    const { MeshNode } = await import('@mesh2play/mesh');
-    let now = 0;
-    let deliver: (from: string, msg: unknown) => void = () => {};
-    const forwarded: string[] = [];
-    const node = new MeshNode({ id: 'me', now: () => now, transport: { send: (to, m) => (m.t === 'gossip' && forwarded.push(to), true), onMessage: (fn) => ((deliver = fn as typeof deliver), () => {}) } });
-    node.addPeer('bad');
-    node.addPeer('good');
-    node.subscribe('checkpoint', (d) => typeof (d as { root?: unknown }).root === 'string'); // validator
-    forwarded.length = 0;
-    for (let i = 0; i < 3; i++) deliver('bad', { t: 'gossip', id: `x:${i}`, origin: 'x', topic: 'checkpoint', ttl: 5, hops: 0, data: { root: 1 } });
-    expect(forwarded).toEqual([]); // invalid messages are not passed on
-    expect(node.neighbours()).toEqual(['good']);
-    expect(node.stats.banned).toBe(1);
-    expect(node.addPeer('bad')).toBe(false); // back-off
-    now = 11 * 60_000;
-    expect(node.addPeer('bad')).toBe(true);
-  });
-});
-
-describe('RTT cannot be faked', () => {
-  it('ignores early, unsolicited or replayed pongs', async () => {
-    const { MeshNode } = await import('@mesh2play/mesh');
-    let now = 0;
-    let deliver: (from: string, msg: unknown) => void = () => {};
-    const sent: { to: string; msg: { t: string; n?: number } }[] = [];
-    const node = new MeshNode({ id: 'me', now: () => now, pingEvery: 1000, transport: { send: (to, msg) => (sent.push({ to, msg }), true), onMessage: (fn) => ((deliver = fn as typeof deliver), () => {}) } });
-    node.addPeer('liar');
-    deliver('liar', { t: 'pong', n: 1 }); // before any ping
-    expect(node.rtt('liar')).toBe(Infinity);
-    node.tick();
-    const ping = sent.find((m) => m.msg.t === 'ping')!.msg;
-    deliver('liar', { t: 'pong', n: ping.n! + 1 }); // guessing the next number
-    expect(node.rtt('liar')).toBe(Infinity);
-    now = 80;
-    deliver('liar', { t: 'pong', n: ping.n, at: 79 }); // forged timestamp is ignored
-    expect(node.rtt('liar')).toBe(80);
-    now = 81;
-    deliver('liar', { t: 'pong', n: ping.n }); // replay
-    expect(node.rtt('liar')).toBe(80);
-  });
-});
-
-describe('signed gossip', () => {
-  it('forged or squatted gossip is dropped, signed gossip flows', async () => {
-    const { MeshNode, SimNetwork } = await import('@mesh2play/mesh');
-    const net = new SimNetwork({ seed: 'sig' });
-    const keys = [generateKeyPair(), generateKeyPair(), generateKeyPair()];
-    const nodes = keys.map((k) => new MeshNode({ id: k.publicKey, identity: k, requireSigned: true, transport: net.transport(k.publicKey), now: () => net.now }));
-    nodes[0]!.addPeer(keys[1]!.publicKey); nodes[1]!.addPeer(keys[0]!.publicKey);
-    nodes[1]!.addPeer(keys[2]!.publicKey); nodes[2]!.addPeer(keys[1]!.publicKey);
-    const got: unknown[] = [];
-    nodes[2]!.subscribe('cp', (d) => got.push(d));
-    // An attacker neighbour pre-sends a fake copy of node 0's next message id.
-    const evil = net.transport('evil');
-    evil.send(keys[1]!.publicKey, { t: 'gossip', id: `${keys[0]!.publicKey}:1`, origin: keys[0]!.publicKey, topic: 'cp', ttl: 5, hops: 0, data: 'fake' });
-    net.runUntil(100);
-    nodes[0]!.publish('cp', 'real');
-    net.runUntil(500);
-    expect(got).toEqual(['real']);
-    expect(nodes[1]!.stats.dropped).toBe(1);
-  });
-});
-
-describe('TimeDilation with bad measurements', () => {
-  it('a NaN, negative or infinite cost is ignored, and window 0 works', () => {
-    const d = new TimeDilation({ budgetMs: 50, window: 0 });
-    for (const c of [NaN, -5, Infinity, 40, 200]) d.record(c);
-    expect(Number.isFinite(d.speedBp) && Number.isFinite(d.intervalMs)).toBe(true);
-    expect(() => new TimeDilation({ budgetMs: 0 })).toThrow();
-  });
-});
-
-describe('review: penalties fade', () => {
-  it('an honest neighbour relaying a bad message now and then is never banned', async () => {
-    const { MeshNode } = await import('@mesh2play/mesh');
-    let now = 0;
-    let deliver: (from: string, msg: unknown) => void = () => {};
-    const node = new MeshNode({ id: 'me', now: () => now, transport: { send: () => true, onMessage: (fn) => ((deliver = fn as typeof deliver), () => {}) } });
-    node.addPeer('relay');
-    node.subscribe('checkpoint', (d) => typeof (d as { root?: unknown }).root === 'string');
-    for (let i = 0; i < 12; i++) {
-      deliver('relay', { t: 'gossip', id: `x:${i}`, origin: 'x', topic: 'checkpoint', ttl: 5, hops: 0, data: { root: 1 } });
-      now += 15 * 60_000; // one bad relay every quarter of an hour, for three hours
-    }
-    expect(node.stats.banned).toBe(0);
-    expect(node.neighbours()).toEqual(['relay']);
   });
 });
 

@@ -58,4 +58,4 @@ for (const key of chunksAround(me.x, me.y, me.z, 4)) { /* load the nearest chunk
 
 ## 3D games
 
-The area of interest (`AOIGrid`) and sectors are 2D: for a 3D game, use the ground plane (x, z). That fits almost every open world; for a world with many floors or flying, give each layer its own sectors or room.
+The area of interest (`AOIGrid`, and the open world's areas) is 2D: for a 3D game, use the ground plane (x, z). That fits almost every open world; for a world with many floors or flying, give each layer its own room.

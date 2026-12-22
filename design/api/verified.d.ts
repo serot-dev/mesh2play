@@ -114,7 +114,7 @@ export interface SharedSpec<S, A> {
   /** Whether a player may keep it now (near it); one that may not is never in its committee. */
   keep?(player: PlayerId): boolean;
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
-  crowd?: boolean | { readonly fanout?: number; readonly checks?: number };
+  crowd?: boolean | { readonly fanout?: number; readonly checks?: number; readonly map?: number };
 }
 
 /**

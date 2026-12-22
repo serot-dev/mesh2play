@@ -1,22 +1,9 @@
 # @mesh2play/mesh
 
-The player mesh runtime. Read [The player mesh](/guide/mesh-network) and [Few players, solo & offline](/guide/offline) for the concepts.
+The player mesh runtime: direct links and relays, signalling through the hub, who is near in an open world, trees many follow, netplay and chat. Read [The player mesh](/guide/mesh-network) and [The open world](/guide/open-world) for the concepts.
 
 ```bash
 npm i @mesh2play/mesh
-```
-
-## MeshNode
-
-Transport-agnostic overlay node: gossip, routing/relays, RTT, dead-peer detection.
-
-Gossip is repaired: every ping period each node lists the messages it got recently (`ihave`) and neighbours ask for the ones they missed (`iwant`). Every node still gets each message with 30% packet loss (tested). Set the window with `repairMs`, or `0` to turn it off. Malformed messages from peers are dropped and count as a strike; `isMeshWire()` is the same check for your own adapters.
-
-```ts
-const node = new MeshNode({ id, transport, now: () => performance.now(), maxPeers: 12 });
-node.addPeer(other); node.publish('topic', data); node.sendTo(farId, data); node.tick();
-// signed gossip (recommended): every node publishes with its key and drops anything unsigned or forged
-new MeshNode({ id: keys.publicKey, identity: keys, requireSigned: true, transport, now });
 ```
 
 ## PeerLinks
@@ -102,7 +89,9 @@ What goes down: the newest only (a state), or with `ordered` every message in or
 
 **Messages to the root** (`tell(data)`, heard at the root with `onTell(fn(by, data, id))`): an action on what the tree is about, signed by its sender, up the tree (both trees with `DualTopic`); the root hears it once. A relay passes on 20 a second from each player (bursts of 40), a player without a place keeps 64 for two seconds, and one bigger than 2 KB of JSON is refused. This is how a crowd acts on a shared thing.
 
-**A root that changes** (`roots`, a `TopicRoots`: what `World.shared` with `crowd` gives, the committee's mandates). Whoever owns the tree checks every proof of who the root is now (`take(proofs)`: `root`, `kept`, `old`, `gap` or `bad`) and calls `rerooted()` when it changed. The proof goes down the tree, to every player that joins, and to a neighbour that asks with an older one; one that skips a change asks for those it missed (`since(run)`). The tree stays: the new root leaves its place and keeps those below it, those just below the old root ask its heirs first (`heirs()`, told by the root to its children), every player sends its own total again (the new root counts only what was not counted), and only what the new root signs is taken from then on. A player that has heard nothing from its root for 3 s asks its neighbours whether there is a newer one; each player tells its children its way to the root every second (one that heard it before it knew the new root would otherwise wait); one without a place asks its neighbours every second, and one it could not even reach is left alone for 5 s. `rootFanout`: how many it takes while it is the root. With 400 players, the whole crowd followed a new root within a second of it being chosen, every total exact.
+**A root that changes** (`roots`, a `TopicRoots`: what `World.shared` with `crowd` gives, the committee's mandates). Whoever owns the tree checks every proof of who the root is now (`take(proofs)`: `root`, `kept`, `old`, `gap` or `bad`) and calls `rerooted()` when it changed. The proof goes down the tree, to every player that joins, and to a neighbour that asks with an older one; one that skips a change asks for those it missed (`since(run)`). The tree stays: the new root leaves its place and keeps those below it, those just below the old root ask its heirs first (`heirs()`, told by the root to its children), every player sends its own total again (the new root counts only what was not counted), and only what the new root signs is taken from then on. A player that has heard nothing from its root for 3 s asks its neighbours whether there is a newer one; each player tells its children its way to the root every second (one that heard it before it knew the new root would otherwise wait); one without a place asks its neighbours every second, and one it could not even reach is left alone for 5 s. `rootFanout`: how many it takes while it is the root. A player that becomes the root counts its own total too (what it added went up to the old root). With 400 players, the whole crowd followed a new root within a second of it being chosen, every total exact.
+
+**Neighbours in another tree** (`probeMs`, with `roots` and `near`): every 3 s each player tells one neighbour at random which root it follows. One that follows another (a change it missed, or a second committee for the same thing that started apart) is shown this player's proofs and shows its own back, so `roots` sees both; `MandateRoots` tells its leader of a better one (`onRival`), which gives way to it. 0 turns it off; `DualTopic` does it from one tree only.
 
 ### DualTopic: through two trees
 
@@ -112,7 +101,7 @@ The same, through two trees at once: each player passes things on in one of them
 const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
 ```
 
-With `roots`, the root (whoever it is) passes things on in both trees, and `rerooted()` moves both.
+With `roots`, the root (whoever it is) passes things on in both trees, and `rerooted()` moves both. With `treeRoots`, each tree has its own root (a committee's leader one, its substitute the other: `World.shared` with `crowd`): each publishes in its own (`rootOf(i)`, `messageOf(i)`: its last message as it signed it, for another to pass on), `onData` gives the root each thing came from, and the game takes the newest of the two. The root of one tree is a leaf in the other (`Topic.leafWhen`: it takes nobody new there and, 3 s after becoming the root, once the other has mended, lets those below it go one at a time), so one player going never takes both trees from those below it. A root that stays the root in a new run (a substitute that now leads) keeps everyone where they are. A proof of another root in the same run is shown to whoever asks with the root it knows.
 
 With 200 players passing on to 3 each, a relay's network going without a word every half second: with one tree 11 % of the messages reach a player more than 0.4 s late (those below it wait until they notice); with two, 0.04 %.
 
@@ -140,15 +129,6 @@ sim.run(10_000, (t) => tickEverything(t)); // every 10 ms of simulated time
 
 The arena (`examples/arena/run.ts`) runs the same for the same `ARENA_SEED`: device keys from the seed, the hub on the simulated clock.
 
-## WorldLinks
-
-A player's connections in a world of sectors: the rooms of its sector and of those it is close to, so the next host is connected before it crosses; one `Weave` underneath all of them; joins spread over a short random wait for crowds. See [Connecting players to a world](/guide/sectors#connecting-players-to-a-world).
-
-```ts
-const world = new WorldLinks({ hub, me, rtc, targets: (room, present) => hostsOf(room, present) });
-world.want(['eu-sector-12', 'eu-sector-13']); world.send(host, input, { reliable: false }); world.ping(host);
-```
-
 ## Netplay
 
 Rollback netcode over `PeerLinks`: online play that feels local. See [Online as easy as local](/recipes/netplay).
@@ -167,54 +147,7 @@ const signaler = new HubSignaler({ hub, room: 'eu-12', peer: device.publicKey })
 const peers = await signaler.start();
 ```
 
-## Mode ladder
-
-```ts
-chooseMode({ players, eligibleHosts, hubReachable });   // → ModePolicy
-new ModeController(initial, 5000).update(input, now);   // with hysteresis
-```
-
-## Failover
-
-```ts
-const s = new TribunalSession({ sector, beacon, candidates, size: 3, standby: 2 });
-s.heartbeat(node, now); s.commit(tick, root); s.check(now); // → FailoverEvent[]
-```
-
-## Elastic sectors
-
-```ts
-const e = new ElasticSectors({ width, height, maxLoad: 64, minSize: 16 });
-e.pin('boss:dragon', arena); e.unpin('boss:dragon');
-e.update(positions); e.toJSON(); e.load(layout);       // authority updates and publishes; others load
-e.ownerOf(owner, x, y, 2); e.sectorAt(x, y); e.sectors(); ElasticSectors.numericId(path);
-```
-
-## Crowd shards
-
-Thousands in one spot (a world boss, a siege): one host per `perShard` players, growing and shrinking with the crowd; the boss on the anchor. See [Sectors](/guide/sectors#thousands-in-one-spot-crowd-shards).
-
-```ts
-const crowd = new CrowdShards({ perShard: 60, hysteresis: 0.25, maxShards: 64 });
-crowd.update(players, candidates); crowd.toJSON(); crowd.load(layout);   // authority updates and publishes; others load
-crowd.ownerOf(playerId); crowd.anchor(); crowd.peersOf(host); crowd.moves(previousLayout, ids);
-```
-
-## Time dilation
-
-```ts
-const d = new TimeDilation({ budgetMs: 50, minBp: 1000, window: 5 });
-d.record(costMs); d.speedBp; d.intervalMs;
-```
-
-## SimNetwork and buildSimMesh
-
-Deterministic discrete-event network (latency per region, loss, crashes, partitions) for tests and benchmarks with tens of thousands of nodes.
-
-```ts
-const mesh = buildSimMesh({ nodes: 10_000, regions: 6, seed: 'test' });
-mesh.run(2000); mesh.net.setDown('n42'); mesh.heal();
-```
+`size`: how many are in the room, as the hub said at the last `start()`. `greeter` may decide by it: `greets(me, room, size, computer)` is what `joinWorld` uses, everyone in a small room and about 16 of the computers in a big one (the same for an hour, never a phone), so a big world does not cost the hub a poll every few seconds from each player.
 
 ## ReceiptBatcher
 
@@ -222,7 +155,7 @@ mesh.run(2000); mesh.net.setDown('n42'); mesh.heal();
 const batcher = new ReceiptBatcher({ members, maxSize: 200, maxWaitMs: 10_000 });
 batcher.add(receipt, now);
 const sealed = batcher.seal(now);                        // same root on every member
-node.publish('batch-sig', { root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
+links.broadcast({ t: 'batch-sig', root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
 const ready = batcher.addSignature(root, sig);           // → quorum reached: hub.submitBatch(ready)
 ```
 

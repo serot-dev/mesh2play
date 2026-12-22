@@ -70,8 +70,6 @@ namespace Mesh2Play
         [DllImport(Lib)] internal static extern IntPtr m2p_delta_encode(IntPtr codec, byte[] packetJson, out UIntPtr len);
         [DllImport(Lib)] internal static extern IntPtr m2p_delta_decode(IntPtr codec, byte[] bytes, UIntPtr len);
         [DllImport(Lib)] internal static extern void m2p_bytes_free(IntPtr bytes, UIntPtr len);
-        [DllImport(Lib)] internal static extern long m2p_sector_of(double width, double height, double size, double x, double y);
-        [DllImport(Lib)] internal static extern long m2p_sector_owner(double width, double height, double size, long current, double x, double y, double margin);
 
         /// <summary>NUL-terminated UTF-8 bytes (null stays null).</summary>
         internal static byte[] U8(string s) => s == null ? null : Encoding.UTF8.GetBytes(s + "\0");
@@ -216,18 +214,6 @@ namespace Mesh2Play
         }
         ~DeltaCodec() { Dispose(); } // the other handles had one; a codec never disposed leaked
 
-    }
-
-    /// <summary>Sectors with sticky ownership, the same as SectorGrid in @mesh2play/world.</summary>
-    public readonly struct SectorGrid
-    {
-        public readonly double Width, Height, Size;
-        public SectorGrid(double width, double height, double size) { Width = width; Height = height; Size = size; }
-        /// <summary>Sector of (x, y); throws if the grid's sizes are not finite and > 0.</summary>
-        public long SectorOf(double x, double y) => Checked(Native.m2p_sector_of(Width, Height, Size, x, y));
-        /// <summary>Changes owner only once the entity is <paramref name="margin"/> tiles inside another sector (current = -1: none).</summary>
-        public long OwnerOf(long current, double x, double y, double margin = 2) => Checked(Native.m2p_sector_owner(Width, Height, Size, current, x, y, margin));
-        private static long Checked(long s) => s >= 0 ? s : throw new Mesh2PlayException(Native.PtrToString(Native.m2p_last_error()) ?? "sector grid");
     }
 
     public static class Core

@@ -36,16 +36,14 @@ m2p_rng_free(Rng);
 
 La API del hub es HTTP + JSON ([referencia](/es/guide/hub#api-v1)). Usa `UnityWebRequest`, `FHttpModule` o `HTTPRequest`, y el núcleo nativo para firmar lo que el hub verifica.
 
-## Paquetes de replicación y sectores
+## Paquetes de replicación
 
-El núcleo nativo escribe los mismos bytes de `DeltaCodec` que `@mesh2play/sync` y calcula la misma propiedad pegajosa de sectores que `@mesh2play/world`, así que un cliente de motor y uno de navegador pueden compartir sector.
+El núcleo nativo escribe los mismos bytes de `DeltaCodec` que `@mesh2play/sync`, así que un cliente de motor y uno de navegador pueden compartir los mismos paquetes.
 
 ```csharp
 using var codec = new DeltaCodec("[[\"x\",{\"step\":0.25}],[\"y\",{\"step\":0.25}],[\"hp\",\"int\"]]"); // mismo orden que en TypeScript
 byte[] bytes = codec.Encode(paqueteJson);  // envío no fiable
 string paquete = codec.Decode(recibido);   // lanza una excepción si la entrada está mal formada
-var grid = new SectorGrid(4096, 4096, 64);
-dueno = grid.OwnerOf(dueno, x, y, 2);      // sin traspasos de ida y vuelta en los bordes
 ```
 
 ## Lo que aún no es nativo

@@ -33,4 +33,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Few players, solo & offline](/guide/offline): the mode ladder, sealed loot, attempt chains, and what offline cannot do (offline results stay provisional until validated).
+Read [Few players, solo & offline](/guide/offline): how many players it takes, sealed loot, attempt chains, and what offline cannot do (offline results stay provisional until validated).

@@ -31,18 +31,19 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Auditores perezosos o compinchados | Los auditores necesitan reputación y cuentan una vez; `trustedAuditorsOnly` para auditores del operador | auditorías del hub |
 | Inflar la reputación | Una denuncia por cuenta y nodo | `/v1/reports` |
 | Doble gasto, objetos duplicados | Actualizaciones condicionales atómicas, depósito, uids reservados | economía |
-| Inundar a otros jugadores / agotar conexiones | Presupuesto por vecino, límite y filtro de enlaces, ventana de entradas acotada | `MeshNode`, `PeerLinks`, `Netplay` |
+| Inundar a otros jugadores / agotar conexiones | Presupuesto por jugador de lo que pasa un repetidor, turnos justos en el líder de un comité, límite y filtro de enlaces, ventana de entradas acotada | `Topic` (`tell`), `Committee`, `PeerLinks`, `Netplay` |
 | Pagos falsificados | Webhooks firmados (Stripe o HMAC), comprobación del importe, entrega exactamente una vez | tienda |
 | Adelantarse con un recibo con firmas malas | Los recibos rechazados no se recuerdan | recibos del hub |
 | Un auditor hostil que tumba o aprueba recibos | Las auditorías son votos; el desacuerdo debe compensarse | auditorías del hub |
 | Trucos de desbordamiento o redondeo | Límites por operación y por saldo, comisiones exactas | economía |
 | Varios pagos abiertos para saltarse un límite de compra | El límite se vuelve a comprobar al entregar (`over_limit`) | tienda |
 | Repetir tiradas de botín renombrando cajas o sin reclamar | Ids de caja estables, una tirada sellada hasta `claimLoot` | `/loot/reveal`, `/loot/claim` |
-| Gossip falsificado o suprimido | Firma del origen verificada antes de deduplicar | `MeshNode` `identity`, `requireSigned` |
-| Un vecino que difunde basura | Los manejadores validan; lo inválido no se reenvía; 3 faltas = desconexión + baneo de 10 min | `MeshNode` `subscribe` que devuelve `false` |
+| Mensajes falsificados o retenidos al bajar por un árbol | Solo se toma lo que firma la raíz; dos árboles, así que un repetidor que retiene cosas está en uno solo de los caminos de cada jugador | `Topic` (`sign`/`verify`), `DualTopic` |
+| Un repetidor que falsifica totales al subir | Cada total se comprueba en la raíz contra la clave de su jugador; el hijo del que vino comprueba desde entonces cada total; el que vuelve a falsificar se desconecta y se rechaza 10 minutos | `Topic.add` |
+| Un líder falso para una cosa compartida | Una multitud solo sigue a un líder con un mandato firmado por la mayoría del comité anterior | `MandateRoots`, `checkMandate` |
 | Aislamiento (eclipse: los Sybil ocupan todas tus conexiones) | Se reserva una cuarta parte de los huecos para las conexiones que abres tú; una conexión que no se abre en 20 s libera su hueco | `PeerLinks({ reserveOutbound, openTimeoutMs })` |
-| Fingir un ping bajo para ganar asientos en tribunales | RTT cronometrado contra tu propio ping; los pesos usan la mediana medida por los jugadores | `MeshNode.rtt`, `measuredRtt` |
-| Partir un combate contra un jefe para desincronizarlo | Las zonas de encuentro fijadas nunca se cortan; una única distribución publicada | `ElasticSectors.pin`, `toJSON`/`load` |
+| Fingir un ping bajo para dirigir | Los viajes de ida y vuelta los mide la pila WebRTC de cada jugador; los rangos usan la mediana medida por los jugadores | `PeerLinks.stats`, `measuredRtt`, `rankHosts` |
+| Dos comités para un jefe, para partirlo | Los comités que empezaron por separado se encuentran a través de la multitud y acaban siendo uno; el líder que cede lo firma | `Committee.met`, `MandateRoots.onRival` |
 
 ## DDoS y abusos
 
@@ -55,23 +56,23 @@ Mesh2Play reduce la superficie de ataque por diseño, pero un servicio público 
 | Fuerza bruta en el login | bcrypt, respuestas de tiempo constante, bloqueo exponencial por cuenta | CAPTCHA (p. ej. Turnstile) en el registro si ves bots |
 | Peticiones caras | Lotes limitados (500 recibos), bandeja de señalización limitada (200 mensajes, 2 min), cargas limitadas (16 KB por señal, 64 KB por guardado) | Mantén estos límites; súbelos solo con mediciones |
 | Spam de señalización | Solo claves registradas pueden señalizar; solo a jugadores presentes en la sala; el hub marca el remitente real | Hubs edge por región para repartir la carga |
-| Ataques a los anfitriones (jugadores) | Sorteo VRF privado: nadie conoce el tribunal por adelantado; los suplentes toman el relevo en unos 0,5 s (`timeoutMs: 500`) | Atribución del atacante y retirada con `FloodWatch` (gratis, ver abajo); un relé **TURN** con `privacy: 'relay'` oculta las IP del todo |
+| Ataques a los jugadores que llevan cosas compartidas | Sorteo VRF privado: nadie conoce a los jueces por adelantado; el siguiente miembro de un comité toma el relevo desde el último tick confirmado (`leaseMs`) | Atribución del atacante y retirada con `FloodWatch` (gratis, ver abajo); un relé **TURN** con `privacy: 'relay'` oculta las IP del todo |
 | Punto único de fallo | Hubs sin estado; los edges no necesitan BD; los jugadores siguen jugando offline con cadenas de intentos | Varias instancias del hub tras un balanceador; copias de seguridad |
 
 ### Las IP de los jugadores sin coste
 
 Una conexión directa siempre muestra la IP de quien envía; solo un relé la oculta, y un relé cuesta ancho de banda o latencia. Por defecto, Mesh2Play hace en cambio que conocer una dirección no sirva de nada, sin coste:
 
-1. **Pocos la conocen.** Solo los jugadores autenticados presentes en la misma sala pueden señalizar a un jugador, así que la dirección de un host llega a su sector, no a internet.
-2. **Nadie sabe a quién atacar.** Hosts y jueces salen de un sorteo privado (VRF) y rotan.
-3. **Tumbar a uno sirve de poco.** El suplente toma el relevo en unos 0,5 s, y el siguiente host es alguien cuya dirección el atacante no tiene.
-4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un host que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres hosts, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con hubs edge, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
-5. **Los hosts se retiran antes de caer.** `FloodWatch` (en `@mesh2play/net`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Pasa el sector al suplente y después denuncia:
+1. **Pocos la conocen.** Solo los jugadores autenticados presentes en la misma sala pueden señalizar a un jugador, así que una dirección llega a los jugadores que tiene cerca, no a internet.
+2. **Nadie sabe a quién atacar.** Ningún jugador ejecuta el juego para los demás; los jueces salen de un sorteo privado (VRF) y rotan.
+3. **Tumbar a uno sirve de poco.** Se paran sus propias cosas; una cosa compartida que llevaba sigue con el siguiente miembro de su comité, cuya dirección quizá no tenga el atacante.
+4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con hubs edge, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
+5. **Los líderes se retiran antes de caer.** `FloodWatch` (en `@mesh2play/net`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Pasa lo que dirige a otro miembro y después denuncia:
 
 ```ts
 const watch = new FloodWatch();
 setInterval(() => {
-  if (watch.sample(estadisticasDePares())) { cederAlSuplente(); void hub.reportAttacked(miClave); }
+  if (watch.sample(estadisticasDePares())) { cederAOtroMiembro(); void hub.reportAttacked(miClave); }
 }, 1000);
 ```
 

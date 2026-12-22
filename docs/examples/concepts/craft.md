@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-In a shared world the host is the sector host or a tribunal, and a craft with value becomes a signed receipt (remove the materials, add the result), so it cannot be faked or done twice: see [Items, effects, crafting, quests and PvP](/recipes/gameplay#crafting) and [Economy you can trust](/recipes/economy).
+In a shared world the player crafts on its own screen as here, and a craft with value becomes a signed receipt (remove the materials, add the result), so it cannot be faked or done twice: see [Items, effects, crafting, quests and PvP](/recipes/gameplay#crafting) and [Economy you can trust](/recipes/economy).

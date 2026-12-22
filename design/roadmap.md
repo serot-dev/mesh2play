@@ -33,6 +33,13 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | A WebRTC offer or answer lost on the way sent again | done | |
 | A slow leader or root is replaced | done | A committee's leader whose ticks fall more than half a lease behind for a lease is replaced, and a tree kept by a committee follows the new one (800 ms late: followed within 2.8 to 4.2 s); members are never waited for |
 | Root handed over (a tree's root kept by a committee: `world.shared` with `crowd`) | done | The root is the committee's leader, shown by a mandate signed by most of the committee before it; the totals live in the committee's state; the trees stay and only the top changes; each player sends its total again, so none counts twice or is lost. A newcomer takes the first right mandate it is shown: one surrounded only by liars can be shown a false one (it sees a false state and its hits wait; nothing false reaches the others). A player that missed more than 8 changes and has not heard its root for 10 s takes a whole chain that holds together, as a newcomer does |
+| Two committees started apart become one | done | They meet directly or through the crowd: a player following one shows the other's mandate (signed by most of it) to its leader, and the worse gives way; a probe between the two trees finds a split. Two committees started apart in a mixed crowd of 80 were one about 2 s later |
+| A member gone without a word | done | Silent for two leases: taken out and not chosen for 10 s; a member taken out is told and never stands alone. Candidates come from the crowd too (`far`), so a packed crowd still finds a whole committee |
+| **Substitute** (the leader's ticks never wait for a new leader) | done | The member after the leader (a computer before a phone) roots the second tree and passes the leader's state down it, signed by the leader; while the leader's ticks are late every member predicts them and the substitute sends its prediction down its tree; the leader's tick always wins. A substitute gone quiet is replaced within half a second; the next member stands half a lease after it (a second substitute). Detection follows each leader's gaps (mean and deviation, as TCP's retransmission timer; a prediction after 3 ticks, a new leader after 6); a member votes only once it no longer hears the leader itself, and the leader never votes while its members answer (what PreVote and check-quorum give Raft, without the extra round); the one elected carries on from its prediction; a tab sent to the background hands over first; the root of one tree is a leaf in the other. A fault matrix (leader, substitute, both, a member; crash, silent, slow, cut off) over a thousand seeds of each: never two leaders of a term, no member showing the same thing for more than 340 ms, every hit once. World boss with 60: the longest wait after the crash about 0.5 s (about 3 s before) |
+| The substitute on another network than the leader's | to do | Today a computer before a phone; the leader's network (a player on the same Wi-Fi or behind the same address) is not yet known to the committee |
+| A new term only with a mandate | done | A member follows a higher term only with a mandate that follows from the one it knows, or (knowing none, or too old a one) voted by most of a committee it mostly knows, or with its own leader's signed word that it gave way to that one. A player that may keep a thing and says it leads a higher term (by a tick, a whole state or word) takes nobody |
+| Greeting without flooding the hub | done | The hub says how many are in a room (`announce` gives `n`); in a big room about 16 of its computers greet (the same for an hour, then others), never a phone; the open world is not announced again every 15 s past 50 players. 2,000 players in one open world: about 250 requests a second instead of about 1,400 |
+| Fewer hub requests for a player of a big world | to do | A `joinWorld` player polls two rooms and announces itself in its mesh every 30 s (about 7 requests a minute): one room polled, and slower reviews in a big mesh, would bring it near 3 |
 | Large messages in pieces | done | Any WebRTC message past 16 KiB (a committee's whole state, thousands of totals) goes in numbered pieces on the reliable lane, up to 8 MiB; partial ones are bounded and dropped after 15 s; `send` never throws (AUDIT #442). A committee's state is checked by its hash after it is put together |
 | **Anchors** (`@mesh2play/anchor`, optional Node process on a cheap server) | to do | Signalling (what an edge does), relaying instead of TURN, a member with room near the root of trees, a preferred committee member, links between anchors of different regions. Optional, with what it costs and gives explained as for edges. A WebSocket or WebTransport link joins WebRTC in `PeerLinks`. An anchor that goes is a player that goes |
 | Upload budget | to do | What each device may send a second (a phone less); what matters and is near goes first; nothing waits forever |
@@ -45,10 +52,10 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Part | Status | What could go wrong, and how it is guarded |
 |---|---|---|
 | `own`, `presence`, Echoes, adaptive buffer, shots checked against what the shooter saw (2) | done | |
-| Committees for shared things (3d-1): `world.shared` | done | Of three, two going at the same moment leave it waiting (safe, never two leaders); a leader that lies about a tick is noticed but not yet replaced (Proof-of-Play) |
+| Committees for shared things (3d-1): `world.shared` | done | Of three, the leader and another going at the same moment leave it waiting (safe, never two leaders); a leader that lies about a tick is noticed but not yet replaced (Proof-of-Play); terms past 2^40 are refused |
 | Fair order of actions | partly | Today by tick then player; to do: by when they happened (hybrid clock) within the rewind limit, so being in the committee gives no edge |
 | Control follows contact (the ball) | to do | The leader moves to the player that touches it, through a new term, never two at once |
-| Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional`; to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
+| Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional` (fewer than its importance asks for, whoever is there); to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
 | Sleep and wake | to do | What nobody sees stops ticking; on waking it catches up with the game's formula for the time passed. Waking twice must not make two |
 | `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
 | `doc` | to do | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
@@ -78,6 +85,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Web Push | to do | |
 | The full panel | to do | Verdicts, reports, publications, telemetry |
 | Sum rankings in both hubs | to do | With their conformance and attack tests |
+| Worlds (the server picker) with `joinWorld` | done | `joinWorld({ world })`: its players have their own mesh and open world (`m:<world>:<game>`, `w:<world>:<game>`), counted as the world's players online in both hubs |
 | Asynchronous games and documents kept on the hub | to do | For `turns` and `doc` |
 
 ### 5 · Packages, old code and documentation
@@ -85,8 +93,8 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Part | Status |
 |---|---|
 | Seven packages instead of fourteen (table at the end) | to do |
-| Old code removed (the 0.4 host model: sectors, `CrowdShards`, `WorldLinks`, `TribunalSession` and the rest in the table at the end), once the new pieces beat it in the same tests | to do |
-| Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | partly: the raid (a committee with judges auditing it) and the arena's boss (a committee and its trees, its leader crashing) |
+| Old code removed (the 0.4 host model: sectors, `CrowdShards`, `WorldLinks`, `TribunalSession` and the rest in the table at the end), once the new pieces beat it in the same tests | done: the world boss with 60 to 300 players around it, the raid and the arena's boss on committees and trees |
+| Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | done: the world boss (a crowd round a boss whose leader crashes, and a race for chests), the raid (a committee with judges auditing it), the arena's boss, fuzzing of committees, trees and mandates |
 | Migration guide 0.4 to 0.5, in English and Spanish | to do |
 | Full documentation; no undocumented export, no unused code | to do |
 
@@ -131,7 +139,7 @@ Every public name of 0.4 is accounted for here: kept, moved, renamed, or removed
 | `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` |
 | `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | `@mesh2play/game` (optional) |
 
-Removed from `@mesh2play/mesh`, with what replaces them:
+Removed in 0.5, with what replaces them:
 
 | 0.4 | Replaced by |
 |---|---|
@@ -141,6 +149,8 @@ Removed from `@mesh2play/mesh`, with what replaces them:
 | `TimeDilation` | Nobody slows down: a slow player loses its role instead |
 | `MeshNode`, `MeshWire`, `MeshTransport`, `MeshStats`, `isMeshWire` (the gossip overlay) | `Weave`, `GameMesh`, trees |
 | `SimNetwork`, `buildSimMesh`, `SimMesh` | `SimNet` |
-| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` | To decide when `mesh2play` takes `sdk`: what still uses them is the offline mode |
+| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` (the mode ladder), `Game.observe` and `Game.mode` in `@mesh2play/sdk` | No ladder: the game runs the same with any number of players, and a committee with fewer than it asks for is `provisional`; offline play keeps its attempt chain (`attempts`, `record`) |
+| `SectorGrid`, `SectorHandoff`, `RemoteActions` (`@mesh2play/world`) and the native sector functions (`m2p_sector_*`, C# `SectorGrid`) | Nobody owns another's things: `own` for what a player controls, `act` on a shared thing to its whole committee |
+| `examples/crowd`, `examples/few`, `npm run bench:sectors` | `examples/worldboss`, `examples/raid`, the arena's boss |
 | `ReceiptBatcher`, `PendingBatch` | To decide: moves to `@mesh2play/proof` if the hub still batches receipts |
 | `WorldLinks` (added after 0.4, never released) | `joinWorld` |

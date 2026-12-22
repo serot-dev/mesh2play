@@ -73,9 +73,6 @@ uint8_t *m2p_delta_encode(const M2pDeltaCodec *codec, const char *packet_json, s
 char *m2p_delta_decode(const M2pDeltaCodec *codec, const uint8_t *bytes, size_t len);          /* packet JSON */
 void m2p_bytes_free(uint8_t *bytes, size_t len);
 
-/* Sectors (same as SectorGrid in @mesh2play/world) */
-int64_t m2p_sector_of(double width, double height, double size, double x, double y);
-int64_t m2p_sector_owner(double width, double height, double size, int64_t current, double x, double y, double margin); /* current = -1: none */
 
 #ifdef __cplusplus
 }

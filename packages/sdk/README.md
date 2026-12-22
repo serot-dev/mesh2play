@@ -13,7 +13,6 @@ npm i @mesh2play/sdk
 | `load()` / `save(version, data)` | Cloud save with optimistic versioning |
 | `loot(boxId)` | Sealed `Rng` (hub) or chained `Rng` (offline) |
 | `record(tick, action)` / `sync()` / `attempts()` | Attempt chain and replay detection |
-| `observe(input, now)` / `mode` | Mode ladder |
 | `edge(url)` | Client for a regional edge hub (auto-renewing ticket) |
 | `worlds(edgeUrls?)` | Server picker data, online counts summed across edges |
 | `rebuild(initial, reducer, after?)` | Valuable state from the ledger of final receipts |

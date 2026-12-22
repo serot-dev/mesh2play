@@ -122,4 +122,4 @@ const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: ()
 
 ## Cuándo no usarlo
 
-El rollback es ideal hasta ~8 jugadores con estados pequeños. Para mundos persistentes con cientos de jugadores usa sectores y tribunales ([modo Mesh](/es/guide/mesh-mode)); para juegos por turnos basta con enviar las jugadas por `links` y validarlas con tus reglas.
+El rollback es ideal hasta ~8 jugadores con estados pequeños. Para mundos persistentes con cientos de jugadores usa el mundo abierto, donde cada jugador ejecuta sus propias cosas y los comités llevan las compartidas ([El mundo abierto](/es/guide/open-world)); para juegos por turnos basta con enviar las jugadas por `links` y validarlas con tus reglas.

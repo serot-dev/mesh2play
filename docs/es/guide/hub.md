@@ -169,9 +169,9 @@ const hub = createHub({
 
 **Tres formas de añadir TURN, de la más sencilla a la más segura:** un usuario y una contraseña fijos en `iceServers` (cualquier proveedor; todos los jugadores los ven, así que cualquiera podría gastarte la cuota); tu propio coturn con `turn` (contraseñas que caducan, hechas por el hub); la API de un proveedor con `turnProvider` (contraseñas que caducan, hechas por el proveedor; sin servidor propio). Otro proveedor con API es un adaptador pequeño: en Node, cualquier objeto con `name`, `ttl` y `credentials(account)` es un `TurnProvider` (pasa lo que responda su API por `turnOnly`, que se queda solo con los servidores TURN con usuario y contraseña, comprobados); en PHP, un caso más en `TurnProvider.php`.
 
-**Relevos sin TURN.** En la red de jugadores (`MeshNode`, para mundos y partidas grandes), dos jugadores que no pueden conectarse directamente hablan a través de un vecino común, así que ahí TURN casi nunca hace falta ([La red de jugadores](/es/guide/mesh-network)). Las salas conectan a cada jugador con todos los demás directamente (`PeerLinks`): con [Weave](/es/guide/weave), un jugador que no puede conectar bien con otro pasa por otro jugador conectado a ambos (de la sala o un vecino de la malla del juego) o por el hub, y TURN es el último recurso.
+**Relevos sin TURN.** Con [Weave](/es/guide/weave) (en salas, en el mundo abierto y en partidas grandes), un jugador que no puede conectar bien con otro pasa por otro jugador enlazado con ambos (de la sala o un vecino de la malla del juego) o por el hub, así que TURN es el último recurso ([La red de jugadores](/es/guide/mesh-network)).
 
-**Direcciones.** La dirección de un jugador la ven el servidor STUN y los jugadores con los que se conecta (su sala, su sector), como en cualquier conexión directa; [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) explica cómo ocultarla con TURN y `privacy: 'relay'`.
+**Direcciones.** La dirección de un jugador la ven el servidor STUN y los jugadores con los que se conecta (su sala, los jugadores que tiene cerca), como en cualquier conexión directa; [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) explica cómo ocultarla con TURN y `privacy: 'relay'`.
 
 ## API v1
 
@@ -364,9 +364,9 @@ Los sondeos de señalización en reposo son la mayor parte del tráfico del hub.
 
 ```ts
 import { pickEdge } from '@mesh2play/hub';
-const url = pickEdge('eu-sector-12', ['https://edge-eu1.mijuego.com', 'https://edge-eu2.mijuego.com']);
+const url = pickEdge('eu-room-12', ['https://edge-eu1.mijuego.com', 'https://edge-eu2.mijuego.com']);
 const edge = await game.edge(url);                    // HubClient con ticket que se renueva solo
-const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key });
+const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
 Puedes montar un hub edge con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub principal (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub principal no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub principal, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
@@ -435,17 +435,18 @@ Un servidor PHP pequeño aguanta unos **9.000 jugadores conectados inactivos**; 
 
 ### En un hosting de 5 € o una Raspberry Pi
 
-El tráfico de juego va entre jugadores; el hub solo ve inicios de sesión, partidas guardadas, lotes de recibos y las consultas de señalización. Con los valores por defecto, un jugador inactivo consulta cada 25 s (2,4 peticiones por minuto; cada consulta además lo mantiene presente en la sala), y los anfitriones de bienvenida (hosts de sector y sus reservas, `greeter: true`) consultan cada 5 s para que los recién llegados conecten en pocos segundos.
+El tráfico de juego va entre jugadores; el hub solo ve inicios de sesión, partidas guardadas, lotes de recibos y las consultas de señalización. Con los valores por defecto, un jugador inactivo consulta cada 25 s (2,4 peticiones por minuto; cada consulta además lo mantiene presente en la sala), y los anfitriones de bienvenida consultan cada 2 a 5 s para que los recién llegados conecten en pocos segundos: todos en una sala pequeña, unos 16 de los ordenadores en una grande (`greets`; el hub dice cuántos hay en una sala), y a los demás se llega por la malla. Un jugador de `joinWorld` consulta dos salas (la malla de su juego y su escena) y se anuncia en la malla cada 30 s: unas 7 peticiones por minuto en el mundo abierto.
 
 Medido: el hub PHP con SQLite, limitado a **un núcleo de CPU**, responde unas **600 consultas por segundo** a plena carga. Un hosting barato no te deja usar un núcleo entero todo el tiempo, así que cuenta con una cuarta parte, unas 150 peticiones por segundo:
 
 | Quién | Peticiones por minuto | Jugadores en 150 pet./s |
 |---|---|---|
 | Jugador inactivo | 2,4 | ~3.700 |
-| Anfitrión de bienvenida (2 por sector) | 12 | — |
+| Anfitrión de bienvenida (un ordenador) | 12 | — |
 | Chat cerrado, con `ChatInbox` | 0 (la consulta de señalización trae un aviso de correo) | — |
 | Chat abierto, con `ChatInbox` (3 s con actividad, hasta 30 s en calma) | +2 a +20 | — (un rato por sesión) |
 | Emparejamiento, consultando cada 3 s mientras busca | +20 | — (poco rato por partida) |
-| 2.000 jugadores en 40 sectores (80 anfitriones de bienvenida, guardado cada 5 min, un lote de recibos por sector cada 5 s) | — | ~110 pet./s: cabe |
+| Jugador de `joinWorld` en el mundo abierto (dos salas consultadas, su malla anunciada cada 30 s) | ~7 | ~1.300 |
+| 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~250 pet./s: un núcleo entero, o hubs edge para las consultas |
 
 Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade hubs edge para las consultas (ver «Hubs edge» más abajo).

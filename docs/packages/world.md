@@ -1,6 +1,6 @@
 # @mesh2play/world
 
-Tile maps, terrain generation, directions, area of interest, pathfinding and sectors.
+Tile maps, terrain generation, directions, area of interest, pathfinding, voxels and fixed-point physics.
 
 ```bash
 npm i @mesh2play/world
@@ -59,7 +59,7 @@ aoi.anyNear(x, y, 'player');                            // any player around? (s
 const { enter, leave, stay } = aoi.diff(known, x, y);   // visibility changes
 ```
 
-**Choosing the vision distance.** More vision means more players in view, so more bandwidth (about 117 kbit/s per player with 14 tiles in the world boss example). Less vision has a floor: two players walking towards each other must still see each other before they meet. If players move at `speed` tiles per second and you refresh what each one sees (or which sectors it listens to) every `refresh` seconds, use at least `2 × 2 × speed × refresh` tiles. At 4 tiles/s with a refresh every 0.5 s, that is 8 tiles.
+**Choosing the vision distance.** More vision means more players in view, so more bandwidth. Less vision has a floor: two players walking towards each other must still see each other before they meet. If players move at `speed` tiles per second and you refresh what each one sees every `refresh` seconds, use at least `2 × 2 × speed × refresh` tiles. At 4 tiles/s with a refresh every 0.5 s, that is 8 tiles.
 
 ## Pathfinding
 
@@ -70,30 +70,6 @@ greedyStep(x, y, tx, ty, blocked);   // one cheap step towards a target (AI)
 
 `findPath` is A* with a binary heap; it does not cut corners between two blocked tiles unless `cutCorners` is set.
 
-## SectorGrid
-
-Splits the world into sectors (simulation units) and regions (coordinators). See [Architecture](/guide/architecture#sectors-and-regions).
-
-```ts
-const grid = new SectorGrid({ width: 1024, height: 1024, sectorSize: 64, regionSize: 4 });
-grid.sectorOf(x, y); grid.bounds(s); grid.neighbors(s);
-grid.ownerOf(current, x, y, 2); grid.ghostSectors(x, y, 8);
-grid.regionOf(s); grid.sectorsInRegion(r);
-```
-
-[Full API →](/api/)
-
-## SectorHandoff
-
-Moves authority over an entity to the next sector host with no gap and no double simulation (retries, duplicates and dead neighbours handled). See [Sectors in practice](/guide/sectors#crossing-a-border-sticky-ownership-plus-ghosts).
-
-```ts
-const handoff = new SectorHandoff<State, Input>({ send, accept });
-handoff.release(id, toHost, tick, state, pendingInputs);
-handoff.receive(from, msg);   // → [{ type: 'adopt', … }] or [{ type: 'released', … }]
-handoff.tick(tick); handoff.abandon(deadHost); handoff.isLeaving(id); handoff.forget(id);
-```
-
 ## Fixed-point physics
 
 Deterministic circles with tile collisions and mass-weighted separation, integers only (1 tile = `FX` = 256 units).
@@ -103,10 +79,6 @@ const physics = new FixedPhysics({ solid: (tx, ty) => map.isBlocked(tx, ty) });
 physics.add({ id: 1, x: toFx(3.5), y: toFx(2), vx: 40, vy: 0, r: FX / 2, mass: 1 });
 const contacts = physics.step();   // [[idA, idB], …]
 ```
-
-## RemoteActions
-
-Actions on entities another sector host owns (a hit across a border): retried, forwarded after a handoff, applied exactly once, no impersonation. See [Sectors in practice](/guide/sectors#acting-across-a-border).
 
 ## VoxelWorld
 

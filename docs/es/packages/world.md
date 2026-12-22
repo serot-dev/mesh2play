@@ -1,6 +1,6 @@
 # @mesh2play/world
 
-Mapas de casillas, generación de terreno, direcciones, área de interés, caminos y sectores.
+Mapas de casillas, generación de terreno, direcciones, área de interés, caminos, vóxeles y física en punto fijo.
 
 ```bash
 npm i @mesh2play/world
@@ -59,7 +59,7 @@ aoi.anyNear(x, y, 'player');                            // ¿algún jugador cerc
 const { enter, leave, stay } = aoi.diff(known, x, y);   // cambios de visibilidad
 ```
 
-**Cómo elegir la distancia de visión.** Más visión significa más jugadores a la vista y, por tanto, más ancho de banda (unos 117 kbit/s por jugador con 14 casillas en el ejemplo del jefe de mundo). Menos visión tiene un mínimo: dos jugadores que caminan el uno hacia el otro deben verse antes de encontrarse. Si se mueven a `velocidad` casillas por segundo y actualizas lo que ve cada uno (o los sectores que escucha) cada `refresco` segundos, usa al menos `2 × 2 × velocidad × refresco` casillas. A 4 casillas/s con un refresco cada 0,5 s, son 8 casillas.
+**Cómo elegir la distancia de visión.** Más visión significa más jugadores a la vista y, por tanto, más ancho de banda. Menos visión tiene un mínimo: dos jugadores que caminan el uno hacia el otro deben verse antes de encontrarse. Si se mueven a `velocidad` casillas por segundo y actualizas lo que ve cada uno cada `refresco` segundos, usa al menos `2 × 2 × velocidad × refresco` casillas. A 4 casillas/s con un refresco cada 0,5 s, son 8 casillas.
 
 ## Caminos
 
@@ -70,30 +70,6 @@ greedyStep(x, y, tx, ty, blocked);   // un paso barato hacia el objetivo (IA)
 
 `findPath` es A* con montículo binario; no corta esquinas entre dos bloqueos salvo que actives `cutCorners`.
 
-## SectorGrid
-
-Divide el mundo en sectores (unidades de simulación) y regiones (coordinadores). Ver [Arquitectura](/es/guide/architecture#sectores-y-regiones).
-
-```ts
-const grid = new SectorGrid({ width: 1024, height: 1024, sectorSize: 64, regionSize: 4 });
-grid.sectorOf(x, y); grid.bounds(s); grid.neighbors(s);
-grid.ownerOf(actual, x, y, 2); grid.ghostSectors(x, y, 8);
-grid.regionOf(s); grid.sectorsInRegion(r);
-```
-
-[Referencia completa (inglés) →](/api/)
-
-## SectorHandoff
-
-Pasa la autoridad sobre una entidad al host del siguiente sector sin huecos ni doble simulación (reintentos, duplicados y vecinos caídos resueltos). Consulta [Sectores en la práctica](/es/guide/sectors#cruzar-un-borde-propiedad-pegajosa-y-fantasmas).
-
-```ts
-const traspaso = new SectorHandoff<Estado, Entrada>({ send, accept });
-traspaso.release(id, haciaHost, tick, estado, entradasPendientes);
-traspaso.receive(de, msg);    // → [{ type: 'adopt', … }] o [{ type: 'released', … }]
-traspaso.tick(tick); traspaso.abandon(hostCaido); traspaso.isLeaving(id); traspaso.forget(id);
-```
-
 ## Física en punto fijo
 
 Círculos deterministas con colisión contra casillas y separación según la masa, solo con enteros (1 casilla = `FX` = 256 unidades).
@@ -103,10 +79,6 @@ const physics = new FixedPhysics({ solid: (tx, ty) => mapa.isBlocked(tx, ty) });
 physics.add({ id: 1, x: toFx(3.5), y: toFx(2), vx: 40, vy: 0, r: FX / 2, mass: 1 });
 const contacts = physics.step();   // [[idA, idB], …]
 ```
-
-## RemoteActions
-
-Acciones sobre entidades de otro host de sector (un golpe al otro lado de una frontera): reintentadas, reenviadas tras un traspaso, aplicadas exactamente una vez, sin suplantación. Mira [Sectores en la práctica](/es/guide/sectors#actuar-al-otro-lado-de-una-frontera).
 
 ## VoxelWorld
 

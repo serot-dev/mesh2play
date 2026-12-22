@@ -140,13 +140,16 @@ export class SimNet {
     for (const p of [...node.open]) this.close(node, p, this.o.detectMs ?? 5000);
   }
 
-  /** The network splits: players of `a` cannot reach those of `b` (and back) until `heal`. Links between them close after `detectMs`. */
+  /**
+   * The network splits: players of `a` cannot reach those of `b` (and back) until `heal`. Links
+   * between them close after `detectMs`, unless it healed before (their messages came again).
+   */
   split(a: readonly string[], b: readonly string[]): void {
     const A = new Set(a), B = new Set(b);
-    this.cut = (x, y) => (A.has(x) && B.has(y)) || (B.has(x) && A.has(y));
+    const cut = (this.cut = (x, y) => (A.has(x) && B.has(y)) || (B.has(x) && A.has(y)));
     for (const x of A) {
       const node = this.nodes.get(x);
-      for (const p of [...(node?.open ?? [])]) if (B.has(p)) this.close(node!, p, this.o.detectMs ?? 5000);
+      for (const p of [...(node?.open ?? [])]) if (B.has(p)) this.close(node!, p, this.o.detectMs ?? 5000, () => this.cut === cut);
     }
   }
 
@@ -222,10 +225,10 @@ export class SimNet {
    * Closes a link: at once (0), or, when one side went without a word or the network split, after
    * `ms`: until then the link still looks open, and what is sent on it is lost, as with WebRTC.
    */
-  private close(node: Node, peer: string, ms: number): void {
+  private close(node: Node, peer: string, ms: number, still: () => boolean = () => true): void {
     const other = this.nodes.get(peer);
     const shut = () => {
-      if (!node.open.has(peer) && !other?.open.has(node.id)) return;
+      if ((!node.open.has(peer) && !other?.open.has(node.id)) || !still()) return;
       node.open.delete(peer);
       other?.open.delete(node.id);
       for (const [n, p] of [[node, peer], [other, node.id]] as const) if (n && !n.down) n.status.forEach((fn) => fn(p, 'closed'));

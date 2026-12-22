@@ -80,7 +80,7 @@ quantize(12.3456, 0.01);                       // 12.35: evita reenviar cambios 
 
 ## DeltaCodec: paquetes en binario
 
-Forma binaria sin estado de un `DeltaPacket`, segura en canales no fiables. Si das un tipo a los campos que envías a menudo, viajan sin nombres ni etiquetas. En la prueba del asedio ocupa ~3,5× menos que JSON y ~2,7× menos que MessagePack.
+Forma binaria sin estado de un `DeltaPacket`, segura en canales no fiables. Si das un tipo a los campos que envías a menudo, viajan sin nombres ni etiquetas. Para una multitud de 48 entidades que se mueven en cada tick ocupa alrededor de un tercio de lo que ocupa JSON (probado).
 
 ```ts
 import { DeltaCodec } from '@mesh2play/sync';

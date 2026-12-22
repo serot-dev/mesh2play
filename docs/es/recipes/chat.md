@@ -28,7 +28,7 @@ Cada línea que llega a `onLine` ha pasado estas comprobaciones en tu pantalla:
 | Susurros | solo cuenta como susurro una línea enviada únicamente a ti |
 | Silenciados, bloqueados, tu filtro | se descartan |
 
-Los canales son solo nombres: `'say'`, `'party'`, `'trade'`, `'guild'`. Quién está conectado decide quién lo oye: en un mundo por sectores, conecta a los jugadores de alrededor y `say` es el chat local.
+Los canales son solo nombres: `'say'`, `'party'`, `'trade'`, `'guild'`. Quién está conectado decide quién lo oye: en el mundo abierto cada jugador se enlaza con los de alrededor, así que `say` es el chat local.
 
 ## Qué chat para qué juego
 
@@ -36,7 +36,7 @@ Elige los que necesite tu juego; cada uno son unas pocas líneas.
 
 | Chat | Cómo | Llega a |
 |---|---|---|
-| Local / decir | `chat.say('say', …)` por los enlaces con los jugadores de alrededor | quien esté conectado (en un mundo por sectores: los jugadores cercanos) |
+| Local / decir | `chat.say('say', …)` por los enlaces con los jugadores de alrededor | quien esté conectado (en el mundo abierto: los jugadores cercanos) |
 | Grupo (party) | `chat.say('party', …)` en la sala del grupo, o `sendPartyMessage` | el grupo, también los miembros no conectados contigo |
 | Gremio (clan) | `sendGuildMessage` | todos los miembros, conectados ahora o más tarde |
 | Global, comercio, buscar grupo | `sendChannelMessage('global', …)` | todos los que leen ese canal (`messages(cursor, ['global'])`) |

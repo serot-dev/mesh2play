@@ -7,7 +7,6 @@
 import { writeFileSync } from 'node:fs';
 import { Rng, canonicalJson, fnv1a, hashState, seedFrom } from '@mesh2play/core';
 import { DeltaCodec, type DeltaPacket } from '@mesh2play/sync';
-import { SectorGrid } from '@mesh2play/world';
 import {
   AttemptChain, MerkleTree, batchHeader, hashValue, publicKeyOf, receiptId, sealedRng, signBatch, signValue, type Receipt,
 } from '@mesh2play/trust';
@@ -64,13 +63,8 @@ const packets: DeltaPacket[] = [
 ];
 const delta = { schema, packets: packets.map((p) => { const bytes = codec.encode(p); return { packet: p, hex: Buffer.from(bytes).toString('hex'), decoded: codec.decode(bytes) }; }) };
 
-const grid = new SectorGrid({ width: 500, height: 300, sectorSize: 64 });
-const walk = Array.from({ length: 40 }, (_, i) => ({ x: 62 + (i % 5) * 0.75 + Math.floor(i / 10) * 10, y: 63 + (i % 3) }));
-let owner: number | undefined;
-const sectors = { width: 500, height: 300, size: 64, margin: 2, points: walk.map((p) => ({ ...p, sector: grid.sectorOf(p.x, p.y), owner: (owner = grid.ownerOf(owner, p.x, p.y, 2)) })) };
-
 writeFileSync(
   new URL('./core/tests/vectors.json', import.meta.url),
-  JSON.stringify({ rng, seeds, json, fnv, keys: { sk, pk }, signed, receipts: receiptVectors, attempt: { checkpoint: 'cp-genesis', heads, log: chain.toJSON() }, sealed: { seed: 'ab'.repeat(32), labels: ['boss', 7], ints: sealedInts }, delta, sectors }, null, 1),
+  JSON.stringify({ rng, seeds, json, fnv, keys: { sk, pk }, signed, receipts: receiptVectors, attempt: { checkpoint: 'cp-genesis', heads, log: chain.toJSON() }, sealed: { seed: 'ab'.repeat(32), labels: ['boss', 7], ints: sealedInts }, delta }, null, 1),
 );
 console.log('vectors written');

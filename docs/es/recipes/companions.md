@@ -34,7 +34,7 @@ const stats = applyModifiers({ speed: 100, ...equipmentStats(items, equipo) }, e
 effects.remove(activos, { tag: 'mounted' });                  // golpeado montado: al suelo
 ```
 
-En multijugador el jinete es la entidad: su posición y una marca `mounted` se replican como cualquier otro campo, y el host del sector (o del fragmento de multitud) comprueba la velocidad contra `stats.speed`, igual que comprueba cada entrada. Vender un caballo es vender el objeto del hub: `hub.sell(uid, { currency: 'gold', amount: 900 })`, y los demás lo encuentran con `hub.market({ category: 'mount' })`.
+En multijugador el jinete es la entidad: su posición y una marca `mounted` llegan a los demás como cualquier otro campo, y la ejecuta su propio jugador (`own`), que comprueba la velocidad contra `stats.speed` en su `step`, igual que cada pantalla que la predice. Vender un caballo es vender el objeto del hub: `hub.sell(uid, { currency: 'gold', amount: 900 })`, y los demás lo encuentran con `hub.market({ category: 'mount' })`.
 
 ## Mascotas
 
@@ -47,14 +47,14 @@ import { greedyStep } from '@mesh2play/world';
 
 const mascota = { owner: 'p1', x: 4, y: 4, stats: { dcMin: 2, dcMax: 5, acc: 10 } };
 const dueno = { x: 9, y: 4 };
-const rng = new Rng(semilla);                                 // el RNG con semilla del sector: todos los pares obtienen lo mismo
+const rng = new Rng(semilla);                                 // un RNG con semilla: todos los pares obtienen lo mismo
 
 const dir = greedyStep(mascota.x, mascota.y, dueno.x, dueno.y, (x, y) => mapa.bloqueado(x, y));
 if (dir >= 0) darUnPaso(mascota, dir);                        // seguir
 const golpe = attack(rng, mascota.stats, lobo.stats);         // combatir como un jugador
 ```
 
-Quién simula la mascota: el host que simula a su dueño (`multitud.ownerOf(mascota.owner)` en una multitud, el sector del dueño si no), así que la mascota cambia de host con su dueño al cruzar fronteras. Su nivel y sus habilidades viven en los atributos del objeto (`attrs: { level: 7, skills: ['bite'] }`), que solo cambian con recibos, así que el nivel de una mascota no se puede editar a mano.
+Quién ejecuta la mascota: el jugador de su dueño, como otra de sus cosas (`world.spawn('pet', 'wolf')`), y la ve quien ve al jugador. Su nivel y sus habilidades viven en los atributos del objeto (`attrs: { level: 7, skills: ['bite'] }`), que solo cambian con recibos, así que el nivel de una mascota no se puede editar a mano.
 
 ## Domar y eclosionar
 
@@ -63,7 +63,7 @@ La probabilidad de domar o eclosionar sale del botín sellado, así que reintent
 ```ts
 const tirada = await game.loot(`egg:${uidDelHuevo}`); // mismo resultado en cada intento hasta reclamarlo
 const lobo = tirada.chance(2500);                    // 25 %
-// El tribunal del sector firma un recibo que concede `pet.wolf`; el hub crea el objeto.
+// Un recibo que concede `pet.wolf`, comprobado como cualquier valor; el hub crea el objeto.
 ```
 
 ## Habilidades

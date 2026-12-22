@@ -243,6 +243,21 @@ describe('ReplicaStore', () => {
 
 describe('DeltaCodec', () => {
   const schema = { x: { step: 0.25 }, y: { step: 0.25 }, hp: 'int', alive: 'bool', name: 'str', speed: 'f32' } as const;
+  it('a crowd of moving entities takes about a third of the bytes JSON does', async () => {
+    const { DeltaCodec } = await import('@mesh2play/sync');
+    const codec = new DeltaCodec({ x: { step: 0.25 }, y: { step: 0.25 }, hp: 'int', dir: 'int' });
+    const rng = new Rng(7);
+    let json = 0, bin = 0;
+    // 200 ticks of 48 entities moving, a few losing health or turning.
+    for (let t = 0; t < 200; t++) {
+      const update = Array.from({ length: 48 }, (_, i) => [i + 1, { x: rng.int(0, 2000) / 4, y: rng.int(0, 2000) / 4, ...(rng.chance(4000) ? { hp: rng.int(0, 100) } : {}), ...(rng.chance(3000) ? { dir: rng.int(0, 7) } : {}) }] as [number, Record<string, number>]);
+      const p = { tick: 1000 + t, update };
+      json += JSON.stringify(p).length;
+      bin += codec.encode(p).length;
+    }
+    expect(json / bin).toBeGreaterThan(3.2);
+  });
+
   it('round-trips packets, removed fields and fields outside the schema', async () => {
     const { DeltaCodec } = await import('@mesh2play/sync');
     const c = new DeltaCodec(schema);

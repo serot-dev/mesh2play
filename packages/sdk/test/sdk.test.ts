@@ -22,9 +22,6 @@ describe('Mesh2Play SDK', () => {
     expect((await g2.loot('chest-1')).int(1, 1e9)).toBe(first);
     await g2.claimLoot('chest-1');
     expect((await g2.loot('chest-1')).int(1, 1e9)).not.toBe(first); // claimed: the next opening rolls again
-    expect(g2.mode.mode).toBe('offline');
-    expect(g2.observe({ players: 1, eligibleHosts: 0 }, 0)).toBeNull(); // hysteresis
-    expect(g2.observe({ players: 1, eligibleHosts: 0 }, 6000)?.mode).toBe('solo');
   });
 
   it('a roll taken on another device of the same account is not offered again on this one', async () => {

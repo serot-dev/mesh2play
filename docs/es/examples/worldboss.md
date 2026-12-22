@@ -1,32 +1,50 @@
-# Jefe de mundo con sectores elásticos
+# Jefe de mundo llevado por la multitud
 
-`examples/worldboss` es una incursión de jugadores contra un jefe en un mundo abierto compartido. Al agolparse la multitud, el mundo se divide en [sectores elásticos](/es/guide/sectors), cada uno simulado por su propio anfitrión jugador; quien cruza una frontera se traspasa; el jefe suelta cofres que todos corren a recoger. Cada golpe se comprueba: el daño que recibe el jefe es igual al que hacen los héroes, y cada cofre se recoge exactamente una vez.
+`examples/worldboss` es una incursión contra un jefe en un mundo abierto compartido, hecha solo con `joinWorld`:
 
-<Shot src="/examples/worldboss-crowd.png" alt="Tick 600: la verdad a la izquierda, junto a lo que ven tres jugadores">
+- **Cada jugador es dueño de su héroe** (`own`): camina, esquiva, recibe los golpes que le caen, cae y vuelve 5 s después. Solo se enlaza con los jugadores más cercanos y ve al resto como una multitud.
+- **El jefe es una cosa compartida que lleva un comité** (`world.shared` con `crowd: { map: 4 }`): tres de los ocho jugadores que guardan su guarida (`keep`) ejecutan cada tick, uno dirige y los otros confirman. Su estado llega a todos bajando por dos árboles, uno con raíz en su líder y otro en su suplente; los golpes de cada jugador (`add`) y los cofres que recoge (`act`) suben por ellos, firmados, y cuentan una vez.
+- **Avisa sus ataques de área** donde está la multitud. Caen 2 s después, y a quien sigue dentro le hacen daño.
+- **Al caer suelta 12 cofres**: el primer jugador que recoge uno se lo queda, en todas las pantallas.
+- **A mitad del combate su líder se cae**: su suplente predice los ticks siguientes y los envía por su árbol, así que ninguna pantalla ve pararse al jefe; pasa a dirigir en menos de un segundo, conserva su árbol, y el comité toma un tercer miembro nuevo.
 
-**Qué ves:** el *tick* 600 del ejemplo: la verdad a la izquierda, junto a lo que ven tres jugadores.
+<Shot src="/examples/worldboss-fight.png" alt="A los 12 s de combate con 300 jugadores: la verdad a la izquierda, junto a lo que ven tres jugadores">
 
-**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Líneas continuas: bordes de los sectores (cada sector lo simula el dispositivo de un jugador). Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja: el ataque de área del jefe. Cuadrados amarillos: cofres. Anillo blanco: el jugador observado; en su pantalla, un anillo blanco discontinuo es otro jugador observado. Cuadrado discontinuo (solo en *Truth*): el área de interés de un jugador observado, la parte del mundo que recibe su pantalla.
+**Qué ves:** 300 jugadores, a los 12 s de combate: la verdad a la izquierda, junto a lo que ven tres de ellos.
 
-**Fíjate en:** cada pantalla dibuja solo lo que tiene cerca su jugador, un poco atrasado en el tiempo y suavizado; por eso los puntos difieren un poco de la verdad.
+**Leyenda:** el panel de la izquierda, *Truth* (la verdad), es el estado real del mundo; cada uno de los otros es lo que muestra la pantalla de ese jugador. Puntos de colores: héroes (un color por héroe, solo para distinguirlos). Disco rojo con barra: el jefe y su vida. Círculo naranja discontinuo: un ataque de área a punto de caer. Anillos verdes (solo en *Truth*): el comité que lleva al jefe; anillo dorado: su líder. Anillo blanco: un jugador observado; círculo discontinuo: hasta dónde ve. Puntos grises (en la pantalla de un jugador): la multitud, los jugadores con los que no se enlaza, dibujados donde los ven sus vecinos. Cuadrados grises: el mapa de toda la multitud, cuántos hay en cada celda (más claro: más), contado subiendo por los árboles, con un segundo o dos de retraso.
+
+**Fíjate en:** cada anillo blanco está en el mismo sitio en la verdad y en su propia pantalla, y la multitud conserva su forma: un jugador se enlaza con unos pocos y aun así ve a todos los que tiene cerca.
 
 </Shot>
 
-<Shot src="/examples/worldboss-chests.png" alt="Tras la muerte del jefe: los cofres en el suelo y la carrera por recogerlos">
+<Shot src="/examples/worldboss-chests.png" alt="0,6 s después de caer el jefe: los cofres en el suelo, iguales en todas las pantallas">
 
-**Qué ves:** tras la muerte del jefe: los cofres (cuadrados amarillos) en el suelo y los jugadores corriendo a recogerlos.
+**Qué ves:** 0,6 s después de caer el jefe (gris): los cofres (cuadrados amarillos) en el suelo más allá de la multitud, y los jugadores corriendo hacia ellos; un cofre con un punto se acaba de recoger (el punto: quién).
 
-**Fíjate en:** todas las pantallas muestran los mismos cofres en los mismos sitios.
+**Fíjate en:** los mismos cofres en los mismos sitios en todas las pantallas, cada uno recogido por un solo jugador. El mapa (cuadrados grises) aún muestra a la multitud alrededor del jefe: tiene un segundo o dos de retraso.
 
 </Shot>
 
 ## Pruébalo en tu navegador
 
-Pulsa **Ejecutar**: 60 jugadores, el mismo código que `examples/worldboss`, empaquetado para el navegador. Tarda unos segundos y dibuja los fotogramas al terminar.
+Pulsa **Ejecutar**: 60 jugadores, el mismo código que `examples/worldboss`, empaquetado para el navegador. Tarda alrededor de medio minuto y dibuja los fotogramas al terminar.
 
-<Demo src="/demos/worldboss.html" code="examples/worldboss/worldboss.ts" title="Jefe de mundo con sectores elásticos" :height="760" />
+<Demo src="/demos/worldboss.html" code="examples/worldboss/worldboss.ts" title="Jefe de mundo llevado por la multitud" :height="760" />
 
-**¿Por qué un héroe sale en la pantalla de un jugador y no en la de otro?** Cada jugador solo recibe lo que está dentro de su **área de interés**: el cuadrado discontinuo a su alrededor en su propio panel (en el panel de la verdad, un cuadrado por cada jugador observado). Un héroe cerca del borde del cuadrado de un jugador se le envía a ese jugador y no a los demás, cuyos cuadrados no llegan hasta él. Es lo que mantiene el tráfico pequeño con miles de jugadores, y en un juego cada pantalla solo dibuja una vista más pequeña que el cuadrado, así que el borde nunca se ve. Los sectores deciden qué dispositivo simula cada héroe; el área de interés decide quién lo recibe.
+## Qué mide
+
+Red simulada (el mismo contrato que WebRTC y el hub, un hub real en memoria), una ejecución de cada:
+
+| Jugadores | Caída del líder: lo más que esperó una pantalla al jefe | Toda la multitud con el siguiente líder | Estado del jefe de menos de 0,5 s | Recibe la raíz de sus árboles | Envía cada jugador | Héroes más cercanos dibujados uno a uno |
+|---|---|---|---|---|---|---|
+| 60 | 0,47 s | 1,3 s | 100 % | 41 mensajes/s | 198 mensajes/s | 99,9 % |
+| 150 | 0,67 s | 1,4 s | 100 % | 45 mensajes/s | 213 mensajes/s | 99,9 % |
+| 300 | 0,73 s | 1,6 s | 99,9 % | 50 mensajes/s | 211 mensajes/s | 99,9 % |
+
+Antes del suplente, todas las pantallas esperaban al siguiente líder: unos 3 s. En todas las ejecuciones: cada golpe cuenta una vez (salvo quizá el último que envió el propio líder caído, que nunca salió de él), ningún cofre va para dos jugadores y el comité vuelve a tener tres miembros 5 s después de la caída. La raíz de los árboles, la conexión de casa de un jugador, recibe decenas de mensajes por segundo, haya los jugadores que haya.
+
+Lo que no muestra: aún no se han medido jugadores reales en redes reales. La ejecución con 1.000 jugadores en un mismo sitio está en [El mundo abierto](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo).
 
 ## Ejecútalo en tu ordenador
 
@@ -34,7 +52,7 @@ Con Node 20 o posterior, en una copia del repositorio:
 
 ```bash
 npm ci && npm run build   # una vez
-npx tsx examples/worldboss/run.ts 2000   # número de jugadores; escribe los fotogramas en examples/worldboss/frames/
+npx tsx examples/worldboss/run.ts 300   # jugadores (y una semilla); escribe los fotogramas en examples/worldboss/frames/
 ```
 
-Con 2.000 jugadores informa también de la latencia, el ancho de banda por jugador y la subida del anfitrión más cargado. Para miles en un mismo punto, consulta los [fragmentos de multitud](/es/guide/sectors#miles-en-un-mismo-punto-fragmentos-de-multitud).
+La CI lo ejecuta con 150 jugadores en cada cambio, y una prueba (`packages/mesh2play/test/worldboss.test.ts`) con 80.

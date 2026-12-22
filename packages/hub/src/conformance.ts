@@ -226,6 +226,19 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(outsider.c.signal(room, outsider.k.publicKey, b.k.publicKey, 'junk'), 'forbidden');
   });
 
+  await check('signalling: announce says how many are in the room, past the 50 it lists too', async () => {
+    const room = `count-${uniq()}`;
+    const a = await user(), b = await user();
+    assert((await a.c.announce(room, a.k.publicKey)).n === 1, 'one');
+    assert((await b.c.announce(room, b.k.publicKey)).n === 2, 'two');
+    assert((await a.c.announce(room, a.k.publicKey)).n === 2, 'the same one again: two');
+    // Past the 50 players it lists: still the whole count.
+    const more = await Promise.all([...Array(52).keys()].map(() => user()));
+    for (const u of more) await u.c.announce(room, u.k.publicKey);
+    const last = await a.c.announce(room, a.k.publicKey);
+    assert(last.peers.length === 50 && last.n === 54, `54 in the room (got ${last.n})`);
+  });
+
   await check('signalling: the presence gives the public part of each note (device, network, place), never the rest', async () => {
     const a = await user(), b = await user(), c = await user();
     const room = `notes-${uniq()}`;
@@ -418,6 +431,13 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       await a.c.announce(`${w.id}:conf-${uniq()}`.slice(0, 64), a.k.publicKey);
       const after = (await o.client().worlds()).worlds.find((x) => x.id === w.id)!;
       assert(after.online === before + 1, `online ${before} → ${after.online}`);
+      // A player of the world's game (`joinWorld` with `world`): in its mesh and open world, counted once.
+      const b = await user();
+      const game = `conf-${uniq()}`.slice(0, 20);
+      await b.c.announce(`m:${w.id}:${game}`.slice(0, 64), b.k.publicKey);
+      await b.c.announce(`w:${w.id}:${game}`.slice(0, 64), b.k.publicKey);
+      const both = (await o.client().worlds()).worlds.find((x) => x.id === w.id)!;
+      assert(both.online === before + 2, `online with a joinWorld player ${before} → ${both.online}`);
     });
   }
 

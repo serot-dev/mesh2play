@@ -16,7 +16,7 @@ Light needs time to travel; servers and players are far apart. Mesh2Play gives y
 |---|---|---|---|
 | Fighting, platformer, small arena (up to ~8) | instant (prediction) | predicted, corrected by rollback; guess a little then assume a stop | `Netplay` with `predict` (`ahead`) |
 | Shooter with a host | instant (prediction), corrected by the host | interpolated ~100 ms behind, short extrapolation on a lost packet | `Reconciler`, `InterpolationBuffer` with `extrapolateMs`, `History` |
-| MMO / big world | instant, corrected by the sector host | interpolated, only those in your area of interest | `Reconciler`, `Replicator`, `InterpolationBuffer` |
+| MMO / big world | instant: each player runs its own things | interpolated, only those in your area of interest | `Reconciler`, `Replicator`, `InterpolationBuffer` |
 | Racing | instant | predicted (keep doing the same: nobody brakes at once) | `Netplay` with the default `predict` |
 
 The rule behind all of them: **your own input never waits** (you see it at once and the authority corrects it if needed), and **the others are shown from real data**: interpolated between positions that really happened, or predicted only for as long as a guess is likely to be right.

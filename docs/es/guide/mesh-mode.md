@@ -8,7 +8,7 @@ description: "Modo Mesh y Proof-of-Play: los jugadores alojan el mundo del juego
 No es P2P puro: es *computación voluntaria verificada*, más parecida a los *optimistic rollups* que a una blockchain. El consenso es local (3 nodos por sector), así que es rápido; la verificación es asíncrona, así que no añade latencia.
 
 ::: info Estado
-Mesh2Play `0.3` incluye todas las primitivas **y** el runtime que las usa: la [red de jugadores](/es/guide/mesh-network) (gossip, relés, relevo, sectores elásticos, dilatación del tiempo), el [hub](/es/guide/hub) en TypeScript y PHP, verificación del faro drand y la [escalera de modos](/es/guide/offline) para pocos o ningún jugador.
+En la 0.5 no hay anfitriones de sector: cada jugador ejecuta sus propias cosas, y lo que comparten lo lleva un [comité](/es/guide/open-world#una-cosa-que-llevan-unos-pocos-un-boss-la-pelota-una-puerta) de los jugadores que hay. Las primitivas de esta página (`@mesh2play/trust`: sorteo, checkpoints, votos, disputas, auditorías) se están pasando a los comités en esta versión: los auditores ya vuelven a ejecutar los ticks de un comité y cuentan lo que difiere. Hasta entonces, lee "sector" abajo como "una cosa que lleva un comité".
 :::
 
 ::: tip Recomendación

@@ -53,7 +53,8 @@ class Bus {
       onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
       onStatus: (fn) => (self.status.add(fn), () => self.status.delete(fn)),
       get peers() {
-        return self.scene === 'w' || self.scene.startsWith('a:') ? [...self.asks] : roommates();
+        // Open links: those asked for or held that reach (not one that left).
+        return self.scene === 'w' || self.scene.startsWith('a:') ? [...new Set([...self.asks, ...self.held])].filter(reach) : roommates();
       },
       route: () => 'direct',
       enter: async (scene) => {
@@ -644,6 +645,56 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const b of rest) expect(b.state).toEqual({ hp: 10_000 - 7 * 32, hits: 32 });
   }, 30_000);
 
+  it("its leader's tab goes to the background: the lead goes to its substitute at once, and every hit counts once", async () => {
+    // A page the test can send to the background.
+    const fns = new Set<() => void>();
+    const doc = { visibilityState: 'visible', addEventListener: (_: string, f: () => void) => fns.add(f), removeEventListener: (_: string, f: () => void) => fns.delete(f) };
+    (globalThis as { document?: unknown }).document = doc;
+    try {
+      const { join } = setup();
+      const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+      const others = [];
+      for (let i = 0; i < 3; i++) others.push(await join({ room: { join: a.room!.code } }));
+      const worlds = [a, ...others];
+      await play(worlds, 600);
+      const bosses = worlds.map((w) => w.shared<Dragon, { damage: number }>('dragon', dragon));
+      await play(worlds, 2500);
+      const leader = bosses.find((b, i) => b.leader === worlds[i]!.me)!;
+      const sub = (leader as unknown as { members: readonly string[] }).members[1]!;
+      for (const b of bosses) b.act('hit', { damage: 7 });
+      await play(worlds, 300);
+      // Only the leader's page goes to the background: the others are told nothing.
+      doc.visibilityState = 'hidden';
+      const leaderWorld = worlds[bosses.indexOf(leader)]!;
+      for (const f of [...fns]) f();
+      doc.visibilityState = 'visible';
+      await play(worlds, 1000);
+      for (const b of bosses) expect(b.leader).toBe(sub);
+      expect(leaderWorld.me).not.toBe(sub);
+      for (const b of bosses) b.act('hit', { damage: 7 });
+      await play(worlds, 1000);
+      for (const b of bosses) expect(b.state).toEqual({ hp: 10_000 - 7 * 8, hits: 8 });
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
+  }, 30_000);
+
+  it('a room of two keeping what asks for three is provisional on every screen; a third player makes it whole', async () => {
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const b = await join({ room: { join: a.room!.code } });
+    await play([a, b], 600);
+    const two = [a, b].map((w) => w.shared<Dragon, { damage: number }>('dragon', dragon));
+    const calm = [a, b].map((w) => w.shared<Dragon, { damage: number }>('calm', { ...dragon, importance: 'normal' }));
+    await play([a, b], 2500);
+    expect(two.map((x) => [x.members.length, x.provisional])).toEqual([[2, true], [2, true]]);
+    expect(calm.map((x) => x.provisional)).toEqual([false, false]);
+    const c = await join({ room: { join: a.room!.code } });
+    const third = c.shared<Dragon, { damage: number }>('dragon', dragon);
+    await play([a, b, c], 3500);
+    expect([...two, third].map((x) => [x.members.length, x.provisional])).toEqual([[3, false], [3, false], [3, false]]);
+  }, 30_000);
+
   it('a world boss followed by a crowd: its state reaches everyone down two trees rooted at its leader; when the leader leaves, another takes the trees over and every hit counts once', async () => {
     const { join } = setup();
     const worlds: World[] = [];
@@ -702,5 +753,52 @@ describe('joinWorld: a shared thing (a committee)', () => {
     expect(next.length).toBe(1);
     expect(next[0]!.members).not.toContain(out.me);
     for (const b of rest) expect(b.state).toEqual({ hp: 100_000 - sent, dmg: sent });
+  }, 60_000);
+
+  it('in a packed crowd, where those that may keep a boss do not see each other closely, it still gets a whole committee, and one committee goes on when its leader leaves', async () => {
+    const { join } = setup();
+    const worlds: World[] = [];
+    // Twenty-five players 10 apart, each seeing only its nearest four closely; nine of them, 20 apart, may keep it.
+    for (let i = 0; i < 25; i++) {
+      const w = await join({ things: { walker }, sight: 300, crowd: 4 });
+      w.move({ dx: 0, dy: 0, at: [(i % 5) * 10, Math.floor(i / 5) * 10] });
+      worlds.push(w);
+    }
+    await play(worlds, 2500);
+    const keepers = [0, 2, 4, 10, 12, 14, 20, 22, 24].map((i) => worlds[i]!.me);
+    // None sees two others that may keep it closely: a committee of three needs those it knows through its neighbours.
+    for (const k of keepers) expect(keepers.filter((o) => o !== k && worlds.find((w) => w.me === k)!.players.includes(o)).length).toBeLessThanOrEqual(1);
+    type Boss = { hp: number };
+    const bosses = worlds.map((w) =>
+      w.shared<Boss>('boss', {
+        importance: 'high',
+        crowd: true,
+        keep: (p) => keepers.includes(p),
+        spawn: () => ({ hp: 1000 }),
+        step: (b, _acts, _near, ctx) => {
+          let d = 0;
+          for (const n of ctx.added.values()) d += n;
+          return { hp: b.hp - d };
+        },
+      }),
+    );
+    await play(worlds, 6000);
+    const leaderOf = (on: World[]) => on.map((w) => bosses[worlds.indexOf(w)]!).filter((b, i) => b.leader === on[i]!.me);
+    const first = leaderOf(worlds);
+    expect(first).toHaveLength(1);
+    expect(first[0]!.members).toHaveLength(3);
+    expect(first[0]!.members.every((m) => keepers.includes(m))).toBe(true);
+    const out = worlds[bosses.indexOf(first[0]!)]!;
+    await out.leave();
+    const left = worlds.filter((w) => w !== out);
+    for (const w of left) bosses[worlds.indexOf(w)]!.add(7);
+    await play(left, 8000);
+    const next = leaderOf(left);
+    expect(next).toHaveLength(1);
+    // (A third member if it knows of one more that may keep it: those its neighbours see; the world boss example checks it in a crowd.)
+    expect(next[0]!.members.length).toBeGreaterThanOrEqual(2);
+    expect(next[0]!.members).not.toContain(out.me);
+    expect(next[0]!.members.every((m) => keepers.includes(m))).toBe(true);
+    for (const w of left) expect(bosses[worlds.indexOf(w)]!.state).toEqual({ hp: 1000 - 7 * left.length });
   }, 60_000);
 });

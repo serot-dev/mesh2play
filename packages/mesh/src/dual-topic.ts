@@ -7,7 +7,16 @@
  * relays that it has no room left, its leaves take others too until it has. Twice the messages
  * down; the rest costs about the same (each total is signed and checked once).
  */
-import { Topic, reduceValues, type TopicCensus, type TopicOptions, type TopicValue } from './topic';
+import { Topic, reduceValues, type TopicCensus, type TopicOptions, type TopicRoots, type TopicValue } from './topic';
+
+/** Options for `DualTopic`: those of `Topic`, and each tree's own roots when they differ. */
+export interface DualTopicOptions extends TopicOptions {
+  /**
+   * Each tree's root, when the two may differ (a committee's leader is the root of one, its
+   * substitute of the other: see `World.shared` with `crowd`). Not with `ordered`.
+   */
+  treeRoots?: readonly [TopicRoots, TopicRoots];
+}
 
 /** Ordered: one missing in both trees for this long is skipped (one tree alone may be mending). */
 const HOLD_MS = 2000;
@@ -20,7 +29,8 @@ const LAG_STEP_MS = 250;
 
 /**
  * Like `Topic`, through two trees (`${name}/0` and `${name}/1`). Every player of the thing makes
- * one with the same name and root; messages, links and ticks as for `Topic`.
+ * one with the same name and root; messages, links and ticks as for `Topic`. With `treeRoots`,
+ * each tree has its own root: each publishes in its own, and the game takes the newest of the two.
  *
  * @example
  * ```ts
@@ -37,12 +47,17 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
   // ---- down: the root's run, the last taken (ordered: the next to take, those that came early, since when one is missing)
   private run = -1;
   private lastN = -1;
+  /** With roots that differ: the last taken of each tree, and the root it came from. */
+  private readonly lastOf: [number, number] = [-1, -1];
+  private readonly rootSeen: [string, string] = ['', ''];
+  /** The first tree's root when the numbering last started again. */
+  private rootAt0 = '';
   private next = -1;
   private readonly early = new Map<number, D>();
   private missingAt = -Infinity;
   private readonly behind: [number, number] = [-Infinity, -Infinity];
   private last: D | undefined;
-  private readonly dataFns = new Set<(data: D, n: number) => void>();
+  private readonly dataFns = new Set<(data: D, n: number, root: string) => void>();
   private readonly gapFns = new Set<(from: number, to: number) => void>();
   // ---- up
   private readonly totals = new Map<string, number>();
@@ -55,7 +70,7 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
   private readonly told = new Set<string>();
   private readonly tellFns = new Set<(by: string, data: unknown, id: string) => void>();
 
-  constructor(private readonly o: TopicOptions) {
+  constructor(private readonly o: DualTopicOptions) {
     this.now = o.now ?? (() => Date.now());
     let h = 7;
     for (const ch of o.me) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -69,9 +84,10 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     });
     const run = o.run ?? Math.max(0, Math.floor(this.now()));
     const make = (i: 0 | 1) => {
-      const { cell, ...rest } = o;
+      const { cell, treeRoots, ...rest } = o;
       return new Topic<D, V>({
         ...rest,
+        ...(treeRoots ? { roots: treeRoots[i] } : {}),
         name: `${o.name}/${i}`,
         signedAs: o.name,
         run,
@@ -82,6 +98,13 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
         // Where it is a leaf, it still takes others when that tree has no room left (its relays went).
         spare: i === this.home ? 0 : (o.fanout ?? 8),
         ...(cell && i === this.home ? { cell } : {}),
+        // Its neighbours are told which root it follows from one tree only.
+        ...(i === this.home ? {} : { probeMs: 0 }),
+        // The root of the other tree (another root here) passes nothing on in this one.
+        leafWhen: () => {
+          const other = this.trees?.[(1 - i) as 0 | 1];
+          return !!other && other.isRoot && other.root !== this.trees[i].root;
+        },
         counted: (p) => Math.max(this.totals.get(p) ?? 0, o.counted?.(p) ?? 0),
       });
     };
@@ -106,13 +129,24 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     });
   }
 
+  /** Whether this player is the root of either tree. */
   get isRoot(): boolean {
-    return this.trees[0].isRoot;
+    return this.trees[0].isRoot || this.trees[1].isRoot;
   }
 
-  /** The root it follows now. */
+  /** The root it follows now (of the first tree; with `treeRoots`, see `rootOf`). */
   get root(): string {
     return this.trees[0].root;
+  }
+
+  /** The root of one tree. */
+  rootOf(tree: 0 | 1): string {
+    return this.trees[tree].root;
+  }
+
+  /** The last message of one tree's root taken here, as it signed it (see `Topic.message`). */
+  messageOf(tree: 0 | 1): Topic<D, V>['message'] {
+    return this.trees[tree].message;
   }
 
   /**
@@ -135,10 +169,13 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
   rerooted(): void {
     const was = this.isRoot;
     for (const t of this.trees) t.rerooted();
-    // The new root's messages in order from its run (which may be lower than the old one's).
-    if (this.trees[0].run !== this.run) {
+    // The new root's messages in order from its run (which may be lower than the old one's), or
+    // from another root of the same run: each root numbers its own.
+    if (this.trees[0].run !== this.run || this.trees[0].root !== this.rootAt0) {
       this.run = this.trees[0].run;
+      this.rootAt0 = this.trees[0].root;
       this.lastN = -1;
+      this.lastOf[0] = this.lastOf[1] = -1;
       this.next = -1;
       this.early.clear();
     }
@@ -173,10 +210,11 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     return this.trees;
   }
 
+  /** At the root: to everyone, down the tree(s) this player is the root of. */
   publish(data: D): number {
     const n = this.trees[0].publish(data);
-    this.trees[1].publish(data);
-    return n;
+    const m = this.trees[1].publish(data);
+    return n >= 0 ? n : m;
   }
 
   add(amount: number): void {
@@ -191,7 +229,8 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     this.trees[this.home].set(value);
   }
 
-  onData(fn: (data: D, n: number) => void): () => void {
+  /** Each thing a root published, the first copy (in order, if ordered), with the root it came from. */
+  onData(fn: (data: D, n: number, root: string) => void): () => void {
     this.dataFns.add(fn);
     return () => this.dataFns.delete(fn);
   }
@@ -208,6 +247,11 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
 
   totalOf(player: string): number {
     return this.totals.get(player) ?? 0;
+  }
+
+  /** At the root: every player's total counted (checked), by either tree. */
+  get totalsAll(): ReadonlyMap<string, number> {
+    return this.totals;
   }
 
   onValue(fn: (value: V) => void): () => void {
@@ -244,7 +288,7 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     const now = this.now();
     this.trees.forEach((t, i) => {
       const other = this.trees[1 - i]!;
-      if (t.isRoot || !t.parent || other.run !== t.run || other.seq <= t.seq) return void (this.behind[i] = -Infinity);
+      if (t.isRoot || !t.parent || other.root !== t.root || other.run !== t.run || other.seq <= t.seq) return void (this.behind[i] = -Infinity);
       if (!Number.isFinite(this.behind[i])) this.behind[i] = now;
       if (now - this.behind[i]! < LAG_MS + LAG_STEP_MS * t.depth) return;
       this.behind[i] = -Infinity;
@@ -264,13 +308,26 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     if (t.run > this.run) {
       this.run = t.run;
       this.lastN = -1;
+      this.lastOf[0] = this.lastOf[1] = -1;
       this.next = -1;
       this.early.clear();
     }
     if (!this.o.ordered) {
+      // Two roots: each tree numbers its own (the game takes the newest of what both send).
+      if (this.trees[0].root !== this.trees[1].root) {
+        const i = t === this.trees[0] ? 0 : 1;
+        if (this.rootSeen[i] !== t.root) {
+          this.rootSeen[i] = t.root;
+          this.lastOf[i] = -1;
+        }
+        if (n <= this.lastOf[i]) return;
+        this.lastOf[i] = n;
+        this.give(d, n, t.root);
+        return;
+      }
       if (n <= this.lastN) return;
       this.lastN = n;
-      this.give(d, n);
+      this.give(d, n, t.root);
       return;
     }
     if (this.next < 0) this.next = n;
@@ -288,7 +345,7 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
       if (d !== undefined || this.early.has(this.next)) {
         this.early.delete(this.next);
         this.missingAt = -Infinity;
-        this.give(d as D, this.next++);
+        this.give(d as D, this.next++, this.trees[0].root);
         continue;
       }
       const past = this.trees.filter((t) => t.run === this.run && t.seq >= this.next).length;
@@ -307,9 +364,9 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     }
   }
 
-  private give(d: D, n: number): void {
+  private give(d: D, n: number, root: string): void {
     this.last = d;
-    for (const fn of [...this.dataFns]) fn(d, n);
+    for (const fn of [...this.dataFns]) fn(d, n, root);
   }
 
   /** At the root: what either tree counted, each player's highest once. */

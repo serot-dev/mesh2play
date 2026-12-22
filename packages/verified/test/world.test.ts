@@ -522,4 +522,12 @@ describe('committeeSize', () => {
     expect(c('normal', 12, 0.001)).toBe(2);
     expect(c('critical', 12, 0.3)).toBe(10);
   });
+
+  it('candidates or cheaters that are not numbers give a size, never NaN: no candidates, and the worst cheaters', () => {
+    const c = (candidates: number, cheaters = 0.1) => committeeSize({ importance: 'high', cheaters, candidates });
+    expect([c(NaN), c(-1), c(0), c(Infinity)]).toEqual([0, 0, 0, 3]);
+    expect(c(12, NaN)).toBe(12);
+    expect(c(Infinity, NaN)).toBeGreaterThan(5);
+    expect(Number.isFinite(c(Infinity, NaN))).toBe(true);
+  });
 });

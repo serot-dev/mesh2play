@@ -80,7 +80,7 @@ quantize(12.3456, 0.01);                       // 12.35: avoid resending tiny ch
 
 ## DeltaCodec: packets in binary
 
-Stateless binary form of a `DeltaPacket`, safe on unreliable channels. Give the fields you send often a type, and they travel without names or tags. In the siege benchmark it is ~3.5× smaller than JSON and ~2.7× smaller than MessagePack.
+Stateless binary form of a `DeltaPacket`, safe on unreliable channels. Give the fields you send often a type, and they travel without names or tags. For a crowd of 48 moving entities a tick it takes about a third of the bytes JSON does (tested).
 
 ```ts
 import { DeltaCodec } from '@mesh2play/sync';

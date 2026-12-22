@@ -18,32 +18,13 @@ The client never decides anything important: speed hacks, item duplication and m
 
 A **virtual server** groups players from one geographic area (EU, NA, ASIA…) to keep ping low. Technically it is the same server deployed in another region, with its own world or sharing the accounts database.
 
-## Sectors and regions
+## When one process is not enough
 
-When one process is not enough, `SectorGrid` splits the map:
+Split by what does not talk to the rest, cheapest first:
 
-```ts
-import { SectorGrid } from '@mesh2play/world';
-const grid = new SectorGrid({ width: 1024, height: 1024, sectorSize: 64, regionSize: 4 });
-
-grid.sectorOf(x, y);               // which sector simulates this tile
-grid.ownerOf(owner, x, y, 2);      // new owner only once clearly inside → hand the entity over
-grid.ghostSectors(x, y, 8);        // neighbours that must "see" this entity
-grid.regionOf(sector);             // region = group of sectors (coordinator)
-```
-
-- **Sector**: unit of simulation; assign it to a process, a machine or a Mesh mode tribunal.
-- **Ghosts**: entities within `margin` tiles of a border are replicated read-only into the neighbour sector so they can be seen and fought across it.
-- **Region** ("host of hosts"): coordinates hand-overs between its sectors and moves hot sectors to other machines.
-
-### Hand-over protocol
-
-1. Sector A detects the crossing (`crossing`).
-2. A sends the entity's state to B and stops simulating it.
-3. B confirms; if it does not in time, A takes it back.
-4. Nearby clients notice nothing: the entity already existed in B as a ghost.
-
-Mesh2Play provides the building blocks (`crossing`, `ghostSectors`, snapshots, transports). In Mesh mode, [`ElasticSectors`](/packages/mesh#elastic-sectors) splits and merges sectors by load and [`TribunalSession`](/packages/mesh#failover) moves them between player nodes. See [Scaling to millions](/guide/scaling) for the full picture.
+- **Instances**: each dungeon, arena or match on its own process (or machine), with the players in it. Nothing crosses between them but the accounts database.
+- **Regions**: a [virtual server](#virtual-servers-per-region) per area, each with its own world.
+- **The world on the players' machines**: the open world of [`joinWorld`](/guide/open-world), where each player runs what it controls and a few of them keep what everyone shares. Nothing there grows with the crowd, so no process needs splitting. See [Scaling to millions](/guide/scaling).
 
 ## Measured capacity
 
@@ -55,7 +36,7 @@ The [load benchmark](/examples/benchmark) runs the Dungeon server (movement, mon
 | 1000 | ~9 ms | ~28 ms | 50 ms |
 | 2000 | ~21 ms | ~44 ms | 50 ms |
 
-So a single process handles roughly 1000–2000 concurrent players at 20 Hz on that workload; beyond that, split sectors across processes. Numbers depend on your game logic and hardware — run `npm run bench` on yours.
+So a single process handles roughly 1000–2000 concurrent players at 20 Hz on that workload; beyond that, split it as above. Numbers depend on your game logic and hardware — run `npm run bench` on yours.
 
 Tips:
 

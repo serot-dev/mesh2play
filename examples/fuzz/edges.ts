@@ -6,9 +6,10 @@
  * Run: npx tsx examples/fuzz/edges.ts
  */
 import { AOIGrid } from '@mesh2play/world';
-import { CrowdShards, ElasticSectors, TimeDilation } from '@mesh2play/mesh';
+import { DualTopic, SimNet } from '@mesh2play/mesh';
 import { RollbackSession } from '@mesh2play/sync';
 import { InterpolationBuffer } from '@mesh2play/client';
+import { Committee, committeeSize } from '@mesh2play/verified';
 
 const problems: string[] = [];
 const check = (what: string, fn: () => void) => {
@@ -39,17 +40,6 @@ for (const o of [{ inputDelay: 0, maxPrediction: 0 }, { inputDelay: 0, maxPredic
   }
 }
 
-// Time dilation fed odd costs.
-for (const o of [{}, { minBp: 0 }, { minBp: 10_000 }, { window: 1 }, { window: 0 }]) {
-  check(`TimeDilation ${JSON.stringify(o)}`, () => {
-    const d = new TimeDilation({ budgetMs: 50, ...o } as never);
-    for (const cost of [0, 0, 1e9, -5, 50, NaN, Infinity, 0.0001]) {
-      const r = (d as unknown as { record: (c: number, n?: number) => number }).record(cost);
-      finite(`TimeDilation ${JSON.stringify(o)} after cost ${cost}`, Number(r ?? 0));
-    }
-  });
-}
-
 // AOI grid: tiny and huge cells, negative and huge coordinates.
 for (const cellSize of [1, 0.5, 1e6]) {
   check(`AOIGrid cell ${cellSize}`, () => {
@@ -61,25 +51,49 @@ for (const cellSize of [1, 0.5, 1e6]) {
   });
 }
 
-// Sectors and crowds at their limits.
-check('ElasticSectors 16x16 minSize 16', () => {
-  const e = new ElasticSectors({ width: 16, height: 16, maxLoad: 1 });
-  e.update(Array.from({ length: 100 }, (_, i) => ({ x: i % 16, y: (i * 7) % 16 })));
-  e.sectorAt(15, 15);
-  e.sectorAt(-5, 99); // outside the world
-});
-check('ElasticSectors positions outside the world', () => {
-  const e = new ElasticSectors({ width: 256, height: 256, maxLoad: 2 });
-  e.update([{ x: -1000, y: 5 }, { x: 1e9, y: 1e9 }, { x: NaN, y: 3 }, { x: 10, y: 10 }, { x: 11, y: 10 }, { x: 12, y: 10 }]);
-  e.sectors();
-});
-check('CrowdShards perShard 0, no candidates', () => {
-  const c = new CrowdShards({ perShard: 0, maxShards: 0 });
-  c.update(1e9, []);
-  c.update(-5, ['a']);
-  c.update(NaN, ['a', 'b']);
-  c.ownerOf('x');
-});
+// Committees at their limits: one member, sixteen, no candidates, odd ticks and leases.
+for (const o of [{ size: 1 }, { size: 16 }, { size: 0 }, { size: 3, tickMs: 1, leaseMs: 1 }, { size: 3, tickMs: 1e6 }, { size: 3, leaseMs: 0 }]) {
+  check(`Committee ${JSON.stringify(o)}`, () => {
+    const sim = new SimNet({ seed: 1 });
+    const ids = ['a', 'b', 'c'];
+    const all = ids.map((id) => {
+      const l = sim.add(id);
+      for (const p of ids) if (p < id) l.hold(p);
+      const c = new Committee<{ n: number }, number>({
+        me: id, id: 'x', links: l, now: () => sim.t, candidates: () => (o.size === 0 ? [] : ids.map((p) => ({ id: p }))), ...o,
+        spec: { spawn: () => ({ n: 0 }), step: (s, acts) => ({ n: s.n + acts.length }) },
+      });
+      l.onMessage((from, m) => c.receive(from, m));
+      return c;
+    });
+    sim.run(5000, (t) => {
+      if (t % 50 === 0) for (const c of all) c.tick();
+      if (t % 500 === 0) all[t % 3]!.act({ name: 'poke', data: 1 });
+    });
+    for (const c of all) finite(`Committee ${JSON.stringify(o)} state`, c.state.n, c.at, c.confirmed, c.currentTerm);
+  });
+}
+for (const candidates of [0, 1, 2, 1e9, -1, NaN]) check(`committeeSize ${candidates}`, () => finite('committeeSize', committeeSize({ importance: 'high', cheaters: 0.1, candidates })));
+
+// Trees with no neighbours, one child each, and nobody to pass totals to.
+for (const o of [{ fanout: 1 }, { fanout: 0 }, { fanout: 64 }, { upMs: 0 }]) {
+  check(`DualTopic ${JSON.stringify(o)}`, () => {
+    const sim = new SimNet({ seed: 2 });
+    const ids = ['r', 'a', 'b', 'c', 'd'];
+    const trees = ids.map((id) => {
+      const l = sim.add(id);
+      const t = new DualTopic<number, number>({ me: id, name: 't', root: 'r', now: () => sim.t, links: { send: (p, m, x) => l.send(p, m, x), connect: (p) => l.hold(p), release: (p) => l.unhold(p) }, near: () => (id === 'r' ? [] : ['r']), ...o });
+      l.onMessage((from, m) => t.receive(from, m));
+      return t;
+    });
+    sim.run(4000, (t) => {
+      if (t % 50 === 0) for (const x of trees) x.tick();
+      if (t % 100 === 0) trees[0]!.publish(t);
+      if (t % 300 === 0) trees[1 + (t % 4)]!.add(1);
+    });
+    finite(`DualTopic ${JSON.stringify(o)} sum`, trees[0]!.totalOf('a') + trees[0]!.totalOf('b'));
+  });
+}
 
 // Interpolation with time going backwards, equal times, and huge jumps.
 check('InterpolationBuffer', () => {

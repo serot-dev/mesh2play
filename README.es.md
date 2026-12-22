@@ -12,16 +12,18 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 | Paquete | Qué hace |
 |---|---|
+| [`mesh2play`](packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas compartidas que llevan comités, árboles que siguen muchos |
+| [`@mesh2play/verified`](packages/verified) | P2P verificado: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez, mandatos |
 | [`@mesh2play/core`](packages/core) | Azar con semilla, matemáticas enteras, bucle de paso fijo, eventos, hash de estado |
 | [`@mesh2play/ecs`](packages/ecs) | Entidades–componentes–sistemas deterministas y serializables |
-| [`@mesh2play/world`](packages/world) | Mapas, terreno, sectores, área de interés, caminos |
+| [`@mesh2play/world`](packages/world) | Mapas, terreno, área de interés, caminos, vóxeles, física en punto fijo |
 | [`@mesh2play/rules`](packages/rules) | Atributos, contenido validado, inventario, equipo (anillos, dos manos), estados alterados, crafteo, combate y tipos de daño, botín, habilidades activas y pasivas, efectos, niveles, misiones, eventos del mundo, reglas PvP |
 | [`@mesh2play/sync`](packages/sync) | Predicción/rollback, relay de entradas, reconciliación, replicación por deltas, compensación de latencia |
 | [`@mesh2play/net`](packages/net) | WebSocket, WebTransport (HTTP/3, UDP), WebRTC (P2P), memoria; rutas validadas; tickets |
 | [`@mesh2play/trust`](packages/trust) | Proof-of-Play: sorteo VRF, faro, checkpoints Merkle, tribunales, auditorías, disputas por bisección, fianzas |
 | [`@mesh2play/auth`](packages/auth) | Login con email/contraseña y Google, sesiones revocables, freno de intentos, cookies/CSRF |
 | [`@mesh2play/hub`](packages/hub) | El servidor opcional: API HTTP, cliente, hub de referencia, suite de conformidad (+ edición PHP en `hub-php/`); roles de staff, mantenimiento, avisos, moderación |
-| [`@mesh2play/mesh`](packages/mesh) | Red de jugadores: gossip, relés, escalera de modos, relevo, sectores elásticos, dilatación del tiempo, simulador de red |
+| [`@mesh2play/mesh`](packages/mesh) | Red de jugadores: enlaces y relevos (Weave), áreas de interés, árboles que siguen muchos, netplay, chat, simulador de red |
 | [`@mesh2play/sdk`](packages/sdk) | Una sola entrada con valores seguros, integridad de assets |
 | [`@mesh2play/client`](packages/client) | Proyección isométrica, joystick táctil, teclado, interpolación, idiomas |
 
@@ -81,11 +83,12 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 - **Weave**: cada jugador de un juego mantiene unos pocos vecinos, los más cercanos en el Netmap; a los jugadores que no consiguen una buena conexión los lleva otro jugador conectado a ambos (de la sala, o un vecino presentado para la pareja), sellado de extremo a extremo, y un desvío por un vecino gana a una ruta directa lenta; los mensajes de la sala llegan siempre, por el hub si no hay otra cosa. Un TURN de pago va el último.
 - **El mundo abierto**: sin salas ni sectores. Cada jugador se conecta solo con los jugadores cercanos (zonas de Voronoi), recibe a ritmo completo a quienes mira y al resto menos a menudo, y el objetivo comprueba cada disparo contra dónde estaba cuando el tirador lo vio: el trabajo de cada jugador depende de lo que ve, no de cuántos juegan.
 - **Proof-of-Play**: sorteo VRF validado con los vectores del RFC 9381, checkpoints Merkle, disputas por bisección, recibos con finalidad según su valor, auditorías con trampas, fianzas y reputación.
-- **Medido**: ~2000 jugadores por proceso en 50 ms por tick; el gossip llega a 50.000 nodos simulados en 10 saltos; ~9.000 recibos agregados/s en un servidor PHP pequeño.
+- **Medido**: ~2000 jugadores por proceso en 50 ms por tick; 1.000 jugadores apiñados en un cuadrado, cada uno enviando unos 200 mensajes por segundo haya la multitud que haya; ~9.000 recibos agregados/s en un servidor PHP pequeño.
 - **Hub mínimo**: una API HTTP y dos implementaciones (PHP para cualquier hosting con cPanel, TypeScript para Node/edge) con una sola suite de conformidad, probada en MariaDB, PostgreSQL y SQLite.
-- **Nunca se queda colgado**: escalera de modos desde tribunales hasta solo y offline, con loot sellado y detección de repeticiones.
+- **Nunca se queda colgado**: el juego va a velocidad normal con los jugadores que haya; con pocos, lo que tiene valor queda provisional, con loot sellado y detección de repeticiones, también sin conexión.
 - **Economía incluida**: inventarios, tienda del juego, intercambios con depósito, casa de subastas y composición genérica (casas, bases, piezas de vehículos, mejoras), atómicos y a prueba de carreras en cualquier base de datos SQL, con un libro de cuentas inalterable para auditar.
 - **Vende tus propios productos**: tienda con dinero real con Stripe o cualquier proveedor firmado, membresías y desbloqueos, límites de compra, reembolsos y concesiones de administrador.
+- **Miles en un mismo sitio**: a un jefe de mundo lo lleva un comité de los jugadores cercanos y la multitud lo sigue por dos árboles; con 1.000 apiñados alrededor, su líder recibió unos 115 mensajes por segundo, y cuando se cayó toda la multitud siguió al siguiente 2,8 s después, con cada golpe contado una vez (simulado; [detalles](docs/es/guide/open-world.md#la-sigue-una-multitud-un-boss-de-mundo)).
 - **Online tan fácil como en local**: `Netplay` da netcode con rollback a los juegos de acción en una docena de líneas.
 - **Social, para cualquier juego online**: emparejamiento (por habilidad, en grupo, respetando bloqueos), grupos, salas e invitaciones, amigos, gremios, chat entre jugadores y mensajes a amigos y gremios, voz de jugador a jugador.
 - **Un mundo que se queda**: datos compartidos con versión para pueblos, propiedades y mundos de bloques (`VoxelWorld`), con parcelas que solo su dueño puede escribir.
@@ -93,7 +96,7 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 
 ## Núcleo nativo (Rust): estado y plan
 
-**Disponible ya** (`native/`): `mesh2play-core`, un crate de Rust con ABI de C (`native/core/include/mesh2play.h`) y bindings de C# (Unity, Godot .NET). Implementa todo lo que debe ser idéntico entre plataformas —RNG determinista y `seedFrom`, JSON canónico y hashes, Ed25519 estricto, recibos, raíces Merkle y firmas de lote, loot sellado y cadenas de intentos, paquetes binarios de replicación (`DeltaCodec`) y propiedad de sectores— y está probado bit a bit contra vectores generados con los paquetes TypeScript (Rust, C y C# se comprueban en CI).
+**Disponible ya** (`native/`): `mesh2play-core`, un crate de Rust con ABI de C (`native/core/include/mesh2play.h`) y bindings de C# (Unity, Godot .NET). Implementa todo lo que debe ser idéntico entre plataformas —RNG determinista y `seedFrom`, JSON canónico y hashes, Ed25519 estricto, recibos, raíces Merkle y firmas de lote, loot sellado y cadenas de intentos, paquetes binarios de replicación (`DeltaCodec`)— y está probado bit a bit contra vectores generados con los paquetes TypeScript (Rust, C y C# se comprueban en CI).
 
 **Planificado para versiones futuras** (plan de implementación; se aceptan contribuciones):
 

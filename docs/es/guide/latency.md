@@ -16,7 +16,7 @@ La luz tarda en viajar y los servidores y jugadores están lejos. Mesh2Play te d
 |---|---|---|---|
 | Lucha, plataformas, arena pequeña (hasta ~8) | instantáneo (predicción) | predichos, corregidos con rollback; inventar un poco y después suponer que se paran | `Netplay` con `predict` (`ahead`) |
 | Shooter con host | instantáneo (predicción), corregido por el host | interpolados ~100 ms por detrás, extrapolación corta si se pierde un paquete | `Reconciler`, `InterpolationBuffer` con `extrapolateMs`, `History` |
-| MMO / mundo grande | instantáneo, corregido por el host del sector | interpolados, solo los de tu área de interés | `Reconciler`, `Replicator`, `InterpolationBuffer` |
+| MMO / mundo grande | instantáneo: cada jugador ejecuta sus propias cosas | interpolados, solo los de tu área de interés | `Reconciler`, `Replicator`, `InterpolationBuffer` |
 | Carreras | instantáneo | predichos (siguen haciendo lo mismo: nadie frena de golpe) | `Netplay` con el `predict` por defecto |
 
 La regla detrás de todos: **tu propia entrada nunca espera** (la ves al momento y la autoridad la corrige si hace falta), y **los demás se muestran con datos reales**: interpolados entre posiciones que pasaron de verdad, o predichos solo mientras sea probable que se acierte.

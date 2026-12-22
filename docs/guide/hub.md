@@ -169,9 +169,9 @@ const hub = createHub({
 
 **Three ways to add TURN, from simplest to safest:** a fixed username and password in `iceServers` (any provider; every player sees them, so anyone could spend your quota); your own coturn with `turn` (passwords that expire, made by the hub); a provider's API with `turnProvider` (passwords that expire, made by the provider; no server of your own). Another provider with an API is one small adapter: in Node, any object with `name`, `ttl` and `credentials(account)` is a `TurnProvider` (pass what its API answers through `turnOnly`, which keeps only TURN servers with a username and password, checked); in PHP, one more case in `TurnProvider.php`.
 
-**Relays without TURN.** In the player mesh (`MeshNode`, for worlds and big matches) two players who cannot connect directly talk through a common neighbour, so TURN is rarely needed there ([The player mesh](/guide/mesh-network)). Rooms connect every player to every other directly (`PeerLinks`); with [Weave](/guide/weave), a player who cannot connect well to another goes through another player linked to both (of the room, or a neighbour on the game's mesh) or the hub, and TURN is the last resort.
+**Relays without TURN.** With [Weave](/guide/weave) (rooms, the open world and big matches alike), a player who cannot connect well to another goes through another player linked with both (of the room, or a neighbour on the game's mesh) or the hub, so TURN is the last resort ([The player mesh](/guide/mesh-network)).
 
-**Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, its sector), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
+**Addresses.** A player's address is seen by the STUN server and by the players it connects to (its room, the players near it), as in any direct connection; [Security](/guide/security#players-ip-addresses-at-no-cost) explains how to hide it with TURN and `privacy: 'relay'`.
 
 ## API v1
 
@@ -364,9 +364,9 @@ Idle signalling polls are most of the hub's traffic. Move them to **edge hubs**:
 
 ```ts
 import { pickEdge } from '@mesh2play/hub';
-const url = pickEdge('eu-sector-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
+const url = pickEdge('eu-room-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
 const edge = await game.edge(url);                    // HubClient with auto-renewing ticket
-const signaler = new HubSignaler({ hub: edge, room: 'eu-sector-12', peer: key });
+const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
 Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the home hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the home hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the home hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
@@ -435,17 +435,18 @@ One small PHP server holds roughly **9,000 connected idle players** (2 vCPU); wi
 
 ### On a 5 € hosting or a Raspberry Pi
 
-Game traffic goes between players; the hub only sees logins, saves, receipt batches and signalling polls. With the defaults, an idle player polls every 25 s (2.4 requests per minute; each poll also keeps it present in the room), and greeters (sector hosts and standbys, `greeter: true`) poll every 5 s so newcomers connect within a few seconds.
+Game traffic goes between players; the hub only sees logins, saves, receipt batches and signalling polls. With the defaults, an idle player polls every 25 s (2.4 requests per minute; each poll also keeps it present in the room), and greeters poll every 2 to 5 s so newcomers connect within a few seconds: everyone in a small room, about 16 of the computers in a big one (`greets`; the hub says how many are in a room), the others being reached through the mesh. A player of `joinWorld` polls two rooms (its game's mesh and its scene) and announces itself in the mesh every 30 s: about 7 requests a minute in the open world.
 
 Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **600 polls per second** at full load. A cheap host will not let you use a whole core all the time, so budget a quarter of it, about 150 requests per second:
 
 | Who | Requests per minute | Players in 150 req/s |
 |---|---|---|
 | Idle player | 2.4 | ~3,700 |
-| Greeter (2 per sector) | 12 | — |
+| Greeter (a computer) | 12 | — |
 | Chat closed, with `ChatInbox` | 0 (the signalling poll carries a mail hint) | — |
 | Chat open, with `ChatInbox` (3 s while busy, up to 30 s when quiet) | +2 to +20 | — (a short time per session) |
 | Matchmaking, polling every 3 s while searching | +20 | — (a short time per match) |
-| 2,000 players in 40 sectors (80 greeters, saves every 5 min, one receipt batch per sector every 5 s) | — | ~110 req/s: fits |
+| `joinWorld` player in the open world (two rooms polled, its mesh announced every 30 s) | ~7 | ~1,300 |
+| 2,000 players in one open world, about 16 computers greeting in each room (saves every 5 min, a receipt batch every 5 s for each 50 players) | — | ~250 req/s: a whole core, or edge hubs for the polls |
 
 A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#edge-hubs-signalling-near-the-players)).

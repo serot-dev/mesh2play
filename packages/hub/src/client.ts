@@ -195,7 +195,8 @@ export class HubClient {
    * (`describeConnections` in @mesh2play/mesh); staff see all of it, other players its public part.
    */
   announce(room: string, peer: string, info?: string) {
-    return this.call<{ peers: string[]; notes?: string[] }>('POST', '/signal/announce', { room, peer, tab: this.tab, ...(info ? { info } : {}) });
+    // `n`: how many are in the room, this player too (hubs from before 0.5 do not say).
+    return this.call<{ peers: string[]; notes?: string[]; n?: number }>('POST', '/signal/announce', { room, peer, tab: this.tab, ...(info ? { info } : {}) });
   }
   /**
    * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is

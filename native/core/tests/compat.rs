@@ -119,20 +119,6 @@ fn delta_packets_match_typescript_byte_for_byte() {
 }
 
 #[test]
-fn sector_ownership_matches_typescript() {
-    let v = &vectors()["sectors"];
-    let g = SectorGrid::new(v["width"].as_f64().unwrap(), v["height"].as_f64().unwrap(), v["size"].as_f64().unwrap());
-    let mut owner = -1;
-    for p in v["points"].as_array().unwrap() {
-        let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
-        assert_eq!(g.sector_of(x, y), p["sector"].as_i64().unwrap());
-        owner = g.owner_of(owner, x, y, v["margin"].as_f64().unwrap());
-        assert_eq!(owner, p["owner"].as_i64().unwrap());
-    }
-}
-
-
-#[test]
 fn delta_decoder_refuses_hostile_packets() {
     use mesh2play_core::delta::DeltaCodec;
     let codec = DeltaCodec::from_json(&serde_json::json!([["hp", "int"], ["f", "f32"]])).unwrap();

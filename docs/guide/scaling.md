@@ -6,18 +6,18 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 
 | Work | Who pays | How it scales |
 |---|---|---|
-| Real-time simulation (movement, combat, AI) | Player nodes (tribunals) | Grows **with** the players: more players, more hosts |
-| Game traffic (inputs, deltas) | Player-to-player (WebRTC) | Per sector, independent of total players |
-| Broadcast (checkpoints, presence, beacon) | The mesh (gossip) | O(log N) hops, constant cost per node |
+| Real-time simulation (movement, combat, AI) | Each player its own things; a committee of a few for each shared thing | Grows **with** the players: each one pays for itself |
+| Game traffic (inputs, deltas) | Player-to-player (WebRTC) | Per player, with those near it: independent of total players |
+| Something many follow (a boss, a scoreboard) | Two trees from its root | A few messages per player, tens a second at the root |
 | Signalling (idle polls, handshakes) | Edge hubs, per region | Stateless, add edges as you grow |
 | Accounts, saves, receipts | Home hub + database | Stateless PHP behind a load balancer; receipts aggregated |
 | Assets (sprites, audio, maps) | CDN | Content-addressed, cached forever |
 
 ## Measured numbers
 
-**Player hosts.** A sector of 64 players costs a host PC under ~1 ms per tick (the [load benchmark](/examples/benchmark) runs 1000 players in ~9 ms/tick on one 2.3 GHz core). A gaming PC can host a sector while playing; phones are only auditors.
+**Players.** In a crowd each player links with 40 to 50 others and sends about 200 messages a second, the same with 80 or 1,000 around it ([the open world](/guide/open-world#crowds)). A computer keeps more neighbours and carries for others; a phone is carried.
 
-**Mesh.** Broadcast reaches 100% of **50,000** simulated nodes in at most 10 hops and ~210 ms, at 7 copies per node; after 20% of nodes crash at once, 99.96% are still reached ([details](/guide/mesh-network#measured-at-scale)).
+**Shared things.** A world boss with 1,000 players packed round it: its committee's leader, the root of its trees, received 115 of their messages a second; when it crashed, the whole crowd showed the next leader's state 2.8 s later, every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)).
 
 **Hub** ([details](/guide/hub#capacity)):
 
@@ -28,11 +28,11 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 
 ## A plan for one million concurrent players
 
-Assumptions: an idle player polls its edge every 25 s (~0.04 req/s; polling keeps it present), greeters (2 hosts per sector of ~50) every 5 s; an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes.
+Assumptions: an idle player polls two rooms on its edge every 25 s (its game's mesh and its scene) and announces itself in the mesh every 30 s (~0.11 req/s; polling keeps it present), and about 16 computers greet in each room (every 2 to 5 s); an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes.
 
 | Piece | Load | What to run |
 |---|---|---|
-| Edge hubs (signalling) | ~48,000 req/s | ~8 Node edge processes (1–2 per region), `pickEdge` routes rooms |
+| Edge hubs (signalling) | ~115,000 req/s | ~16 Node edge processes (2–3 per region), `pickEdge` routes rooms |
 | Home hub (accounts, saves, receipts) | ~17,000 receipts/s aggregated + ~5,000 req/s saves/logins | 3–4 PHP servers behind a load balancer |
 | Database | a few thousand writes/s | Managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | launch-day downloads | CDN with `immutable` caching |
@@ -58,15 +58,15 @@ The packet RTT in the 400-player run (p50 80 ms) is the 2 cores running 1,600 We
 
 ## Limits and how they are handled
 
-1. **Visibility and hot spots.** No network shows a million players in one place. Interest management (`AOIGrid`, `Replicator({ maxUpdates })`), elastic sectors with pinned encounters, and time dilation keep each client's view and each host's load bounded. A 600-player siege costs its busiest host ~8–10 ms per tick and ~0.5 MB/s with `DeltaCodec`; past ~150 players in one pinned area, crowd shards give the spot one host per 60 players (3,150 around one boss: under 0.5 MB/s per host). See [Sectors in practice](/guide/sectors#thousands-in-one-spot-crowd-shards).
-2. **Sybil resistance.** Cheap fake accounts could try to dominate tribunals. Defences: reputation needed to host, bonds, VRF sortition, region and account exclusion, random audits with canaries. Make accounts cost something real (time played, verified email, a purchase) before they can host.
-3. **NAT traversal.** A share of players cannot connect directly. Mesh relays cover low-bandwidth traffic, and rooms use [Weave](/guide/weave): other players, or the hub, carry those players; a TURN over TLS is the last resort for networks that block UDP ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
-4. **Browser limits.** Each browser keeps tens of WebRTC connections at most; the mesh uses 8–12 neighbours, well within limits.
+1. **Visibility and hot spots.** No network shows a million players in one place. In a crowd each player sees its nearest closely and the rest through its neighbours, and a tree's map shows the whole crowd's shape; nobody runs anyone else's things, so a hot spot overloads no one. See [The open world](/guide/open-world).
+2. **Sybil resistance.** Cheap fake accounts could try to dominate committees. Defences: `keep` (who may keep a thing), reputation, bonds, VRF sortition, region and account exclusion, random audits with canaries. Make accounts cost something real (time played, verified email, a purchase) before they may keep what has value.
+3. **NAT traversal.** A share of players cannot connect directly. [Weave](/guide/weave) has other players, or the hub, carry them; a TURN over TLS is the last resort for networks that block UDP ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+4. **Browser limits.** Each browser keeps tens of WebRTC connections at most; in a crowd a player keeps 40 to 50, within limits.
 5. **Ban propagation to edges.** Edges with `home_url` / `homeUrl` pull bans and erasures every 10 s and refuse those tickets at once; without it, tickets still expire (15 min by default).
 
 ## What stays hard
 
-- **Trust bootstrapping.** With few honest players, tribunals are weak; the [mode ladder](/guide/offline) falls back to audited and provisional results instead of pretending.
+- **Trust bootstrapping.** With few honest players, committees are weak; a shared thing with fewer members than its importance asks for is `provisional` ([few players](/guide/offline)) instead of pretending.
 - **External audit.** Cryptography uses audited libraries (@noble, libsodium) and the VRF matches RFC 9381 test vectors, but the protocol as a whole has not had an independent security audit yet. Do one before real money is involved.
 - **Real-world load test.** The numbers above come from benchmarks and simulations on one machine. Before launch, run a staged test with real devices and networks.
 - **Operations.** Moderation (flags, bans), backups and monitoring are your job; the hub gives you the endpoints, not the team.

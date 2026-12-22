@@ -8,7 +8,7 @@ description: "Mesh mode and Proof-of-Play: players host the game world and canno
 It is not pure P2P: it is *verified volunteer computing*, closer to optimistic rollups than to a blockchain. Consensus is local (3 nodes per sector), so it is fast; verification is asynchronous, so it adds no latency.
 
 ::: info Status
-Mesh2Play `0.3` ships every primitive **and** the runtime around it: the [player mesh](/guide/mesh-network) (gossip, relays, failover, elastic sectors, time dilation), the [hub](/guide/hub) in TypeScript and PHP, drand beacon verification and the [mode ladder](/guide/offline) for few or zero peers.
+In 0.5 there are no sector hosts: each player runs its own things, and what they share is kept by a [committee](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door) of the players there. The primitives on this page (`@mesh2play/trust`: sortition, checkpoints, votes, disputes, audits) are being moved onto committees in this release: auditors already re-run a committee's ticks and count what differs. Until then, read "sector" below as "a thing a committee keeps".
 :::
 
 ::: tip Recommendation

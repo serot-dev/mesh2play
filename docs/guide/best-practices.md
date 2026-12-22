@@ -38,7 +38,7 @@ src/
 
 - Unit-test rules with fixed seeds.
 - Run matches through `MemoryTransport` with latency and packet loss.
-- Simulate thousands of peers with `buildSimMesh` and crash 20% of them.
+- Run your game's things on `SimNet` with hundreds of players, and crash, cut off, slow down and split them.
 - Run the hub conformance suite against your deployed hub after every upgrade.
 
 ## Performance
@@ -46,7 +46,7 @@ src/
 - Simulate at 20–30 Hz, network at 10–20 Hz; render interpolated (`InterpolationBuffer`).
 - Use the fast lane for positions, the reliable lane for events.
 - Cap what each client receives (`AOIGrid`, `Replicator({ maxUpdates })`).
-- Put idle monsters to sleep; split crowded areas (`ElasticSectors`) instead of optimising one hot loop.
+- Put idle monsters to sleep; in a crowd, let each player see its nearest closely and the rest as a crowd (`world.crowd()`, a tree's `map`) instead of sending everyone to everyone.
 
 ## Operations
 

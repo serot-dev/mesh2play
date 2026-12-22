@@ -10,7 +10,7 @@
 
 #![allow(clippy::missing_safety_doc)]
 
-use crate::{delta::DeltaCodec, offline::AttemptChain, receipt, rng::Rng, rng::SeedPart, sectors::SectorGrid};
+use crate::{delta::DeltaCodec, offline::AttemptChain, receipt, rng::Rng, rng::SeedPart};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};
@@ -365,46 +365,16 @@ pub unsafe extern "C" fn m2p_bytes_free(ptr: *mut u8, len: usize) {
     }
 }
 
-// ---------------------------------------------------------------- sectors
-
-/// Sector containing (x, y) in a `width`×`height` world of `size`-tile sectors.
-#[no_mangle]
-pub extern "C" fn m2p_sector_of(width: f64, height: f64, size: f64, x: f64, y: f64) -> i64 {
-    let Some(g) = grid(width, height, size) else { return -1 };
-    g.sector_of(x, y)
-}
-
-/// Sticky owner (`current` = -1 for none): changes only once the entity is `margin` tiles inside another sector.
-#[no_mangle]
-pub extern "C" fn m2p_sector_owner(width: f64, height: f64, size: f64, current: i64, x: f64, y: f64, margin: f64) -> i64 {
-    let Some(g) = grid(width, height, size) else { return -1 };
-    g.owner_of(current, x, y, margin)
-}
-
-/// The grid, or -1 from the caller and an error (a panic across the C API would abort the game).
-fn grid(width: f64, height: f64, size: f64) -> Option<SectorGrid> {
-    let g = SectorGrid::try_new(width, height, size);
-    if g.is_none() {
-        set_error("sizes must be finite and > 0");
-    }
-    g
-}
-
 #[cfg(test)]
 mod null_and_bounds_tests {
     use super::*;
 
     #[test]
-    fn null_handles_and_bad_grids_are_errors_not_crashes() {
+    fn null_handles_are_errors_not_crashes() {
         unsafe {
             assert_eq!(m2p_rng_next(std::ptr::null_mut()), 0);
             assert_eq!(m2p_rng_int(std::ptr::null_mut(), 3, 9), 3);
             assert!(m2p_attempt_head(std::ptr::null()).is_null());
         }
-        assert_eq!(m2p_sector_of(0.0, 100.0, 10.0, 5.0, 5.0), -1); // used to panic: clamp(0, -1)
-        assert_eq!(m2p_sector_owner(100.0, 100.0, f64::NAN, -1, 5.0, 5.0, 2.0), -1);
-        assert_eq!(m2p_sector_of(1e300, 1e300, 1e-300, 5.0, 5.0), -1); // too many sectors
-        assert_eq!(m2p_sector_of(100.0, 100.0, 10.0, 15.0, 25.0), 21);
-        assert_eq!(m2p_sector_of(100.0, 100.0, 10.0, f64::NAN, 0.0), 0);
     }
 }

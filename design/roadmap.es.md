@@ -33,6 +33,13 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Una oferta o respuesta WebRTC perdida por el camino, enviada otra vez | hecho | |
 | Un líder o una raíz lentos se sustituyen | hecho | El líder de un comité cuyos ticks se quedan más de medio arriendo por detrás durante un arriendo se sustituye, y un árbol que lleva un comité sigue al nuevo (800 ms tarde: seguido en 2,8 a 4,2 s); a los miembros nunca se les espera |
 | Relevo de la raíz (la raíz de un árbol la lleva un comité: `world.shared` con `crowd`) | hecho | La raíz es el líder del comité, demostrado con un mandato firmado por la mayoría del comité anterior; los totales viven en el estado del comité; los árboles se quedan y solo cambia la cima; cada jugador vuelve a enviar su total, así que ninguno cuenta dos veces ni se pierde. Un recién llegado toma el primer mandato correcto que le enseñan: uno rodeado solo de mentirosos puede recibir uno falso (ve un estado falso y sus golpes esperan; nada falso llega a los demás). Un jugador que se perdió más de 8 cambios y lleva 10 s sin oír a su raíz toma una cadena entera que se sostiene, como haría un recién llegado |
+| Dos comités empezados por separado se vuelven uno | hecho | Se encuentran directamente o a través de la multitud: un jugador que sigue a uno enseña a su líder el mandato del otro (firmado por su mayoría), y el peor cede; una sonda entre los dos árboles encuentra una partición. Dos comités empezados por separado en una multitud mezclada de 80 eran uno unos 2 s después |
+| Un miembro que se va sin decir nada | hecho | Callado dos arriendos: sale y no se le elige en 10 s; a un miembro que sale se le avisa y nunca se presenta solo. Los candidatos también salen de la multitud (`far`), así que una multitud apiñada sigue encontrando un comité entero |
+| **Suplente** (los ticks del líder nunca esperan a un líder nuevo) | hecho | El miembro que va después del líder (un ordenador antes que un móvil) es la raíz del segundo árbol y pasa por él el estado del líder, firmado por el líder; mientras los ticks del líder llegan tarde, cada miembro los predice y el suplente envía su predicción por su árbol; el tick del líder siempre gana. Un suplente que se calla se sustituye en medio segundo; el siguiente miembro se presenta medio arriendo después (un segundo suplente). La detección sigue los huecos de cada líder (media y desviación, como el temporizador de retransmisión de TCP; una predicción a los 3 ticks, un líder nuevo a los 6); un miembro solo vota cuando ya no oye él mismo al líder, y el líder nunca vota mientras le contesten sus miembros (lo que PreVote y check-quorum dan a Raft, sin la ronda de más); el elegido sigue desde su predicción; una pestaña que pasa a segundo plano pasa antes el mando; la raíz de un árbol es una hoja en el otro. Una matriz de fallos (líder, suplente, los dos, un miembro; caída, mudo, lento, cortado) en mil semillas de cada uno: nunca dos líderes de un turno, ningún miembro mostrando lo mismo más de 340 ms, cada golpe una vez. Jefe de mundo con 60: la espera más larga tras la caída, unos 0,5 s (unos 3 s antes) |
+| El suplente en otra red que la del líder | por hacer | Hoy un ordenador antes que un móvil; el comité aún no conoce la red del líder (un jugador en la misma Wi-Fi o detrás de la misma dirección) |
+| Un turno nuevo solo con mandato | hecho | Un miembro solo sigue un turno más alto con un mandato que sigue al que conoce, o (si no conoce ninguno, o uno demasiado viejo) votado por la mayoría de un comité que conoce casi entero, o con la palabra firmada de su propio líder de que cedió ante ese. Un jugador que puede llevar una cosa y dice que dirige un turno más alto (con un tick, un estado entero o de palabra) no se lleva a nadie |
+| Saludar sin inundar el hub | hecho | El hub dice cuántos hay en una sala (`announce` da `n`); en una sala grande saludan unos 16 de sus ordenadores (los mismos durante una hora, luego otros), nunca un móvil; el mundo abierto no se vuelve a anunciar cada 15 s pasados 50 jugadores. 2.000 jugadores en un mundo abierto: unas 250 peticiones por segundo en vez de unas 1.400 |
+| Menos peticiones al hub para un jugador de un mundo grande | por hacer | Un jugador de `joinWorld` consulta dos salas y se anuncia en su malla cada 30 s (unas 7 peticiones por minuto): una sola sala consultada, y revisiones más lentas en una malla grande, lo dejarían cerca de 3 |
 | Mensajes grandes en trozos | hecho | Cualquier mensaje WebRTC de más de 16 KiB (el estado entero de un comité, miles de totales) va en trozos numerados por el carril fiable, hasta 8 MiB; los incompletos están acotados y se descartan a los 15 s; `send` nunca lanza (AUDIT #442). El estado de un comité se comprueba con su hash una vez juntado |
 | **Anclas** (`@mesh2play/anchor`, un proceso Node opcional en un servidor barato) | por hacer | Señalización (lo que hace un edge), relé en lugar de TURN, un miembro con hueco cerca de la raíz de los árboles, un miembro preferido de los comités, conexiones entre anclas de regiones distintas. Opcional, explicando lo que cuesta y lo que da, como con los edges. Una conexión WebSocket o WebTransport se une a WebRTC en `PeerLinks`. Un ancla que se va es un jugador que se va |
 | Presupuesto de subida | por hacer | Lo que puede enviar cada aparato por segundo (un móvil menos); va primero lo que importa y está cerca; nada espera para siempre |
@@ -45,10 +52,10 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Parte | Estado | Qué puede fallar, y cómo se evita |
 |---|---|---|
 | `own`, `presence`, Ecos, búfer adaptativo, disparos comprobados contra lo que vio quien disparó (2) | hecho | |
-| Comités para las cosas compartidas (3d-1): `world.shared` | hecho | De tres, si se van dos en el mismo momento la cosa espera (lo seguro, nunca dos líderes); un líder que miente en un tick se nota pero aún no se sustituye (Proof-of-Play) |
+| Comités para las cosas compartidas (3d-1): `world.shared` | hecho | De tres, si se van el líder y otro en el mismo momento la cosa espera (lo seguro, nunca dos líderes); un líder que miente en un tick se nota pero aún no se sustituye (Proof-of-Play); se rechazan los turnos por encima de 2^40 |
 | Orden justo de las acciones | en parte | Hoy por tick y luego por jugador; falta: por cuándo pasaron (reloj híbrido) dentro del límite de rebobinado, para que estar en el comité no dé ventaja |
 | El control sigue al contacto (la pelota) | por hacer | El líder pasa al jugador que la toca, con un turno nuevo, nunca dos a la vez |
-| Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional`; por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
+| Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional` (menos de los que pide su importancia, haya quien haya); por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
 | Dormir y despertar | por hacer | Lo que nadie ve deja de hacer ticks; al despertar se pone al día con la fórmula del juego para el tiempo pasado. Despertar dos veces no puede crear dos |
 | `turns` | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas; en directo, o asíncronas guardadas en el hub (los dos hubs) |
 | `doc` | por hacer | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
@@ -78,6 +85,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Web Push | por hacer | |
 | El panel completo | por hacer | Veredictos, denuncias, publicaciones, telemetría |
 | Rankings de suma en los dos hubs | por hacer | Con sus tests de conformidad y de ataques |
+| Mundos (el selector de servidor) con `joinWorld` | hecho | `joinWorld({ world })`: sus jugadores tienen su propia malla y su propio mundo abierto (`m:<mundo>:<juego>`, `w:<mundo>:<juego>`), contados como jugadores del mundo en los dos hubs |
 | Partidas asíncronas y documentos guardados en el hub | por hacer | Para `turns` y `doc` |
 
 ### 5 · Paquetes, código viejo y documentación
@@ -85,8 +93,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Parte | Estado |
 |---|---|
 | Siete paquetes en lugar de catorce (tabla del final) | por hacer |
-| Quitar el código viejo (el modelo de anfitrión de la 0.4: sectores, `CrowdShards`, `WorldLinks`, `TribunalSession` y el resto de la tabla del final), cuando las piezas nuevas lo superen en los mismos tests | por hacer |
-| Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | en parte: el raid (un comité con jueces que lo auditan) y el boss de la arena (un comité y sus árboles, con su líder cayéndose) |
+| Quitar el código viejo (el modelo de anfitrión de la 0.4: sectores, `CrowdShards`, `WorldLinks`, `TribunalSession` y el resto de la tabla del final), cuando las piezas nuevas lo superen en los mismos tests | hecho: el boss de mundo con 60 a 300 jugadores alrededor, el raid y el boss de la arena sobre comités y árboles |
+| Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | hecho: el boss de mundo (una multitud alrededor de un boss cuyo líder se cae, y una carrera por cofres), el raid (un comité con jueces que lo auditan), el boss de la arena, fuzzing de comités, árboles y mandatos |
 | Guía de migración de la 0.4 a la 0.5, en inglés y en español | por hacer |
 | Documentación completa; ninguna exportación sin documentar, ningún código sin usar | por hacer |
 
@@ -131,7 +139,7 @@ Aquí está cada nombre público de la 0.4: se queda, se mueve, cambia de nombre
 | `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` |
 | `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | `@mesh2play/game` (opcional) |
 
-Se quitan de `@mesh2play/mesh`, con lo que los sustituye:
+Se quitan en la 0.5, con lo que los sustituye:
 
 | 0.4 | Lo sustituye |
 |---|---|
@@ -141,6 +149,8 @@ Se quitan de `@mesh2play/mesh`, con lo que los sustituye:
 | `TimeDilation` | Nadie va más lento: un jugador lento pierde su papel en su lugar |
 | `MeshNode`, `MeshWire`, `MeshTransport`, `MeshStats`, `isMeshWire` (la red superpuesta por rumores) | `Weave`, `GameMesh`, árboles |
 | `SimNetwork`, `buildSimMesh`, `SimMesh` | `SimNet` |
-| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` | Por decidir cuando `mesh2play` absorba `sdk`: lo que aún los usa es el modo sin conexión |
+| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` (la escalera de modos), `Game.observe` y `Game.mode` en `@mesh2play/sdk` | Sin escalera: el juego va igual con los jugadores que haya, y un comité con menos de los que pide es `provisional`; jugar sin conexión mantiene su cadena de intentos (`attempts`, `record`) |
+| `SectorGrid`, `SectorHandoff`, `RemoteActions` (`@mesh2play/world`) y las funciones nativas de sectores (`m2p_sector_*`, `SectorGrid` en C#) | Nadie es dueño de las cosas de otro: `own` para lo que controla un jugador, `act` sobre una cosa compartida a todo su comité |
+| `examples/crowd`, `examples/few`, `npm run bench:sectors` | `examples/worldboss`, `examples/raid`, el boss de la arena |
 | `ReceiptBatcher`, `PendingBatch` | Por decidir: pasa a `@mesh2play/proof` si el hub sigue agrupando recibos |
 | `WorldLinks` (añadido después de la 0.4, nunca publicado) | `joinWorld` |

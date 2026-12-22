@@ -6,7 +6,7 @@ Es la base de todo lo avanzado de Mesh2Play:
 
 - **Rollback**: re-simular unos ticks con entradas corregidas y llegar al estado correcto.
 - **Auditorías**: un tercero repite un trozo de partida y comprueba el resultado.
-- **Tribunales de modo Mesh**: varios nodos simulan el mismo sector y comparan una huella de 32 bytes.
+- **Comités y tribunales**: varios jugadores ejecutan la misma cosa compartida y comparan una huella de 32 bytes.
 - **Repeticiones y depuración**: con el estado inicial y las entradas, cualquier bug se reproduce siempre.
 
 ## Las reglas

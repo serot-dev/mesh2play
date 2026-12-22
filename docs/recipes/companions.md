@@ -34,7 +34,7 @@ const stats = applyModifiers({ speed: 100, ...equipmentStats(items, gear) }, eff
 effects.remove(active, { tag: 'mounted' });                  // hit while riding: thrown off
 ```
 
-In multiplayer the rider is the entity: its position and a `mounted` flag replicate as any other field, and the host of the sector (or of the crowd shard) checks speed against `stats.speed`, as it checks every input. Selling a horse is selling the hub item: `hub.sell(uid, { currency: 'gold', amount: 900 })`, found by others with `hub.market({ category: 'mount' })`.
+In multiplayer the rider is the entity: its position and a `mounted` flag go to the others as any other field, and its own player runs it (`own`), checking speed against `stats.speed` in its `step`, as every screen predicting it does. Selling a horse is selling the hub item: `hub.sell(uid, { currency: 'gold', amount: 900 })`, found by others with `hub.market({ category: 'mount' })`.
 
 ## Pets
 
@@ -47,14 +47,14 @@ import { greedyStep } from '@mesh2play/world';
 
 const pet = { owner: 'p1', x: 4, y: 4, stats: { dcMin: 2, dcMax: 5, acc: 10 } };
 const owner = { x: 9, y: 4 };
-const rng = new Rng(seed);                                    // the sector's seeded RNG: every peer gets the same result
+const rng = new Rng(seed);                                    // a seeded RNG: every peer gets the same result
 
 const dir = greedyStep(pet.x, pet.y, owner.x, owner.y, (x, y) => map.blocked(x, y));
 if (dir >= 0) moveOneStep(pet, dir);                          // follow
 const hit = attack(rng, pet.stats, wolf.stats);               // fight like a player
 ```
 
-Who simulates the pet: the host that simulates its owner (`crowd.ownerOf(pet.owner)` in a crowd, the owner's sector otherwise), so the pet hands over with its owner across borders. Its level and abilities live in the item's attributes (`attrs: { level: 7, skills: ['bite'] }`), changed only by receipts, so a pet's level cannot be edited by hand.
+Who runs the pet: its owner's player, as another of its things (`world.spawn('pet', 'wolf')`), seen by whoever sees the player. Its level and abilities live in the item's attributes (`attrs: { level: 7, skills: ['bite'] }`), changed only by receipts, so a pet's level cannot be edited by hand.
 
 ## Taming and hatching
 
@@ -63,7 +63,7 @@ The chance to tame or hatch comes from sealed loot, so retrying the same egg giv
 ```ts
 const roll = await game.loot(`egg:${eggUid}`);   // same result on every retry until claimed
 const wolf = roll.chance(2500);                  // 25%
-// The tribunal of the sector signs a receipt granting `pet.wolf`; the hub creates the item.
+// A receipt granting `pet.wolf`, checked as any value is; the hub creates the item.
 ```
 
 ## Skills

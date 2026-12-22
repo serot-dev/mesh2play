@@ -1,22 +1,9 @@
 # @mesh2play/mesh
 
-El runtime de la red de jugadores. Lee [La red de jugadores](/es/guide/mesh-network) y [Pocos jugadores, solo y offline](/es/guide/offline) para los conceptos.
+El runtime de la red de jugadores: enlaces directos y repetidores, señalización a través del hub, quién está cerca en un mundo abierto, árboles que siguen muchos, netplay y chat. Lee [La red de jugadores](/es/guide/mesh-network) y [El mundo abierto](/es/guide/open-world) para los conceptos.
 
 ```bash
 npm i @mesh2play/mesh
-```
-
-## MeshNode
-
-Nodo de la red independiente del transporte: gossip, enrutado/relés, RTT, detección de caídos.
-
-El gossip se repara: en cada periodo de ping cada nodo lista los mensajes que recibió hace poco (`ihave`) y los vecinos piden los que les faltan (`iwant`). Con un 30 % de pérdida de paquetes todos los nodos siguen recibiendo cada mensaje (probado). La ventana se ajusta con `repairMs`, o `0` para desactivarla. Los mensajes mal formados de otros pares se descartan y cuentan como falta; `isMeshWire()` es la misma comprobación para tus propios adaptadores.
-
-```ts
-const node = new MeshNode({ id, transport, now: () => performance.now(), maxPeers: 12 });
-node.addPeer(otro); node.publish('tema', data); node.sendTo(idLejano, data); node.tick();
-// gossip firmado (recomendado): cada nodo publica con su clave y descarta lo no firmado o falsificado
-new MeshNode({ id: keys.publicKey, identity: keys, requireSigned: true, transport, now });
 ```
 
 ## PeerLinks
@@ -102,7 +89,9 @@ Lo que baja: solo lo más nuevo (un estado), o con `ordered` cada mensaje en ord
 
 **Mensajes a la raíz** (`tell(data)`, que la raíz oye con `onTell(fn(by, data, id))`): una acción sobre aquello de lo que trata el árbol, firmada por quien la envía, árbol arriba (por los dos árboles con `DualTopic`); la raíz la oye una vez. Un repetidor pasa 20 por segundo de cada jugador (ráfagas de 40), un jugador sin sitio guarda 64 durante dos segundos, y uno de más de 2 KB de JSON se rechaza. Así actúa una multitud sobre una cosa compartida.
 
-**Una raíz que cambia** (`roots`, un `TopicRoots`: lo que da `World.shared` con `crowd`, los mandatos del comité). Quien tiene el árbol comprueba cada prueba de quién es la raíz ahora (`take(proofs)`: `root`, `kept`, `old`, `gap` o `bad`) y llama a `rerooted()` cuando ha cambiado. La prueba baja por el árbol, a cada jugador que entra y a un vecino que pregunta con una más vieja; uno que se salta un cambio pide los que le faltan (`since(run)`). El árbol se queda: la raíz nueva deja su sitio y conserva a los que tiene debajo, los que estaban justo debajo de la vieja preguntan primero a sus herederos (`heirs()`, que la raíz dice a sus hijos), cada jugador vuelve a enviar su propio total (la raíz nueva cuenta solo lo que no estaba contado), y desde entonces solo se toma lo que firma la raíz nueva. Un jugador que lleva 3 s sin oír nada de su raíz pregunta a sus vecinos si hay una más nueva; cada jugador dice a sus hijos su camino hasta la raíz cada segundo (uno que lo oyó antes de conocer la raíz nueva esperaría si no); uno sin sitio pregunta a sus vecinos cada segundo, y a uno al que ni siquiera pudo llegar lo deja en paz 5 s. `rootFanout`: a cuántos pasa las cosas mientras es la raíz. Con 400 jugadores, toda la multitud siguió a una raíz nueva en menos de un segundo desde que se eligió, con cada total exacto.
+**Una raíz que cambia** (`roots`, un `TopicRoots`: lo que da `World.shared` con `crowd`, los mandatos del comité). Quien tiene el árbol comprueba cada prueba de quién es la raíz ahora (`take(proofs)`: `root`, `kept`, `old`, `gap` o `bad`) y llama a `rerooted()` cuando ha cambiado. La prueba baja por el árbol, a cada jugador que entra y a un vecino que pregunta con una más vieja; uno que se salta un cambio pide los que le faltan (`since(run)`). El árbol se queda: la raíz nueva deja su sitio y conserva a los que tiene debajo, los que estaban justo debajo de la vieja preguntan primero a sus herederos (`heirs()`, que la raíz dice a sus hijos), cada jugador vuelve a enviar su propio total (la raíz nueva cuenta solo lo que no estaba contado), y desde entonces solo se toma lo que firma la raíz nueva. Un jugador que lleva 3 s sin oír nada de su raíz pregunta a sus vecinos si hay una más nueva; cada jugador dice a sus hijos su camino hasta la raíz cada segundo (uno que lo oyó antes de conocer la raíz nueva esperaría si no); uno sin sitio pregunta a sus vecinos cada segundo, y a uno al que ni siquiera pudo llegar lo deja en paz 5 s. `rootFanout`: a cuántos pasa las cosas mientras es la raíz. Un jugador que pasa a ser la raíz cuenta también su propio total (lo que sumó subió a la raíz vieja). Con 400 jugadores, toda la multitud siguió a una raíz nueva en menos de un segundo desde que se eligió, con cada total exacto.
+
+**Vecinos en otro árbol** (`probeMs`, con `roots` y `near`): cada 3 s cada jugador le dice a un vecino al azar qué raíz sigue. A uno que sigue otra (un cambio que se perdió, o un segundo comité de la misma cosa que empezó por separado) se le enseñan las pruebas de este jugador y enseña las suyas, así que `roots` ve las dos; `MandateRoots` avisa a su líder de una mejor (`onRival`), que le cede el paso. 0 lo apaga; `DualTopic` lo hace desde un solo árbol.
 
 ### DualTopic: por dos árboles
 
@@ -112,7 +101,7 @@ Lo mismo, por dos árboles a la vez: cada jugador pasa las cosas en uno solo y e
 const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
 ```
 
-Con `roots`, la raíz (sea quien sea) pasa las cosas en los dos árboles, y `rerooted()` mueve los dos.
+Con `roots`, la raíz (sea quien sea) pasa las cosas en los dos árboles, y `rerooted()` mueve los dos. Con `treeRoots`, cada árbol tiene su propia raíz (el líder de un comité una, su suplente la otra: `World.shared` con `crowd`): cada una publica en el suyo (`rootOf(i)`, `messageOf(i)`: su último mensaje tal como lo firmó, para que otro lo pase), `onData` da la raíz de la que vino cada cosa, y el juego toma lo más nuevo de los dos. La raíz de un árbol es una hoja en el otro (`Topic.leafWhen`: allí no acepta a nadie nuevo y, 3 s después de pasar a raíz, cuando el otro ya se ha arreglado, deja ir de uno en uno a los que tenía debajo), así que la marcha de un jugador nunca deja sin los dos árboles a los que tiene debajo. Una raíz que sigue siéndolo en un turno nuevo (un suplente que pasa a dirigir) deja a todos donde están. A quien pregunta con la raíz que conoce se le enseña la prueba de otra raíz del mismo turno.
 
 Con 200 jugadores que pasan a 3 cada uno, y la red de un repetidor yéndose sin avisar cada medio segundo: con un árbol el 11 % de los mensajes llega a un jugador con más de 0,4 s de retraso (los que están debajo esperan hasta notarlo); con dos, el 0,04 %.
 
@@ -140,15 +129,6 @@ sim.run(10_000, (t) => tickEverything(t)); // cada 10 ms de tiempo simulado
 
 La arena (`examples/arena/run.ts`) sale igual con la misma `ARENA_SEED`: las claves de los aparatos salen de la semilla y el hub usa el reloj simulado.
 
-## WorldLinks
-
-Las conexiones de un jugador en un mundo de sectores: las salas de su sector y de los que tiene cerca, para que el siguiente anfitrión esté conectado antes de cruzar; un único `Weave` por debajo de todas; las entradas, repartidas en una breve espera aleatoria para las multitudes. Ver [Conectar a los jugadores a un mundo](/es/guide/sectors#conectar-a-los-jugadores-a-un-mundo).
-
-```ts
-const world = new WorldLinks({ hub, me, rtc, targets: (room, present) => hostsOf(room, present) });
-world.want(['eu-sector-12', 'eu-sector-13']); world.send(host, input, { reliable: false }); world.ping(host);
-```
-
 ## Netplay
 
 Rollback netcode over `PeerLinks`: online play that feels local. See [Online tan fácil como en local](/es/recipes/netplay).
@@ -167,54 +147,7 @@ const signaler = new HubSignaler({ hub, room: 'eu-12', peer: device.publicKey })
 const peers = await signaler.start();
 ```
 
-## Escalera de modos
-
-```ts
-chooseMode({ players, eligibleHosts, hubReachable });   // → ModePolicy
-new ModeController(inicial, 5000).update(entrada, now); // con histéresis
-```
-
-## Relevo
-
-```ts
-const s = new TribunalSession({ sector, beacon, candidates, size: 3, standby: 2 });
-s.heartbeat(node, now); s.commit(tick, root); s.check(now); // → FailoverEvent[]
-```
-
-## Sectores elásticos
-
-```ts
-const e = new ElasticSectors({ width, height, maxLoad: 64, minSize: 16 });
-e.pin('boss:dragon', arena); e.unpin('boss:dragon');
-e.update(posiciones); e.toJSON(); e.load(distribucion); // la autoridad actualiza y publica; los demás cargan
-e.ownerOf(dueno, x, y, 2); e.sectorAt(x, y); e.sectors(); ElasticSectors.numericId(ruta);
-```
-
-## Fragmentos de multitud
-
-Miles en un mismo punto (un jefe de mundo, un asedio): un host por cada `perShard` jugadores, que crece y decrece con la multitud; el jefe en el ancla. Mira [Sectores](/es/guide/sectors#miles-en-un-mismo-punto-fragmentos-de-multitud).
-
-```ts
-const multitud = new CrowdShards({ perShard: 60, hysteresis: 0.25, maxShards: 64 });
-multitud.update(jugadores, candidatos); multitud.toJSON(); multitud.load(distribucion); // la autoridad actualiza y publica; los demás cargan
-multitud.ownerOf(idJugador); multitud.anchor(); multitud.peersOf(host); multitud.moves(distribucionAnterior, ids);
-```
-
-## Dilatación del tiempo
-
-```ts
-const d = new TimeDilation({ budgetMs: 50, minBp: 1000, window: 5 });
-d.record(costeMs); d.speedBp; d.intervalMs;
-```
-
-## SimNetwork y buildSimMesh
-
-Red de eventos discretos determinista (latencia por región, pérdidas, caídas, particiones) para tests y benchmarks con decenas de miles de nodos.
-
-```ts
-const mesh = buildSimMesh({ nodes: 10_000, regions: 6, seed: 'test' });
-mesh.run(2000); mesh.net.setDown('n42'); mesh.heal();
-```
+`size`: cuántos hay en la sala, según lo dijo el hub en el último `start()`. `greeter` puede decidir con él: `greets(me, room, size, computer)` es lo que usa `joinWorld`, todos en una sala pequeña y unos 16 de los ordenadores en una grande (los mismos durante una hora, nunca un móvil), para que un mundo grande no le cueste al hub una consulta cada pocos segundos de cada jugador.
 
 ## ReceiptBatcher
 
@@ -222,7 +155,7 @@ mesh.run(2000); mesh.net.setDown('n42'); mesh.heal();
 const batcher = new ReceiptBatcher({ members, maxSize: 200, maxWaitMs: 10_000 });
 batcher.add(receipt, now);
 const sealed = batcher.seal(now);                        // misma raíz en todos los miembros
-node.publish('batch-sig', { root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
+links.broadcast({ t: 'batch-sig', root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
 const ready = batcher.addSignature(root, sig);           // → quórum: hub.submitBatch(ready)
 ```
 

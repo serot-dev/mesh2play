@@ -6,7 +6,7 @@ Elige la fuente adecuada para cada cosa:
 |---|---|---|
 | Tiradas de combate, IA, mapas procedurales | `Rng` + `seedFrom` | Misma secuencia en todos los dispositivos → tribunales y repeticiones coinciden |
 | Botín que no se puede volver a tirar | `game.loot(idCaja)` / `sealedRng` | Semilla sellada por el hub para cada cuenta y caja |
-| Quién juzga un sector (en privado) | `sortitionTicket` / `resolveSortition` (VRF) | Nadie sabe quién forma el tribunal hasta que se revela |
+| Quién juzga una disputa (en privado) | `sortitionTicket` / `resolveSortition` (VRF) | Nadie sabe quién forma el tribunal hasta que se revela |
 | Azar público que nadie controla | `DrandVerifier` | Faro de la League of Entropy, verificado sin conexión |
 | Claves criptográficas | `generateKeyPair` | Azar del sistema operativo, nunca `Rng` |
 

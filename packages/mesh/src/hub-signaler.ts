@@ -18,12 +18,15 @@ export interface HubSignalerOptions {
    */
   slowPoll?: number;
   /**
-   * Greeters (sector hosts and their standbys) poll every `greeterPoll` ms
-   * when idle (default 5000), so a newcomer's first connection opens within a
-   * few seconds; everyone else can poll slowly, because once a player is in
-   * the mesh further introductions travel through it (`MeshNode.sendTo`).
+   * Greeters (players that carry for others: computers) poll every
+   * `greeterPoll` ms when idle (default 5000), so a newcomer's first
+   * connection opens within a few seconds; everyone else can poll slowly,
+   * because once a player is in the mesh further introductions travel through
+   * it (`SignalRelay`). A function decides by how many are in the room (`size`,
+   * from the last `start()`; undefined on hubs that do not say): in a big room a
+   * few greeters are enough (see `greets`).
    */
-  greeter?: boolean;
+  greeter?: boolean | ((size: number | undefined) => boolean);
   greeterPoll?: number;
   /**
    * Long-poll wait in seconds (default 20). Hubs that support it hold each
@@ -62,7 +65,7 @@ export interface HubSignalerOptions {
  * on shared hosting (no WebSocket server). Polls fast only while a handshake
  * is in progress and backs off when idle: an idle player costs the hub 2.4
  * requests per minute, a greeter 12. Once players are connected, further
- * introductions travel through the mesh itself (`MeshNode.sendTo`).
+ * introductions travel through the mesh itself (`SignalRelay`).
  */
 export class HubSignaler implements Signaler {
   private readonly listeners = new Set<(msg: unknown) => void>();
@@ -86,6 +89,18 @@ export class HubSignaler implements Signaler {
 
   private info = '';
   private readonly seen = new Map<string, string>();
+  private roomSize: number | undefined;
+
+  /** How many are in the room (this player too), from the last `start()`; undefined on hubs that do not say. */
+  get size(): number | undefined {
+    return this.roomSize;
+  }
+
+  /** Whether this player greets now (polls every `greeterPoll` when idle). */
+  get greeting(): boolean {
+    const g = this.o.greeter;
+    return typeof g === 'function' ? g(this.roomSize) : !!g;
+  }
 
   /**
    * The public part of each player's note, from the last `start()` (`publicNote`: device, network,
@@ -117,8 +132,9 @@ export class HubSignaler implements Signaler {
    */
   async start(): Promise<string[]> {
     this.stopped = false;
-    const { peers, notes } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
+    const { peers, notes, n } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
     this.inRoom = true;
+    this.roomSize = typeof n === 'number' && Number.isFinite(n) && n >= 1 ? n : undefined;
     this.seen.clear();
     if (Array.isArray(notes)) peers.forEach((p, i) => typeof notes[i] === 'string' && this.seen.set(p, notes[i]));
     if (!this.polling) {
@@ -275,7 +291,31 @@ export class HubSignaler implements Signaler {
         return this.schedule(Math.min(slow, 1000 * 2 ** (this.failures - 1)) * (0.5 + Math.random() / 2));
       }
       if (this.held) return this.schedule(0); // the hub waited for us: ask again right away
-      this.schedule(Date.now() < this.hotUntil ? (this.o.fastPoll ?? 300) : this.o.greeter ? (this.o.greeterPoll ?? 5000) : (this.o.slowPoll ?? 25_000));
+      this.schedule(Date.now() < this.hotUntil ? (this.o.fastPoll ?? 300) : this.greeting ? (this.o.greeterPoll ?? 5000) : (this.o.slowPoll ?? 25_000));
     }, ms);
   }
+}
+
+/** Greeters wanted in a room at once, about: enough for newcomers' first links to open in seconds. */
+const GREETERS = 16;
+/** A room this small: everyone in it greets. */
+const SMALL_ROOM = 24;
+
+/**
+ * Whether `me` greets in a room of `size` players (`HubSignaler`'s `greeter`): everyone in a small
+ * room (or when the hub does not say); in a bigger one about 16 of its computers, the same ones for
+ * an hour (then others take their turn), never a phone. Each greeter costs the hub a poll every few
+ * seconds on hubs without long-poll: 2000 players all greeting were about 1,000 requests a second.
+ */
+export function greets(me: string, room: string, size: number | undefined, computer: boolean, now = Date.now()): boolean {
+  if (size === undefined || size <= SMALL_ROOM) return true;
+  if (!computer) return false;
+  let h = 2166136261;
+  for (const ch of `${me}|${room}|${Math.floor(now / 3_600_000)}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  // Mixed (a change in the hour changes every bit): another set of greeters each hour.
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  // Computers are often half of a big room or fewer: twice the share, so about 16 greet.
+  return h / 2 ** 32 < Math.min(1, (2 * GREETERS) / size);
 }

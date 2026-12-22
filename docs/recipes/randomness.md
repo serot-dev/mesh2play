@@ -6,7 +6,7 @@ Pick the right source for each job:
 |---|---|---|
 | Combat rolls, AI, procedural maps | `Rng` + `seedFrom` | Same sequence on every device → tribunals and replays agree |
 | Loot that cannot be rerolled | `game.loot(boxId)` / `sealedRng` | Seed sealed by the hub per account and box |
-| Who judges a sector (private) | `sortitionTicket` / `resolveSortition` (VRF) | Nobody knows the tribunal before it reveals itself |
+| Who judges a dispute (private) | `sortitionTicket` / `resolveSortition` (VRF) | Nobody knows the tribunal before it reveals itself |
 | Public randomness nobody controls | `DrandVerifier` | League of Entropy beacon, verified offline |
 | Cryptographic keys | `generateKeyPair` | OS randomness, never `Rng` |
 

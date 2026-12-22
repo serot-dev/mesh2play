@@ -183,10 +183,12 @@ const RISK: Readonly<Record<Importance, number>> = { ambient: 0, low: 0, normal:
  */
 export function committeeSize(options: { importance: Importance; cheaters: number; candidates: number }): number {
   const { importance, candidates } = options;
-  const most = Math.max(0, Math.floor(candidates));
+  // Any number of candidates (Infinity: as many as it wants); not a number: none.
+  const most = candidates === Infinity ? Infinity : Number.isFinite(candidates) ? Math.max(0, Math.floor(candidates)) : 0;
   if (importance === 'ambient') return 0;
   if (importance === 'low') return Math.min(1, most);
-  const p = Math.min(Math.max(options.cheaters, 1e-9), 0.999);
+  // Cheaters not a number: the worst is assumed.
+  const p = Number.isFinite(options.cheaters) ? Math.min(Math.max(options.cheaters, 1e-9), 0.999) : 0.999;
   const k = Math.ceil(Math.log(RISK[importance]) / Math.log(p) - 1e-9);
   return Math.min(most, Math.max(2, k));
 }

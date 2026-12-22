@@ -44,7 +44,6 @@ int main(void) {
   const uint8_t hostile[] = {1, 0xff, 0xff, 0x03};
   CHECK(m2p_delta_decode(codec, hostile, sizeof hostile) == NULL);
   m2p_delta_codec_free(codec);
-  CHECK(m2p_sector_owner(512, 512, 64, 0, 65, 10, 2) == 0 && m2p_sector_owner(512, 512, 64, 0, 70, 10, 2) == 1);
   printf("mesh2play %s C ABI OK (first rng value %u)\n", m2p_version(), first);
   return 0;
 }

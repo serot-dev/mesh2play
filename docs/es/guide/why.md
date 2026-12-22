@@ -18,16 +18,16 @@ Mesh2Play mezcla dos modelos. El juego se ejecuta entre los jugadores, como en P
 
 | | Cliente-servidor clásico | Librería P2P clásica | Mesh2Play |
 |---|---|---|---|
-| Quién ejecuta el juego | Tus servidores | Un jugador (el anfitrión) | Los jugadores de cada zona, comprobándose entre sí |
+| Quién ejecuta el juego | Tus servidores | Un jugador (el anfitrión) | Cada jugador sus propias cosas; unos pocos llevan lo que comparten, comprobándose entre sí |
 | Coste mensual para ~1.500 jugadores conectados | ~100–300 € (dedicado) a más de 1.000 € (nube grande, con tráfico) | Casi 0 € | ~5 € (un hub pequeño) |
 | Latencia | Jugador → servidor → jugador | Directa entre jugadores | Directa entre jugadores de la misma zona |
 | Trampas sobre el valor (oro, objetos, clasificación) | Difícil: decide el servidor | Fácil: decide el anfitrión | Difícil: tribunales que firman recibos, auditorías al azar |
 | Trampas en tiempo real (puntería, velocidad) | Lo más difícil de engañar | Fácil | Los pares validan entradas y detectan desincronizaciones; más débil que un servidor que decide cada disparo |
-| El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | Un suplente toma el relevo en unos 0,5 s |
+| El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | No hay anfitrión: el siguiente miembro de una cosa compartida toma el relevo (0,5–1 s medidos) |
 | Cuentas, amigos, gremios, chat, tienda | Se construyen o se compran aparte | No incluidos | Incluidos (dos hubs, una API) |
 | Mundo persistente | Sí | No | Sí (guardados, datos compartidos, recibos) |
-| IP de los jugadores | Oculta | Visible para todos | Solo la ve la zona; los anfitriones rotan; se rastrea al atacante. Oculta del todo solo con TURN |
-| Miles en un mismo punto | Sí, con servidores grandes | No | Sí: un host por cada 60 jugadores del punto (fragmentos de multitud); 3.150 alrededor de un jefe medidos en simulación |
+| IP de los jugadores | Oculta | Visible para todos | Solo la ven los jugadores cercanos; nadie ejecuta el juego para los demás; se rastrea al atacante. Oculta del todo solo con TURN |
+| Miles en un mismo punto | Sí, con servidores grandes | No | Sí: cada jugador ejecuta sus propias cosas, el jefe lo llevan unos pocos y se sigue por árboles; 1.000 alrededor de un jefe medidos en simulación |
 | Sin ningún servidor | No | Sí | Sí (sin conexión, o un código/QR entre dos jugadores) |
 | Mantenimiento | Un equipo, 24/7 | Nada | Un servidor pequeño, o una Raspberry Pi |
 
@@ -81,7 +81,7 @@ Lo que trae cada una de serie, según publican sus autores (noviembre de 2026). 
 | Roles de staff, modo mantenimiento, avisos, baneos temporales | sí | construido aparte | algunos (consola de administración) | — | — | algunos (Game Manager) | — | — |
 | Tienda con categorías y filtros | sí | construido o comprado aparte | con Hiro | — | — | sí (búsqueda en catálogo) | — | — |
 | Juego sin conexión con detección de repeticiones | sí | — (casi nunca sin conexión) | — | — | — | — | — | — |
-| Miles en un mismo punto | fragmentos de multitud (simulado) | sí, con servidores grandes | tus servidores | tus servidores | su nube | — | la base de datos | — |
+| Miles en un mismo punto | árboles y comités (simulado) | sí, con servidores grandes | tus servidores | tus servidores | su nube | — | la base de datos | — |
 | Lo que cuestan 1.000–2.000 jugadores conectados | ~5–20 € al mes | ~100–300 € (dedicado) a más de 1.000 € (nube) al mes | tus servidores | tus servidores | 250–500 $ al mes | según uso | según uso | 0 € (sin servicios) |
 
 ### Nadie te lo puede apagar
@@ -111,23 +111,13 @@ Escribir el juego es casi como escribirlo sin conexión: un `step(state, inputs)
 
 - **Coste.** Un servidor clásico paga la simulación de cada jugador, normalmente su mayor factura, y el tráfico que les envía. Aquí las dos cosas se reparten entre los jugadores; el hub solo los presenta y guarda lo importante. Mira [Escalado](/es/guide/scaling).
 - **Latencia en la misma zona.** Los jugadores cercanos hablan directamente, sin ir a un centro de datos lejano.
-- **Sin un punto único de fallo para jugar.** Si el hub cae, las partidas que ya están en marcha siguen; un anfitrión que cae se sustituye en medio segundo.
+- **Sin un punto único de fallo para jugar.** Si el hub cae, las partidas que ya están en marcha siguen; un jugador que cae solo para sus propias cosas, y lo que llevaba sigue con otro.
 - **Todo lo que rodea al juego ya está.** Cuentas, personajes, amigos, gremios, grupos, chat, emparejamiento, tienda, una economía que no se puede falsear y un mundo que perdura: un estudio pequeño no tiene que construirlos ni alquilarlos.
 
 ## Dónde sigue ganando el cliente-servidor
 
-- **Mundos únicos muy densos, más allá de unos miles.** Los fragmentos de multitud dan a un punto un host por cada 60 jugadores: con 3.150 alrededor de un jefe, cada host se queda por debajo de una subida doméstica (simulado, con tamaños de paquete reales). Cada host sigue oyendo a toda la multitud, así que a partir de unos 4.000 en un mismo punto un clúster clásico de servidores grandes sigue por delante.
-
-<Shot src="/frames/crowd-chart.png" alt="Subida del host más cargado mientras 3.150 jugadores se reúnen alrededor de un jefe y se van">
-
-**Qué ves:** 90 segundos de un evento simulado: los jugadores se reúnen alrededor de un jefe (hasta 3.150) y después se van.
-
-**Leyenda:** área azul, jugadores en la zona; rojo, lo que tendría que subir un solo host que atendiera a toda la multitud (se sale del gráfico, hasta 8 MB/s); verde, el host más cargado con *crowd shards*; gris discontinuo, la subida de una conexión doméstica típica (4 Mbit/s).
-
-**Fíjate en:** la línea verde nunca cruza la discontinua: la conexión de ningún jugador se satura, ni en el pico.
-
-</Shot>
-- **Que todos los jugadores conecten siempre.** Los jugadores que se conectan entre ellos necesitan un servidor STUN (gratis, lo reparte el hub) y, en las redes que no permiten conexión directa (entre ellas algunos routers de casa y operadoras móviles), un relevo: un vecino en la red de jugadores, otros jugadores mediante [Weave](/es/guide/weave) o un TURN (su ancho de banda cuesta dinero). Con un servidor, todos se conectan a él y ya está ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+- **Puntos únicos muy densos, más allá de unos mil.** Se midieron en simulación 1.000 jugadores apiñados alrededor de un jefe: cada uno enviando entre 200 y 270 mensajes por segundo, y el líder del jefe recibiendo unos 115. Más en un mismo punto aún no se ha medido; un clúster de servidores grandes que oye a todos los jugadores sigue siendo la vía probada.
+- **Que todos los jugadores conecten siempre.** Los jugadores que se conectan entre ellos necesitan un servidor STUN (gratis, lo reparte el hub) y, en las redes que no permiten conexión directa (entre ellas algunos routers de casa y operadoras móviles), un relevo: otros jugadores mediante [Weave](/es/guide/weave) o un TURN (su ancho de banda cuesta dinero). Con un servidor, todos se conectan a él y ya está ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
 - **Anticheat competitivo.** En un shooter clasificatorio, un servidor que decide cada disparo es más difícil de engañar que unos pares que se comprueban entre sí.
 - **Un mundo que vive sin nadie conectado.** PNJ o una economía que siguen funcionando sin jugadores necesitan algo siempre encendido.
 - **Demostrado a gran escala.** Los grandes juegos llevan años en producción, con equipos de operaciones y protección DDoS. Las cifras de Mesh2Play más allá de una máquina son estimaciones, y el protocolo aún no ha pasado una auditoría de seguridad independiente ([lo que sigue siendo difícil](/es/guide/scaling#lo-que-sigue-siendo-dificil)).
@@ -137,18 +127,18 @@ Escribir el juego es casi como escribirlo sin conexión: un `step(state, inputs)
 La mayoría de librerías P2P resuelven una pieza: conectar dos navegadores (envoltorios de WebRTC), o mantener una partida sincronizada (netcode con rollback). Mesh2Play añade:
 
 - **Confianza sin servidor:** tribunales sorteados en privado (VRF), recibos firmados, auditorías, disputas. El valor sale de los recibos, nunca de la palabra de un jugador.
-- **Mundos, no solo partidas:** sectores que se pasan a los jugadores en las fronteras, área de interés, 3D y vóxeles.
-- **Relevo del anfitrión** en unos 0,5 s, y resincronización de una pantalla que se ha desviado.
-- **Protección de las direcciones de los anfitriones sin coste:** pocos las conocen, los anfitriones rotan, se rastrea al atacante ([Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste)).
+- **Mundos, no solo partidas:** un mundo abierto en el que cada jugador se enlaza con los que tiene cerca, cosas compartidas que llevan comités, multitudes que las siguen por árboles, 3D y vóxeles.
+- **Ningún anfitrión que perder:** el siguiente miembro de una cosa compartida toma el relevo desde el último tick confirmado, y una pantalla que se ha desviado vuelve a su sitio.
+- **Protección de las direcciones de los jugadores sin coste:** pocos las conocen, nadie ejecuta el juego para los demás, se rastrea al atacante ([Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste)).
 - **Un hub que guarda el resto:** cuentas, personajes, social, chat, emparejamiento, tienda y economía. La misma API en Node y PHP, idéntica gracias a una suite de conformidad y pruebas diferenciales.
 
 ## Qué puedes construir
 
 | Tipo | Ejemplos | Empieza por |
 |---|---|---|
-| MMO RPG | Un mundo persistente con misiones, botín y gremios | [Sectores](/es/guide/sectors), [Economía](/es/recipes/economy), [Personajes](/es/recipes/characters), [Monturas, mascotas y habilidades](/es/recipes/companions), [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay) |
+| MMO RPG | Un mundo persistente con misiones, botín y gremios | [El mundo abierto](/es/guide/open-world), [Economía](/es/recipes/economy), [Personajes](/es/recipes/characters), [Monturas, mascotas y habilidades](/es/recipes/companions), [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay) |
 | Juegos casuales con salas | Juegos de fiesta, cartas, juegos de mesa con amigos | [Salas con amigos](/es/recipes/rooms) |
-| MMO con salas | Un mundo abierto más mazmorras instanciadas, arenas y partidas, una economía para todo | [Sectores](/es/guide/sectors), [Salas con amigos](/es/recipes/rooms), [Emparejamiento](/es/recipes/matchmaking) |
+| MMO con salas | Un mundo abierto más mazmorras instanciadas, arenas y partidas, una economía para todo | [El mundo abierto](/es/guide/open-world), [Salas con amigos](/es/recipes/rooms), [Emparejamiento](/es/recipes/matchmaking) |
 | Shooters | Partidas FPS / TPS, battle royale | [Online como en local](/es/recipes/netplay), [compensación de latencia](/es/guide/latency#compensacion-de-latencia-shooters) |
 | Partidas competitivas | Lucha, carreras, deportes, arena | [Online como en local](/es/recipes/netplay), [Emparejamiento](/es/recipes/matchmaking) |
 | Concursos y juegos de fiesta | Trivial al estilo Kahoot, juegos de dibujo | [Salas con amigos](/es/recipes/rooms), [Chat](/es/recipes/chat) |

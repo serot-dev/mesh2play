@@ -83,7 +83,7 @@ const rng = new Rng(seedFrom(matchId, tick));            // every peer computes 
 const loot = await game.loot(`chest:${chestId}`);        // sealed by the hub: no rerolls
 ```
 
-For real-time action wrap the links in `Netplay` ([Online as easy as local](/recipes/netplay)); for MMO-style worlds, let a tribunal simulate each sector ([Mesh mode](/guide/mesh-mode)). Not sure which? See [Which pieces for which game](/guide/game-types).
+For real-time action wrap the links in `Netplay` ([Online as easy as local](/recipes/netplay)); for MMO-style worlds, `joinWorld` with the open world: each player runs its own things and committees keep the shared ones ([The open world](/guide/open-world)). Not sure which? See [Which pieces for which game](/guide/game-types).
 
 ## 6. Keep value safe
 

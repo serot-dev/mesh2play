@@ -19,6 +19,6 @@ Ejecución de referencia (sandbox en la nube con 2 vCPU Xeon a 2,3 GHz, Node 22;
 
 ## Cómo leer los números
 
-- A 20 ticks por segundo el presupuesto es de **50 ms por tick**. Con unos 2000 jugadores activos el p99 se acerca al límite, así que ahí es donde conviene dividir el mundo en más sectores o procesos.
+- A 20 ticks por segundo el presupuesto es de **50 ms por tick**. Con unos 2000 jugadores activos el p99 se acerca al límite, así que ahí es donde un servidor dividiría su mundo en más procesos. Jugando con P2P verificado, ningún proceso ejecuta el mundo: cada jugador ejecuta sus propias cosas.
 - El ancho de banda es bajo porque solo viajan los campos que cambian de las entidades cercanas. Los jugadores reales hacen más cosas que estos bots, así que cuenta con varias veces más.
 - La prueba no incluye sockets reales ni base de datos. Mide tu propio juego: ejecútala en tu hardware con tu lógica.

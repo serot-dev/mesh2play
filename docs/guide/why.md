@@ -18,16 +18,16 @@ Mesh2Play mixes two models. The game runs between the players, as in P2P. What h
 
 | | Classic client-server | Classic P2P library | Mesh2Play |
 |---|---|---|---|
-| Who runs the game | Your servers | One player (the host) | The players of each zone, checking each other |
+| Who runs the game | Your servers | One player (the host) | Each player its own things; a few keep what they share, checking each other |
 | Monthly cost for ~1,500 players online | ~100–300 € (dedicated) to over 1,000 € (big cloud, with traffic) | Almost 0 € | ~5 € (one small hub) |
 | Latency | Player → server → player | Direct between players | Direct between players in the same zone |
 | Cheating on value (gold, items, ranking) | Hard: the server decides | Easy: the host decides | Hard: tribunals sign receipts, random audits |
 | Cheating in real time (aim, speed) | Hardest to cheat | Easy | Peers validate inputs and detect desyncs; weaker than a server that decides every shot |
-| The host leaves or is attacked | — (the server stays) | The match ends or stalls | A standby takes over in about 0.5 s |
+| The host leaves or is attacked | — (the server stays) | The match ends or stalls | There is no host: a shared thing's next member takes over (0.5–1 s measured) |
 | Accounts, friends, guilds, chat, store | Built or bought apart | Not included | Included (two hubs, one API) |
 | Persistent world | Yes | No | Yes (saves, shared data, receipts) |
-| Players' IP addresses | Hidden | Visible to everyone | Seen only by the zone; hosts rotate; attackers are traced. Fully hidden only with TURN |
-| Thousands in one spot | Yes, with big servers | No | Yes: one host per 60 players in the spot (crowd shards); 3,150 around one boss measured in simulation |
+| Players' IP addresses | Hidden | Visible to everyone | Seen only by the players near it; nobody runs the game for the others; attackers are traced. Fully hidden only with TURN |
+| Thousands in one spot | Yes, with big servers | No | Yes: each player runs its own things, the boss is kept by a few and followed through trees; 1,000 round one boss measured in simulation |
 | Without any server | No | Yes | Yes (offline, or a code/QR between two players) |
 | Operations | A team, 24/7 | Nothing | One small server, or a Raspberry Pi |
 
@@ -81,7 +81,7 @@ What each one gives you out of the box, as published by their makers (November 2
 | Staff roles, maintenance mode, notices, temporary bans | yes | built apart | some (admin console) | — | — | some (Game Manager) | — | — |
 | Shop with categories and filters | yes | built or bought apart | with Hiro | — | — | yes (catalog search) | — | — |
 | Offline play with replay detection | yes | — (rarely offline) | — | — | — | — | — | — |
-| Thousands in one spot | crowd shards (simulated) | yes, with big servers | your servers | your servers | their cloud | — | the database | — |
+| Thousands in one spot | trees and committees (simulated) | yes, with big servers | your servers | your servers | their cloud | — | the database | — |
 | What 1,000–2,000 players online cost | ~€5–20 a month | ~€100–300 (dedicated) to over €1,000 (cloud) a month | your servers | your servers | $250–500 a month | usage-based | usage-based | €0 (no services) |
 
 ### Nobody can switch it off
@@ -111,23 +111,13 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 
 - **Cost.** A classic server pays for the simulation of every player, usually its biggest bill, and the traffic it sends them. Here both are spread over the players; the hub only introduces them and keeps what matters. See [Scaling](/guide/scaling).
 - **Latency in the same zone.** Players near each other talk directly, without a trip to a far data centre.
-- **No single point of failure for play.** If the hub is down, matches already running go on; a host that falls is replaced in about half a second.
+- **No single point of failure for play.** If the hub is down, matches already running go on; a player that falls stops only its own things, and what it kept goes on with another.
 - **Everything around the game is there.** Accounts, characters, friends, guilds, parties, chat, matchmaking, store, an economy that cannot be faked, a world that stays: a small studio does not have to build or rent them.
 
 ## Where client-server still wins
 
-- **Very dense single shards, beyond a few thousand.** Crowd shards give a spot one host per 60 players: 3,150 around one boss keep every host under a home upload (simulated, with real packet sizes). Each host still hears the whole crowd, so past about 4,000 in one spot a classic cluster of big servers is still ahead.
-
-<Shot src="/frames/crowd-chart.png" alt="Upload of the busiest host as 3,150 players gather around one boss and leave">
-
-**What you see:** 90 seconds of a simulated event: players gather around one boss (up to 3,150) and then leave.
-
-**Legend:** blue area, players in the spot; red, what a single host serving the whole crowd would have to upload (it goes off the chart, up to 8 MB/s); green, the busiest host with crowd shards; dashed grey, a typical home upload (4 Mbit/s).
-
-**Notice:** the green line never crosses the dashed one: no player's connection is overloaded, even at the peak.
-
-</Shot>
-- **Every player connects, always.** Players connecting to each other need a STUN server (free, handed out by the hub) and, on networks that allow no direct connection (some home routers and mobile operators among them), a relay: a neighbour in the player mesh, other players through [Weave](/guide/weave), or a TURN (its bandwidth costs money). With a server, everyone just connects to it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- **Very dense single spots, beyond about a thousand.** 1,000 players packed round one boss were measured in simulation: each sending about 200 to 270 messages a second, the boss's leader receiving about 115. More in one spot has not been measured yet; a cluster of big servers that hears every player is still the proven way.
+- **Every player connects, always.** Players connecting to each other need a STUN server (free, handed out by the hub) and, on networks that allow no direct connection (some home routers and mobile operators among them), a relay: other players through [Weave](/guide/weave), or a TURN (its bandwidth costs money). With a server, everyone just connects to it ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 - **Competitive anti-cheat.** In a ranked shooter, a server that decides every shot is harder to fool than peers checking each other.
 - **A world that lives with nobody online.** NPCs or an economy that keep running with no player connected need something always on.
 - **Proven at scale.** Big games have years in production, operations teams and DDoS protection. Mesh2Play's numbers beyond one machine are estimates, and the protocol has not had an independent security audit yet ([what stays hard](/guide/scaling#what-stays-hard)).
@@ -137,18 +127,18 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 Most P2P libraries solve one piece: connecting two browsers (WebRTC wrappers), or keeping a match in step (rollback netcode). Mesh2Play adds:
 
 - **Trust without a server:** tribunals drawn in private (VRF), signed receipts, audits, disputes. Value comes from receipts, never from one player's word.
-- **Worlds, not only matches:** sectors that hand players over at borders, area of interest, 3D and voxels.
-- **Host failover** in about 0.5 s, and resync of a screen that drifted.
-- **Protection of hosts' addresses at no cost:** few learn them, hosts rotate, attackers are traced ([Security](/guide/security#players-ip-addresses-at-no-cost)).
+- **Worlds, not only matches:** an open world where each player links with those near it, shared things kept by committees, crowds following them through trees, 3D and voxels.
+- **No host to lose:** a shared thing's next member takes over from the last confirmed tick, and a screen that drifted is put back in step.
+- **Protection of players' addresses at no cost:** few learn them, nobody runs the game for the others, attackers are traced ([Security](/guide/security#players-ip-addresses-at-no-cost)).
 - **A hub that keeps the rest:** accounts, characters, social, chat, matchmaking, store and economy. The same API in Node and PHP, kept identical by a conformance suite and differential tests.
 
 ## What you can build with it
 
 | Kind | Examples | Start with |
 |---|---|---|
-| MMO RPG | A persistent world with quests, loot and guilds | [Sectors](/guide/sectors), [Economy](/recipes/economy), [Characters](/recipes/characters), [Mounts, pets and skills](/recipes/companions), [Items, effects, crafting, quests and PvP](/recipes/gameplay) |
+| MMO RPG | A persistent world with quests, loot and guilds | [The open world](/guide/open-world), [Economy](/recipes/economy), [Characters](/recipes/characters), [Mounts, pets and skills](/recipes/companions), [Items, effects, crafting, quests and PvP](/recipes/gameplay) |
 | Casual games with rooms | Party games, cards, board games with friends | [Rooms with friends](/recipes/rooms) |
-| MMO with rooms | An open world plus instanced dungeons, arenas and matches, one economy for all | [Sectors](/guide/sectors), [Rooms with friends](/recipes/rooms), [Matchmaking](/recipes/matchmaking) |
+| MMO with rooms | An open world plus instanced dungeons, arenas and matches, one economy for all | [The open world](/guide/open-world), [Rooms with friends](/recipes/rooms), [Matchmaking](/recipes/matchmaking) |
 | Shooters | FPS / TPS matches, battle royale | [Online as easy as local](/recipes/netplay), [lag compensation](/guide/latency#lag-compensation-shooters) |
 | Competitive matches | Fighting, racing, sports, arena | [Online as easy as local](/recipes/netplay), [Matchmaking](/recipes/matchmaking) |
 | Quiz and party games | Kahoot-style trivia, drawing games | [Rooms with friends](/recipes/rooms), [Chat](/recipes/chat) |

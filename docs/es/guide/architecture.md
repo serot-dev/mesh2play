@@ -18,32 +18,13 @@ El cliente nunca decide nada importante: *speedhack*, duplicación de objetos y 
 
 Un **servidor virtual** agrupa a los jugadores de una zona geográfica (EU, NA, ASIA…) para tener menos ping. Técnicamente es el mismo servidor desplegado en otra región, con su propio mundo o compartiendo la base de datos de cuentas.
 
-## Sectores y regiones
+## Cuando un proceso no basta
 
-Cuando un proceso no basta, `SectorGrid` divide el mapa:
+Divide por lo que no habla con el resto, lo más barato primero:
 
-```ts
-import { SectorGrid } from '@mesh2play/world';
-const grid = new SectorGrid({ width: 1024, height: 1024, sectorSize: 64, regionSize: 4 });
-
-grid.sectorOf(x, y);               // qué sector simula esta casilla
-grid.ownerOf(dueno, x, y, 2);      // nuevo dueño solo cuando está claramente dentro → traspasar la entidad
-grid.ghostSectors(x, y, 8);        // vecinos que deben «ver» esta entidad
-grid.regionOf(sector);             // región = grupo de sectores (coordinador)
-```
-
-- **Sector**: unidad de simulación; asígnalo a un proceso, una máquina o un tribunal de modo Mesh.
-- **Fantasmas**: las entidades a menos de `margin` casillas de un borde se replican en solo lectura en el sector vecino, para verse y luchar a través de la frontera.
-- **Región** («host de hosts»): coordina los traspasos entre sus sectores y mueve los sectores con más carga a otras máquinas.
-
-### Protocolo de traspaso
-
-1. El sector A detecta el cruce (`crossing`).
-2. A envía a B el estado de la entidad y deja de simularla.
-3. B confirma; si no lo hace a tiempo, A la recupera.
-4. Los clientes cercanos no notan nada: la entidad ya existía en B como fantasma.
-
-Mesh2Play aporta las piezas (`crossing`, `ghostSectors`, snapshots, transportes). En modo Mesh, [`ElasticSectors`](/es/packages/mesh#sectores-elasticos) divide y une sectores según la carga y [`TribunalSession`](/es/packages/mesh#relevo) los mueve entre nodos de jugadores. Mira [Escalar a millones](/es/guide/scaling) para la visión completa.
+- **Instancias**: cada mazmorra, arena o partida en su propio proceso (o máquina), con los jugadores que tiene. Entre ellas no cruza nada salvo la base de datos de cuentas.
+- **Regiones**: un [servidor virtual](#servidores-virtuales-por-region) por zona, cada uno con su propio mundo.
+- **El mundo en las máquinas de los jugadores**: el mundo abierto de [`joinWorld`](/es/guide/open-world), donde cada jugador ejecuta lo que controla y unos pocos llevan lo que comparten todos. Ahí nada crece con la multitud, así que ningún proceso hay que dividirlo. Ver [Escalar a millones](/es/guide/scaling).
 
 ## Capacidad medida
 
@@ -55,7 +36,7 @@ La [prueba de carga](/es/examples/benchmark) ejecuta el servidor de la mazmorra 
 | 1000 | ~9 ms | ~28 ms | 50 ms |
 | 2000 | ~21 ms | ~44 ms | 50 ms |
 
-Es decir, un proceso aguanta aproximadamente entre 1000 y 2000 jugadores simultáneos a 20 Hz con esa carga; a partir de ahí, reparte sectores entre procesos. Los números dependen de tu lógica y de tu hardware: ejecuta `npm run bench` en el tuyo.
+Es decir, un proceso aguanta aproximadamente entre 1000 y 2000 jugadores simultáneos a 20 Hz con esa carga; a partir de ahí, divídelo como arriba. Los números dependen de tu lógica y de tu hardware: ejecuta `npm run bench` en el tuyo.
 
 Consejos:
 

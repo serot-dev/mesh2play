@@ -24,7 +24,7 @@ const spec: CommitteeSpec<Boss, Pick> = {
  * Five keepers near a world boss (all linked) and a crowd that follows it through its trees, each
  * linked with a few others and one keeper, on a simulated network; everything signed and checked.
  */
-function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boolean } = {}) {
+function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boolean; sees?: (a: string, b: string) => boolean } = {}) {
   const sim = new SimNet({ seed, detectMs: 3000 });
   const rng = new Rng(seed * 7 + 1);
   const keepers = [...Array(o.keepers ?? 5).keys()].map((i) => `k${i}`);
@@ -55,7 +55,7 @@ function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boole
       me: id, id: 'boss', spec, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
       links: l,
       // The keepers are the ones near it: each may keep it, and knows the others that may.
-      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k') && (!id.startsWith('k') || sim.t >= seesAt.get(`${id}>${p}`)!))].map((p) => ({ id: p })),
+      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k') && (!id.startsWith('k') || sim.t >= seesAt.get(`${id}>${p}`)!) && (!o.sees || o.sees(id, p)))].map((p) => ({ id: p })),
       sign: (v) => signValue(keys.get(id)!.secretKey, v),
       verify,
     });
@@ -92,7 +92,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       const old = w.leaders()[0]!;
       const oldTerm = w.all.get(old)!.committee.currentTerm;
       // Before the fault, every player follows the leader and sees its state.
-      for (const f of w.fans) expect(w.all.get(f)!.trees.root, f).toBe(old);
+      for (const f of w.fans) expect(w.all.get(f)!.roots.current?.root, f).toBe(old);
       if (fault === 'crash') w.sim.crash(old);
       else if (fault === 'vanish') w.sim.vanish(old);
       else w.sim.slow(old, 800);
@@ -101,7 +101,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       for (let i = 0; i < 100 && followed < 0; i++) {
         w.run(100, 500);
         const now = w.leaders().filter((k) => k !== old);
-        if (now.length === 1 && w.fans.every((f) => w.all.get(f)!.trees.root === now[0] && (w.all.get(f)!.seen?.term ?? 0) > oldTerm)) followed = w.sim.t;
+        if (now.length === 1 && w.fans.every((f) => w.all.get(f)!.roots.current?.root === now[0] && (w.all.get(f)!.seen?.term ?? 0) > oldTerm)) followed = w.sim.t;
       }
       expect(followed, 'the crowd follows the new leader').toBeGreaterThan(0);
       expect(followed - at).toBeLessThanOrEqual(6000);
@@ -123,6 +123,78 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
     }, 120_000);
   }
 
+  for (const [seed, fault] of ([[21, 'crash'], [22, 'vanish'], [23, 'crash'], [24, 'vanish']] as const).slice(0, ALL ? 4 : 2)) {
+    it(`its leader ${fault === 'crash' ? 'crashes' : 'vanishes'} (seed ${seed}): the crowd never stops seeing the boss (its substitute's tree goes on, predicted, then led), and every hit counts once`, () => {
+      const w = world(seed);
+      w.run(6000, 500);
+      const old = w.leaders()[0]!;
+      const sub = w.all.get(old)!.committee.substitute!;
+      // One tree rooted at the leader, the other at its substitute, for everyone.
+      for (const f of w.fans) expect(new Set([w.all.get(f)!.trees.rootOf(0), w.all.get(f)!.trees.rootOf(1)]), f).toEqual(new Set([old, sub]));
+      const last = new Map<string, number>(), worst = new Map<string, number>();
+      let predicted = 0;
+      for (const f of w.fans) w.all.get(f)!.onDown((d) => {
+        const now = w.sim.t;
+        worst.set(f, Math.max(worst.get(f) ?? 0, now - (last.get(f) ?? now)));
+        last.set(f, now);
+        if (d.b !== undefined) predicted++;
+      });
+      if (fault === 'crash') w.sim.crash(old);
+      else w.sim.vanish(old);
+      const at = w.sim.t;
+      for (const f of w.fans) last.set(f, at);
+      w.run(5000, 500);
+      // The substitute leads, and kept its tree.
+      expect(w.leaders(), `seed ${seed}`).toEqual([sub]);
+      const gaps = [...worst.values()].sort((a, b) => a - b);
+      if (process.env.CROWD_SHOW) console.log(`${fault} (seed ${seed}): longest wait for the boss after the crash, median ${gaps[gaps.length >> 1]} ms, worst ${gaps[gaps.length - 1]} ms; ${predicted} predicted states shown`);
+      expect(predicted, `seed ${seed}`).toBeGreaterThan(0);
+      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(700);
+      w.run(4000, 500);
+      w.run(8000);
+      const keep = w.all.get(sub)!.committee;
+      let total = 0;
+      for (const f of w.fans) {
+        expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));
+        total += w.sent.get(f)!;
+      }
+      expect(keep.state.dmg, `seed ${seed}`).toBe(total);
+      for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).dmg, `seed ${seed} ${f}`).toBe(total);
+    }, 120_000);
+  }
+
+  it('two committees that started apart (each group of keepers sees only its own), their crowds mixed: they meet through the crowd and become one, and every hit counts once', () => {
+    for (const seed of ALL ? [11, 12, 13] : [11]) {
+      const group = (k: string) => (Number(k.slice(1)) < 3 ? 0 : 1);
+      const w = world(seed, 80, { keepers: 6, sees: (a, b) => !a.startsWith('k') || group(a) === group(b) });
+      let two = -1;
+      for (let i = 0; i < 30; i++) {
+        w.run(100, 500);
+        if (two < 0 && w.leaders().length === 2) two = w.sim.t;
+      }
+      // There were two committees, each with its own trees.
+      expect(two, `seed ${seed}`).toBeGreaterThan(0);
+      let one = -1;
+      for (let i = 0; i < 200 && one < 0; i++) {
+        w.run(100, 500);
+        const ls = w.leaders();
+        if (ls.length === 1 && w.fans.every((f) => w.all.get(f)!.roots.current?.root === ls[0])) one = w.sim.t;
+      }
+      expect(one, `seed ${seed}: one committee, followed by everyone`).toBeGreaterThan(0);
+      if (process.env.CROWD_SHOW) console.log(`seed ${seed}: one committee, followed by everyone, ${one - two} ms after there were two`);
+      w.run(4000, 500);
+      w.run(8000);
+      const keep = w.all.get(w.leaders()[0]!)!.committee;
+      let total = 0;
+      for (const f of w.fans) {
+        expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));
+        total += w.sent.get(f)!;
+      }
+      expect(keep.state.dmg).toBe(total);
+      for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).dmg, f).toBe(total);
+    }
+  }, 120_000);
+
   it('a network split (the leader and part of the crowd on one side, most of the committee on the other): one side goes on, nobody follows two roots, and after it every hit counts once', () => {
     for (const seed of ALL ? [7, 8, 9] : [7]) {
       const w = world(seed, 80);
@@ -142,7 +214,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       const leaders = w.leaders();
       expect(leaders.length, `seed ${seed}`).toBe(1);
       const keep = w.all.get(leaders[0]!)!.committee;
-      for (const f of w.fans) expect(w.all.get(f)!.trees.root, `seed ${seed} ${f}`).toBe(leaders[0]);
+      for (const f of w.fans) expect(w.all.get(f)!.roots.current?.root, `seed ${seed} ${f}`).toBe(leaders[0]);
       let total = 0;
       for (const f of w.fans) {
         expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));
@@ -184,7 +256,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       }
       expect(two, `seed ${seed}: moments with other than one leader`).toBe(0);
       const leader = w.leaders()[0]!;
-      for (const id of [...w.keepers, ...w.fans]) expect(w.all.get(id)!.trees.root, `seed ${seed} ${id}`).toBe(leader);
+      for (const id of [...w.keepers, ...w.fans]) expect(w.all.get(id)!.roots.current?.root, `seed ${seed} ${id}`).toBe(leader);
       w.run(8000);
       const keep = w.all.get(leader)!.committee;
       let total = 0;

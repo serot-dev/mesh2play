@@ -18,9 +18,8 @@
  * NODE_OPTIONS=--max-old-space-size=5200).
  */
 import { Rng } from '@mesh2play/core';
-import { createHub, withClientIp } from '@mesh2play/hub';
-import { publicKeyOf } from '@mesh2play/trust';
-import { Mesh2Play, joinWorld, own, type Connect, type GameLinks, type Viewer, type World } from 'mesh2play';
+import { own, type Viewer, type World } from 'mesh2play';
+import { SimWorldNet, simPlayers } from './sim';
 
 const PLAYERS = Number(process.argv[2] ?? 60);
 const BOSS = process.argv[3] === 'boss';
@@ -63,115 +62,22 @@ const fighter = own<Fighter, Move>({
   },
 });
 
-// ---------- the network: a test bench, the same contract as the real one (WebRTC + Weave) ----------
+// ---------- the network (`./sim`: a test bench, the same contract as the real one) and the players ----------
 
-type Member = { scene: string; asks: Map<string, number>; held: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
-const net = {
-  t: 0,
-  rng: new Rng(42),
-  members: new Map<string, Member>(),
-  queue: [] as { at: number; from: string; to: string; msg: unknown }[],
-  sent: 0,
-  /** Packets: the messages one player sends another in one frame go together (`PeerLinks` packs them). */
-  packets: 0,
-  /** Messages of the boss's trees their root (the committee's leader) gets. */
-  toBoss: 0,
-  inFrame: new Set<string>(),
-  /** Per pair: how long its link takes to open (signalled through a player linked to both, or the hub). */
-  delays: new Map<string, number>(),
-  throughMesh: 0,
-  throughHub: 0,
-  linked(a: string, b: string): boolean {
-    const A = this.members.get(a), B = this.members.get(b);
-    if (!A || !B || A.scene !== 'w' || B.scene !== 'w') return false;
-    const since = Math.min(A.asks.get(b) ?? Infinity, B.asks.get(a) ?? Infinity, A.held.get(b) ?? Infinity, B.held.get(a) ?? Infinity);
-    return this.t - since >= (this.delays.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 300);
-  },
-  /** A link asked for: through the mesh if a player is linked to both now, else through the hub. */
-  ask(a: string, b: string): void {
-    const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
-    const A = this.members.get(a)!, B = this.members.get(b);
-    if (A.asks.has(b) || B?.asks.has(a) || A.held.has(b) || B?.held.has(a)) return; // asked already, by either
-    const carrier = [...A.asks.keys(), ...A.held.keys()].some((c) => c !== b && this.linked(a, c) && this.linked(c, b));
-    if (carrier) this.throughMesh++;
-    else this.throughHub++;
-    this.delays.set(pair, carrier ? 300 : 1500);
-  },
-  deliver(): void {
-    const due = this.queue.filter((m) => m.at <= this.t).sort((a, b) => a.at - b.at);
-    this.queue = this.queue.filter((m) => m.at > this.t);
-    for (const m of due) for (const fn of this.members.get(m.to)?.msg ?? []) fn(m.from, m.msg);
-  },
-};
-const connect: Connect = async ({ me }) => {
-  const self: Member = { scene: '', asks: new Map(), held: new Map(), msg: new Set(), status: new Set() };
-  net.members.set(me, self);
-  const links: GameLinks = {
-    send(to, msg, o) {
-      if (!net.linked(me, to)) return false;
-      net.sent++;
-      if (BOSS && to === bossRoot && (msg as { t?: unknown }).t === 'm2p.t') net.toBoss++;
-      const pk = `${me}>${to}|${o?.reliable === false ? 'u' : 'r'}`;
-      if (!net.inFrame.has(pk)) {
-        net.inFrame.add(pk);
-        net.packets++;
-      }
-      if (FOG) fogged(me, to, msg);
-      if (o?.reliable === false && net.rng.float() < 0.02) return true;
-      net.queue.push({ at: net.t + 60 + (net.rng.float() * 2 - 1) * 20, from: me, to, msg: structuredClone(msg) });
-      return true;
-    },
-    broadcast: () => 0, // no rooms here
-    onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
-    onStatus: (fn) => (self.status.add(fn), () => self.status.delete(fn)),
-    get peers() {
-      return [...self.asks.keys()];
-    },
-    route: (peer) => (net.linked(me, peer) ? 'direct' : 'connecting'),
-    enter: async (scene) => void (self.scene = scene === 'world' ? 'w' : ''),
-    get contacts() {
-      return [...net.members].filter(([id, m]) => id !== me && m.scene === 'w').map(([id]) => id).slice(0, 16);
-    },
-    connect: (peer) => {
-      if (self.asks.has(peer)) return;
-      net.ask(me, peer);
-      self.asks.set(peer, net.t);
-    },
-    release: (peer) => void self.asks.delete(peer),
-    hold: (peer) => {
-      if (self.held.has(peer)) return;
-      net.ask(me, peer);
-      self.held.set(peer, net.t);
-    },
-    unhold: (peer) => void self.held.delete(peer),
-    close: () => void net.members.delete(me),
-  };
-  return links;
-};
-
-// ---------- the players ----------
-
+/** Messages of the boss's trees their root (the committee's leader) gets. */
+let toBoss = 0;
+const net = new SimWorldNet((from, to, msg) => {
+  if (BOSS && to === bossRoot && (msg as { t?: unknown }).t === 'm2p.t') toBoss++;
+  if (FOG) fogged(from, to, msg);
+});
 // The same run every time for the same seed (ARENA_SEED): the hub's clock is the simulated one, and
 // each player's device key comes from the seed, so a fault seen once can be seen again.
 const SEED = Number(process.env.ARENA_SEED ?? 1);
-const hub = createHub({ secret: 'arena-example-secret-0123456789abcdefgh', bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 }, now: () => Date.UTC(2026, 0, 1) + net.t });
-const keys = new Rng(SEED);
-/** A device key from the seed, in a store of its own (the session reads it as this device's key). */
-function seededStore() {
-  const secretKey = [...Array(32)].map(() => keys.int(0, 255).toString(16).padStart(2, '0')).join('');
-  const m = new Map<string, string>([['m2p.device', JSON.stringify({ secretKey, publicKey: publicKeyOf(secretKey) })]]);
-  return { get: async (k: string) => m.get(k) ?? null, set: async (k: string, v: string) => void m.set(k, v), remove: async (k: string) => void m.delete(k) };
-}
-const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(withClientIp(new Request(i, init), '127.0.0.1'))) as typeof globalThis.fetch;
-const worlds: World[] = [];
+const worlds = await simPlayers(net, { players: PLAYERS, seed: SEED, game: 'arena', things: { fighter }, sight: SIGHT });
 const byId = new Map<string, World>();
 let bossRoot = '';
 const rng = new Rng(7);
 const lair = () => SIZE / 2;
-for (let i = 0; i < PLAYERS; i++) {
-  const session = await Mesh2Play.create({ hubUrl: 'http://arena.test', fetch, store: seededStore() });
-  worlds.push(await joinWorld({ hub: session, game: { id: 'arena', version: '1' }, things: { fighter }, sight: SIGHT, connect, run: false, now: () => net.t }));
-}
 /** Where each one enters the arena. */
 for (const w of worlds) byId.set(w.me, w);
 // The boss: kept by a committee of the eight players guarding its lair, in the middle; its state goes
@@ -227,9 +133,7 @@ function fogged(from: string, to: string, msg: unknown): void {
 const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
-  net.t += 1000 / 60;
-  net.inFrame.clear();
-  net.deliver();
+  net.step(1000 / 60);
   worlds.forEach((w, i) => {
     if (w === crashed) return;
     if (frame % 120 === i % 120) heading[i] = heading[i]! + (rng.float() - 0.5) * 2;
@@ -276,7 +180,7 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
     if (!crashed && lead && net.t >= (SECONDS / 2) * 1000) {
       crashed = lead;
       crashAt = net.t;
-      net.members.get(lead.me)!.scene = '';
+      net.cut(lead.me);
     }
     // When the whole crowd shows a tick of the new leader.
     if (crashed && !followedAt && lead && lead !== crashed) {
@@ -378,7 +282,7 @@ console.log(`  players well within sight that a player sees, closely or in its c
 console.log(`  messages per player per second: ${(net.sent / PLAYERS / SECONDS).toFixed(0)}, in ${(net.packets / PLAYERS / SECONDS).toFixed(0)} packets; links signalled through another player: ${((100 * net.throughMesh) / Math.max(1, net.throughMesh + net.throughHub)).toFixed(0)} %`);
 console.log(`  pairs within sight checked: ${checks}, not seen: ${missed}`);
 if (BOSS) {
-  console.log(`  boss: its state fresh (under 0.5 s) for ${((100 * bossFresh) / Math.max(1, bossChecks)).toFixed(1)} % of the players, the trees ${depthMax} deep; their root gets ${(net.toBoss / SECONDS).toFixed(0)} of the trees' messages a second`);
+  console.log(`  boss: its state fresh (under 0.5 s) for ${((100 * bossFresh) / Math.max(1, bossChecks)).toFixed(1)} % of the players, the trees ${depthMax} deep; their root gets ${(toBoss / SECONDS).toFixed(0)} of the trees' messages a second`);
   console.log(`  its leader crashed at ${(crashAt / 1000).toFixed(1)} s: the whole crowd showed the next leader's state ${followedAt ? `${((followedAt - crashAt) / 1000).toFixed(1)} s later` : 'never'}`);
   console.log(`  hits: ${boss.hits} (${crashed ? hitsBy.get(crashed.me) ?? 0 : 0} by the leader that crashed); every player shows ${bossShown()}${bossExact() ? ': every hit that left its player, once' : ''}`);
 }

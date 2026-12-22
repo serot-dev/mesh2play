@@ -1336,13 +1336,23 @@ export function createHub(o: HubOptions) {
   };
 
   // ----- worlds (server picker) -----
-  /** Without configured worlds (e.g. an edge hub), report every room prefix in use. */
+  /**
+   * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<game>` (its mesh)
+   * and `w:<world>:<game>` (its open world); none for a game with no world (`m:<game>`) or a room
+   * with seats (`r:…`: its players are in their game's mesh too).
+   */
+  const worldOf = (room: string): string | undefined => {
+    const parts = room.split(':');
+    if (parts[0] === 'm' || parts[0] === 'w') return parts.length >= 3 ? parts[1] : undefined;
+    return parts[0] === 'r' ? undefined : parts[0];
+  };
+  /** Without configured worlds (e.g. an edge hub), report every world in use. */
   const discoveredWorlds = (): WorldConfig[] =>
-    [...new Set([...presence.keys()].filter((r) => alive(r).size > 0).map((r) => r.split(':')[0]!))].sort().map((id) => ({ id, name: id }));
+    [...new Set([...presence.keys()].filter((r) => alive(r).size > 0).map(worldOf).filter((id): id is string => !!id))].sort().map((id) => ({ id, name: id }));
   route('GET', '/worlds', async () => ({
     worlds: (o.worlds?.length ? o.worlds : discoveredWorlds()).map((w) => {
       const peers = new Set<string>();
-      for (const room of presence.keys()) if (room === w.id || room.startsWith(`${w.id}:`)) for (const p of alive(room).keys()) peers.add(p);
+      for (const room of presence.keys()) if (room === w.id || worldOf(room) === w.id) for (const p of alive(room).keys()) peers.add(p);
       return { ...w, online: peers.size, full: w.capacity !== undefined && peers.size >= w.capacity };
     }),
   }));
@@ -1392,7 +1402,8 @@ export function createHub(o: HubOptions) {
     // with the public part of each one's note (device, network, place on the Netmap): a player
     // chooses its neighbours before linking. The rest of the note stays for staff.
     const peers = [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50);
-    return { peers, notes: peers.map((p) => publicNote(peerInfo.get(`${room}|${p}`) ?? '')) };
+    // And how many are in it (this one too): in a big room only a few greet (`HubSignaler`).
+    return { peers, notes: peers.map((p) => publicNote(peerInfo.get(`${room}|${p}`) ?? '')), n: m.size };
   });
 
   // Leaving a room: the place is free at once, instead of after 60 s without polling. Only the key's

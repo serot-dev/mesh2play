@@ -83,7 +83,7 @@ const rng = new Rng(seedFrom(matchId, tick));            // todos los jugadores 
 const loot = await game.loot(`cofre:${chestId}`);        // sellado por el hub: sin repetir tiradas
 ```
 
-Para acción en tiempo real envuelve los enlaces en `Netplay` ([Online tan fácil como en local](/es/recipes/netplay)); para mundos tipo MMO, deja que un tribunal simule cada sector ([modo Mesh](/es/guide/mesh-mode)). ¿No sabes cuál? Mira [Qué piezas para cada juego](/es/guide/game-types).
+Para acción en tiempo real envuelve los enlaces en `Netplay` ([Online tan fácil como en local](/es/recipes/netplay)); para mundos tipo MMO, `joinWorld` con el mundo abierto: cada jugador ejecuta sus propias cosas y los comités llevan las compartidas ([El mundo abierto](/es/guide/open-world)). ¿No sabes cuál? Mira [Qué piezas para cada juego](/es/guide/game-types).
 
 ## 6. Proteger lo que tiene valor
 

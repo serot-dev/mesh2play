@@ -7,7 +7,7 @@
  * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient } from '@mesh2play/hub';
-import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
+import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
 
@@ -108,13 +108,15 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       return hub;
     });
   };
-  const signallerFor = async (room: string, o: { greeter: boolean; greeterPoll: number }) => {
+  const signallerFor = async (room: string, o: { greeter: boolean | ((size: number | undefined) => boolean); greeterPoll: number }) => {
     const ss = new HubSignaler({ hub: await hubFor(room), room, peer: me, fastPoll: 300, ...o });
     return ss;
   };
   // In the game's mesh room, computers greet every 5 s (they get introduced as carriers); in a
-  // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds.
-  const meshSignals = await signallerFor(`m:${game}`.slice(0, 64), { greeter: carry, greeterPoll: 5000 });
+  // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds. In a big
+  // room, only about 16 of its computers do (`greets`): the others are reached through the mesh.
+  const meshRoom = `m:${game}`.slice(0, 64);
+  const meshSignals = await signallerFor(meshRoom, { greeter: (n) => carry && greets(me, meshRoom, n, carry), greeterPoll: 5000 });
   const signals = new SignalerSet({ fallback: 'mesh', prefer: 'scene' });
   signals.add('mesh', meshSignals);
   let scene: Scene = null;
@@ -197,7 +199,9 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
           sceneSignals?.setInfo(text);
         }, () => {})
         .then(() => {
+          // (Not in a big open world: the hub lists 50 players at most, and polls keep this one present.)
           const ss = sceneSignals;
+          if (scene === 'world' && (ss?.size ?? 0) > 50) return;
           return ss?.start().then((peers) => admit(ss, peers));
         })
         .catch(() => {}),
@@ -232,7 +236,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       close(weave.tidy());
       if (next === null) return;
       const room = (next === 'world' ? `w:${game}` : `r:${next.room}`).slice(0, 64);
-      let ss = await signallerFor(room, { greeter: true, greeterPoll: 2000 });
+      const greeter = (n: number | undefined) => greets(me, room, n, carry);
+      let ss = await signallerFor(room, { greeter, greeterPoll: 2000 });
       if (scene !== next) return; // another scene was entered meanwhile
       sceneSignals = ss;
       signals.add('scene', ss);
@@ -248,7 +253,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
           offScene();
           signals.remove('scene');
           ss.stop();
-          ss = new HubSignaler({ hub, room, peer: me, fastPoll: 300, greeter: true, greeterPoll: 2000 });
+          ss = new HubSignaler({ hub, room, peer: me, fastPoll: 300, greeter, greeterPoll: 2000 });
           sceneSignals = ss;
           signals.add('scene', ss);
           offScene = ss.onMessage((m) => {

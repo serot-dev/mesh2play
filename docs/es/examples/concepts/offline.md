@@ -33,4 +33,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Pocos jugadores, solo y offline](/es/guide/offline): la escalera de modos, el botín sellado, las cadenas de intentos, y lo que no se puede hacer sin conexión (los resultados sin conexión son provisionales hasta que se validan).
+Lee [Pocos jugadores, solo y offline](/es/guide/offline): cuántos jugadores hacen falta, el botín sellado, las cadenas de intentos, y lo que no se puede hacer sin conexión (los resultados sin conexión son provisionales hasta que se validan).

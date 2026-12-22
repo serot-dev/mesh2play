@@ -1,7 +1,7 @@
 {
   "name": "@mesh2play/mesh",
   "version": "0.4.0",
-  "description": "Verified P2P for Mesh2Play, the player side of Anchored Mesh: peer overlay (gossip, introductions, relays, RTT), signalling through the anchor hub, mode ladder (tribunal/mixed/hub/solo/offline), tribunal failover, elastic sectors, rollback netplay and a simulated network for thousands of nodes.",
+  "description": "The player mesh for Mesh2Play: direct links with relays, signalling through the hub, areas of interest, trees that many follow (with totals counted once), rollback netplay, chat and a simulated network for tests.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/mesh",
   "repository": {

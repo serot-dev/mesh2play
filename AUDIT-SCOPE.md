@@ -17,8 +17,9 @@ Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but neve
    - Google OAuth/JWKS (`@mesh2play/auth`, `Jwt.php`).
 4. **Untrusted network input.**
    - `DeltaCodec` (TypeScript and Rust).
-   - `MeshNode` gossip and routing.
-   - `SectorHandoff`.
+   - `Committee` messages, votes and mandates (`@mesh2play/verified`), `MandateRoots`.
+   - Trees (`Topic`, `DualTopic`): totals, signed paths, probes.
+   - `Weave` relays and `PeerLinks` pieces.
    - `InputRelay` and `RollbackSession`.
    - `HubSignaler`.
 5. **Tribunal security.** VRF sortition (`vrf.ts`, checked against RFC 9381 vectors), quorum counting, reputation, bonds.
@@ -29,7 +30,6 @@ Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but neve
 npm ci
 npm run check          # typecheck, lint, doc snippets, 400+ tests, build, examples
 npm run native:test    # Rust vs TypeScript vectors, C ABI, C# bindings
-npm run bench:sectors  # sector stress scenarios
 npm run load -- --hub http://127.0.0.1:8080 --admin dev-admin-token   # with `npm run hub:dev` running
 ```
 
@@ -66,8 +66,9 @@ Mesh2Play ha pasado 263 pasadas de revisión interna (consulta `AUDIT.es.md`), p
    - OAuth/JWKS de Google (`@mesh2play/auth`, `Jwt.php`).
 4. **Entradas de red no fiables.**
    - `DeltaCodec` (TypeScript y Rust).
-   - Gossip y enrutado de `MeshNode`.
-   - `SectorHandoff`.
+   - Mensajes, votos y mandatos de `Committee` (`@mesh2play/verified`), `MandateRoots`.
+   - Árboles (`Topic`, `DualTopic`): totales, caminos firmados, sondas.
+   - Relevos de `Weave` y trozos de `PeerLinks`.
    - `InputRelay` y `RollbackSession`.
    - `HubSignaler`.
 5. **Seguridad de los tribunales.** Sorteo VRF (`vrf.ts`, comprobado con los vectores de RFC 9381), recuento del quórum, reputación, fianzas.

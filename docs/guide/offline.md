@@ -1,52 +1,20 @@
 # Few players, solo & offline
 
-A P2P system usually gets worse with few players. Mesh2Play degrades **one rung at a time** and never stops working.
-
-## The mode ladder
-
-| Mode | When | Who simulates | Protection |
-|---|---|---|---|
-| `tribunal` | ≥ 3 eligible hosts | VRF-picked tribunal | quorum + random audits (5%) |
-| `mixed` | 1–2 eligible hosts | the available host(s) | quorum of what exists + 30% audits + sealed loot; with one host, results stay provisional |
-| `hub` | several players, no eligible host | one player | every valuable result audited, provisional |
-| `solo` | one player, hub reachable | the player | sealed loot + attempt chain |
-| `offline` | no hub | the player | attempt chain, validated on return |
-
-```ts
-import { ModeController } from '@mesh2play/mesh';
-const modes = new ModeController({ players: 1, eligibleHosts: 0, hubReachable: true });
-const changed = modes.update({ players, eligibleHosts, hubReachable }, now);
-if (changed) applyPolicy(changed); // { mode, quorum, auditRateBp, sealedLoot, attemptChain, provisional }
-```
-
-Upgrades wait for 5 s of stability (no flapping). Going down is immediate when the current mode can no longer work: the hub is gone, every host is gone, or fewer hosts are left than the quorum.
+A P2P system usually gets worse with few players. Mesh2Play keeps the game running at full speed with any number of them; what changes is how much of what has value can be confirmed at once.
 
 ## How many players does it take?
 
-Eligible hosts for a sector are players **outside** it (nobody judges the sector they play in). So what a sector gets depends on how many players are elsewhere:
+Each player runs what it controls, so the game never waits for others. What everyone shares (a boss, a door, the ball) is kept by a committee of the players there ([`world.shared`](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door)), as big as its `importance` asks (two, three or five) and as there are players:
 
-| Players outside the sector | Mode | Who validates |
+| Players there | Who keeps a shared thing | What has value (loot, a score, a win) |
 |---|---|---|
-| 0, and 1 player in it | `solo` | the hub: sealed loot, attempt chain |
-| 0, and several in it | `hub` | the hub audits every valuable result |
-| 1 | `mixed`, **provisional** | that player, and the hub confirms |
-| 2 | `mixed` | both (quorum 2), 30% audited |
-| 3 or more | `tribunal` | 3 drawn in private, quorum 2, 5% audited |
+| 1 | that player alone | `provisional`: sealed loot and the attempt chain stop rerolls and replays |
+| 2 | both: one leads, the other confirms | confirmed by the two; `provisional` if its importance asks for more (`high`: three) |
+| as many as its importance asks for, or more | a committee of that size | confirmed once most of it agrees |
 
-The example `examples/few` checks every case from 1 to 6 players, together, two by two, and each in their own sector. In all of them **the game itself runs at full speed**: validation always happens behind the game, so few players changes how much is checked, never whether you can play.
+`provisional` on a shared thing says it has fewer members than its importance asks for: keep what it gives of value until it has them, or until the hub checks it (Proof-of-Play, coming in this release). The game itself never waits: fewer players changes how much is confirmed, never whether you can play. A confirmed tick says the members agree, not that they are honest: two friends, or one person with two accounts, can agree on anything, which is why what has value also goes through the hub's receipts.
 
-<Shot src="/frames/few-players.png" alt="1 to 6 players: the mode of each sector and who validates it">
-
-**What you see:** every situation from 1 to 6 players online: all together, in pairs, and each in their own sector. Each box is a sector: which players are in it, its mode, and who validates it.
-
-**Legend:** purple *solo*, one player alone (nothing to validate against); orange *hub*, the hub validates; blue *mixed*, other players validate with the hub's help (*provisional* means the hub confirms it later); green *tribunal*, a tribunal of other players validates. The names after the mode are the validators.
-
-**Notice:** no sector is ever validated by its own players, and the game runs in every case: fewer players only changes who checks, never whether you can play.
-
-</Shot>
-
-Two players in two sectors are each other's only judge, so results there stay provisional until the hub confirms them: two friends, or one person with two accounts, cannot sign value for each other unchecked.
-
+Offline (no hub): the player keeps everything, and the attempt chain records it until it can be checked.
 
 ## Sealed loot: no rerolls
 

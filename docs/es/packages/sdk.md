@@ -14,7 +14,6 @@ npm i @mesh2play/sdk
 | `loot(boxId)` / `claimLoot(boxId)` | `Rng` sellado (hub, igual hasta reclamarlo) o encadenado (offline); `claimLoot` lanza `conflict` si otro dispositivo de la cuenta ya lo recogió |
 | `record(tick, action)` / `sync()` / `attempts()` | Cadena de intentos y detección de repeticiones |
 | `close()` | Suelta el registro offline para que el juego abierto de nuevo pueda registrar al momento (se hace solo al cerrar o recargar la página) |
-| `observe(input, now)` / `mode` | Escalera de modos |
 | `edge(url)` | Cliente para un hub edge regional (ticket que se renueva solo) |
 | `worlds(edgeUrls?)` | Datos del selector de servidor, sumando los conectados de los edges |
 | `rebuild(initial, reducer, after?)` | Estado con valor reconstruido desde el libro de recibos finales |

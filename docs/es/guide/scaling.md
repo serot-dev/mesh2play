@@ -6,18 +6,18 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 
 | Trabajo | Quién lo paga | Cómo escala |
 |---|---|---|
-| Simulación en tiempo real (movimiento, combate, IA) | Nodos de jugadores (tribunales) | Crece **con** los jugadores: más jugadores, más anfitriones |
-| Tráfico de juego (entradas, deltas) | De jugador a jugador (WebRTC) | Por sector, independiente del total |
-| Difusión (checkpoints, presencia, faro) | La red (gossip) | O(log N) saltos, coste constante por nodo |
+| Simulación en tiempo real (movimiento, combate, IA) | Cada jugador, sus propias cosas; un comité de unos pocos para cada cosa compartida | Crece **con** los jugadores: cada uno paga lo suyo |
+| Tráfico de juego (entradas, deltas) | De jugador a jugador (WebRTC) | Por jugador, con los que tiene cerca: independiente del total |
+| Algo que siguen muchos (un jefe, un marcador) | Dos árboles desde su raíz | Unos pocos mensajes por jugador, decenas por segundo en la raíz |
 | Señalización (sondeos, conexiones) | Hubs edge, por región | Sin estado; añade edges según creces |
 | Cuentas, guardados, recibos | Hub principal + base de datos | PHP sin estado tras un balanceador; recibos agregados |
 | Assets (sprites, audio, mapas) | CDN | Direccionados por contenido, caché para siempre |
 
 ## Números medidos
 
-**Anfitriones.** Un sector de 64 jugadores le cuesta a un PC menos de ~1 ms por tick (la [prueba de carga](/es/examples/benchmark) mueve 1000 jugadores en ~9 ms/tick en un núcleo a 2,3 GHz). Un PC gaming puede alojar un sector mientras juega; los móviles solo auditan.
+**Jugadores.** En una aglomeración cada jugador se enlaza con 40 a 50 más y envía unos 200 mensajes por segundo, igual con 80 que con 1.000 alrededor ([el mundo abierto](/es/guide/open-world#aglomeraciones)). Un ordenador mantiene más vecinos y lleva a otros; un móvil es llevado.
 
-**Red.** Una difusión llega al 100 % de **50.000** nodos simulados en 10 saltos como mucho y ~210 ms, con 7 copias por nodo; si cae de golpe el 20 % de los nodos, sigue llegando al 99,96 % ([detalles](/es/guide/mesh-network#medido-a-escala)).
+**Cosas compartidas.** Un jefe de mundo con 1.000 jugadores apiñados alrededor: el líder de su comité, la raíz de sus árboles, recibió 115 de sus mensajes por segundo; cuando se cayó, toda la multitud vio el estado del siguiente líder 2,8 s después, con cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
 
 **Hub** ([detalles](/es/guide/hub#capacidad)):
 
@@ -28,11 +28,11 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 
 ## Plan para un millón de jugadores simultáneos
 
-Supuestos: un jugador en reposo sondea su edge cada 25 s (~0,04 pet/s; sondear lo mantiene presente), los anfitriones de bienvenida (2 hosts por sector de ~50) cada 5 s; un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos.
+Supuestos: un jugador en reposo sondea dos salas en su edge cada 25 s (la malla de su juego y su escena) y se anuncia en la malla cada 30 s (~0,11 pet/s; sondear lo mantiene presente), y unos 16 ordenadores dan la bienvenida en cada sala (cada 2 a 5 s); un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos.
 
 | Pieza | Carga | Qué montar |
 |---|---|---|
-| Hubs edge (señalización) | ~48.000 pet/s | ~8 procesos edge en Node (1–2 por región); `pickEdge` reparte las salas |
+| Hubs edge (señalización) | ~115.000 pet/s | ~16 procesos edge en Node (2–3 por región); `pickEdge` reparte las salas |
 | Hub principal (cuentas, guardados, recibos) | ~17.000 recibos/s agregados + ~5.000 pet/s de guardados y logins | 3–4 servidores PHP tras un balanceador |
 | Base de datos | unos miles de escrituras/s | MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | descargas del día de lanzamiento | CDN con caché `immutable` |
@@ -58,15 +58,15 @@ El RTT de los paquetes en la prueba de 400 jugadores (p50 80 ms) se debe a que 2
 
 ## Límites y cómo se tratan
 
-1. **Visibilidad y puntos calientes.** Ninguna red enseña un millón de jugadores en un mismo sitio. La gestión de interés (`AOIGrid`, `Replicator({ maxUpdates })`), los sectores elásticos con encuentros fijados y la dilatación del tiempo mantienen acotadas la vista de cada cliente y la carga de cada host. Un asedio de 600 jugadores cuesta ~8–10 ms por tick y ~0,5 MB/s con `DeltaCodec` a su host más cargado; con más de ~150 jugadores en una sola zona fijada, los fragmentos de multitud le dan al punto un host por cada 60 jugadores (3.150 alrededor de un jefe: menos de 0,5 MB/s por host). Consulta [Sectores en la práctica](/es/guide/sectors#miles-en-un-mismo-punto-fragmentos-de-multitud).
-2. **Resistencia Sybil.** Cuentas falsas baratas podrían intentar dominar tribunales. Defensas: reputación mínima para alojar, fianzas, sorteo VRF, exclusión por región y cuenta, auditorías al azar con trampas. Haz que una cuenta cueste algo real (tiempo jugado, email verificado, una compra) antes de poder alojar.
-3. **Atravesar NAT.** Una parte de los jugadores no puede conectarse directamente. Los relés de la red cubren el tráfico ligero, y las salas usan [Weave](/es/guide/weave): otros jugadores, o el hub, llevan a esos jugadores; un TURN con TLS es el último recurso para las redes que bloquean UDP ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
-4. **Límites del navegador.** Cada navegador mantiene como mucho decenas de conexiones WebRTC; la red usa 8–12 vecinos, muy por debajo.
+1. **Visibilidad y puntos calientes.** Ninguna red enseña un millón de jugadores en un mismo sitio. En una aglomeración cada jugador ve de cerca a sus más cercanos y al resto a través de sus vecinos, y el mapa de un árbol muestra la forma de toda la multitud; nadie ejecuta las cosas de otro, así que un punto caliente no sobrecarga a nadie. Ver [El mundo abierto](/es/guide/open-world).
+2. **Resistencia Sybil.** Cuentas falsas baratas podrían intentar dominar comités. Defensas: `keep` (quién puede llevar una cosa), reputación, fianzas, sorteo VRF, exclusión por región y cuenta, auditorías al azar con trampas. Haz que una cuenta cueste algo real (tiempo jugado, email verificado, una compra) antes de poder llevar lo que tiene valor.
+3. **Atravesar NAT.** Una parte de los jugadores no puede conectarse directamente. [Weave](/es/guide/weave) hace que otros jugadores, o el hub, los lleven; un TURN con TLS es el último recurso para las redes que bloquean UDP ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+4. **Límites del navegador.** Cada navegador mantiene como mucho decenas de conexiones WebRTC; en una aglomeración un jugador mantiene de 40 a 50, dentro del límite.
 5. **Baneos en los edges.** Los edges con `home_url` / `homeUrl` descargan los baneos y los borrados cada 10 s y rechazan esos tickets al momento; sin eso, los tickets siguen caducando (15 min por defecto).
 
 ## Lo que sigue siendo difícil
 
-- **Arrancar la confianza.** Con pocos jugadores honestos los tribunales son débiles; la [escalera de modos](/es/guide/offline) pasa a resultados auditados y provisionales en vez de fingir.
+- **Arrancar la confianza.** Con pocos jugadores honestos los comités son débiles; una cosa compartida con menos miembros de los que pide su importancia es `provisional` ([pocos jugadores](/es/guide/offline)) en vez de fingir.
 - **Auditoría externa.** La criptografía usa librerías auditadas (@noble, libsodium) y el VRF coincide con los vectores de prueba del RFC 9381, pero el protocolo completo aún no ha pasado una auditoría de seguridad independiente. Hazla antes de que haya dinero real en juego.
 - **Prueba de carga real.** Los números de arriba salen de benchmarks y simulaciones en una sola máquina. Antes del lanzamiento, haz una prueba escalonada con dispositivos y redes reales.
 - **Operación.** Moderación (marcas, baneos), copias de seguridad y monitorización son cosa tuya; el hub te da los endpoints, no el equipo.

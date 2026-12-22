@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-En un mundo compartido el host es el host del sector o un tribunal, y un crafteo con valor se convierte en un recibo firmado (quitar los materiales, añadir el resultado), así que no se puede falsificar ni hacer dos veces: mira [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay#crafteo) y [Economía fiable](/es/recipes/economy).
+En un mundo compartido el jugador craftea en su propia pantalla como aquí, y un crafteo con valor se convierte en un recibo firmado (quitar los materiales, añadir el resultado), así que no se puede falsificar ni hacer dos veces: mira [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay#crafteo) y [Economía fiable](/es/recipes/economy).

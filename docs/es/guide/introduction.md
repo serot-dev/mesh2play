@@ -13,7 +13,7 @@ Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e inv
 |---|---|
 | [`@mesh2play/core`](/es/packages/core) | Azar con semilla, matemáticas enteras, bucle de paso fijo, eventos tipados, hash de estado |
 | [`@mesh2play/ecs`](/es/packages/ecs) | Entidades–componentes–sistemas deterministas y serializables |
-| [`@mesh2play/world`](/es/packages/world) | Mapas de casillas, generación de terreno, sectores, área de interés, caminos |
+| [`@mesh2play/world`](/es/packages/world) | Mapas de casillas, generación de terreno, área de interés, caminos, vóxeles, física en punto fijo |
 | [`@mesh2play/rules`](/es/packages/rules) | Atributos, contenido validado, inventario, equipo, combate, botín, habilidades, efectos, niveles |
 | [`@mesh2play/sync`](/es/packages/sync) | Predicción/rollback, relay de entradas, reconciliación, replicación por deltas |
 | [`@mesh2play/net`](/es/packages/net) | WebSocket, WebTransport (UDP), WebRTC (P2P), memoria; rutas validadas; tickets |

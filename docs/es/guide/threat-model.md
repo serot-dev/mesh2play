@@ -50,7 +50,7 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 | Gossip falsificado, suprimido o basura | Firma del origen verificada antes de deduplicar; faltas y baneos; manejadores que validan | `mesh.test.ts` |
 | Aislamiento (eclipse) | Conexiones salientes reservadas | `mesh.test.ts` |
 | Ping bajo falso | RTT cronometrado contra nuestro propio ping; mediana de lo que miden otros | `mesh.test.ts`, `trust.test.ts` |
-| Abuso de traspasos entre sectores | Filtro `accept`, números de secuencia, sin doble simulación | `world.test.ts` |
+| Enseñar a la multitud un líder falso, o enviar un golpe dos veces | La multitud solo sigue a un líder cuyo mandato firmó la mayoría del comité anterior; el total de cada jugador firmado y contado una vez | `committee.test.ts`, `shared-crowd.test.ts` |
 | Paquetes binarios hostiles | Decodificador acotado y sin estado que lanza errores, probado con 5000 entradas aleatorias (TypeScript y Rust) | `sync.test.ts`, `compat.rs` |
 | Jugadores baneados en edges | Lista de revocaciones del hub principal (≤ 10 s) | conformidad (`edgeRevokes`) |
 | Ataques de tiempo, IP falsificada, cuerpos enormes | Comparaciones en tiempo constante, solo cabeceras de proxy de confianza, límites de tamaño | `attacks.test.ts` |

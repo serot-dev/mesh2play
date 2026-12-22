@@ -1,7 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { toHex } from '@mesh2play/core';
 import { HubClient, HubError, type AccountView, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type WorldView } from '@mesh2play/hub';
-import { ModeController, type ModeInput, type ModePolicy } from '@mesh2play/mesh';
 import { AttemptChain, generateKeyPair, sealedRng, type AttemptEntry, type KeyPair } from '@mesh2play/trust';
 import type { Rng } from '@mesh2play/core';
 
@@ -97,7 +96,6 @@ export class Mesh2Play {
   private readonly lootSeeds = new Map<string, Promise<LootReveal>>();
   /** Account the current offline log belongs to (`null`: before logging in). */
   private chainOwner: string | null = null;
-  private readonly modes = new ModeController({ players: 1, eligibleHosts: 0, hubReachable: false });
 
   private constructor(private readonly o: GameOptions, private readonly store: KeyValueStore) {
     this.hub = o.hubUrl ? new HubClient({ url: o.hubUrl, fetch: o.fetch }) : null;
@@ -625,14 +623,5 @@ export class Mesh2Play {
       await this.persist();
     }
     return r;
-  }
-
-  /** Feeds the mode ladder; returns the new policy when it changes. */
-  observe(i: Omit<ModeInput, 'hubReachable'> & { hubReachable?: boolean }, now: number): ModePolicy | null {
-    return this.modes.update({ ...i, hubReachable: i.hubReachable ?? (this.hub !== null && this.account !== null) }, now);
-  }
-
-  get mode(): ModePolicy {
-    return this.modes.policy;
   }
 }

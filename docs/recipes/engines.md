@@ -36,16 +36,14 @@ m2p_rng_free(Rng);
 
 The hub API is plain HTTP + JSON ([reference](/guide/hub#api-v1)). Use `UnityWebRequest`, `FHttpModule` or `HTTPRequest`, and the native core to sign what the hub verifies.
 
-## Replication packets and sectors
+## Replication packets
 
-The native core writes the same `DeltaCodec` bytes as `@mesh2play/sync` and computes the same sticky sector ownership as `@mesh2play/world`, so an engine client and a browser client can share a sector.
+The native core writes the same `DeltaCodec` bytes as `@mesh2play/sync`, so an engine client and a browser client can share the same packets.
 
 ```csharp
 using var codec = new DeltaCodec("[[\"x\",{\"step\":0.25}],[\"y\",{\"step\":0.25}],[\"hp\",\"int\"]]"); // same order as in TypeScript
 byte[] bytes = codec.Encode(packetJson);   // send unreliable
 string packet = codec.Decode(received);    // throws on malformed input
-var grid = new SectorGrid(4096, 4096, 64);
-owner = grid.OwnerOf(owner, x, y, 2);      // no ping-pong handoffs on borders
 ```
 
 ## What is not native yet

@@ -1,6 +1,6 @@
 # SDK en 5 minutos
 
-`@mesh2play/sdk` es la puerta de entrada única: cuentas, claves de dispositivo, guardados, loot sellado, cadenas de intentos offline y la escalera de modos, conectados con valores seguros por defecto. Todo lo que hace también está disponible pieza a pieza en los demás paquetes.
+`@mesh2play/sdk` es la puerta de entrada única: cuentas, claves de dispositivo, guardados, loot sellado y cadenas de intentos offline, conectados con valores seguros por defecto. Todo lo que hace también está disponible pieza a pieza en los demás paquetes.
 
 ```bash
 npm i @mesh2play/sdk
@@ -24,9 +24,6 @@ const rng = await game.loot('cofre:bosque:17');   // mismo resultado en cada int
 await game.claimLoot('cofre:bosque:17');           // …hasta reclamarlo
 await game.record(tick, { attack: 42 });          // jugando solo/offline
 await game.sync();                                 // detección de repeticiones al volver
-
-game.observe({ players, eligibleHosts }, now);     // escalera de modos
-game.mode;                                         // { mode: 'tribunal' | 'mixed' | 'hub' | 'solo' | 'offline', … }
 ```
 
 **Varios juegos en un mismo origen** (itch.io sirve todos los juegos HTML desde el mismo): cada uno guarda sus datos con su propio prefijo. El primer juego conserva `m2p`; un juego con otro hub recibe `m2p@<host del hub>` y lo avisa en la consola, así ninguno cierra la sesión del otro ni envía el registro offline del otro a su hub. Pasa `namespace` para elegir el prefijo tú, y `namespace: 'm2p'` si mueves tu hub a otra dirección.

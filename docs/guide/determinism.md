@@ -6,7 +6,7 @@ It is the foundation of everything advanced in Mesh2Play:
 
 - **Rollback** — re-simulate a few ticks with corrected inputs and land on the right state.
 - **Audits** — a third party replays a chunk and checks the result.
-- **Mesh mode tribunals** — several nodes simulate the same sector and compare a 32-byte fingerprint.
+- **Committees and tribunals** — several players run the same shared thing and compare a 32-byte fingerprint.
 - **Replays and debugging** — with the initial state and the inputs, any bug reproduces every time.
 
 ## The rules

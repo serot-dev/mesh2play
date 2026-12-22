@@ -41,7 +41,7 @@ Every release is checked against these questions, each from a different angle (n
 ## 7. Real time
 
 19. Does any library call block a frame (synchronous crypto in hot paths, unbounded loops)?
-20. Under packet loss, duplication and reordering, do rollback, handoff, gossip and replication converge?
+20. Under packet loss, duplication and reordering, do rollback, committees, trees and replication converge?
 
 ## 8. Limits and resources
 

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { publicKeyOf, signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
-import { DualTopic, TOPIC_TAG, Topic, type TopicOptions, type TopicRoots, type TopicValue } from '../src';
+import { DualTopic, TOPIC_TAG, Topic, type DualTopicOptions, type TopicOptions, type TopicRoots, type TopicValue } from '../src';
 
 const SEEDS = (process.env.TOPIC_SEEDS ?? '1,2,3,4,5').split(',').map(Number);
 
@@ -44,7 +44,7 @@ class Net {
     return this.make(id, o, false) as Topic<D, V>;
   }
   /** Through two trees (`DualTopic`). */
-  dual<D, V extends TopicValue = number>(id: string, o: Omit<TopicOptions, 'me' | 'links' | 'now' | 'near'>): DualTopic<D, V> {
+  dual<D, V extends TopicValue = number>(id: string, o: Omit<DualTopicOptions, 'me' | 'links' | 'now' | 'near'>): DualTopic<D, V> {
     return this.make(id, o, true) as DualTopic<D, V>;
   }
   private make<D, V extends TopicValue>(id: string, o: Omit<TopicOptions, 'me' | 'links' | 'now' | 'near'> & { alone?: boolean }, dual: boolean): Topic<D, V> | DualTopic<D, V> {
@@ -503,6 +503,128 @@ describe('Topic: a tree for what many follow', () => {
     }
   }, 120_000);
 
+  it('two trees with two roots (a leader and its substitute): each publishes in its own, everyone gets both; neither passes anything on in the other, so when one crashes nobody waits for the other\'s', () => {
+    for (const seed of SEEDS.slice(0, 3)) {
+      const net = new Net();
+      net.rng.int(0, seed);
+      const make = (id: string) => {
+        const r = new TestRoots({ run: 1, root: 'r0', root2: 's1', heirs: ['s1'] });
+        const tree = (i: 0 | 1): TopicRoots => ({
+          get current() {
+            const c = r.current;
+            return c && { root: i === 0 ? c.proof.root : (c.proof.root2 ?? c.proof.root), run: c.run, proof: c.proof };
+          },
+          take: (l) => r.take(l),
+          since: (run) => r.since(run),
+          heirs: () => r.heirs(),
+        });
+        const t = net.dual<string>(id, { name: 'boss', root: '', roots: tree(0), treeRoots: [tree(0), tree(1)] });
+        r.trees.push(t);
+        return t;
+      };
+      const r0 = make('r0'), s1 = make('s1');
+      const ids = [...Array(300).keys()].map((i) => `p${i}`);
+      const last = new Map<string, number>(), worst = new Map<string, number>();
+      let watching = false;
+      for (const id of ids) make(id).onData((_, __, root) => {
+        if (watching && root === 's1') {
+          worst.set(id, Math.max(worst.get(id) ?? 0, net.t - (last.get(id) ?? net.t)));
+          last.set(id, net.t);
+        }
+      });
+      const both = (ms: number, a = true) => {
+        for (let k = 0; k < ms / 100; k++) {
+          if (a) r0.publish('r0');
+          s1.publish('s1');
+          net.run(100);
+        }
+      };
+      both(8000);
+      // Each root of one tree is a leaf in the other: nobody below it there.
+      const inner = (t: DualTopic<string>) => (t as unknown as { trees: readonly Topic<string>[] }).trees;
+      expect(inner(r0)[1]!.children, `seed ${seed}`).toEqual([]);
+      expect(inner(s1)[0]!.children, `seed ${seed}`).toEqual([]);
+      expect(r0.rootOf(0)).toBe('r0');
+      expect(r0.rootOf(1)).toBe('s1');
+      watching = true;
+      for (const id of ids) last.set(id, net.t);
+      net.vanish('r0');
+      both(4000, false);
+      // The substitute's messages kept coming to everyone, at the pace it sends them.
+      for (const id of ids) expect(worst.get(id) ?? Infinity, `seed ${seed} ${id}`).toBeLessThanOrEqual(300);
+    }
+  }, 120_000);
+
+  it('the same root in a new run (a substitute that now leads its tree): everyone stays where it is, and nobody waits', () => {
+    const net = new Net();
+    const roots = new Map<string, TestRoots>();
+    const make = (id: string) => {
+      const r = new TestRoots({ run: 1, root: 'r0', heirs: ['h1'] });
+      roots.set(id, r);
+      const t = net.add<string>(id, { name: 'boss', root: '', roots: r });
+      r.trees.push(t);
+      return t;
+    };
+    const r0 = make('r0');
+    const ids = [...Array(200).keys()].map((i) => `p${i}`);
+    const last = new Map<string, number>(), worst = new Map<string, number>();
+    let watching = false;
+    for (const id of ids) make(id).onData(() => {
+      if (watching) worst.set(id, Math.max(worst.get(id) ?? 0, net.t - (last.get(id) ?? net.t)));
+      last.set(id, net.t);
+    });
+    const go = (ms: number) => {
+      for (let k = 0; k < ms / 100; k++) {
+        r0.publish('x');
+        net.run(100);
+      }
+    };
+    go(8000);
+    const parents = new Map(ids.map((id) => [id, (net.trees.get(id) as Topic<string>).parent]));
+    watching = true;
+    for (const id of ids) last.set(id, net.t);
+    // Nobody leaves its parent (a player that leaves says so).
+    let left = 0;
+    for (const id of ids) net.tamper.set(id, (_, m) => void (m.k === 'l' && left++));
+    for (const r of roots.values()) r.take([{ run: 2, root: 'r0', heirs: ['h1'] }]);
+    go(3000);
+    expect(left).toBe(0);
+    expect(ids.filter((id) => (net.trees.get(id) as Topic<string>).parent !== parents.get(id)).length).toBe(0);
+    for (const id of ids) expect(worst.get(id) ?? Infinity, id).toBeLessThanOrEqual(300);
+  });
+
+  it('the player that becomes the root counts what it added itself before (it went up to the root that crashed)', () => {
+    for (const dual of [false, true]) {
+      const net = new Net();
+      const state = new Map<string, number>();
+      const roots = new Map<string, TestRoots>();
+      const make = (id: string) => {
+        const r = new TestRoots({ run: 1, root: 'r0', heirs: ['h1'] });
+        roots.set(id, r);
+        const t = dual ? net.dual<string>(id, { name: 'boss', root: '', roots: r, counted: (p) => state.get(p) ?? 0 }) : net.add<string>(id, { name: 'boss', root: '', roots: r, counted: (p) => state.get(p) ?? 0 });
+        r.trees.push(t);
+        t.onTotal((_, added) => {
+          for (const p of added.keys()) state.set(p, Math.max(state.get(p) ?? 0, t.totalOf(p)));
+        });
+        return t;
+      };
+      make('r0');
+      const h1 = make('h1');
+      for (let i = 0; i < 30; i++) make(`p${i}`);
+      net.run(6000);
+      h1.add(4);
+      net.run(1000);
+      expect(state.get('h1')).toBe(4);
+      // The root crashes, and h1 adds again before it is chosen: that hit went to nobody.
+      net.remove('r0');
+      h1.add(3);
+      net.run(500);
+      roots.get('h1')!.take([{ run: 2, root: 'h1', heirs: [] }]);
+      net.run(2000);
+      expect(state.get('h1'), dual ? 'two trees' : 'one tree').toBe(7);
+    }
+  });
+
   it('a root replaced while still there: nothing it sends counts once a player knows the new one, and it finds a place below', () => {
     const net = new Net();
     const roots = new Map<string, TestRoots>();
@@ -608,7 +730,7 @@ describe('Messages to the root (tell)', () => {
 });
 
 /** Proofs of who the root is, for these tests: each run follows the one before, and a false one says so. */
-type Proof = { run: number; root: string; heirs?: string[]; bad?: boolean };
+type Proof = { run: number; root: string; root2?: string; heirs?: string[]; bad?: boolean };
 class TestRoots implements TopicRoots {
   readonly trees: { rerooted(): void }[] = [];
   private readonly known: Proof[] = [];

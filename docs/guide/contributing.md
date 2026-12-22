@@ -31,7 +31,7 @@ Before a release, and after changing anything that reads data from other players
 
 | Script | What it tries |
 |---|---|
-| `library.ts` | Hostile values, and real messages with fields swapped for hostile ones, into everything that reads from peers: `DeltaCodec`, `ReplicaStore`, `RemoteActions`, layouts, `Chat`, `Netplay` |
+| `library.ts` | Hostile values, and real messages with fields swapped for hostile ones, into everything that reads from peers: `DeltaCodec`, `ReplicaStore`, `Committee`, the trees (`DualTopic`), `MandateRoots`, `Chat`, `Netplay` |
 | `edges.ts` | The smallest, largest and oddest settings of each piece (one player, no delay, huge ranges, NaN costs) |
 | `query.ts`, `body.ts`, `auth.ts` | Odd requests to both hubs; any 5xx or difference between them is printed |
 

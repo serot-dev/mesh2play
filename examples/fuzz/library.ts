@@ -8,9 +8,10 @@
  * Run: npx tsx examples/fuzz/library.ts [iterations]
  */
 import { Rng } from '@mesh2play/core';
-import { Chat, CrowdShards, ElasticSectors, Netplay } from '@mesh2play/mesh';
+import { Chat, DualTopic, Netplay, TOPIC_TAG } from '@mesh2play/mesh';
 import { DeltaCodec, ReplicaStore } from '@mesh2play/sync';
-import { RemoteActions } from '@mesh2play/world';
+import { COMMITTEE_TAG, Committee } from '@mesh2play/verified';
+import { MandateRoots } from '../../packages/mesh2play/src/mandates';
 
 const N = Number(process.argv[2] ?? 3000);
 const rng = new Rng(42);
@@ -26,8 +27,8 @@ function hostile(depth = 0): unknown {
     const len = pick([0, 1, 2, 3, 70, 5000]);
     return Array.from({ length: len }, () => (len > 70 ? pick(atoms) : hostile(depth + 1)));
   }
-  const keys = ['t', 'm', 'i', 'uid', 'origin', 'target', 'tick', 'action', 'hops', 'applied', 'need', 'of', 'sync', 'h', 'fix', 'state', 'drop', 'last',
-    'spawn', 'update', 'despawn', 'channel', 'text', 'to', 'cuts', 'pins', 'shards', '__proto__', 'constructor', 'x', 'y'];
+  const keys = ['t', 'm', 'i', 'k', 'n', 'term', 'l', 'a', 'q', 'w', 's', 'md', 'r', 'v', 'g', 'e', 'c', 'd', 'b', 'p', 'tick', 'need', 'of', 'sync', 'h', 'fix', 'state', 'drop', 'last',
+    'spawn', 'update', 'despawn', 'channel', 'text', 'to', '__proto__', 'constructor', 'x', 'y'];
   const o: Record<string, unknown> = {};
   for (let k = 0; k < rng.int(0, 6); k++) Object.defineProperty(o, pick(keys), { value: hostile(depth + 1), enumerable: true, configurable: true, writable: true });
   return o;
@@ -86,29 +87,66 @@ for (let i = 0; i < N; i++) {
   for (const [id, s] of store.entities) if (!Number.isSafeInteger(id) || bad(s)) problems.push(`ReplicaStore holds a bad entity ${id}: ${JSON.stringify(s).slice(0, 80)}`);
 }
 
-// 3. RemoteActions.receive.
-const acts = new RemoteActions<unknown>({ me: 'me', send: () => {}, ownerOf: (id) => (id === 1 ? 'me' : id === 2 ? 'p2' : undefined) });
-for (let i = 0; i < N; i++) {
-  const from = pick(['p1', 'p2', '__proto__']);
-  const tpl = rng.chance(5000) ? { t: 'act', uid: `${from}:${i}`, origin: from, target: rng.int(0, 3), tick: i, action: { dmg: 5 }, hops: rng.int(0, 5) } : { t: 'act-ack', uid: `me:${rng.int(0, 9)}`, applied: true };
-  const evs = time('RemoteActions.receive', () => acts.receive(from, (rng.chance(2000) ? hostile() : mutate(tpl)) as never));
-  for (const e of evs ?? []) if (e.type === 'apply' && (!Number.isSafeInteger(e.target) || typeof e.origin !== 'string')) problems.push(`RemoteActions applied a bad action ${JSON.stringify(e).slice(0, 80)}`);
-  if (evs && !Array.isArray(evs)) problems.push('RemoteActions.receive returned a non-array');
-  time('RemoteActions.tick', () => acts.tick(i));
+// 3. Committee.receive: what a member, a leader or anyone else could send to one keeping a shared thing.
+type Boss = { hp: number };
+const sent: unknown[] = [];
+let clock = 0;
+const keeper = new Committee<Boss, { d: number }>({
+  me: 'me', id: 'boss', links: { send: (_p, m) => (sent.push(m), true) }, size: 3, tickMs: 100, now: () => clock,
+  candidates: () => ['me', 'p1', 'p2', 'p3'].map((id) => ({ id })),
+  spec: { spawn: () => ({ hp: 100 }), step: (b, acts) => ({ hp: b.hp - acts.reduce((t, a) => t + (typeof a.data?.d === 'number' ? a.data.d : 0), 0) }) },
+});
+for (let i = 0; i < 40; i++) {
+  clock += 50;
+  keeper.tick();
 }
+const commit = (k: string, x: object) => ({ t: COMMITTEE_TAG, i: 'boss', k, term: keeper.currentTerm, ...x });
+for (let i = 0; i < N; i++) {
+  const tpl = pick<object>([
+    commit('b', { n: keeper.at + 1, l: 'p1', m: ['p1', 'me', 'p2'], a: [], h: 1 }),
+    commit('k', { n: keeper.at, h: 1 }),
+    commit('v', { c: 'p1', term: keeper.currentTerm + 1, n: keeper.at }),
+    commit('x', { l: 'p1', m: ['p1', 'me'], md: [{ i: 'boss', term: 2, l: 'p1', m: ['p1', 'me'], v: [['p1', 'x']] }] }),
+    commit('s', { n: 5, s: { hp: 3 }, h: 0, q: {}, w: {} }),
+    commit('a', { a: { id: 'p1:1:1', by: 'p1', name: 'hit', data: { d: 3 } } }),
+    commit('t', { p: 'p1', v: 10, s: 'sig' }),
+    commit('m', {}),
+    commit('g', {}),
+  ]);
+  const m = rng.chance(2000) ? hostile() : mutate(tpl);
+  time('Committee.receive', () => keeper.receive(pick(['p1', 'p2', 'p3', 'x', '__proto__']), m));
+  if (i % 5 === 0) {
+    clock += 50;
+    time('Committee.tick', () => keeper.tick());
+  }
+  if (sent.length > 1000) sent.length = 0;
+}
+if (bad(keeper.state) || !Number.isFinite(keeper.currentTerm)) problems.push(`Committee state went bad: ${JSON.stringify(keeper.state).slice(0, 80)} term ${keeper.currentTerm}`);
 
-// 4. Layouts published by a region's authority (or someone pretending to be it).
-const crowd = new CrowdShards();
-const elastic = new ElasticSectors({ width: 256, height: 256 });
-const goodCrowd = (() => { const c = new CrowdShards(); c.update(500, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']); return c.toJSON(); })();
-const goodElastic = (() => { const e = new ElasticSectors({ width: 256, height: 256, maxLoad: 4 }); e.update(Array.from({ length: 60 }, (_, k) => ({ x: (k * 37) % 256, y: (k * 91) % 256 }))); e.pin('boss', { x: 10, y: 10, w: 20, h: 20 }); return e.toJSON(); })();
+// 4. The trees many follow, and who leads them: what a neighbour, a parent or a child could send.
+const tree = new DualTopic<unknown, number>({
+  me: 'me', name: 'boss', root: 'r0', now: () => clock,
+  links: { send: () => true, connect: () => {}, release: () => {} },
+  near: () => ['p1', 'p2'],
+});
 for (let i = 0; i < N; i++) {
-  const l = rng.chance(2000) ? hostile() : mutate(rng.chance(5000) ? goodCrowd : goodElastic);
-  time('CrowdShards.load', () => crowd.load(l as never));
-  time('ElasticSectors.load', () => elastic.load(l as never));
+  const kind = pick(['d', 'j', 'q', 'c', 'p', 'k', 't', 'r', 'h', 'w', 'm', 'u', 'x', 'tell']);
+  const tpl = { t: TOPIC_TAG, n: 'boss', k: kind, e: 1, d: { hp: 3 }, s: 'sig', r: 'r0', c: [], m: { '1:1': 2 }, v: 3, hs: ['p1'] };
+  const m = rng.chance(2000) ? hostile() : mutate(tpl);
+  time('DualTopic.receive', () => tree.receive(pick(['p1', 'p2', 'r0', 'x']), m));
+  if (i % 10 === 0) {
+    clock += 50;
+    time('DualTopic.tick', () => tree.tick());
+  }
 }
-if (crowd.shards.length) time('CrowdShards.ownerOf after fuzz', () => crowd.ownerOf(5));
-time('ElasticSectors.sectorAt after fuzz', () => elastic.sectorAt(10, 10));
+const roots = new MandateRoots('boss');
+roots.take([{ i: 'boss', term: 1, l: 'a', m: ['a', 'b', 'c'], v: [['a', ''], ['b', '']] }]);
+for (let i = 0; i < N; i++) {
+  const chain = rng.chance(2000) ? hostile() : mutate([{ i: 'boss', term: 2, l: 'b', m: ['b', 'a', 'c'], v: [['a', ''], ['b', '']] }]);
+  time('MandateRoots.take', () => roots.take(Array.isArray(chain) ? chain : [chain]));
+}
+const cur = roots.current;
+if (!cur || typeof cur.root !== 'string' || !Number.isFinite(cur.run)) problems.push(`MandateRoots lost its root: ${JSON.stringify(cur).slice(0, 80)}`);
 
 // 5. Chat and Netplay: what arrives from a peer.
 type Fn = (from: string, msg: unknown) => void;
@@ -150,6 +188,6 @@ for (let i = 0; i < N; i++) {
   if (i % 10 === 0) time('Netplay.tick', () => np.tick(0));
 }
 
-console.log(`reached: ${lines.length} chat lines shown, ${store.entities.size} replicated entities, netplay at tick ${np.currentTick}, ${crowd.shards.length} crowd shards loaded`);
+console.log(`reached: ${lines.length} chat lines shown, ${store.entities.size} replicated entities, netplay at tick ${np.currentTick}, a committee in term ${keeper.currentTerm}, trees rooted at ${roots.current?.root}`);
 console.log(`${N} rounds per entry point · ${problems.length} problems`);
 for (const p of [...new Set(problems)].slice(0, 40)) console.log(' -', p);

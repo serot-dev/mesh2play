@@ -38,7 +38,7 @@ src/
 
 - Tests unitarios de reglas con semillas fijas.
 - Partidas sobre `MemoryTransport` con latencia y pérdida de paquetes.
-- Simula miles de nodos con `buildSimMesh` y tira el 20 %.
+- Ejecuta las cosas de tu juego en `SimNet` con cientos de jugadores, y tíralos, córtalos, ralentízalos y pártelos.
 - Pasa la suite de conformidad del hub contra tu hub desplegado tras cada actualización.
 
 ## Rendimiento
@@ -46,7 +46,7 @@ src/
 - Simula a 20–30 Hz, envía por red a 10–20 Hz y pinta interpolando (`InterpolationBuffer`).
 - Canal rápido para posiciones, canal fiable para eventos.
 - Limita lo que recibe cada cliente (`AOIGrid`, `Replicator({ maxUpdates })`).
-- Duerme a los monstruos inactivos; divide las zonas llenas (`ElasticSectors`) en vez de optimizar un único bucle caliente.
+- Duerme a los monstruos inactivos; en una multitud, deja que cada jugador vea de cerca a sus más cercanos y al resto como multitud (`world.crowd()`, el `map` de un árbol) en vez de enviar a todos a todos.
 
 ## Operación
 
