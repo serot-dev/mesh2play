@@ -24,7 +24,7 @@ const spec: CommitteeSpec<Boss, Pick> = {
  * Five keepers near a world boss (all linked) and a crowd that follows it through its trees, each
  * linked with a few others and one keeper, on a simulated network; everything signed and checked.
  */
-function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boolean; sees?: (a: string, b: string) => boolean } = {}) {
+function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boolean; sees?: (a: string, b: string) => boolean; away?: ReadonlySet<string> } = {}) {
   const sim = new SimNet({ seed, detectMs: 3000 });
   const rng = new Rng(seed * 7 + 1);
   const keepers = [...Array(o.keepers ?? 5).keys()].map((i) => `k${i}`);
@@ -55,7 +55,9 @@ function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boole
       me: id, id: 'boss', spec, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
       links: l,
       // The keepers are the ones near it: each may keep it, and knows the others that may.
-      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k') && (!id.startsWith('k') || sim.t >= seesAt.get(`${id}>${p}`)!) && (!o.sees || o.sees(id, p)))].map((p) => ({ id: p })),
+      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k') && (!id.startsWith('k') || sim.t >= seesAt.get(`${id}>${p}`)!) && (!o.sees || o.sees(id, p)))].filter((p) => !o.away?.has(p)).map((p) => ({ id: p })),
+      // (One that died and came back elsewhere may keep it no more.)
+      ...(o.away ? { may: (p: string) => p.startsWith('k') && !o.away!.has(p) } : {}),
       sign: (v) => signValue(keys.get(id)!.secretKey, v),
       verify,
     });
@@ -149,7 +151,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       const gaps = [...worst.values()].sort((a, b) => a - b);
       if (process.env.CROWD_SHOW) console.log(`${fault} (seed ${seed}): longest wait for the boss after the crash, median ${gaps[gaps.length >> 1]} ms, worst ${gaps[gaps.length - 1]} ms; ${predicted} predicted states shown`);
       expect(predicted, `seed ${seed}`).toBeGreaterThan(0);
-      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(700);
+      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(550);
       w.run(4000, 500);
       w.run(8000);
       const keep = w.all.get(sub)!.committee;
@@ -162,6 +164,37 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).dmg, `seed ${seed} ${f}`).toBe(total);
     }, 120_000);
   }
+
+  it('its leader dies in the fight and comes back elsewhere: the lead goes to its substitute, the crowd never stops seeing the boss, every hit counts once', () => {
+    for (const seed of [31, 32]) {
+      const away = new Set<string>();
+      const w = world(seed, 120, { away });
+      w.run(6000, 500);
+      const old = w.leaders()[0]!;
+      const sub = w.all.get(old)!.committee.substitute!;
+      const last = new Map<string, number>(), worst = new Map<string, number>();
+      for (const f of w.fans) w.all.get(f)!.onDown(() => {
+        worst.set(f, Math.max(worst.get(f) ?? 0, w.sim.t - (last.get(f) ?? w.sim.t)));
+        last.set(f, w.sim.t);
+      });
+      away.add(old);
+      for (const f of w.fans) last.set(f, w.sim.t);
+      w.run(3000, 500);
+      expect(w.leaders(), `seed ${seed}`).toEqual([sub]);
+      expect(w.all.get(sub)!.committee.members, `seed ${seed}`).not.toContain(old);
+      if (process.env.CROWD_SHOW) console.log(`the leader died (seed ${seed}): the longest any player waited for the boss, ${Math.max(...worst.values())} ms`);
+      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(400);
+      w.run(4000, 500);
+      w.run(8000);
+      const keep = w.all.get(sub)!.committee;
+      let total = 0;
+      for (const f of w.fans) {
+        expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));
+        total += w.sent.get(f)!;
+      }
+      expect(keep.state.dmg, `seed ${seed}`).toBe(total);
+    }
+  }, 120_000);
 
   it('two committees that started apart (each group of keepers sees only its own), their crowds mixed: they meet through the crowd and become one, and every hit counts once', () => {
     for (const seed of ALL ? [11, 12, 13] : [11]) {

@@ -20,9 +20,11 @@
  * prediction. If the leader is gone, the substitute stands first, and a member votes only once it
  * no longer hears the leader itself (never the leader while it holds its lease); the one elected
  * carries on from its prediction, so nothing jumps back. When it goes quiet itself, the next member
- * is the substitute. How late is late follows each leader's usual gaps (their mean and deviation,
- * as TCP's retransmission timer does): a prediction after three ticks at least, a new leader after
- * six. A tick is confirmed when most of the committee has it, so a new leader always has it.
+ * is the substitute; one the game says may keep it no more (`may`: killed, and back elsewhere) is
+ * out at once, a leader handing the lead to its substitute first. How late is late follows each
+ * leader's usual gaps (their mean and deviation, as TCP's retransmission timer does): a prediction
+ * after two ticks at least (never past the ticks due by the clock), a new leader after six. A tick
+ * is confirmed when most of the committee has it, so a new leader always has it.
  *
  * What players add (`add`: hits, points) is kept in the committee's state as each player's running
  * total, signed by that player: a tick takes the newest of each, so a total sent twice, late or to
@@ -192,8 +194,9 @@ export interface CommitteeOptions<S, A> {
    */
   candidates(): Iterable<{ id: string; weight?: number; rank?: number; far?: boolean }>;
   /**
-   * Whether a player may keep it (the game's `keep`): another committee met through others
-   * (`met`) is given way to only if its leader may.
+   * Whether a player may keep it (the game's `keep`): a member that may no longer (it died, or went
+   * elsewhere) is out of the committee at once, a leader handing the lead to its substitute first;
+   * another committee met through others (`met`) is given way to only if its leader may.
    */
   may?(player: string): boolean;
   /**
@@ -389,6 +392,8 @@ export class Committee<S, A> {
   private rivalAt = -Infinity;
   private adopting = false;
   private mAskAt = -Infinity;
+  /** At the leader: members seen unable to keep it, how many ticks in a row. */
+  private readonly away = new Map<string, number>();
   private readonly now: () => number;
   private readonly born: number;
 
@@ -681,6 +686,8 @@ export class Committee<S, A> {
         if (t > this.term || this.leaderId !== from) this.follow(from, t, list);
         this.list = list;
         this.heardAt = now;
+        // (Its leader's state as of now: what is late is counted from here.)
+        if (this.gapOf === from) this.tickAt = now;
         this.chainIn(raw.md, from);
         this.rosterIn(raw.r, from, t);
         // Which actions ran, as the leader's state says: those it ran here and the leader did not wait again.
@@ -811,10 +818,16 @@ export class Committee<S, A> {
 
   /**
    * What a player outside the committee heard of it (with the thing's state, from its leader): where
-   * its actions go. A higher term only.
+   * its actions go. A higher term, or the committee of the same term as it is now.
    */
   observe(term: number, members: readonly string[]): void {
-    if (term <= this.term || !members.length || (this.term > 0 && this.list.includes(this.o.me))) return;
+    if (term < this.term || !members.length || (this.term > 0 && this.list.includes(this.o.me))) return;
+    // The same term: the committee as it is now (one went, another came), seen from outside it.
+    if (term === this.term) {
+      this.leaderId = members[0] ?? null;
+      this.list = [...members].slice(0, 16);
+      return;
+    }
     this.term = term;
     this.leaderId = members[0] ?? null;
     this.list = [...members].slice(0, 16);
@@ -855,6 +868,8 @@ export class Committee<S, A> {
       return;
     }
     // The leader's ticks late: predicted here meanwhile (what to show; the leader's replace them).
+    // A hand-over heard of and not taken within a lease is over (as at its leader).
+    if (this.handing && now - this.handing.at > this.lease()) this.handing = undefined;
     if (this.leaderId && this.list.includes(this.o.me)) this.predict(now);
     const silent = this.leaderId === null || this.leaderGone(now);
     if (!silent) return void (this.goneAt = -Infinity);
@@ -917,10 +932,10 @@ export class Committee<S, A> {
     return now - this.behindSince >= this.lease();
   }
 
-  /** The leader's tick this late (since the last came here): predicted meanwhile. Three ticks at least, past its usual gaps. */
+  /** The leader's tick this late (since the last came here): predicted meanwhile. Two ticks at least, past its usual gaps. */
   private fillAfter(): number {
     const t = this.tickMs();
-    return Math.min(this.lease(), Math.max(3 * t, this.gapMean + 4 * this.gapDev));
+    return Math.min(this.lease(), Math.max(2 * t, this.gapMean + 3 * this.gapDev));
   }
 
   /** The leader silent this long: gone. Six ticks at least, a lease at most (and a lease until its ticks have been seen). */
@@ -956,8 +971,12 @@ export class Committee<S, A> {
   private predict(now: number): void {
     if (this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt) || this.o.audit) return;
     const silent = now - this.tickAt;
-    if (silent < this.fillAfter()) return;
-    const head = this.n + Math.min(MAX_PREDICT, Math.floor(silent / this.tickMs()));
+    // The leader said it hands the lead over (it pauses until the other takes it): predicted at once, tick by tick.
+    const handing = this.handing?.told && now - this.handing.at <= this.lease();
+    if (silent < (handing ? this.tickMs() : this.fillAfter())) return;
+    // Never past the ticks due by the clock: a new leader that carries on from them is never ahead of it.
+    const due = Math.floor((now - this.t0) / this.tickMs());
+    const head = Math.min(this.n + Math.min(MAX_PREDICT, Math.floor(silent / this.tickMs())), Number.isFinite(due) ? due : Infinity);
     if (head <= this.viewAt) return;
     this.pv ??= { base: this.n, ticks: [], tot: new Map(), runs: new Map(), used: new Set() };
     this.extend(head);
@@ -992,6 +1011,27 @@ export class Committee<S, A> {
 
   private showView(): void {
     for (const fn of [...this.viewFns]) fn(this.view, this.viewAt, this.predicted);
+  }
+
+  /**
+   * At the leader: the members (itself too) that may keep it no more (the game's `may`, its
+   * `keep`), seen so two ticks in a row: a player at the edge going in and out for a moment moves nobody.
+   */
+  private gone(): Set<string> {
+    const out = new Set<string>();
+    const may = this.o.may;
+    if (!may) return out;
+    for (const m of this.list) {
+      if (may(m)) {
+        this.away.delete(m);
+        continue;
+      }
+      const c = (this.away.get(m) ?? 0) + 1;
+      this.away.set(m, c);
+      if (c >= 2) out.add(m);
+    }
+    for (const m of this.away.keys()) if (!this.list.includes(m)) this.away.delete(m);
+    return out;
   }
 
   /** How many members it has. */
@@ -1065,6 +1105,7 @@ export class Committee<S, A> {
     this.leaderId = l;
     this.heardAt = now;
     this.election = null;
+    this.handing = undefined;
     // A leader that gave way asks that one for its mandate (those following this one follow it with what this one signed).
     if (this.handover?.l === l && l) this.send(l, { k: 'm' });
     if (!was || !l || l === this.o.me) return;
@@ -1350,9 +1391,9 @@ export class Committee<S, A> {
    * At the leader: its substitute, right after it in the list: the same one as long as it answers,
    * a computer before a phone. False when it stays.
    */
-  private orderSub(now: number): boolean {
+  private orderSub(now: number, gone: ReadonlySet<string> = new Set()): boolean {
     if (this.list.length < 3 || this.handing) return false;
-    const fine = (m: string) => now - (this.ackAt.get(m) ?? now) <= this.demoteAfter();
+    const fine = (m: string) => !gone.has(m) && now - (this.ackAt.get(m) ?? now) <= this.demoteAfter();
     const w = (m: string) => this.weights.get(m) ?? 1;
     const cur = this.list[1]!;
     let best = cur;
@@ -1370,16 +1411,26 @@ export class Committee<S, A> {
     const tick = { ...partial, h: this.hashOf(next) };
     this.advance(next, tick, false);
     if (this.list.length <= 1) this.confirm(n);
-    // A substitute gone quiet is the substitute no more: the next one is, at once (signed, with this tick).
-    if (this.orderSub(this.now())) this.signRoster();
+    // One that may keep it no more (it died, or went elsewhere: this leader, its substitute or any
+    // member) is out at once, not at the next round. This leader hands the lead to its substitute
+    // (which has every tick and is the root of the other tree: nobody waits); a substitute gone
+    // quiet or gone elsewhere is the substitute no more; a member is replaced now.
+    const gone = this.gone();
+    if (gone.has(this.o.me) && !this.handing) {
+      const now = this.now();
+      const to = this.list.slice(1).find((m) => !gone.has(m) && now - (this.ackAt.get(m) ?? now) <= this.demoteAfter());
+      if (to) this.handTo(to);
+    }
+    if (this.orderSub(this.now(), gone)) this.signRoster();
     const r = this.roster && this.roster.n !== this.rosterSent ? this.roster : undefined;
     if (r) this.rosterSent = r.n;
     const b = { k: 'b', term: this.term, n, a: partial.acts, p: partial.near, ...(partial.tot.length ? { q: partial.tot } : {}), h: tick.h, m: this.list, c: this.confirmedN, ...(r ? { r } : {}) };
     for (const m of this.list) if (m !== this.o.me) this.send(m, b);
     for (const m of this.auditing()) this.send(m, b);
-    // The committee follows who is near: one more round of choosing each second. The other
-    // candidates hear who keeps it (where their actions go; they never start one of their own).
-    if (n % Math.max(1, Math.round(1000 / this.tickMs())) === 0) {
+    // The committee follows who is near: one more round of choosing each second (and at once when
+    // a member may keep it no more). The other candidates hear who keeps it (where their actions
+    // go; they never start one of their own).
+    if (n % Math.max(1, Math.round(1000 / this.tickMs())) === 0 || this.list.some((m) => m !== this.o.me && gone.has(m))) {
       // A member silent for two leases (it confirmed nothing since it joined, or for that long) is
       // taken out and not chosen again for a while, or until it is gone from the candidates and
       // back (it came back): one gone without a word must not count as one.

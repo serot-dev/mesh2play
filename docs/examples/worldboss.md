@@ -38,9 +38,9 @@ Simulated network (the same contract as WebRTC and the hub, a real hub in memory
 
 | Players | Leader crash: the longest any screen waited for the boss | Whole crowd on the next leader | Boss state under 0.5 s old | Its trees' root receives | Each player sends | Nearest heroes drawn one by one |
 |---|---|---|---|---|---|---|
-| 60 | 0.47 s | 1.3 s | 100 % | 41 messages/s | 198 messages/s | 99.9 % |
-| 150 | 0.67 s | 1.4 s | 100 % | 45 messages/s | 213 messages/s | 99.9 % |
-| 300 | 0.73 s | 1.6 s | 99.9 % | 50 messages/s | 211 messages/s | 99.9 % |
+| 60 | 0.47 s | 1.5 s | 100 % | 41 messages/s | 198 messages/s | 100 % |
+| 150 | 0.50 s | 1.5 s | 100 % | 46 messages/s | 214 messages/s | 100 % |
+| 300 | 0.63 s | 1.6 s | 99.9 % | 49 messages/s | 212 messages/s | 99.9 % |
 
 Before the substitute, every screen waited for the next leader: about 3 s. In every run: each hit counts once (except perhaps the last one the crashed leader sent itself, which never left it), no chest goes to two players, and the committee has three members again 5 s after the crash. The trees' root, a player's home connection, receives tens of messages a second, however many players there are.
 

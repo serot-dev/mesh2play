@@ -1,10 +1,10 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A committee under every fault, over many seeds: its leader, its substitute, both at once, a
- * member; each crashing, going silent (its links stay open), slow, or cut from some. Whatever the
- * fault: never two leaders of one term, every member keeps showing the thing (predicted while the
- * leader is late), one leader again after it, and every hit counted once. `M2P_FAULT_SEEDS=1000`
- * runs a thousand seeds of each.
+ * member; each crashing, going silent (its links stay open), slow, cut from some, or gone elsewhere
+ * (killed, and back where it may keep it no more). Whatever the fault: never two leaders of one
+ * term, every member keeps showing the thing (predicted while the leader is late), one leader again
+ * after it, and every hit counted once. `M2P_FAULT_SEEDS=1000` runs a thousand seeds of each.
  */
 import { SimNet } from '@mesh2play/mesh';
 import { Committee, type CommitteeSpec } from '@mesh2play/verified';
@@ -27,7 +27,18 @@ const SEEDS = Number(process.env.M2P_FAULT_SEEDS ?? 3);
 const FROM = Number(process.env.M2P_FAULT_FROM ?? 1);
 const meOf = (c: Committee<Boss, { damage: number }>) => (c as unknown as { o: { me: string } }).o.me;
 
-type Fault = 'leader crashes' | 'leader goes silent' | 'leader is slow' | 'substitute crashes' | 'leader and substitute crash' | 'a member crashes' | 'leader cut from its substitute' | 'leader cut from most';
+type Fault =
+  | 'leader crashes'
+  | 'leader goes silent'
+  | 'leader is slow'
+  | 'substitute crashes'
+  | 'leader and substitute crash'
+  | 'a member crashes'
+  | 'leader cut from its substitute'
+  | 'leader cut from most'
+  | 'leader goes elsewhere'
+  | 'substitute goes elsewhere'
+  | 'a member goes elsewhere';
 
 /** The longest a member may show the same thing after each fault (a prediction comes within three ticks, a new leader within a second). */
 const WAIT: Record<Fault, number> = {
@@ -39,6 +50,10 @@ const WAIT: Record<Fault, number> = {
   'a member crashes': 300,
   'leader cut from its substitute': 450,
   'leader cut from most': 450,
+  // Killed and back somewhere else (the game's `keep` says no): out of the committee at once.
+  'leader goes elsewhere': 300,
+  'substitute goes elsewhere': 300,
+  'a member goes elsewhere': 300,
 };
 
 function run(seed: number, fault: Fault) {
@@ -50,11 +65,14 @@ function run(seed: number, fault: Fault) {
   const links = new Map(ids.map((id) => [id, sim.add(id)]));
   for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
   const all = new Map<string, Committee<Boss, { damage: number }>>();
+  // Those the game says may keep it no more (they died, and came back elsewhere).
+  const away = new Set<string>();
   for (const id of ids) {
     const l = links.get(id)!;
     const c = new Committee<Boss, { damage: number }>({
       me: id, id: 'boss', spec, links: l, size, tickMs: 100, leaseMs: 1000, now: () => sim.t,
-      candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k') && sim.isUp(p)).map((p) => ({ id: p })),
+      candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k') && sim.isUp(p) && !away.has(p)).map((p) => ({ id: p })),
+      may: (p) => !away.has(p),
     });
     l.onMessage((from, m) => c.receive(from, m));
     all.set(id, c);
@@ -131,9 +149,30 @@ function run(seed: number, fault: Fault) {
       watch((m) => m !== l);
       sim.split([l, 'f0'], ids.filter((x) => x !== l && x !== 'f0'));
       break;
+    case 'leader goes elsewhere':
+      watch((m) => m !== l);
+      away.add(l);
+      break;
+    case 'substitute goes elsewhere':
+      watch((m) => m !== s);
+      away.add(s);
+      break;
+    case 'a member goes elsewhere':
+      watch((m) => m !== others[0]);
+      away.add(others[0]!);
+      break;
   }
   const at = sim.t;
-  step(1500, true);
+  // One that went elsewhere: out of the committee (and no longer its leader) soon, as everyone sees it.
+  let outAfter = 0;
+  if (away.size) {
+    for (let i = 0; i < 28 && !outAfter; i++) {
+      step(50, true);
+      const lead = up().map(([, c]) => c).find((c) => c.isLeader);
+      if (lead && [...away].every((x) => !lead.members.includes(x))) outAfter = sim.t - at;
+    }
+    step(1500 - (sim.t - at), true);
+  } else step(1500, true);
   if (fault === 'leader is slow') sim.slow(l, 0);
   if (fault.startsWith('leader cut')) {
     sim.heal();
@@ -150,13 +189,13 @@ function run(seed: number, fault: Fault) {
   }
   step(6000, false);
   const leaders = up().map(([, c]) => c).filter((c) => c.isLeader);
-  return { twice, leaders: leaders.length, hits: leaders[0]?.state.hits, sent, wait, predicting: up().filter(([, c]) => c.predicted).length };
+  return { twice, leaders: leaders.length, hits: leaders[0]?.state.hits, sent, wait, predicting: up().filter(([, c]) => c.predicted).length, outAfter: away.size ? outAfter || Infinity : 0, awayLeads: leaders.some((c) => away.has(meOf(c))) };
 }
 
 describe('a committee under every fault', () => {
   for (const fault of Object.keys(WAIT) as Fault[]) {
     it(`${fault}: never two leaders of one term, nobody stops seeing it, one leader again, every hit once (${SEEDS} seeds)`, () => {
-      let worst = 0;
+      let worst = 0, out = 0;
       for (let seed = FROM; seed < FROM + SEEDS; seed++) {
         const r = run(seed, fault);
         expect(r.twice, `seed ${seed}`).toBe('');
@@ -164,9 +203,12 @@ describe('a committee under every fault', () => {
         expect(r.hits, `seed ${seed}`).toBe(r.sent);
         expect(r.predicting, `seed ${seed}`).toBe(0);
         expect(r.wait, `seed ${seed}`).toBeLessThanOrEqual(WAIT[fault]);
+        expect(r.outAfter, `seed ${seed}`).toBeLessThanOrEqual(1000);
+        out = Math.max(out, r.outAfter);
+        expect(r.awayLeads, `seed ${seed}`).toBe(false);
         worst = Math.max(worst, r.wait);
       }
-      if (process.env.M2P_FAULT_SHOW) console.log(`${fault}: the longest a member showed the same thing, ${worst} ms (${SEEDS} seeds)`);
+      if (process.env.M2P_FAULT_SHOW) console.log(`${fault}: the longest a member showed the same thing, ${worst} ms${out ? `; out of the committee within ${out} ms` : ''} (${SEEDS} seeds)`);
     }, 600_000);
   }
 });

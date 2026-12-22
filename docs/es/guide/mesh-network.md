@@ -68,7 +68,7 @@ Pulsar → verlo es el viaje de ida y vuelta al líder, más la espera hasta el 
 
 </Shot>
 
-Con 60 a 300 jugadores, ninguna pantalla esperó al jefe más de 0,47 a 0,73 s tras la caída (mientras tanto predecía el suplente; antes de él, todas las pantallas esperaban unos 3 s), y toda la multitud vio el estado del siguiente líder entre 1,3 y 1,6 s después; cada golpe contó una vez (salvo el último que el líder caído aún no había enviado), ningún cofre fue para dos jugadores, y la raíz de los árboles recibió entre 41 y 50 mensajes por segundo. En la arena, 1.000 jugadores apiñados alrededor de un jefe dieron lo mismo: la multitud con el siguiente líder 2,8 s después de la caída, cada golpe contado ([cifras](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
+Con 60 a 300 jugadores, ninguna pantalla esperó al jefe más de 0,47 a 0,63 s tras la caída (mientras tanto predecía el suplente; antes de él, todas las pantallas esperaban unos 3 s), y toda la multitud vio el estado del siguiente líder entre 1,5 y 1,6 s después; cada golpe contó una vez (salvo el último que el líder caído aún no había enviado), ningún cofre fue para dos jugadores, y la raíz de los árboles recibió entre 41 y 49 mensajes por segundo. En la arena, 1.000 jugadores apiñados alrededor de un jefe dieron lo mismo: la multitud con el siguiente líder 2,8 s después de la caída, cada golpe contado ([cifras](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
 
 Lo que aún no muestra: jugadores reales en redes reales.
 

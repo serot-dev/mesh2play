@@ -645,6 +645,35 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const b of rest) expect(b.state).toEqual({ hp: 10_000 - 7 * 32, hits: 32 });
   }, 30_000);
 
+  for (const who of ['leader', 'substitute', 'member'] as const) {
+    it(`its ${who} dies and comes back elsewhere (the game's keep says no): out of the committee at once, the lead goes on, every hit counts once`, async () => {
+      const { join } = setup();
+      const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+      const others = [];
+      for (let i = 0; i < 4; i++) others.push(await join({ room: { join: a.room!.code } }));
+      const worlds = [a, ...others];
+      await play(worlds, 600);
+      const dead = new Set<string>();
+      const bosses = worlds.map((w) => w.shared<Dragon, { damage: number }>('dragon', { ...dragon, size: 3, keep: (p) => !dead.has(p) }));
+      await play(worlds, 2500);
+      const lead = bosses.find((b, i) => b.leader === worlds[i]!.me)!;
+      const members = (lead as unknown as { members: readonly string[] }).members;
+      const gone = who === 'leader' ? lead.leader! : who === 'substitute' ? members[1]! : members[2]!;
+      for (const b of bosses) b.act('hit', { damage: 7 });
+      await play(worlds, 300);
+      // Killed: every screen's `keep` says so (its player comes back far from the lair).
+      dead.add(gone);
+      await play(worlds, 1000);
+      for (const [i, b] of bosses.entries()) {
+        expect(b.leader, who).not.toBe(gone);
+        expect((b as unknown as { members: readonly string[] }).members, `${who}: screen ${i}${worlds[i]!.me === gone ? ' (its own)' : ''}, leader ${b.leader === worlds[i]!.me}`).not.toContain(gone);
+      }
+      for (const b of bosses) b.act('hit', { damage: 7 });
+      await play(worlds, 1000);
+      for (const b of bosses) expect(b.state, who).toEqual({ hp: 10_000 - 7 * 10, hits: 10 });
+    }, 30_000);
+  }
+
   it("its leader's tab goes to the background: the lead goes to its substitute at once, and every hit counts once", async () => {
     // A page the test can send to the background.
     const fns = new Set<() => void>();

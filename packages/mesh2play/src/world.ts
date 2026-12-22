@@ -144,9 +144,12 @@ export interface WorldSharedOptions<S, A> {
   /** Public positions each tick sees (the players near it): the leader's go with the tick. */
   near?(): readonly Position[];
   /**
-   * Whether a player may keep it now (it is near it, say; default: any of those here), asked of this
-   * player and of each one it sees, from what this screen knows (their positions). One that may not
-   * is never in its committee and never starts one; it still follows it.
+   * Whether a player may keep it now (near it and alive, say; default: any of those here), asked of
+   * this player and of each one it sees, from what this screen knows (their positions). One that
+   * may not is never in its committee and never starts one; it still follows it. One that may no
+   * longer (killed, and back elsewhere) is out of its committee at once, its leader handing the lead
+   * to its substitute first: nobody waits. Asked often: a little margin keeps a player at the edge
+   * from going in and out.
    */
   keep?(player: string): boolean;
   /**

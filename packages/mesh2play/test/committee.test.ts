@@ -771,11 +771,13 @@ describe('Committee: a shared thing kept by a few', () => {
       l.onMessage((from, m) => c.receive(from, m));
       cs.set(id, c);
     }
-    let two = 0, sent = 0;
+    let two = 0, sent = 0, ahead = 0;
     const run = (ms: number) =>
       sim.run(ms, (t) => {
         if (t % 25 !== 0) return;
         for (const c of cs.values()) c.tick();
+        // Nobody's ticks (nor what it predicts) run ahead of the clock: one that leads from them never waits for it.
+        for (const c of cs.values()) ahead = Math.max(ahead, c.at - Math.floor(t / 50), c.viewAt - Math.floor(t / 50));
         const leaders = [...cs.values()].filter((c) => c.isLeader);
         if (leaders.length > 1 && new Set(leaders.map((c) => c.currentTerm)).size === 1) two++;
         // The leader hands the ball's lead to whoever holds it.
@@ -801,6 +803,7 @@ describe('Committee: a shared thing kept by a few', () => {
       run(1500);
     }
     expect(two).toBe(0);
+    expect(ahead).toBeLessThanOrEqual(1);
     expect(Math.max(...lag)).toBeLessThanOrEqual(600);
     const leader = [...cs.values()].find((c) => c.isLeader)!;
     expect(leader.state.kicks).toBe(sent);
