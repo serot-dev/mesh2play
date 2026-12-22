@@ -100,6 +100,8 @@ Lo que baja: solo lo más nuevo (un estado), o con `ordered` cada mensaje en ord
 
 `links` necesita `send`, `connect` y `release`. Los totales y los datos son tan fiables como las claves: pasa `sign` (la clave del aparato de este jugador) y `verify`. `reduceValues(how, a, b)` es la combinación que hace `reduce`.
 
+**Una raíz que cambia** (`roots`, un `TopicRoots`: lo que da `World.shared` con `crowd`, los mandatos del comité). Quien tiene el árbol comprueba cada prueba de quién es la raíz ahora (`take(proofs)`: `root`, `kept`, `old`, `gap` o `bad`) y llama a `rerooted()` cuando ha cambiado. La prueba baja por el árbol, a cada jugador que entra y a un vecino que pregunta con una más vieja; uno que se salta un cambio pide los que le faltan (`since(run)`). El árbol se queda: la raíz nueva deja su sitio y conserva a los que tiene debajo, los que estaban justo debajo de la vieja preguntan primero a sus herederos (`heirs()`, que la raíz dice a sus hijos), cada jugador vuelve a enviar su propio total (la raíz nueva cuenta solo lo que no estaba contado), y desde entonces solo se toma lo que firma la raíz nueva. Un jugador que lleva 3 s sin oír nada de su raíz pregunta a sus vecinos si hay una más nueva. `rootFanout`: a cuántos pasa las cosas mientras es la raíz. Con 400 jugadores, toda la multitud siguió a una raíz nueva en menos de un segundo desde que se eligió, con cada total exacto.
+
 ### DualTopic: por dos árboles
 
 Lo mismo, por dos árboles a la vez: cada jugador pasa las cosas en uno solo y es una hoja en el otro. Un jugador que se va, se atasca o miente está como mucho en un camino de cada jugador, así que lo que publica la raíz sigue llegando al momento por el otro camino, el total de cada jugador sigue llegando a la raíz, y un árbol que se queda detrás del otro menos de un segundo (un padre que va lento o retiene cosas) se cambia por otro sitio en él. Un árbol que pierde tantos repetidores que se queda sin hueco lo llevan también sus hojas (`spare`: cada una toma tantos como en su propio árbol) hasta que vuelve a tenerlo. El doble de mensajes hacia abajo; los totales se firman y se comprueban una vez. `mesh2play` lo usa salvo que se le diga otra cosa.
@@ -107,6 +109,8 @@ Lo mismo, por dos árboles a la vez: cada jugador pasa las cosas en uno solo y e
 ```ts
 const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
 ```
+
+Con `roots`, la raíz (sea quien sea) pasa las cosas en los dos árboles, y `rerooted()` mueve los dos.
 
 Con 200 jugadores que pasan a 3 cada uno, y la red de un repetidor yéndose sin avisar cada medio segundo: con un árbol el 11 % de los mensajes llega a un jugador con más de 0,4 s de retraso (los que están debajo esperan hasta notarlo); con dos, el 0,04 %.
 

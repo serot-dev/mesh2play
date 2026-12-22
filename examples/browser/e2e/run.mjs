@@ -82,9 +82,9 @@ if (mode === 'outage') {
 }
 const ok = !errors.length && (mode === 'outage' ? outage?.packetsDuringOutage > 20 && outage.stillOpen >= 1 && outage.hubBack && outage.newcomerLinks === 2 : mode === 'voice'
   ? sa?.heard?.length >= 1 && sb?.heard?.length >= 1
-  : sa?.open === 1 && sb?.open === 1 && sa.got.some((m) => m.hello === 'ben') && sb.got.some((m) => m.hello === 'ana')
+  : sa?.open === 1 && sb?.open === 1 && sa.got.some((m) => m.hello === 'ben') && sb.got.some((m) => m.hello === 'ana') && sa.big === 400_000 && sb.big === 400_000
     && (!process.env.TURN || (sa.via === 'relay' && sb.via === 'relay'))); // through TURN when asked
 if (!ok) console.log(`ana timeline: ${JSON.stringify(sa?.trace)}\nben timeline: ${JSON.stringify(sb?.trace)}`);
-console.log(ok ? (mode === 'outage' ? 'browser e2e: the game went on player to player while the hub was down, and the hub came back' : mode === 'voice' ? 'browser e2e: two Chrome pages hear each other (VoiceChat over WebRTC)' : 'browser e2e: two Chrome pages logged in, met through the hub and talked over WebRTC') : 'browser e2e FAILED');
+console.log(ok ? (mode === 'outage' ? 'browser e2e: the game went on player to player while the hub was down, and the hub came back' : mode === 'voice' ? 'browser e2e: two Chrome pages hear each other (VoiceChat over WebRTC)' : 'browser e2e: two Chrome pages logged in, met through the hub and talked over WebRTC (a 400 KB message in pieces too)') : 'browser e2e FAILED');
 await browser.close(); page.close(); if (mode !== 'outage') hubSrv.close();
 process.exit(ok ? 0 : 1);

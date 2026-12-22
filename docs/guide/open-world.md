@@ -181,10 +181,32 @@ boss.onState((d, tick, confirmed) => draw(d)); // every screen; give loot only w
 ```
 
 - **Its leader leaving pauses nobody.** The next member takes over within about two seconds, from its own last tick: every action is sent to every member, so none is lost and none is run twice. With five players in a room and its leader leaving mid-fight, all 32 hits were counted once on every screen.
+- **A slow leader slows nobody**: one whose ticks fall behind is replaced the same way, and a slow member is simply not waited for.
 - **What is kept goes by `confirmed`**: the last tick two members agreed on. Damage shows at once; loot, a score or a win waits for it.
 - **A split network** never has two sides leading a committee of three: only the side with most of it does, and after it every action counts once.
 - **Who.** Chosen by rendezvous hashing, the same on every screen, following who is near; a phone counts less than a computer. `importance` sets the size: `normal` two, `high` three, `critical` five.
-- **Not yet.** Of three, two leaving at the same moment leave it waiting until one is back. A leader that lies about a tick is noticed by the others but not yet replaced, and those outside the committee take the state from whoever says it leads: Proof-of-Play will close both.
+- **Points that must be exact** go with `add`: `boss.add(25)` grows this player's total for it, signed, and the step sees what each player added since the last tick in `ctx.added`, each hit once whoever leads.
+- **Not yet.** Of three, two leaving at the same moment leave it waiting until one is back. A leader that lies about a tick is noticed by the others but not yet replaced, and without `crowd` those outside the committee take the state from whoever says it leads: Proof-of-Play will close both.
+
+### Followed by a crowd: a world boss
+
+With `crowd`, the committee's leader is also the root of two trees ([Something many follow](#something-many-follow-a-boss-a-scoreboard-a-document)): its state goes down them to everyone following it, however far, and what each player adds goes up them, checked at the root and counted by the committee.
+
+```ts
+type WorldDragon = { hp: number };
+const raid: WorldShared<WorldDragon, never> = world.shared('world-dragon', {
+  importance: 'high',
+  crowd: true,
+  keep: () => nearLair(world), // only players near it may keep it
+  spawn: () => ({ hp: 1_000_000 }),
+  step: (d: WorldDragon, _acts, _near, ctx) => ({ hp: d.hp - [...ctx.added.values()].reduce((n, v) => n + v, 0) }),
+});
+raid.add(25); // a hit, from anyone following it
+```
+
+- **A new leader takes the trees over.** It shows a mandate: its term and the signed votes of most of the committee before it. Every player checks it before it follows, so nobody follows a false root; the trees stay, the new root keeps the players below it, those below the old one join it, and each player sends its total again, so no hit is lost or counted twice. On a simulated network with 120 players following a boss kept by five: when the leader crashed or its network went, the whole crowd followed the new one 1.9 to 2.7 s later (a 1 s lease; the default 1.5 s adds about half a second); a leader whose messages came 800 ms late was replaced and followed within 2.8 to 4.2 s; after a split only the side with most of the committee went on, and after it every hit counted once.
+- **`keep`**: who may keep it. Players far from it follow it but never lead it, nor start a committee of their own; a newcomer waits a second to be shown the one there is.
+- **What the crowd does to it** goes as `add` (up the trees). `act` reaches the committee only from players linked with a member: those near it.
 
 ## Rooms on top
 

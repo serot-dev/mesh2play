@@ -100,6 +100,8 @@ What goes down: the newest only (a state), or with `ordered` every message in or
 
 `links` needs `send`, `connect` and `release`. Totals and data are only as trusted as the keys: pass `sign` (this player's device key) and `verify`. `reduceValues(how, a, b)` is the combining `reduce` does.
 
+**A root that changes** (`roots`, a `TopicRoots`: what `World.shared` with `crowd` gives, the committee's mandates). Whoever owns the tree checks every proof of who the root is now (`take(proofs)`: `root`, `kept`, `old`, `gap` or `bad`) and calls `rerooted()` when it changed. The proof goes down the tree, to every player that joins, and to a neighbour that asks with an older one; one that skips a change asks for those it missed (`since(run)`). The tree stays: the new root leaves its place and keeps those below it, those just below the old root ask its heirs first (`heirs()`, told by the root to its children), every player sends its own total again (the new root counts only what was not counted), and only what the new root signs is taken from then on. A player that has heard nothing from its root for 3 s asks its neighbours whether there is a newer one. `rootFanout`: how many it takes while it is the root. With 400 players, the whole crowd followed a new root within a second of it being chosen, every total exact.
+
 ### DualTopic: through two trees
 
 The same, through two trees at once: each player passes things on in one of them only and is a leaf in the other. A player that goes, stalls or lies sits on one way of each player at most, so what the root publishes still arrives by the other way at once, every player's total still reaches the root, and one tree that stays behind the other for under a second (a parent that lags or holds things back) is left for another place there. A tree that loses so many relays it has no room left is carried by its leaves too (`spare`: each takes as many as in its own tree) until it has. Twice the messages down; totals are signed and checked once. `mesh2play` uses it unless told otherwise.
@@ -107,6 +109,8 @@ The same, through two trees at once: each player passes things on in one of them
 ```ts
 const boss = new DualTopic<BossState>({ me, name: 'boss:1', root: ownerId, links, sign, verify: verifyValue });
 ```
+
+With `roots`, the root (whoever it is) passes things on in both trees, and `rerooted()` moves both.
 
 With 200 players passing on to 3 each, a relay's network going without a word every half second: with one tree 11 % of the messages reach a player more than 0.4 s late (those below it wait until they notice); with two, 0.04 %.
 

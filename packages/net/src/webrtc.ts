@@ -185,6 +185,19 @@ const READY_FALLBACK_MS = 1500;
  * kept a link waiting until it was given up on, 20 s later, on a busy machine).
  */
 const NUDGE_MS = [3000, 8000];
+/**
+ * A message bigger than this goes in numbered pieces, put together on the other side: every browser
+ * takes this much in one message (Chrome no more than 256 KiB, some 64), and a big one sent whole
+ * threw out of `send`.
+ */
+const PIECE_BYTES = 16 * 1024;
+/** A piece starts with these two bytes (no message of either codec does), then its message's number, its place and how many. */
+const PIECE_HEAD = 10;
+/** A message in more pieces than this (8 MiB) is not sent; one not whole this long after its first piece came is dropped. */
+const MAX_PIECES = 512;
+const PIECES_MS = 15_000;
+/** Messages put together at once from one peer, at most. */
+const MAX_PARTIAL = 4;
 
 /**
  * Direct peer-to-peer channel over WebRTC (UDP). Two data channels:
@@ -224,6 +237,9 @@ export class RtcPeer implements ClientChannel {
   private peerReady = false;
   private readyTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly nudges: ReturnType<typeof setTimeout>[] = [];
+  /** Big messages: the number of the last one sent in pieces, and those coming in pieces. */
+  private pieceId = 0;
+  private readonly partial = new Map<number, { parts: (Uint8Array | undefined)[]; got: number; at: number }>();
 
   constructor(o: RtcPeerOptions) {
     this.codec = o.codec ?? jsonCodec;
@@ -288,7 +304,12 @@ export class RtcPeer implements ClientChannel {
         return;
       }
       try {
-        const data = typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer);
+        let data: string | Uint8Array = typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer);
+        if (typeof data !== 'string' && data.length > PIECE_HEAD && data[0] === 0 && data[1] === 0xfe) {
+          const whole = this.piece(data);
+          if (!whole) return;
+          data = whole;
+        }
         this.msgs.emit(this.codec.decode(data));
       } catch {
         /* drop corrupt message */
@@ -296,11 +317,61 @@ export class RtcPeer implements ClientChannel {
     };
   }
 
+  /**
+   * Sends a message: on the fast lane if `reliable: false`, else on the reliable one. One bigger
+   * than 16 KiB goes in pieces on the reliable lane, put together on the other side. Never throws:
+   * a message the channel will not take (closing, its buffer full) is dropped, as on a link that went.
+   */
   send(msg: unknown, opts?: SendOptions): void {
-    const ch = opts?.reliable === false && this.fastCh?.readyState === 'open' ? this.fastCh : this.reliableCh;
-    if (ch?.readyState !== 'open') return;
     const data = encodeBytes(this.codec, msg);
-    ch.send(data as Uint8Array<ArrayBuffer>);
+    const big = data.length > PIECE_BYTES;
+    const ch = !big && opts?.reliable === false && this.fastCh?.readyState === 'open' ? this.fastCh : this.reliableCh;
+    if (ch?.readyState !== 'open') return;
+    try {
+      if (!big) return void ch.send(data as Uint8Array<ArrayBuffer>);
+      const step = PIECE_BYTES - PIECE_HEAD;
+      const count = Math.ceil(data.length / step);
+      if (count > MAX_PIECES) return;
+      const id = (this.pieceId = (this.pieceId + 1) >>> 0);
+      for (let i = 0; i < count; i++) {
+        const body = data.subarray(i * step, (i + 1) * step);
+        const p = new Uint8Array(PIECE_HEAD + body.length);
+        const v = new DataView(p.buffer);
+        p[1] = 0xfe;
+        v.setUint32(2, id);
+        v.setUint16(6, i);
+        v.setUint16(8, count);
+        p.set(body, PIECE_HEAD);
+        ch.send(p);
+      }
+    } catch {
+      /* the channel would not take it: dropped */
+    }
+  }
+
+  /** A piece of a big message: the whole message once its last piece came, else null. */
+  private piece(bytes: Uint8Array): Uint8Array | null {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const id = v.getUint32(2), i = v.getUint16(6), count = v.getUint16(8);
+    if (count < 2 || count > MAX_PIECES || i >= count) return null;
+    const now = Date.now();
+    for (const [k, x] of this.partial) if (now - x.at > PIECES_MS) this.partial.delete(k);
+    let p = this.partial.get(id);
+    if (!p) {
+      if (this.partial.size >= MAX_PARTIAL) this.partial.delete(this.partial.keys().next().value!);
+      this.partial.set(id, (p = { parts: new Array<Uint8Array | undefined>(count), got: 0, at: now }));
+    }
+    if (p.parts.length !== count || p.parts[i]) return null;
+    p.parts[i] = bytes.slice(PIECE_HEAD);
+    if (++p.got < count) return null;
+    this.partial.delete(id);
+    const out = new Uint8Array(p.parts.reduce((n, x) => n + x!.length, 0));
+    let at = 0;
+    for (const x of p.parts) {
+      out.set(x!, at);
+      at += x!.length;
+    }
+    return out;
   }
 
   onMessage(fn: (msg: unknown) => void): () => void {

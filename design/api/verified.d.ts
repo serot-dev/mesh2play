@@ -90,9 +90,16 @@ export interface OwnSpec<S, I> {
   position?(state: S): Position;
 }
 
+/** What a shared thing's step is given besides the actions: what each player added since the last tick, each once. */
+export interface SharedContext extends StepContext {
+  readonly added: ReadonlyMap<PlayerId, number>;
+}
+
 /**
  * A shared thing (a boss, the ball, an NPC): run for everybody by a committee of the players near
- * it (`World.shared`). Actions that add up across a crowd go through a tree (`World.topic`) instead.
+ * it (`World.shared`). What players add (hits, points) is kept as each one's signed running total,
+ * so it counts once whoever leads; with `crowd`, the state goes down two trees rooted at the
+ * leader and the totals go up them.
  */
 export interface SharedSpec<S, A> {
   /** How much it is worth: the committee's size follows (`committeeSize`). */
@@ -101,9 +108,28 @@ export interface SharedSpec<S, A> {
   size?: number;
   tickMs?: number;
   spawn(id: ThingId, ctx: StepContext): S;
-  /** Depends only on its state, the actions that reached it and public positions. */
-  step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: StepContext): S;
+  /** Depends only on its state, the actions that reached it, public positions and what each added. */
+  step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: SharedContext): S;
   near?(): readonly Position[];
+  /** Whether this player may keep it now (near it); one that may not never leads it. */
+  keep?(): boolean;
+  /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
+  crowd?: boolean | { readonly fanout?: number; readonly checks?: number };
+}
+
+/**
+ * Who leads a committee's term: the committee that elected it with their signed votes, the one
+ * before as its leader signed it, the one now. A player follows a new leader only with a mandate
+ * signed by most of the committee before it (`checkMandate`).
+ */
+export interface Mandate {
+  readonly i: ThingId;
+  readonly term: number;
+  readonly l: PlayerId;
+  readonly m: readonly PlayerId[];
+  readonly v: readonly (readonly [PlayerId, string])[];
+  readonly p?: { readonly term: number; readonly l: PlayerId; readonly m: readonly PlayerId[]; readonly n: number; readonly s: string };
+  readonly r?: { readonly term: number; readonly l: PlayerId; readonly m: readonly PlayerId[]; readonly n: number; readonly s: string };
 }
 
 /** `turns`: actions in order, live or asynchronous. */

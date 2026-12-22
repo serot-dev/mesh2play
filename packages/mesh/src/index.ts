@@ -27,7 +27,7 @@ export { Weave, GameMesh, SealKeys, SignalRelay, type WeaveOptions, type WeaveRo
 export { Netplay, type NetplayOptions, type NetplayLinks } from './netplay';
 export { Chat, type ChatOptions, type ChatLinks, type ChatLine } from './chat';
 export { ChatInbox, type ChatInboxOptions } from './chat-inbox';
-export { Topic, TOPIC_TAG, reduceValues, type TopicOptions, type TopicLinks, type TopicCensus, type TopicValue } from './topic';
+export { Topic, TOPIC_TAG, reduceValues, type TopicOptions, type TopicLinks, type TopicCensus, type TopicValue, type TopicRoots } from './topic';
 export { DualTopic } from './dual-topic';
 export { SimNet, type SimOptions, type SimLinks } from './sim';
 export { Probe, PROBE_TAG, type ProbeOptions, type ProbeLinks } from './probe';

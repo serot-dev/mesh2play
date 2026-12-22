@@ -643,4 +643,64 @@ describe('joinWorld: a shared thing (a committee)', () => {
     expect(next!.members).not.toContain(gone.me);
     for (const b of rest) expect(b.state).toEqual({ hp: 10_000 - 7 * 32, hits: 32 });
   }, 30_000);
+
+  it('a world boss followed by a crowd: its state reaches everyone down two trees rooted at its leader; when the leader leaves, another takes the trees over and every hit counts once', async () => {
+    const { join } = setup();
+    const worlds: World[] = [];
+    // Eight players at the boss (they see each other and may keep it), sixteen far away that follow it through the trees.
+    for (let i = 0; i < 24; i++) {
+      const w = await join({ things: { walker }, sight: 60 });
+      w.move({ dx: 0, dy: 0, at: i < 8 ? [(i % 4) * 10, Math.floor(i / 4) * 10] : [300 + (i % 4) * 150, Math.floor(i / 4) * 150] });
+      worlds.push(w);
+    }
+    await play(worlds, 800);
+    const near = (w: World) => worlds.indexOf(w) < 8;
+    type Boss = { hp: number; dmg: number };
+    const bosses = worlds.map((w) =>
+      w.shared<Boss>('boss', {
+        importance: 'high',
+        crowd: true,
+        keep: () => near(w),
+        spawn: () => ({ hp: 100_000, dmg: 0 }),
+        step: (b, _acts, _near, ctx) => {
+          let d = 0;
+          for (const n of ctx.added.values()) d += n;
+          return { hp: b.hp - d, dmg: b.dmg + d };
+        },
+      }),
+    );
+    await play(worlds, 4000);
+    const leaders = bosses.filter((b, i) => b.leader === worlds[i]!.me);
+    expect(leaders.length).toBe(1);
+    const leader = leaders[0]!;
+    expect(leader.members.length).toBeGreaterThanOrEqual(3);
+    expect(leader.members.every((m) => worlds.slice(0, 8).some((w) => w.me === m))).toBe(true);
+    let sent = 0;
+    const hit = async (on: World[], times: number) => {
+      for (let k = 0; k < times; k++) {
+        for (const w of on) {
+          bosses[worlds.indexOf(w)]!.add(5);
+          sent += 5;
+        }
+        await play(worlds.filter((x) => on.includes(x) || !gone.includes(x)), 300);
+      }
+    };
+    const gone: World[] = [];
+    await hit(worlds, 4);
+    await play(worlds, 2500);
+    // Everyone, far ones too, sees the same state, with every hit in it.
+    for (const b of bosses) expect(b.state).toEqual({ hp: 100_000 - sent, dmg: sent });
+    // The leader leaves in the middle of the fight.
+    const out = worlds[bosses.indexOf(leader)]!;
+    gone.push(out);
+    await out.leave();
+    const left = worlds.filter((w) => w !== out);
+    await hit(left, 6);
+    await play(left, 6000);
+    const rest = left.map((w) => bosses[worlds.indexOf(w)]!);
+    const next = rest.filter((b, i) => b.leader === left[i]!.me);
+    expect(next.length).toBe(1);
+    expect(next[0]!.members).not.toContain(out.me);
+    for (const b of rest) expect(b.state).toEqual({ hp: 100_000 - sent, dmg: sent });
+  }, 60_000);
 });

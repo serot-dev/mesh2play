@@ -181,10 +181,32 @@ boss.onState((d, tick, confirmed) => draw(d)); // todas las pantallas; el botín
 ```
 
 - **Que se vaya su líder no detiene a nadie.** El siguiente miembro toma el relevo en unos dos segundos, desde su propio último tick: cada acción se envía a cada miembro, así que ninguna se pierde ni se ejecuta dos veces. Con cinco jugadores en una sala y su líder yéndose en mitad del combate, los 32 golpes contaron una vez en cada pantalla.
+- **Un líder lento no ralentiza a nadie**: uno cuyos ticks se quedan atrás se sustituye igual, y a un miembro lento sencillamente no se le espera.
 - **Lo que se guarda va por `confirmed`**: el último tick en el que coincidieron dos miembros. El daño se ve al momento; el botín, una puntuación o una victoria lo esperan.
 - **En una red partida** nunca dirigen los dos lados un comité de tres: solo el lado que tiene la mayoría, y después cada acción cuenta una vez.
 - **Quién.** Se elige con hashing de encuentro, igual en todas las pantallas, siguiendo a quien está cerca; un móvil cuenta menos que un ordenador. `importance` fija el tamaño: `normal` dos, `high` tres, `critical` cinco.
-- **Todavía no.** De tres, si se van dos en el mismo momento, la cosa espera hasta que vuelva uno. Los demás notan un líder que miente en un tick, pero todavía no lo sustituyen, y los de fuera del comité toman el estado de quien dice dirigirlo: Proof-of-Play cerrará las dos cosas.
+- **Los puntos que tienen que ser exactos** van con `add`: `boss.add(25)` aumenta el total de este jugador para ella, firmado, y el paso ve lo que sumó cada jugador desde el tick anterior en `ctx.added`, cada golpe una vez dirija quien dirija.
+- **Todavía no.** De tres, si se van dos en el mismo momento, la cosa espera hasta que vuelva uno. Los demás notan un líder que miente en un tick, pero todavía no lo sustituyen, y sin `crowd` los de fuera del comité toman el estado de quien dice dirigirlo: Proof-of-Play cerrará las dos cosas.
+
+### La sigue una multitud: un boss de mundo
+
+Con `crowd`, el líder del comité es también la raíz de dos árboles ([Algo que siguen muchos](#algo-que-siguen-muchos-un-boss-un-marcador-un-documento)): su estado baja por ellos a todos los que la siguen, por lejos que estén, y lo que suma cada jugador sube por ellos, comprobado en la raíz y contado por el comité.
+
+```ts
+type WorldDragon = { hp: number };
+const raid: WorldShared<WorldDragon, never> = world.shared('world-dragon', {
+  importance: 'high',
+  crowd: true,
+  keep: () => nearLair(world), // solo los jugadores cerca pueden llevarla
+  spawn: () => ({ hp: 1_000_000 }),
+  step: (d: WorldDragon, _acts, _near, ctx) => ({ hp: d.hp - [...ctx.added.values()].reduce((n, v) => n + v, 0) }),
+});
+raid.add(25); // un golpe, de cualquiera que la siga
+```
+
+- **Un líder nuevo toma los árboles.** Enseña un mandato: su turno y los votos firmados de la mayoría del comité anterior. Cada jugador lo comprueba antes de seguirlo, así que nadie sigue una raíz falsa; los árboles se quedan, la raíz nueva conserva a los jugadores que tiene debajo, los que estaban debajo de la vieja se unen a ella, y cada jugador vuelve a enviar su total, así que ningún golpe se pierde ni cuenta dos veces. En una red simulada con 120 jugadores siguiendo un boss que llevan cinco: cuando el líder se cayó o se fue su red, toda la multitud siguió al nuevo entre 1,9 y 2,7 s después (con un arriendo de 1 s; el de 1,5 s por defecto añade medio segundo); un líder cuyos mensajes llegaban 800 ms tarde se sustituyó y se siguió en 2,8 a 4,2 s; tras una partición solo siguió el lado con la mayoría del comité, y después cada golpe contó una vez.
+- **`keep`**: quién puede llevarla. Los jugadores lejos de ella la siguen pero nunca la dirigen ni empiezan un comité propio; un recién llegado espera un segundo a que le enseñen el que hay.
+- **Lo que le hace la multitud** va como `add` (subiendo por los árboles). `act` llega al comité solo desde jugadores enlazados con un miembro: los que están cerca.
 
 ## Las salas, encima
 

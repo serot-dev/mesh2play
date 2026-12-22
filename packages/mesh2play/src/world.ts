@@ -9,10 +9,11 @@ import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Importance, type Links, type OwnSpec, type Position, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Importance, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
+import { SharedCrowd } from './shared-crowd';
 
 /** How to enter a room right away. */
 export type RoomChoice =
@@ -123,8 +124,11 @@ export interface CrowdView {
 /** Options of `World.shared`: the thing's rules, run by its committee. */
 export interface WorldSharedOptions<S, A> {
   spawn(id: string, ctx: StepContext): S;
-  /** One tick: depends only on its state, the actions that reached it and the positions given (`near`). */
-  step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: StepContext): S;
+  /**
+   * One tick: depends only on its state, the actions that reached it, the positions given (`near`)
+   * and what each player added since the last tick (`ctx.added`, from `add`: each hit once).
+   */
+  step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: SharedContext): S;
   /** How much it is worth: the committee's size follows (`committeeSize`; default `normal`, two members). */
   importance?: Importance;
   /** Members, instead of `importance`. */
@@ -133,6 +137,17 @@ export interface WorldSharedOptions<S, A> {
   tickMs?: number;
   /** Public positions each tick sees (the players near it): the leader's go with the tick. */
   near?(): readonly Position[];
+  /** Whether this player may keep it now (it is near it, say; default yes). One that may not never leads it, nor starts its committee. */
+  keep?(): boolean;
+  /**
+   * Followed by a crowd (a world boss): its state reaches everyone through two trees whose root is
+   * the committee's leader, and what each player adds goes up them; a new leader takes the trees
+   * over, shown by its mandate, so nobody follows a false one and no hit counts twice. Without it,
+   * the leader sends the state to each player here, as in a room. `fanout` and `checks` as for
+   * `topic`. In a crowd, `act` reaches the committee only from players linked with a member: what
+   * the crowd does to it goes as `add`.
+   */
+  crowd?: boolean | { readonly fanout?: number; readonly checks?: number };
 }
 
 /** A shared thing (a boss, the ball, a door): see `World.shared`. */
@@ -147,6 +162,8 @@ export interface WorldShared<S, A> {
   readonly members: readonly string[];
   /** Does something to it: run once, in the next tick of whoever leads. Returns the action's id. */
   act(name: string, data: A): string;
+  /** Adds to this player's total for it (a hit's damage, points): counted once, signed, whoever leads; its step sees it in `ctx.added`. */
+  add(amount: number): void;
   /** Each new state this screen gets, its tick, and whether it is confirmed. */
   onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
   close(): void;
@@ -313,6 +330,8 @@ type SharedEntry = {
   sentAt: number;
   tickMs: number;
   fns: Set<(state: unknown, tick: number, confirmed: boolean) => void>;
+  /** Followed by a crowd: its committee and trees together (`SharedCrowd`). */
+  crowd?: SharedCrowd<unknown, unknown>;
 };
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
 /** The open world's tick 0 is the hub clock's 0: the same tick for every player, whenever it came. */
@@ -693,19 +712,47 @@ class WorldImpl implements World, RoomHost {
   }
 
   shared<S, A = unknown>(id: string, o: WorldSharedOptions<S, A>): WorldShared<S, A> {
+    this.sharedThings.get(id)?.crowd?.leave();
     const tickMs = o.tickMs ?? 100;
-    // Who may keep it: this player and those here (the room's players, or those it sees); a phone counts less.
-    const candidates = () => [{ id: this.me, weight: canCarry() ? 1 : 0.3 }, ...this.players.map((p) => ({ id: p }))];
+    // Who may keep it: this player (if it may) and those here (the room's players, or those it sees); a phone counts less.
+    const candidates = () => [...(o.keep?.() ?? true ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : []), ...this.players.map((p) => ({ id: p }))];
     const size = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: this.players.length + 1 });
-    const c = new Committee<S, A>({
-      me: this.me, id, tickMs, links: { send: (p, m, x) => this.links.send(p, m, x) },
-      spec: { spawn: o.spawn, step: o.step },
-      candidates, size,
+    const common = {
+      me: this.me, id, tickMs, spec: { spawn: o.spawn, step: o.step }, candidates, size,
       ...(o.near ? { near: o.near } : {}),
+      sign: (v: unknown) => signValue(this.secret, v),
+      verify: verifyValue,
       now: this.clock,
-    });
-    const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, sentAt: -Infinity, tickMs, fns: new Set() };
+    };
+    const links = this.links;
+    const crowdOf = typeof o.crowd === 'object' ? o.crowd : o.crowd ? {} : undefined;
+    const crowd = crowdOf
+      ? new SharedCrowd<S, A>({
+          ...common,
+          links: {
+            send: (p, m, x) => links.send(p, m, x),
+            // Opened at once to ask for a place; kept and let go with the other trees' (`holdTopicLinks`).
+            connect: (p) => (links.hold ? links.hold(p) : links.connect(p)),
+            get peers() {
+              return links.peers;
+            },
+          },
+          fanout: crowdOf.fanout ?? (canCarry() ? 8 : 2),
+          checks: crowdOf.checks ?? (canCarry() ? 1000 : 200),
+        })
+      : undefined;
+    const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, links: { send: (p, m, x) => links.send(p, m, x) } });
+    const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, sentAt: -Infinity, tickMs, fns: new Set(), ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
     this.sharedThings.set(id, entry);
+    const topicName = `m2p.sh:${id}`;
+    if (crowd) {
+      // Its state down the trees: what a player outside its committee shows.
+      crowd.onDown((d) => {
+        entry.seen = d;
+        if (!c.members.includes(this.me)) for (const fn of [...entry.fns]) fn(d.s, d.n, d.n <= d.c);
+      });
+      this.topics.set(topicName, crowd.trees as unknown as Topic<unknown, TopicValue>);
+    }
     c.onState((st, n, ok) => {
       if (!c.members.includes(this.me)) return;
       for (const fn of [...entry.fns]) fn(st, n, ok);
@@ -729,8 +776,17 @@ class WorldImpl implements World, RoomHost {
         return c.members;
       },
       act: (name, data) => c.act({ name, data }),
+      add: (amount) => (crowd ? crowd.add(amount) : c.add(amount)),
       onState: (fn) => (entry.fns.add(fn as (s: unknown, n: number, ok: boolean) => void), () => entry.fns.delete(fn as (s: unknown, n: number, ok: boolean) => void)),
-      close: () => void (this.sharedThings.get(id) === entry && this.sharedThings.delete(id)),
+      close: () => {
+        if (this.sharedThings.get(id) !== entry) return;
+        this.sharedThings.delete(id);
+        if (crowd) {
+          crowd.leave();
+          if (this.topics.get(topicName) === (crowd.trees as unknown as Topic<unknown, TopicValue>)) this.topics.delete(topicName);
+          this.holdTopicLinks();
+        }
+      },
     };
   }
 
@@ -738,6 +794,11 @@ class WorldImpl implements World, RoomHost {
   private tickShared(): void {
     const now = this.clock();
     for (const [id, e] of this.sharedThings) {
+      // Followed by a crowd: its leader sends each state down the trees.
+      if (e.crowd) {
+        e.crowd.tick();
+        continue;
+      }
       e.c.tick();
       if (!e.c.isLeader || now - e.sentAt < e.tickMs) continue;
       e.sentAt = now;

@@ -21,13 +21,20 @@ const out = (k: string, v: unknown) => ((window as unknown as Record<string, unk
   const t0 = performance.now();
   const trace: [number, string][] = [];
   const at = (what: string) => trace.length < 40 && trace.push([Math.round(performance.now() - t0), what]);
+  // A message bigger than one WebRTC message takes (Chrome: 256 KiB) goes in pieces: its length when it came whole.
+  let big = 0;
   links.onMessage((_from, msg) => {
+    const b = (msg as { big?: string }).big;
+    if (typeof b === 'string') return void (big = Math.max(big, b.length));
     if (got.length < 3 || (msg as { hello?: string }).hello) at(`recv ${JSON.stringify(msg).slice(0, 40)}`);
     got.push(msg);
   });
   links.onStatus((p, s) => {
     at(`status ${p.slice(0, 6)} ${s}`);
-    if (s === 'open') at(`hello sent: ${links.send(p, { hello: q.get('me'), reliable: true })}`);
+    if (s === 'open') {
+      at(`hello sent: ${links.send(p, { hello: q.get('me'), reliable: true })}`);
+      links.send(p, { big: 'x'.repeat(400_000) });
+    }
   });
   let n = 0;
   setInterval(() => links.broadcast({ n: n++ }), 200); // game traffic: player to player, never through the hub
@@ -43,6 +50,6 @@ const out = (k: string, v: unknown) => ((window as unknown as Record<string, unk
       if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') via = (stats.get(r.localCandidateId) as { candidateType?: string })?.candidateType ?? via;
     });
   }, 300);
-  out('state', () => ({ open: links.open.length, got: got.filter((m) => (m as { hello?: string }).hello), ticks: got.length, via, trace }));
+  out('state', () => ({ open: links.open.length, got: got.filter((m) => (m as { hello?: string }).hello), ticks: got.length, via, big, trace }));
   out('stop', () => { clearInterval(t); links.close(); signaler.stop(); });
 })().catch((e) => out('error', String(e)));

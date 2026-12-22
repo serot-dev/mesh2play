@@ -56,6 +56,8 @@ const peer = new RtcPeer({ signaler, remote: 'node-7', initiator, iceServers });
 
 Dos canales de datos: `reliable` (ordenado) y `fast` (sin orden ni reenvíos). El relé marca el remitente real, así que nadie puede hacerse pasar por otro.
 
+Un mensaje de más de 16 KiB va en trozos numerados por el canal fiable y se junta en el otro lado (los navegadores aceptan de 64 a 256 KiB en un mensaje), hasta 8 MiB; uno más grande no se envía. `send` nunca lanza: un mensaje que el canal no acepta (cerrándose, con el búfer lleno) se descarta, como en un enlace que se ha ido.
+
 El estado pasa a `open` solo cuando **los dos** lados lo están: cada uno lo anuncia por su canal fiable en cuanto se abre y espera a oír al otro, así que un mensaje enviado justo cuando salta `open` nunca se pierde porque el otro lado aún se estuviera abriendo. Un par de la 0.3.0, que no lo anuncia, se da por abierto a los 1,5 s.
 
 ## connectBest

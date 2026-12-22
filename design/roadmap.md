@@ -1,0 +1,146 @@
+**English** · [Español](roadmap.es.md)
+
+# Roadmap: everything left for 0.5, and what waits for 0.6
+
+The checklist the work follows, kept up to date with every delivery, so nothing agreed is forgotten. [The design contract](architecture.md) says what each piece is; this page says what is done, what is left, and what could go wrong with each part. What 0.5 removes or replaces from 0.4 is listed at the end and becomes the migration guide.
+
+Status: **done**, **partly** (what is missing is said), **to do**.
+
+## Rules every piece meets
+
+These hold for every role a player can have (tree root, relay or leaf; committee leader or member; carrier of others' messages; the hub itself), and every piece is tested against them on the simulated network before it is delivered.
+
+| Rule | What it means | How it is checked |
+|---|---|---|
+| A slow player slows nobody else | Every wait has a deadline. A player that answers late in a role is treated as gone in that role and replaced; the others never wait for it. A queue to one player never holds back the messages to another | `SimNet.slow` on each role: the others' latency stays as without it |
+| A player that goes stops nobody | Every role has a successor that takes over within a lease (about 2 s), from the last confirmed state | `crash`, `vanish` and `split` on each role, over several seeds |
+| Nothing twice | One leader per term, one root per run, one owner per thing; every action, hit and message has an id and counts once; seats are given by the hub one at a time | Counts checked exactly after every fault |
+| Nothing lost | What was confirmed is in two places; what was not is sent again by whoever still has it | Exact totals after crashes and splits |
+| Nothing false | What matters is signed by whoever may say it and checked before it counts; a liar is found and let go | `SimNet.tamper`: a liar on every role |
+| Everything bounded | Every map, queue and message has a limit; what comes from the network is checked before it is used | Fuzzing and size limits in the tests |
+| The same every time | Simulated tests are seeded: a fault found once is found again | `ARENA_SEED`, `SimNet` seeds |
+| Delivered whole | Both hubs identical (conformance), documentation in English and Spanish, CHANGELOG, a test that failed before each fix of released code and its AUDIT row, the full CI | Every delivery |
+
+## 0.5
+
+### 1 · Connection and mesh (Weave)
+
+| Part | Status | What could go wrong, and how it is guarded |
+|---|---|---|
+| Each player's network, TURN last, proven carriers (3a); the game's mesh by latency, rooms on top (3b); the open world, crowds, what each may see, signals through the mesh (3c-1 to 3c-4) | done | |
+| Trees for what many follow (3c-5): totals exact and signed, values, every message in order, two trees, leaves that carry a tree short of relays | done | A tree whose root goes: kept by a committee, see "Root handed over"; `world.topic` with a fixed root still stops with its root |
+| Players that are gone found in about two seconds (SWIM probe) | done | A busy tab that answers late is taken as gone: its links come back when it answers again |
+| A WebRTC offer or answer lost on the way sent again | done | |
+| A slow leader or root is replaced | done | A committee's leader whose ticks fall more than half a lease behind for a lease is replaced, and a tree kept by a committee follows the new one (800 ms late: followed within 2.8 to 4.2 s); members are never waited for |
+| Root handed over (a tree's root kept by a committee: `world.shared` with `crowd`) | done | The root is the committee's leader, shown by a mandate signed by most of the committee before it; the totals live in the committee's state; the trees stay and only the top changes; each player sends its total again, so none counts twice or is lost. A newcomer takes the first right mandate it is shown: one surrounded only by liars can be shown a false one (it sees a false state and its hits wait; nothing false reaches the others). A player that missed more than 8 changes and has not heard its root for 10 s takes a whole chain that holds together, as a newcomer does |
+| Large messages in pieces | done | Any WebRTC message past 16 KiB (a committee's whole state, thousands of totals) goes in numbered pieces on the reliable lane, up to 8 MiB; partial ones are bounded and dropped after 15 s; `send` never throws (AUDIT #442). A committee's state is checked by its hash after it is put together |
+| **Anchors** (`@mesh2play/anchor`, optional Node process on a cheap server) | to do | Signalling (what an edge does), relaying instead of TURN, a member with room near the root of trees, a preferred committee member, links between anchors of different regions. Optional, with what it costs and gives explained as for edges. A WebSocket or WebTransport link joins WebRTC in `PeerLinks`. An anchor that goes is a player that goes |
+| Upload budget | to do | What each device may send a second (a phone less); what matters and is near goes first; nothing waits forever |
+| Regions | to do | Players far apart in the world never link; anchors per region link regions |
+| The `@mesh2play/weave` package | to do | `net` and `mesh` become one; see the table at the end |
+| Large simulated scenarios | to do | Thousands in one place, many regions, splits, anchors that crash, liars, slow players: latency, lost or false data, players frozen. Small ones in CI, large ones by hand with their numbers in the docs |
+
+### 2 · State (Verified P2P)
+
+| Part | Status | What could go wrong, and how it is guarded |
+|---|---|---|
+| `own`, `presence`, Echoes, adaptive buffer, shots checked against what the shooter saw (2) | done | |
+| Committees for shared things (3d-1): `world.shared` | done | Of three, two going at the same moment leave it waiting (safe, never two leaders); a leader that lies about a tick is noticed but not yet replaced (Proof-of-Play) |
+| Fair order of actions | partly | Today by tick then player; to do: by when they happened (hybrid clock) within the rewind limit, so being in the committee gives no edge |
+| Control follows contact (the ball) | to do | The leader moves to the player that touches it, through a new term, never two at once |
+| Few candidates | to do | Fewer players than the committee asks for: it plays with those, and what it gives of value stays provisional until an outside audit |
+| Sleep and wake | to do | What nobody sees stops ticking; on waking it catches up with the game's formula for the time passed. Waking twice must not make two |
+| `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
+| `doc` | to do | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
+| `secret` | to do | Commit, then reveal; nobody reads or changes it before its time |
+| Lockstep for the match (`match: { lockstep }`) | to do | Rollback for fighting games on `RollbackSession`; orders only for real-time strategy |
+| Ambient things | to do | No owner: every screen computes them from the seed and the time |
+
+### 3 · Trust (Proof-of-Play, phase 4)
+
+| Part | Status | What could go wrong, and how it is guarded |
+|---|---|---|
+| Signatures, hash chains, Merkle trees, receipts, audits, tribunals, reputation (from 0.4) | done | Moved to `@mesh2play/proof` |
+| Provisional actions with three outcomes (`confirmed`, `conflict`, `undone`) | to do | An action with consequences is seen at once and kept only once confirmed |
+| Witnesses and outside auditors, sampling | to do | Collusion: an outside audit decides what colluders win |
+| Undo in a chain on the hub | to do | Everything a cheat caused is undone with it |
+| A committee leader that lies | to do | Members that get another hash prove it with the signed inputs; the leader is replaced and reported. The totals a tick counts carry no signatures (they would make each tick ten times bigger): the leader keeps them for a while and members ask for a sample; one it cannot show proves it lied |
+| States signed by the committee | to do | Today a player outside a committee takes the state from whoever says it leads |
+| Reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | to do | |
+
+### 4 · The hub and running the game (phase 5)
+
+| Part | Status | What could go wrong, and how it is guarded |
+|---|---|---|
+| Accounts, guests, rooms with seats, saves, economy, STUN/TURN, who is online, panel (from 0.4 and 0.5) | done | |
+| Publications: news, events, configuration and notices signed by the hub, with an id, a version and a schedule | to do | Every screen turns them on at the same time with the shared clock, with no scheduled task on the server |
+| Telemetry | to do | Opt-in, without personal data |
+| Web Push | to do | |
+| The full panel | to do | Verdicts, reports, publications, telemetry |
+| Sum rankings in both hubs | to do | With their conformance and attack tests |
+| Asynchronous games and documents kept on the hub | to do | For `turns` and `doc` |
+
+### 5 · Packages, old code and documentation
+
+| Part | Status |
+|---|---|
+| Seven packages instead of fourteen (table at the end) | to do |
+| Old code removed (the 0.4 host model: sectors, `CrowdShards`, `WorldLinks`, `TribunalSession` and the rest in the table at the end), once the new pieces beat it in the same tests | to do |
+| Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | to do |
+| Migration guide 0.4 to 0.5, in English and Spanish | to do |
+| Full documentation; no undocumented export, no unused code | to do |
+
+### 6 · Platform Race
+
+| Part | Status |
+|---|---|
+| Phases 1 to 4 (engine, rooms, items, bots, music, shop, time trial) | done |
+| Phase 5: invitations and guests in both hubs, the hub published with STUN/TURN | done |
+| Phase 5: sign in with Google in the game | to do |
+| Phase 5: a race result signed by the group, coins to gold with a cap; shop coins from signed results | to do |
+| Phase 5: best time and wins rankings | to do |
+| Phase 5: runner name tied to the account; the same account on two devices | to do |
+| Phase 6: the game as a downloadable zip; generic names in the kart recipe | to do |
+| The music's licence (`projects/platformer/public/music/*.mp3`) | to answer |
+
+### 7 · Release
+
+0.5.0 when every row above is done, with the full CI, a test on real devices (two phones, two computers), and the version raised everywhere.
+
+## 0.6: a network of hubs
+
+| Part | What could go wrong, and how it is guarded |
+|---|---|
+| Data spread by rendezvous hashing over the hubs | Adding a hub moves only its share |
+| Heartbeat through the mesh | |
+| Trades across hubs | None creates or loses value, even if a hub falls halfway |
+| Merged rankings, federated panel, OpenMetrics | The panel shows the network's totals |
+
+## What 0.5 changes from 0.4
+
+Every public name of 0.4 is accounted for here: kept, moved, renamed, or removed with what replaces it. This becomes the migration guide.
+
+| 0.4 package | In 0.5 |
+|---|---|
+| `@mesh2play/core` | `@mesh2play/core` (with what `net` has of codecs and clocks) |
+| `@mesh2play/net` | `@mesh2play/weave` |
+| `@mesh2play/mesh` | `@mesh2play/weave`, except the host model below |
+| `@mesh2play/sync` | `@mesh2play/verified` (rollback and lockstep) |
+| `@mesh2play/trust` | `@mesh2play/proof` |
+| `@mesh2play/hub`, `@mesh2play/auth` | `@mesh2play/hub` |
+| `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` |
+| `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | `@mesh2play/game` (optional) |
+
+Removed from `@mesh2play/mesh`, with what replaces them:
+
+| 0.4 | Replaced by |
+|---|---|
+| `TribunalSession`, `FailoverEvent` (a host and its standby) | `world.shared`: a committee, a leader per term |
+| `ElasticSectors`, `ElasticSector`, `ElasticLayout`, `Area` | `Areas` (who is near, Voronoi) and committees per thing |
+| `CrowdShards`, `CrowdLayout` | Trees (`world.topic`) and committees |
+| `TimeDilation` | Nobody slows down: a slow player loses its role instead |
+| `MeshNode`, `MeshWire`, `MeshTransport`, `MeshStats`, `isMeshWire` (the gossip overlay) | `Weave`, `GameMesh`, trees |
+| `SimNetwork`, `buildSimMesh`, `SimMesh` | `SimNet` |
+| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` | To decide when `mesh2play` takes `sdk`: what still uses them is the offline mode |
+| `ReceiptBatcher`, `PendingBatch` | To decide: moves to `@mesh2play/proof` if the hub still batches receipts |
+| `WorldLinks` (added after 0.4, never released) | `joinWorld` |

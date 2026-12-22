@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { publicKeyOf, signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
-import { DualTopic, Topic, type TopicOptions, type TopicValue } from '../src';
+import { DualTopic, TOPIC_TAG, Topic, type TopicOptions, type TopicRoots, type TopicValue } from '../src';
 
 const SEEDS = (process.env.TOPIC_SEEDS ?? '1,2,3,4,5').split(',').map(Number);
 
@@ -25,7 +25,7 @@ function keysOf(seed: number, n: number): Map<string, KeyPair> {
 class Net {
   t = 0;
   readonly rng = new Rng(3);
-  private q: { at: number; from: string; to: string; msg: unknown }[] = [];
+  q: { at: number; from: string; to: string; msg: unknown }[] = [];
   readonly asks = new Map<string, Map<string, number>>();
   readonly trees = new Map<string, Topic<unknown, TopicValue> | DualTopic<unknown, TopicValue>>();
   /** What each player sends goes through this first (a liar changes it). */
@@ -443,4 +443,159 @@ describe('Topic: a tree for what many follow', () => {
     const all = [...Array(60).keys()].map((i) => i + 1);
     for (const [id, list] of got) expect(list, id).toEqual(all);
   }, 60_000);
+
+  it('the root changes (it crashed; a committee chose another): the trees stay, everyone follows the new one within seconds, and every total counts once', () => {
+    for (const seed of SEEDS.slice(0, 3)) {
+      const net = new Net();
+      net.rng.int(0, seed);
+      // What the committee keeps: each player's counted total, written by whoever is the root.
+      const state = new Map<string, number>();
+      const roots = new Map<string, TestRoots>();
+      const make = (id: string) => {
+        const r = new TestRoots({ run: 1, root: 'r0', heirs: ['h1', 'h2'] });
+        roots.set(id, r);
+        const t = net.dual<string>(id, { name: 'boss', root: '', roots: r, counted: (p) => state.get(p) ?? 0 });
+        r.trees.push(t);
+        t.onTotal((_, added) => {
+          for (const p of added.keys()) state.set(p, Math.max(state.get(p) ?? 0, t.totalOf(p)));
+        });
+        return t;
+      };
+      make('r0');
+      make('h1');
+      make('h2');
+      const ids = [...Array(400).keys()].map((i) => `p${i}`);
+      const got = new Map<string, string>();
+      for (const id of ids) make(id).onData((d) => got.set(id, d));
+      net.run(8000);
+      const sent = new Map<string, number>();
+      const hit = (ms: number) => {
+        for (let k = 0; k < ms / 500; k++) {
+          for (const id of ids) {
+            net.trees.get(id)!.add(2);
+            sent.set(id, (sent.get(id) ?? 0) + 2);
+          }
+          net.run(500);
+        }
+      };
+      hit(3000);
+      net.remove('r0');
+      hit(1500);
+      // The committee chose h1: it and the other member know at once; the rest are shown it.
+      for (const id of ['h1', 'h2']) roots.get(id)!.take([{ run: 2, root: 'h1', heirs: ['h2'] }]);
+      const at = net.t;
+      const h1 = net.trees.get('h1')! as DualTopic<string>;
+      expect(h1.isRoot).toBe(true);
+      let all = -1;
+      for (let i = 0; i < 80 && all < 0; i++) {
+        h1.publish(`h1:${i}`);
+        hit(500);
+        if (ids.every((id) => got.get(id)?.startsWith('h1:'))) all = net.t;
+      }
+      expect(all, `seed ${seed}`).toBeGreaterThan(0);
+      expect(all - at, `seed ${seed}`).toBeLessThanOrEqual(5000);
+      if (process.env.TOPIC_SHOW) console.log(`seed ${seed}: everyone follows the new root ${all - at} ms after it was chosen`);
+      for (const id of ids) expect((net.trees.get(id) as DualTopic<string>).root, `seed ${seed}`).toBe('h1');
+      hit(2000);
+      net.run(8000);
+      // Every hit once: what the old root counted is kept, the rest counted by the new one.
+      for (const id of ids) expect(state.get(id), `seed ${seed} ${id}`).toBe(sent.get(id));
+    }
+  }, 120_000);
+
+  it('a root replaced while still there: nothing it sends counts once a player knows the new one, and it finds a place below', () => {
+    const net = new Net();
+    const roots = new Map<string, TestRoots>();
+    const got = new Map<string, string[]>();
+    const make = (id: string) => {
+      const r = new TestRoots({ run: 1, root: 'r0', heirs: ['h1'] });
+      roots.set(id, r);
+      const t = net.dual<string>(id, { name: 'boss', root: '', roots: r });
+      r.trees.push(t);
+      t.onData((d) => got.set(id, [...(got.get(id) ?? []), d]));
+      return t;
+    };
+    const r0 = make('r0');
+    const h1 = make('h1');
+    const ids = [...Array(200).keys()].map((i) => `p${i}`);
+    for (const id of ids) make(id);
+    net.run(6000);
+    r0.publish('old:0');
+    net.run(500);
+    expect(ids.every((id) => got.get(id)?.includes('old:0'))).toBe(true);
+    for (const r of [roots.get('h1')!, roots.get('r0')!]) r.take([{ run: 2, root: 'h1', heirs: ['r0'] }]);
+    for (let i = 0; i < 30; i++) {
+      h1.publish(`new:${i}`);
+      // The old root does not know yet, or lies: what it sends is taken by nobody that knows.
+      (r0.both[0] as unknown as { rootNow: string }).rootNow = 'r0';
+      r0.both[0].publish(`old:${i + 1}`);
+      (r0.both[0] as unknown as { rootNow: string }).rootNow = 'h1';
+      net.run(200);
+    }
+    for (const id of ids) {
+      const after = got.get(id)!.slice(got.get(id)!.indexOf('old:0') + 1);
+      expect(after.some((d) => d.startsWith('old:')), id).toBe(false);
+      expect(after.some((d) => d.startsWith('new:')), id).toBe(true);
+    }
+    expect(r0.isRoot).toBe(false);
+    net.run(4000);
+    expect(r0.parent).not.toBeNull();
+    expect(h1.size).toBe(202);
+  }, 60_000);
+
+  it('a false proof of a new root is refused; one that skips a change is checked with those it missed', () => {
+    const net = new Net();
+    const roots = new Map<string, TestRoots>();
+    for (const id of ['r0', ...[...Array(100).keys()].map((i) => `p${i}`)]) {
+      const r = new TestRoots({ run: 1, root: 'r0' });
+      roots.set(id, r);
+      r.trees.push(net.dual<string>(id, { name: 'boss', root: '', roots: r }));
+    }
+    net.run(5000);
+    // A liar tells its neighbours that it is the root now.
+    for (const to of net.near('p7')) for (const n of ['boss/0', 'boss/1']) net.q.push({ at: net.t + 20, from: 'p7', to, msg: { t: TOPIC_TAG, n, k: 'c', c: [{ run: 9, root: 'p7', bad: true }] } });
+    net.run(1000);
+    for (const [id, r] of roots) expect(r.current!.root, id).toBe('r0');
+    // Two changes, the first seen only by the roots involved: the others get the second, and ask for the first.
+    roots.get('r0')!.take([{ run: 2, root: 'p1' }]);
+    roots.get('p1')!.take([{ run: 2, root: 'p1' }]);
+    roots.get('p1')!.take([{ run: 3, root: 'p2' }]);
+    roots.get('p2')!.take([{ run: 2, root: 'p1' }, { run: 3, root: 'p2' }]);
+    net.run(8000);
+    for (const [id, r] of roots) expect(r.current!.root, id).toBe('p2');
+    expect(net.trees.get('p2')!.size).toBe(101);
+  }, 60_000);
 });
+
+/** Proofs of who the root is, for these tests: each run follows the one before, and a false one says so. */
+type Proof = { run: number; root: string; heirs?: string[]; bad?: boolean };
+class TestRoots implements TopicRoots {
+  readonly trees: { rerooted(): void }[] = [];
+  private readonly known: Proof[] = [];
+  constructor(first?: Proof) {
+    if (first) this.known.push(first);
+  }
+  get current() {
+    const p = this.known[this.known.length - 1];
+    return p && { root: p.root, run: p.run, proof: p };
+  }
+  take(list: readonly unknown[]): 'root' | 'kept' | 'old' | 'gap' | 'bad' {
+    let out: 'root' | 'old' = 'old';
+    for (const x of list as Proof[]) {
+      if (typeof x?.run !== 'number' || typeof x.root !== 'string' || x.bad) return 'bad';
+      const cur = this.current;
+      if (cur && x.run <= cur.run) continue;
+      if (cur && x.run !== cur.run + 1) return 'gap';
+      this.known.push(x);
+      out = 'root';
+    }
+    if (out === 'root') for (const t of this.trees) t.rerooted();
+    return out;
+  }
+  since(run: number): readonly unknown[] {
+    return this.known.filter((p) => p.run > run);
+  }
+  heirs(): readonly string[] {
+    return this.known[this.known.length - 1]?.heirs ?? [];
+  }
+}

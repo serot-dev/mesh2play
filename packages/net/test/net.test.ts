@@ -290,6 +290,39 @@ describe.skipIf(!rtcImpl)('WebRTC (P2P over UDP)', () => {
     b.close();
   }, 20_000);
 
+  it('a message bigger than one WebRTC message (256 KiB) goes in pieces and arrives whole; send never throws', async () => {
+    const server = new MemoryTransport<{ peer: string }>();
+    const hub = new SignalingRelay();
+    server.onConnection((c) => {
+      hub.register(c.meta.peer, c as Connection<unknown>);
+      c.onMessage((m) => hub.relay(c.meta.peer, m as RtcSignal));
+    });
+    const signaler = (peer: string) => {
+      const c = server.connect({ peer });
+      return { send: (m: RtcSignal) => c.send(m), onMessage: (fn: (m: unknown) => void) => (c.onMessage(fn), () => {}) };
+    };
+    for (const codec of [undefined, msgpackCodec()]) {
+      const a = new RtcPeer({ signaler: signaler('big-a'), remote: 'big-b', initiator: true, RTCPeerConnectionImpl: rtcImpl!, ...(codec ? { codec } : {}) });
+      const b = new RtcPeer({ signaler: signaler('big-b'), remote: 'big-a', initiator: false, RTCPeerConnectionImpl: rtcImpl!, ...(codec ? { codec } : {}) });
+      const got: { n: number; big?: string }[] = [];
+      b.onMessage((m) => got.push(m as { n: number; big?: string }));
+      await until(() => a.status === 'open' && b.status === 'open', 10_000);
+      a.send({ n: 1, big: 'x'.repeat(300_000) });
+      a.send({ n: 2 }, { reliable: false });
+      a.send({ n: 3, big: 'y'.repeat(2_000_000) }, { reliable: false });
+      // Past 8 MiB: not sent (and no throw).
+      expect(() => a.send({ n: 4, big: 'z'.repeat(9_000_000) })).not.toThrow();
+      a.send({ n: 5 });
+      await until(() => got.some((m) => m.n === 5) && got.some((m) => m.n === 3), 10_000);
+      expect(got.find((m) => m.n === 1)?.big).toBe('x'.repeat(300_000));
+      expect(got.find((m) => m.n === 3)?.big).toBe('y'.repeat(2_000_000));
+      expect(got.some((m) => m.n === 4)).toBe(false);
+      a.close();
+      b.close();
+      expect(() => a.send({ n: 6, big: 'x'.repeat(300_000) })).not.toThrow();
+    }
+  }, 30_000);
+
   it('an offer or an answer lost on the way: sent again a few seconds later, and the link opens', async () => {
     for (const lose of ['offer', 'answer'] as const) {
       const server = new MemoryTransport<{ peer: string }>();

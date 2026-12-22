@@ -199,7 +199,9 @@ export interface World {
   /**
    * A thing run for everybody by a committee of the players here (a boss, the ball, a door): one
    * leads, the others run each tick too and confirm it; its leader going pauses nobody, and no
-   * action is lost or run twice. What is kept (loot, a win) goes by `confirmed`.
+   * action is lost or run twice. What is kept (loot, a win) goes by `confirmed`. `add` grows this
+   * player's total for it, counted once whoever leads; with `crowd`, a crowd follows it through
+   * two trees whose root is its leader.
    */
   shared<S, A = unknown>(
     id: ThingId,
@@ -211,6 +213,7 @@ export interface World {
     readonly leader: PlayerId | null;
     readonly members: readonly PlayerId[];
     act(name: string, data: A): string;
+    add(amount: number): void;
     onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
     close(): void;
   };

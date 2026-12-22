@@ -72,12 +72,13 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
         signedAs: o.name,
         run,
         ...(sign ? { sign } : {}),
-        // A leaf in the other tree (the root passes on in both); counted (a cell, a value) in its own only.
-        fanout: i === this.home || o.root === o.me ? (o.fanout ?? 8) : 0,
+        // A leaf in the other tree (the root, whoever it is, passes on in both); counted (a cell, a value) in its own only.
+        fanout: i === this.home ? (o.fanout ?? 8) : 0,
+        rootFanout: o.rootFanout ?? o.fanout ?? 8,
         // Where it is a leaf, it still takes others when that tree has no room left (its relays went).
-        spare: i === this.home || o.root === o.me ? 0 : (o.fanout ?? 8),
+        spare: i === this.home ? 0 : (o.fanout ?? 8),
         ...(cell && i === this.home ? { cell } : {}),
-        counted: (p) => this.totals.get(p) ?? 0,
+        counted: (p) => Math.max(this.totals.get(p) ?? 0, o.counted?.(p) ?? 0),
       });
     };
     this.trees = [make(0), make(1)];
@@ -96,6 +97,21 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
 
   get isRoot(): boolean {
     return this.trees[0].isRoot;
+  }
+
+  /** The root it follows now. */
+  get root(): string {
+    return this.trees[0].root;
+  }
+
+  /** The root changed (`roots`): both trees follow it. */
+  rerooted(): void {
+    const was = this.isRoot;
+    for (const t of this.trees) t.rerooted();
+    if (this.isRoot && !was) {
+      this.totals.clear();
+      this.sum = 0;
+    }
   }
 
   /** In the tree it passes things on in: its parent, children and steps from the root. */
