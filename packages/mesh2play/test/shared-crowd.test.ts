@@ -2,17 +2,21 @@
 import { Rng } from '@mesh2play/core';
 import { SimNet } from '@mesh2play/mesh';
 import { publicKeyOf, signValue, verifyValue } from '@mesh2play/trust';
-import type { CommitteeSpec } from '@mesh2play/verified';
+import { COMMITTEE_TAG, type CommitteeSpec } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 import { SharedCrowd } from '../src/shared-crowd';
 
-type Boss = { hp: number; dmg: number };
-const spec: CommitteeSpec<Boss, never> = {
-  spawn: () => ({ hp: 1_000_000, dmg: 0 }),
-  step: (b, _acts, _near, ctx) => {
+type Boss = { hp: number; dmg: number; picks: Record<string, string> };
+type Pick = { c: number };
+const spec: CommitteeSpec<Boss, Pick> = {
+  spawn: () => ({ hp: 1_000_000, dmg: 0, picks: {} }),
+  step: (b, acts, _near, ctx) => {
     let d = 0;
     for (const n of ctx.added.values()) d += n;
-    return { hp: b.hp - d, dmg: b.dmg + d };
+    // A chest goes to the first that picks it.
+    const picks = { ...b.picks };
+    for (const a of acts) if (a.name === 'pick' && !picks[a.data.c]) picks[a.data.c] = a.by;
+    return { hp: b.hp - d, dmg: b.dmg + d, picks };
   },
 };
 
@@ -20,10 +24,14 @@ const spec: CommitteeSpec<Boss, never> = {
  * Five keepers near a world boss (all linked) and a crowd that follows it through its trees, each
  * linked with a few others and one keeper, on a simulated network; everything signed and checked.
  */
-function world(seed: number, crowd = 120) {
+function world(seed: number, crowd = 120, o: { keepers?: number; partial?: boolean } = {}) {
   const sim = new SimNet({ seed, detectMs: 3000 });
   const rng = new Rng(seed * 7 + 1);
-  const keepers = [...Array(5).keys()].map((i) => `k${i}`);
+  const keepers = [...Array(o.keepers ?? 5).keys()].map((i) => `k${i}`);
+  // Partial views: each keeper comes to see each other one at a moment of its own, in the first 3 s
+  // (as players arriving in an open world do).
+  const seesAt = new Map<string, number>();
+  for (const a of keepers) for (const b of keepers) seesAt.set(`${a}>${b}`, o.partial && a !== b ? rng.int(0, 3000) : 0);
   const fans = [...Array(crowd).keys()].map((i) => `c${i}`);
   const ids = [...keepers, ...fans];
   const keys = new Map(ids.map((id) => {
@@ -40,14 +48,14 @@ function world(seed: number, crowd = 120) {
       if (o !== f) links.get(f)!.hold(o);
     }
   }
-  const all = new Map<string, SharedCrowd<Boss, never>>();
+  const all = new Map<string, SharedCrowd<Boss, Pick>>();
   for (const id of ids) {
     const l = links.get(id)!;
-    const x = new SharedCrowd<Boss, never>({
+    const x = new SharedCrowd<Boss, Pick>({
       me: id, id: 'boss', spec, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
       links: l,
       // The keepers are the ones near it: each may keep it, and knows the others that may.
-      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k'))].map((p) => ({ id: p })),
+      candidates: () => [...(id.startsWith('k') ? [id] : []), ...l.peers.filter((p) => p.startsWith('k') && (!id.startsWith('k') || sim.t >= seesAt.get(`${id}>${p}`)!))].map((p) => ({ id: p })),
       sign: (v) => signValue(keys.get(id)!.secretKey, v),
       verify,
     });
@@ -135,6 +143,50 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       expect(leaders.length, `seed ${seed}`).toBe(1);
       const keep = w.all.get(leaders[0]!)!.committee;
       for (const f of w.fans) expect(w.all.get(f)!.trees.root, `seed ${seed} ${f}`).toBe(leaders[0]);
+      let total = 0;
+      for (const f of w.fans) {
+        expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));
+        total += w.sent.get(f)!;
+      }
+      for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).dmg, `seed ${seed} ${f}`).toBe(total);
+    }
+  }, 180_000);
+
+  it('what the crowd does to it (chests picked) reaches the leader up the trees from players not linked with the committee, once, also across a change of leader', () => {
+    const w = world(11, 120);
+    w.run(6000, 500);
+    const old = w.leaders()[0]!;
+    // The crowd's actions never reach the committee directly (as for players linked with no member): only up the trees.
+    for (const f of w.fans) w.sim.tamper(f, (_to, m) => ((m as { t?: string; k?: string }).t === COMMITTEE_TAG && (m as { k?: string }).k === 'a' ? undefined : m));
+    // Each of the first 60 picks its own chest; then the leader crashes, and the other 60 try for the same chests.
+    w.fans.slice(0, 60).forEach((f, i) => w.all.get(f)!.act('pick', { c: i }));
+    w.run(1500);
+    w.sim.crash(old);
+    w.run(4000);
+    w.fans.slice(60).forEach((f, i) => w.all.get(f)!.act('pick', { c: i }));
+    w.run(4000);
+    const leader = w.leaders().find((k) => k !== old)!;
+    const picks = w.all.get(leader)!.committee.state.picks;
+    for (let i = 0; i < 60; i++) expect(picks[i], `chest ${i}`).toBe(w.fans[i]);
+    // Every screen shows the same.
+    for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).picks, f).toEqual(picks);
+  }, 120_000);
+
+  it('keepers that come to see each other one by one (an open world filling up): one committee in the end, one root for the whole crowd, every hit once', () => {
+    for (const seed of ALL ? [21, 22, 23, 24, 25, 26] : [21, 24]) {
+      const w = world(seed, 80, { keepers: 8, partial: true });
+      w.run(12_000, 500);
+      // From then on: one leader, and everyone follows it.
+      let two = 0;
+      for (let i = 0; i < 40; i++) {
+        w.run(100, 500);
+        if (w.leaders().length !== 1) two++;
+      }
+      expect(two, `seed ${seed}: moments with other than one leader`).toBe(0);
+      const leader = w.leaders()[0]!;
+      for (const id of [...w.keepers, ...w.fans]) expect(w.all.get(id)!.trees.root, `seed ${seed} ${id}`).toBe(leader);
+      w.run(8000);
+      const keep = w.all.get(leader)!.committee;
       let total = 0;
       for (const f of w.fans) {
         expect(keep.countedOf(f), `seed ${seed} ${f}`).toBe(w.sent.get(f));

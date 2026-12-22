@@ -111,8 +111,8 @@ export interface SharedSpec<S, A> {
   /** Depends only on its state, the actions that reached it, public positions and what each added. */
   step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: SharedContext): S;
   near?(): readonly Position[];
-  /** Whether this player may keep it now (near it); one that may not never leads it. */
-  keep?(): boolean;
+  /** Whether a player may keep it now (near it); one that may not is never in its committee. */
+  keep?(player: PlayerId): boolean;
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
   crowd?: boolean | { readonly fanout?: number; readonly checks?: number };
 }

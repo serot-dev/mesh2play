@@ -567,6 +567,46 @@ describe('Topic: a tree for what many follow', () => {
   }, 60_000);
 });
 
+describe('Messages to the root (tell)', () => {
+  it('every player\'s messages reach the root once, up both trees, signed; a relay that changes who sent one, or a player that floods, takes nothing from the others', () => {
+    const net = new Net();
+    const keys = keysOf(3, 201);
+    const pub = (id: string) => keys.get(id)!.publicKey;
+    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 4, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue });
+    const root = net.dual<never>(pub('root'), opts('root'));
+    for (const id of keys.keys()) if (id !== 'root') net.dual<never>(pub(id), opts(id));
+    net.run(8000);
+    const heard: [string, unknown][] = [];
+    root.onTell((by, d) => heard.push([by, d]));
+    const players = [...keys.keys()].filter((id) => id !== 'root');
+    // A relay with players below it puts its own name on what it passes on: those are refused.
+    const [liar] = [...net.trees].find(([id, t]) => t.children.length >= 2 && id !== pub('root'))!;
+    net.tamper.set(liar, (_to, m) => {
+      if (m.k === 'o' && m.by !== liar) m.by = liar;
+    });
+    // One player floods: 200 messages at once.
+    const flooder = pub(players[7]!);
+    for (let k = 0; k < 200; k++) (net.trees.get(flooder) as unknown as DualTopic<never>).tell({ flood: k });
+    for (let k = 0; k < 3; k++) {
+      for (const id of players) if (pub(id) !== flooder) expect((net.trees.get(pub(id)) as unknown as DualTopic<never>).tell({ from: id, k })).toBe(true);
+      net.run(400);
+    }
+    net.run(3000);
+    // Each honest message once, from whoever sent it (one of the trees passes around the liar).
+    for (const id of players) {
+      if (pub(id) === flooder) continue;
+      for (let k = 0; k < 3; k++) expect(heard.filter(([by, d]) => by === pub(id) && (d as { k: number }).k === k).length, `${id} ${k}`).toBe(1);
+    }
+    expect(heard.filter(([by]) => by === liar).every(([, d]) => !(d as { from?: string }).from || pub((d as { from: string }).from) === liar)).toBe(true);
+    // The flood: at most what its relays let through (twice the second's allowance, and a little more as it refills).
+    const flood = heard.filter(([by]) => by === flooder).length;
+    expect(flood).toBeGreaterThan(0);
+    expect(flood).toBeLessThanOrEqual(80);
+    // Too big: refused at once.
+    expect((net.trees.get(pub(players[0]!)) as unknown as DualTopic<never>).tell({ big: 'x'.repeat(3000) })).toBe(false);
+  }, 60_000);
+});
+
 /** Proofs of who the root is, for these tests: each run follows the one before, and a false one says so. */
 type Proof = { run: number; root: string; heirs?: string[]; bad?: boolean };
 class TestRoots implements TopicRoots {

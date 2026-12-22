@@ -133,8 +133,29 @@ const AVOID_MS = 60_000;
 const CHILD_MS = 4000;
 /** A newcomer waits this long for its neighbours to say whether they are in the tree. */
 const QUERY_MS = 300;
+/** One it could not even reach to ask (its link never opened: gone, it seems): not asked again for this long. */
+const UNREACHED_MS = 5000;
 /** A root that can change and has sent nothing for this long: the neighbours are asked whether there is a newer one. */
 const QUIET_MS = 3000;
+/**
+ * A message to the root (`tell`) at most this big (its JSON); those from one player each relay
+ * passes on a second (in bursts of twice that); those a player without a place keeps, and for how
+ * long; those the root checks a second (beyond, dropped: a flood); those it remembers (each heard once).
+ */
+const MAX_TELL = 2048;
+const TELL_RATE = 20;
+const TELL_KEEP = 64;
+const TELL_KEEP_MS = 2000;
+const TELL_CHECKS = 4000;
+const TOLD = 4096;
+/** The size of a value's JSON (Infinity if it has none: a cycle, a BigInt). */
+const sizeOf = (v: unknown): number => {
+  try {
+    return JSON.stringify(v)?.length ?? 0;
+  } catch {
+    return Infinity;
+  }
+};
 /** A tree this deep at most: a path longer than this is refused (something is wrong). */
 const MAX_DEPTH = 32;
 /** The census goes up and down once a second, and has at most this many cells (and keys in a value). */
@@ -214,8 +235,16 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private heirsOf: string[] = [];
   private heirsAt = -Infinity;
   private rerootAt = -Infinity;
+  private quietAt = -Infinity;
   /** When the root last sent something taken here (or, at the root, when it last published). */
   private rootAt = -Infinity;
+  // ---- messages to the root: this player's own number, each sender's allowance, those waiting for a place, those the root heard
+  private tellSeq = 0;
+  private readonly tellAllow = new Map<string, { n: number; at: number }>();
+  private readonly tellWait: { m: Record<string, unknown>; at: number }[] = [];
+  private readonly told = new Map<string, number>();
+  private toldChecks = { n: 0, at: -Infinity };
+  private readonly tellFns = new Set<(by: string, data: unknown, id: string) => void>();
 
   // ---- totals
   /** This player's own total, and its last signed copy. */
@@ -278,6 +307,25 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   }
 
   /**
+   * Sends something to the root (an action on what the tree is about), signed, up the tree; the
+   * root hears it once (`onTell`). A relay passes on 20 a second from each player, and a player
+   * without a place keeps 64 for two seconds. False when it is too big (2 KB of JSON).
+   */
+  tell(data: unknown, id?: string): boolean {
+    if (sizeOf(data) > MAX_TELL || (id !== undefined && (typeof id !== 'string' || id.length > 64))) return false;
+    const i = id ?? `${++this.tellSeq}:${Math.floor(this.now())}`;
+    const s = this.o.sign?.({ t: `${this.signedAs}/o`, by: this.o.me, i, d: data });
+    this.tellUp({ k: 'o', by: this.o.me, i, d: data, ...(s !== undefined ? { s } : {}) });
+    return true;
+  }
+
+  /** At the root: each message a player sent it (`tell`), once, with who sent it (signed) and its id. */
+  onTell(fn: (by: string, data: unknown, id: string) => void): () => void {
+    this.tellFns.add(fn);
+    return () => this.tellFns.delete(fn);
+  }
+
+  /**
    * The root changed (`roots.current`): followed. The new root leaves its place and keeps those
    * below it; one that was the root looks for a place; those just below the old root join the new
    * one; every player passes the proof on to its children, and takes only what the new root sends
@@ -285,11 +333,12 @@ export class Topic<D = unknown, V extends TopicValue = number> {
    */
   rerooted(): void {
     const cur = this.o.roots?.current;
-    if (!cur || this.left || (cur.root === this.rootNow && cur.run <= this.epoch)) return;
+    if (!cur || this.left || (cur.root === this.rootNow && cur.run === this.epoch)) return;
     const old = this.rootNow;
     this.rootNow = cur.root;
     this.rerootAt = this.now();
-    if (cur.run > this.epoch) {
+    // Its messages are numbered afresh in its run (lower too, after two committees met: the root is another).
+    {
       this.epoch = cur.run;
       this.lastSeq = -1;
       this.published = 0;
@@ -298,6 +347,12 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       this.parentHead = -1;
     }
     this.heirsOf = [];
+    // An ask to the old root, or one not even sent yet: given up (it asks again from here).
+    if (this.asking && (this.asking.id === old || !this.asking.sent)) {
+      if (this.asking.id !== cur.root) this.o.links.release(this.asking.id);
+      this.asking = null;
+      this.retryAt = -Infinity;
+    }
     if (this.isRoot) {
       // What it counted the last time it was the root is not the count now (`counted` is).
       this.totals.clear();
@@ -526,6 +581,9 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         const tried = this.asking.tried;
         const to = Array.isArray(raw.to) ? raw.to.map(idOf).filter((x): x is string => !!x && x !== this.o.me && !tried.has(x) && !this.avoid.has(x)) : [];
         if (from !== this.rootNow) this.o.links.release(from);
+        // One it is linked with already first: a new link takes a while to open.
+        const linked = new Set(this.o.near?.() ?? []);
+        to.sort((a, b) => Number(linked.has(b)) - Number(linked.has(a)));
         if (to.length) this.ask(to[0]!, tried);
         else if (this.rootNow && !tried.has(this.rootNow)) this.ask(this.rootNow, tried);
         else {
@@ -620,6 +678,23 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         if (e && e.by !== this.o.me && this.kids.has(e.by)) this.accuse(e.by, id, now);
         return true;
       }
+      case 'o': {
+        // A message to the root, from a child: passed up (each sender's allowance), or heard here.
+        const by = idOf(raw.by);
+        if (!this.kids.has(from) || !by || typeof raw.i !== 'string' || raw.i.length > 64 || (raw.s !== undefined && typeof raw.s !== 'string')) return true;
+        if (sizeOf(raw.d) > MAX_TELL) return true;
+        let a = this.tellAllow.get(by);
+        if (!a) {
+          if (this.tellAllow.size >= 4096) this.tellAllow.delete(this.tellAllow.keys().next().value!);
+          this.tellAllow.set(by, (a = { n: 2 * TELL_RATE, at: now }));
+        }
+        a.n = Math.min(2 * TELL_RATE, a.n + ((now - a.at) / 1000) * TELL_RATE);
+        a.at = now;
+        if (a.n < 1) return true;
+        a.n--;
+        this.tellUp({ k: 'o', by, i: raw.i, d: raw.d, ...(raw.s !== undefined ? { s: raw.s } : {}) });
+        return true;
+      }
       case 'l':
         // A child goes, or the parent let this player go (to ask under `to` first: it took this one's place).
         if (this.kids.delete(from)) this.o.links.release(from);
@@ -630,6 +705,29 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         return true;
     }
     return true;
+  }
+
+  /** A message to the root: heard here (at the root), sent to the parent, or kept until this player has one. */
+  private tellUp(m: Record<string, unknown>): void {
+    const now = this.now();
+    if (this.isRoot) return this.toldIn(m, now);
+    if (this.parentId && this.send(this.parentId, m)) return;
+    this.tellWait.push({ m, at: now });
+    if (this.tellWait.length > TELL_KEEP) this.tellWait.shift();
+  }
+
+  /** At the root: a message checked (its sender signed it), heard once. */
+  private toldIn(m: Record<string, unknown>, now: number): void {
+    const by = m.by as string, i = m.i as string, key = `${by}|${i}`;
+    if (this.told.has(key)) return;
+    if (this.o.verify) {
+      if (now - this.toldChecks.at >= 1000) this.toldChecks = { n: 0, at: now };
+      if (++this.toldChecks.n > TELL_CHECKS) return;
+      if (typeof m.s !== 'string' || !this.o.verify(by, { t: `${this.signedAs}/o`, by, i, d: m.d }, m.s)) return;
+    }
+    this.told.set(key, now);
+    if (this.told.size > TOLD) this.told.delete(this.told.keys().next().value!);
+    for (const fn of [...this.tellFns]) fn(by, m.d, i);
   }
 
   /** Tells a player that knows an older root (run `e`) who the root is now. */
@@ -670,12 +768,19 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     // A root that can change, silent here for a while (a root that went quiet, or one that no longer
     // leads and is still taken for the root by those below it): its neighbours are asked whether
     // there is a newer one.
-    if (this.o.roots && this.o.near && (this.parentId || this.isRoot) && now - Math.max(this.rootAt, this.rerootAt) > QUIET_MS && now - this.queryAt > 5000) {
-      this.queryAt = now;
+    if (this.o.roots && this.o.near && (this.parentId || this.isRoot) && now - Math.max(this.rootAt, this.rerootAt) > QUIET_MS && now - this.quietAt > 5000) {
+      this.quietAt = now;
       for (const id of this.o.near()) this.send(id, { k: 'q', e: this.epoch });
     }
-    // The root tells its children who takes over if it goes, now and then (what it publishes leaves no gap for it otherwise).
-    if (this.isRoot && this.o.roots?.heirs && this.kids.size && now - this.heirsAt >= 2000) {
+    // Messages to the root kept while it had no place: up now (or dropped, once too old).
+    if (this.tellWait.length && (this.parentId || this.isRoot)) {
+      const wait = this.tellWait.splice(0);
+      for (const w of wait) if (now - w.at <= TELL_KEEP_MS) this.tellUp(w.m);
+    }
+    // A root that can change: each player tells its children its way to the root every second, even
+    // while what it passes on leaves no gap for it (one that heard it before it knew the new root
+    // would otherwise wait), and the root, who takes over if it goes.
+    if (this.o.roots && this.kids.size && now - this.heirsAt >= 1000) {
       this.heirsAt = now;
       this.keepAlive();
     }
@@ -828,15 +933,18 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private seek(now: number): void {
     const root = this.rootNow;
     if (this.asking) {
-      if (!this.asking.sent) this.asking.sent = this.send(this.asking.id, { k: 'j', f: this.fanout(), e: this.epoch });
+      // Its answer is waited for 1.5 s from when the ask went out (a link that opened late gets its full time).
+      if (!this.asking.sent && (this.asking.sent = this.send(this.asking.id, { k: 'j', f: this.fanout(), e: this.epoch }))) this.asking.at = now;
       if (now - this.asking.at <= 1500) return;
-      // No answer (the link did not open, or the answer was lost): the next one.
+      // No answer (the link did not open, or the answer was lost): the next one. One it could not
+      // even reach is left alone a while (a root that went, too).
       if (this.asking.id !== root) this.o.links.release(this.asking.id);
+      if (!this.asking.sent) this.avoid.set(this.asking.id, now + UNREACHED_MS);
       const tried = this.asking.tried;
       this.asking = null;
       this.retryAt = now;
-      this.queryAt = !root || tried.has(root) ? now : -Infinity;
-      if (root && !tried.has(root)) return void this.ask(root, tried);
+      this.queryAt = !root || tried.has(root) || this.avoid.has(root) ? (this.o.roots ? now - 1000 : now) : -Infinity;
+      if (root && !tried.has(root) && !this.avoid.has(root)) return void this.ask(root, tried);
       return;
     }
     if (now < this.retryAt) return;
@@ -847,8 +955,9 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     }
     // Just below a root that went: those that take over, in turn (one of them leads now, or knows who does).
     if (this.heirsOf.length) return void this.ask(this.heirsOf.shift()!, new Set());
-    if (this.o.near && now - this.queryAt > 5000) {
-      // First, which neighbours are in the tree (they answer at once, and tell of a newer root).
+    // First, which neighbours are in the tree (they answer at once, and tell of a newer root): again
+    // after 5 s, or after 1 s when the root can change (one of them may know the new one).
+    if (this.o.near && now - this.queryAt > (this.o.roots ? 1000 : 5000)) {
       this.queryAt = now;
       this.have.clear();
       for (const id of this.o.near()) this.send(id, { k: 'q', e: this.epoch });
@@ -860,8 +969,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       if (h.d >= DEEP || h.s <= 0 || this.avoid.has(id)) continue;
       if (!best || h.d < best[1]) best = [id, h.d];
     }
-    // No root known yet (it can change and nobody showed it): its neighbours again in a second.
-    if (!best && !root) {
+    // No root known yet (it can change and nobody showed it), or the root it knows cannot be reached: its neighbours again in a second.
+    if (!best && (!root || this.avoid.has(root))) {
       this.retryAt = now + 1000;
       this.queryAt = -Infinity;
       return;
@@ -874,6 +983,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     this.asking = { id, at: this.now(), sent: false, tried };
     this.o.links.connect(id);
     this.asking.sent = this.send(id, { k: 'j', f: this.fanout(), e: this.epoch });
+    if (this.asking.sent) this.asking.at = this.now();
   }
 
   private lost(): void {

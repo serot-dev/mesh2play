@@ -91,7 +91,7 @@ for (const g of lootGrants(result, { currencies: ['gold'] }))
 | No loot for players who did nothing | `minShareBp` |
 | A roll nobody can repeat, per player | each participant's `seed` from `game.loot(boxId)` |
 
-Every judge with the same plan gets the same result, whatever the order of the players. The uids are derived from `id`, so a retry or a host failover can never grant anything twice. The whole flow runs in `examples/raid` (`npx tsx examples/raid/run.ts`): a boss fought to the end by six players on different connections, with a host crash, and the loot reaches the hub exactly once.
+Every judge with the same plan gets the same result, whatever the order of the players. The uids are derived from `id`, so a retry or a host failover can never grant anything twice. The whole flow runs in `examples/raid` (`npx tsx examples/raid/run.ts`): a boss fought to the end by six players on different connections, kept by a committee whose leader crashes, and the loot reaches the hub exactly once.
 
 ## 5. On the ground: who sees it, who may pick it up
 

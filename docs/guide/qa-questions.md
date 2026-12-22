@@ -51,7 +51,7 @@ Every release is checked against these questions, each from a different angle (n
 
 ## 9. A real game, end to end
 
-24. Can a boss be fought to the end by players on very different connections, with loss, an outage, a host crash and a player rejoining, and does every replica agree on every tick? (`examples/raid`)
+24. Can a boss be fought to the end by players on very different connections, with loss, an outage, the leader crashing and a player rejoining, and do the committee and the judges agree on every tick? (`examples/raid`)
 25. Is each player's latency only their round trip to the host plus one tick, whatever the others' connections?
 26. Can a game give personal, shared or mixed loot with the assignment it wants, and does each award reach the hub exactly once, even after a failover?
 27. Can thousands of players fight one boss in the same place, with one owner per hero, every hit counted once, and the same latency as a small group? (`examples/worldboss`)

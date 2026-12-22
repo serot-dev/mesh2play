@@ -51,7 +51,7 @@ Cada versión se comprueba con estas preguntas, cada una desde un ángulo distin
 
 ## 9. Un juego real, de principio a fin
 
-24. ¿Se puede derrotar a un jefe hasta el final con jugadores de conexiones muy distintas, con pérdidas, un corte, una caída del host y un jugador que vuelve, y coinciden todas las réplicas en cada tick? (`examples/raid`)
+24. ¿Se puede derrotar a un jefe hasta el final con jugadores de conexiones muy distintas, con pérdidas, un corte, una caída del líder y un jugador que vuelve, y coinciden el comité y los jueces en cada tick? (`examples/raid`)
 25. ¿La latencia de cada jugador es solo su viaje de ida y vuelta al host más un tick, sean cuales sean las conexiones de los demás?
 26. ¿Puede un juego dar botín personal, compartido o mixto con la asignación que quiera, y llega cada premio al hub exactamente una vez, incluso tras un cambio de host?
 27. ¿Pueden miles de jugadores luchar contra un jefe en el mismo sitio, con un dueño por héroe, cada golpe contado una vez y la misma latencia que un grupo pequeño? (`examples/worldboss`)

@@ -105,22 +105,22 @@ setTimeout(nextTick, dilation.intervalMs);
 
 ## La latencia en la práctica: una banda hasta el final
 
-`examples/raid` (`npx tsx examples/raid/run.ts`, y un test en CI) enfrenta a un jefe con seis jugadores con conexiones distintas. El host es el jugador que los demás midieron más cerca (`rankHosts`), el combate va a 20 Hz y el estado viaja con `Replicator` (acks) y `DeltaCodec` por el canal no fiable.
+`examples/raid` (`npx tsx examples/raid/run.ts`, y un test en CI) enfrenta a un jefe con seis jugadores con conexiones distintas. El combate lo lleva un comité de dos jugadores ([`Committee`](/es/packages/verified#committee)): lo dirige el jugador que los demás midieron más cerca (`rankHosts`, dado como el `rank` de cada candidato), el otro también ejecuta cada tick y lo confirma, y tres jueces del operador lo auditan desde fuera. El combate va a 20 Hz y el estado sale del líder con `Replicator` (acks) y `DeltaCodec` por el canal no fiable.
 
-| Jugador | RTT al host | Pulsar → verlo (mediana) | Bajada |
+| Jugador | RTT al líder | Pulsar → verlo (mediana) | Bajada |
 |---|---|---|---|
-| fibra (el host) | 0 ms | 50 ms (un tick) | — |
-| cable | 28 ms | 66 ms | 3 kbit/s |
-| Wi-Fi, 1,5 % de pérdida | 36 ms | 75 ms | 6 kbit/s |
-| ADSL | 52 ms | 79 ms | 6 kbit/s |
-| 4G, 5 % de pérdida, corte de 4,5 s | 78 ms | 143 ms | 8 kbit/s |
-| otro continente | 158 ms | 184 ms | 9 kbit/s |
+| fibra (el líder) | 0 ms | 64 ms (uno o dos ticks) | — |
+| cable (el otro miembro) | 28 ms | 50 ms | 3 kbit/s |
+| Wi-Fi, 1,5 % de pérdida | 36 ms | 78 ms | 8 kbit/s |
+| ADSL | 52 ms | 84 ms | 8 kbit/s |
+| 4G, 5 % de pérdida, corte de 4,5 s | 78 ms | 155 ms | 10 kbit/s |
+| otro continente | 158 ms | 188 ms | 10 kbit/s |
 
-Pulsar → verlo es el viaje de ida y vuelta al host, más la espera hasta el siguiente tick, más el jitter de la conexión; la librería no añade nada más, y un jugador lento o con pérdidas no cambia las cifras de nadie (probado). Para bajar más:
+Pulsar → verlo es el viaje de ida y vuelta al líder, más la espera hasta el siguiente tick, más el jitter de la conexión; la librería no añade nada más (el otro miembro confirma aparte, sin retrasar a nadie), y un jugador lento, con pérdidas o tramposo no cambia las cifras de nadie (probado). Las cifras del jugador de cable son de después de caerse el líder: desde entonces dirigió él. Para bajar más:
 
-- **Tus propias acciones:** predícelas en el cliente (`Reconciler`) para que el jugador las vea al instante; la respuesta del host solo corrige.
-- **La espera del tick:** pon el host a 30 o 60 Hz (la espera media es medio tick).
-- **El host:** `rankHosts` pone primero al jugador más cercano; deja al segundo como reserva en caliente (`TribunalSession`), así una caída cuesta un parón de unos 0,5–1 s y no el combate (`timeoutMs: 500` con un latido en cada tick; medido en `examples/raid`, sin perder ninguna acción confirmada).
+- **Tus propias acciones:** predícelas en el cliente (`Reconciler`) para que el jugador las vea al instante; la respuesta del líder solo corrige.
+- **La espera del tick:** pon el combate a 30 o 60 Hz (la espera media es medio tick).
+- **El líder:** `rankHosts` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, así una caída cuesta un parón de unos 0,5–1 s y no el combate (`leaseMs: 500` con un tick cada 50 ms; medido en `examples/raid`, sin perder ninguna acción).
 
 ## Miles en un mismo sitio: un jefe de mundo
 

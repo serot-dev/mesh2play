@@ -8,7 +8,7 @@
  * that holds together, as a newcomer would: a player that hears its root is never moved off it.
  */
 import type { TopicRoots } from '@mesh2play/mesh';
-import { checkMandate, type Mandate } from '@mesh2play/verified';
+import { checkMandate, handedOver, type Handover, type Mandate } from '@mesh2play/verified';
 
 /** Mandates kept (the newest last), and given to a player that missed some. */
 const KEEP = 8;
@@ -18,6 +18,8 @@ const QUIET_MS = 10_000;
 export class MandateRoots implements TopicRoots {
   private chain: Mandate[] = [];
   private readonly fns = new Set<() => void>();
+  /** This player led, and gave way to another committee's leader: what it signed, shown with that one's mandate. */
+  private gave: Handover | undefined;
 
   constructor(
     private readonly thing: string,
@@ -29,6 +31,17 @@ export class MandateRoots implements TopicRoots {
   get current(): { root: string; run: number; proof: Mandate } | undefined {
     const m = this.chain[this.chain.length - 1];
     return m && { root: m.l, run: m.term, proof: m };
+  }
+
+  /**
+   * This player, leading, gave way to another committee's leader (`Committee.onGiveWay`): that
+   * leader's mandate is followed when it comes, by any way, with what this one signed, so those
+   * following this one follow that one too.
+   */
+  gaveWay(h: Handover): void {
+    this.gave = h;
+    const head = this.chain[this.chain.length - 1];
+    if (head && head.term === h.to && head.l === h.l && !head.g) this.chain[this.chain.length - 1] = { ...head, g: h };
   }
 
   /** Called when the root changes (the trees follow it). */
@@ -44,14 +57,32 @@ export class MandateRoots implements TopicRoots {
       const head = this.chain[this.chain.length - 1];
       if (!m || typeof m !== 'object' || (m as Mandate).i !== this.thing) return 'bad';
       const next = m as Mandate;
+      // The leader it follows gave way to another committee's (they met): that one, whatever its term.
+      if (head && next.l !== head.l && next.g && handedOver(head, next, this.verify)) {
+        this.chain = [next];
+        out = 'kept';
+        continue;
+      }
       if (head && (next.term < head.term || (next.term === head.term && (next.l !== head.l || (next.r?.n ?? -1) <= (head.r?.n ?? -1))))) continue;
+      // The one this player gave way to: followed, with what it signed.
+      const g = this.gave;
+      if (g && head && head.l === g.from && next.term === g.to && next.l === g.l && !checkMandate(head, next, this.verify)) {
+        const shown = { ...next, g };
+        if (handedOver(head, shown, this.verify)) {
+          this.chain = [shown];
+          this.gave = undefined;
+          out = 'kept';
+          continue;
+        }
+      }
       if (!checkMandate(head, next, this.verify)) {
         // Newer by more than one term: the ones between may be missing (asked for); else false.
         out = head && next.term > head.term + 1 ? 'gap' : 'bad';
         if (out === 'bad') return out;
         continue;
       }
-      if (head && next.term === head.term) this.chain[this.chain.length - 1] = next;
+      // The same leader with a newer committee: what the leader before it signed when it gave way stays shown with it.
+      if (head && next.term === head.term) this.chain[this.chain.length - 1] = head.g && !next.g ? { ...next, g: head.g } : next;
       else this.chain = [...this.chain, next].slice(-KEEP);
       out = 'kept';
     }

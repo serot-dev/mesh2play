@@ -6,16 +6,19 @@
  * - Players on very different connections (fibre, cable, Wi-Fi, 4G with
  *   loss and an outage, another continent), on a simulated network with
  *   latency, jitter, loss, duplicates and reordering (virtual time).
- * - The host is the player with the lowest latency to the others (measured
- *   by the others, `measuredRtt`). It simulates the fight and sends each
+ * - The fight is kept by a committee of two players (`Committee`): the
+ *   leader is the player with the lowest latency to the others (measured by
+ *   the others, `rankHosts`), the other runs every tick too and confirms it.
+ *   Players send intentions (`act`), never results; the leader sends each
  *   player only what changed (`Replicator` in acks mode + `DeltaCodec`, on
- *   the unreliable channel). Players send intentions, never results.
- * - A warm standby follows the confirmed inputs and takes over when the host
- *   crashes (`TribunalSession`); players call `ReplicaStore.reset()`.
+ *   the unreliable channel).
+ * - When the leader crashes, the other takes over within a lease, from the
+ *   last tick they both have; players call `ReplicaStore.reset()`.
  * - A player loses connection for a few seconds and comes back.
- * - Three operator judges replay the fight from the inputs, check every
- *   state hash, compute the loot (`distributeLoot`: personal gold, one shared
- *   rare item weighted by contribution) and sign one receipt batch for the hub.
+ * - Three operator judges audit the committee from outside: every tick goes to
+ *   them, they run it and check its hash, compute the loot (`distributeLoot`:
+ *   personal gold, one shared rare item weighted by contribution) and sign one
+ *   receipt batch for the hub.
  *
  * `runRaid()` returns a report (latency per player, bandwidth, loot, hub
  * balances); `examples/raid/run.ts` prints it and `packages/mesh/test/raid.test.ts`
@@ -25,7 +28,7 @@ import { Rng, canonicalJson, hashState, seedFrom } from '@mesh2play/core';
 import { DropTableSchema, distributeLoot, lootGrants, type LootResult } from '@mesh2play/rules';
 import { DeltaCodec, ReplicaStore, Replicator, type EntityState } from '@mesh2play/sync';
 import { generateKeyPair, rankHosts, signBatch, type KeyPair, type Receipt } from '@mesh2play/trust';
-import { TribunalSession } from '@mesh2play/mesh';
+import { COMMITTEE_TAG, Committee, type Action, type CommitteeSpec } from '@mesh2play/verified';
 import { HubClient, createHub } from '@mesh2play/hub';
 
 // ------------------------------------------------------------------ network
@@ -107,7 +110,7 @@ class Net {
   }
 }
 
-// ------------------------------------------------------------------ the fight (same code on host, standby and judges)
+// ------------------------------------------------------------------ the fight (the same code on the committee and the judges)
 
 export interface Press { seq: number; act: 'attack' | 'heal' | 'revive'; target: number }
 interface Hero { id: string; n: number; role: Profile['role']; hp: number; max: number; alive: boolean; gcd: number; channel: number; channelTarget: number; ack: number; dmg: number; heal: number; threat: number; deaths: number }
@@ -227,15 +230,46 @@ export class RaidSim {
     return hashState({ t: this.tick, b: this.boss, a: [...this.adds], h: this.heroes, r: this.rng.getState(), v: this.revives });
   }
 
-  snapshot(): string {
-    return JSON.stringify({ tick: this.tick, boss: this.boss, adds: [...this.adds], heroes: this.heroes, rng: this.rng.getState(), result: this.result, killTick: this.killTick, nextAdd: this.nextAdd, revives: this.revives });
+  /** Its whole state as plain data: what the committee keeps, hashes and sends to a member that joins. */
+  state(): RaidState {
+    return structuredClone({ tick: this.tick, boss: this.boss, adds: [...this.adds], heroes: this.heroes, rng: this.rng.getState(), result: this.result, killTick: this.killTick, nextAdd: this.nextAdd, revives: this.revives });
   }
 
-  restore(snap: string): void {
-    const s = JSON.parse(snap);
-    Object.assign(this, { tick: s.tick, boss: s.boss, adds: new Map(s.adds), heroes: s.heroes, result: s.result, killTick: s.killTick, nextAdd: s.nextAdd, revives: s.revives });
-    this.rng.setState(s.rng);
+  /** Takes a state given by `state()` (a copy: the one given is never changed). */
+  load(s: RaidState): this {
+    const c = structuredClone(s);
+    Object.assign(this, { tick: c.tick, boss: c.boss, adds: new Map(c.adds), heroes: c.heroes, result: c.result, killTick: c.killTick, nextAdd: c.nextAdd, revives: c.revives });
+    this.rng.setState(c.rng);
+    return this;
   }
+}
+
+/** A raid's whole state as plain data (`RaidSim.state`). */
+export type RaidState = {
+  tick: number;
+  boss: RaidSim['boss'];
+  adds: [number, { hp: number; max: number }][];
+  heroes: Hero[];
+  rng: [number, number, number, number];
+  result: RaidSim['result'];
+  killTick: number;
+  nextAdd: number;
+  revives: number;
+};
+
+/** The fight as a committee runs it: each tick, every player's presses that reached the leader, in order. */
+export function raidSpec(make: () => RaidSim): CommitteeSpec<RaidState, Press> {
+  return {
+    spawn: () => make().state(),
+    step: (state, actions: readonly Action<Press>[]) => {
+      const presses = new Map<string, Press[]>();
+      for (const a of actions) presses.set(a.by, [...(presses.get(a.by) ?? []), a.data]);
+      for (const l of presses.values()) l.sort((x, y) => x.seq - y.seq);
+      const sim = make().load(state);
+      sim.step(presses);
+      return sim.state();
+    },
+  };
 }
 
 export const codec = new DeltaCodec({ hp: 'int', max: 'int', ack: 'int', ph: 'int', alive: 'bool', k: 'str' });
@@ -248,7 +282,7 @@ export interface RaidReport {
   host: string;
   failoverAt: number | null;
   latency: { name: string; rttToHost: number; p50: number; p95: number; presses: number; kbps: number }[];
-  /** Hash mismatches between host, standby and judges (must be 0). */
+  /** Ticks that came out otherwise at the other member or a judge than at the leader (must be 0). */
   divergences: number;
   /** Entities a player still saw that no longer existed, after reconnect/failover. */
   ghosts: number;
@@ -261,7 +295,7 @@ export interface RaidReport {
   revives: number;
   /** Longest time without a new state, per player (the freeze a crash causes). The 4G outage player is left out. */
   freezeMs: Record<string, number>;
-  /** Presses the crashed host had confirmed that the standby never got. */
+  /** Presses the crashed leader had shown as done that the one taking over never got. */
   lostPresses: number;
   /** Damage and healing per player (from the final state). */
   done: Record<string, { dmg: number; heal: number }>;
@@ -275,7 +309,7 @@ export async function runRaid(o: {
   difficulty?: number;
   /** The 'wifi' player cheats: 20 presses per tick, absurd sequence numbers, heals aimed at the boss. */
   cheat?: boolean;
-  /** Silence after which the standby takes over (default 500 ms; heartbeats go every tick). */
+  /** The committee's lease: silence after which the other member takes over (default 500 ms; a tick goes every 50 ms). */
   failoverMs?: number;
 } = {}): Promise<RaidReport> {
   const seed = o.seed ?? 'raid-1';
@@ -310,82 +344,76 @@ export async function runRaid(o: {
     judges.set(id, j);
   }
 
-  // --- Host choice: the lowest median RTT as measured by the other players.
-  // Each player pings the others; the host is the one they measured closest.
+  // --- The committee: two players, the best ranked by the round trip the others measured to them
+  // (the leader is the one closest to everyone); the judges audit it from outside.
   const byLatency = rankHosts(Object.fromEntries(ids.map((c) => [c, ids.filter((x) => x !== c).map((x) => 2 * net.oneWay(c, x))])));
-  const tribunal = new TribunalSession({ sector: 1, beacon: seed, candidates: byLatency.slice(0, 2).map((id, i) => ({ id, weight: 1000 - i })), size: 1, standby: 1, timeoutMs: o.failoverMs ?? 500 }, 0);
-  let host = tribunal.members[0]!;
-  let standby = tribunal.standby[0]!;
-  const firstHost = host;
-
-  // --- Every replica (host, standby, judges) runs the same sim from the same confirmed inputs.
   const roles = profiles.map((p) => ({ id: p.name, role: p.role }));
   const sim0 = () => new RaidSim(seed, roles, o.difficulty ?? 1);
-  const sims = new Map<string, RaidSim>([[host, sim0()], [standby, sim0()], ...JUDGES.map((j) => [j, sim0()] as const)]);
-  // Followers keep recent snapshots: when a new host takes over, everyone resumes from its tick.
-  const history = new Map<string, Map<number, string>>();
-  let divergences = 0;
-  const onFollowerMessage = (me: string, m: Msg) => {
-    const sim = sims.get(me)!;
-    if (m.t === 'resume') {
-      if (sim.tick !== m.tick) {
-        const snap = history.get(me)?.get(m.tick as number);
-        if (!snap) throw new Error(`${me} cannot resume at ${m.tick as number}`);
-        sim.restore(snap);
-      }
-      if (sim.hash() !== m.hash) divergences++;
-      return;
-    }
-    if (m.t !== 'frame') return;
-    const f = m as unknown as { tick: number; presses: [string, Press[]][]; hash: number };
-    if (f.tick !== sim.tick) return; // frames arrive in order (reliable); older ones after a resume are skipped
-    const h = history.get(me) ?? new Map<number, string>();
-    history.set(me, h);
-    h.set(sim.tick, sim.snapshot());
-    h.delete(sim.tick - 400);
-    sim.step(new Map(f.presses));
-    if (sim.hash() !== f.hash) divergences++;
+  const spec = raidSpec(sim0);
+  const committees = new Map<string, Committee<RaidState, Press>>();
+  const join = (me: string, settleMs = 0) => {
+    const c = new Committee<RaidState, Press>({
+      me, id: `raid:${instance}`, spec, size: 2, tickMs: TICK_MS, leaseMs: o.failoverMs ?? 500, settleMs, now: () => net.now,
+      links: { send: (to, m, x) => (net.send(me, to, m as Msg, x?.reliable !== false), true) },
+      candidates: () => ids.map((id) => ({ id, rank: byLatency.indexOf(id) })),
+      auditors: () => JUDGES,
+      ...(JUDGES.includes(me) ? { audit: true } : {}),
+    });
+    committees.set(me, c);
+    return c;
   };
-  for (const j of JUDGES) net.handlers.set(j, (_from, m) => !(m instanceof Uint8Array) && onFollowerMessage(j, m));
+  for (const id of [...ids, ...JUDGES]) join(id);
+  for (const c of committees.values()) c.tick();
+  const leaderNow = () => {
+    let best: string | null = null;
+    for (const id of ids) {
+      const c = committees.get(id)!;
+      if (!net.dead.has(id) && c.isLeader && (!best || c.currentTerm > committees.get(best)!.currentTerm)) best = id;
+    }
+    return best;
+  };
+  let host = byLatency[0]!;
+  const firstHost = host;
+  let divergences = 0;
+  const onCommittee = (me: string, from: string, m: Msg) => m.t === COMMITTEE_TAG && committees.get(me)!.receive(from, m);
+  for (const j of JUDGES) net.handlers.set(j, (from, m) => !(m instanceof Uint8Array) && onCommittee(j, from, m));
+  // The state of the fight at the leader, as a sim (to build what each player sees).
+  const view = (id: string) => sim0().load(committees.get(id)!.state);
 
-  // --- Host side.
+  // --- Leader side: what each player saw last (acks), and who said hello.
   let rep = new Replicator({ acks: true });
-  let inbox = new Map<string, Press[]>();
   const lastHeard = new Map<string, number>();
 
   let failoverAt: number | null = null;
   let lostPresses = 0;
-  const goneAt = new Map<number, number>(); // entity → host tick it disappeared
+  const goneAt = new Map<number, number>(); // entity → tick it disappeared
   const seenAdds = new Set<number>();
   const hostHandler = (me: string) => (from: string, m: Msg | Uint8Array) => {
     if (me !== host || m instanceof Uint8Array) return;
     lastHeard.set(from, net.now);
-    if (m.t === 'in') {
-      const list = inbox.get(from) ?? [];
-      for (const p of m.presses as Press[]) list.push(p);
-      inbox.set(from, list);
-      rep.ack(from, m.ack as number);
-    } else if (m.t === 'hello') {
+    if (m.t === 'in') rep.ack(from, m.ack as number);
+    else if (m.t === 'hello') {
       // A player (re)connects: it starts over from the next tick, with a full resend
       // once it confirms it reset its mirror ('ready'), so no new state can land before the reset.
-      net.send(me, from, { t: 'welcome', fromTick: rep.welcome(from, sims.get(me)!.tick + 1) }, true);
+      net.send(me, from, { t: 'welcome', fromTick: rep.welcome(from, committees.get(me)!.at + 1) }, true);
     } else if (m.t === 'ready') {
       rep.ready(from, m.fromTick as number);
     }
   };
 
   // --- Player side.
-  interface Bot { id: string; mirror: ReplicaStore; seq: number; sent: Map<number, number>; unacked: Press[]; lat: number[]; lastPacket: number; hostId: string; ghosts: number; reconnecting: boolean; lastApplied: number; maxGap: number; ackSeen: number }
+  interface Bot { id: string; mirror: ReplicaStore; seq: number; sent: Map<number, number>; lat: number[]; lastPacket: number; hostId: string; ghosts: number; reconnecting: boolean; lastApplied: number; maxGap: number; ackSeen: number }
   const bots = new Map<string, Bot>();
+  const heroOf = (id: string) => view(host).heroes.find((h) => h.id === id)!;
   for (const id of ids) {
-    const b: Bot = { id, mirror: new ReplicaStore(), seq: 0, sent: new Map(), unacked: [], lat: [], lastPacket: 0, hostId: host, ghosts: 0, reconnecting: false, lastApplied: -1, maxGap: 0, ackSeen: -1 };
+    const b: Bot = { id, mirror: new ReplicaStore(), seq: 0, sent: new Map(), lat: [], lastPacket: 0, hostId: host, ghosts: 0, reconnecting: false, lastApplied: -1, maxGap: 0, ackSeen: -1 };
     bots.set(id, b);
     const asHost = hostHandler(id);
     net.handlers.set(id, (from, m) => {
+      if (!(m instanceof Uint8Array) && onCommittee(id, from, m)) return;
       asHost(from, m);
-      if (id === standby && id !== host && !(m instanceof Uint8Array)) onFollowerMessage(id, m);
       if (from !== b.hostId) return;
-      b.lastPacket = net.now; // the host is alive
+      b.lastPacket = net.now; // the leader is alive
       if (m instanceof Uint8Array) {
         if (b.reconnecting) return; // a new session starts with 'welcome'
         const before = b.mirror.tick;
@@ -394,14 +422,7 @@ export async function runRaid(o: {
         // The longest time without a new state: what the player feels as a freeze.
         if (b.lastApplied >= 0) b.maxGap = Math.max(b.maxGap, net.now - b.lastApplied);
         b.lastApplied = net.now;
-        const me = b.mirror.entities.get(HERO0 + sims.get(host)!.heroes.find((h) => h.id === id)!.n);
-        const ack = (me?.ack as number) ?? -1;
-        b.ackSeen = Math.max(b.ackSeen, ack);
-        for (const [seq, at] of b.sent) if (seq <= ack) {
-          b.lat.push(net.now - at);
-          b.sent.delete(seq);
-        }
-        b.unacked = b.unacked.filter((p) => p.seq > ack);
+        seen(b);
       } else if (m.t === 'welcome') {
         b.mirror.reset(m.fromTick as number);
         b.reconnecting = false;
@@ -409,11 +430,20 @@ export async function runRaid(o: {
       }
     });
   }
+  // What a player's mirror says it did: its latency, measured from each press to the tick that ran it.
+  const seen = (b: Bot) => {
+    const me = b.mirror.entities.get(HERO0 + heroOf(b.id).n);
+    const ack = (me?.ack as number) ?? -1;
+    b.ackSeen = Math.max(b.ackSeen, ack);
+    for (const [seq, at] of b.sent) if (seq <= ack) {
+      b.lat.push(net.now - at);
+      b.sent.delete(seq);
+    }
+  };
 
   // --- Bot behaviour: what a player would press, decided only from its own mirror.
   const decide = (b: Bot): Press | null => {
-    const sim = sims.get(host)!;
-    const me = sim.heroes.find((h) => h.id === b.id)!;
+    const me = heroOf(b.id);
     const view = b.mirror.entities;
     const self = view.get(HERO0 + me.n);
     if (!self || !self.alive) return null;
@@ -430,85 +460,79 @@ export async function runRaid(o: {
     return { seq: ++b.seq, act: 'attack', target: me.role === 'dps' && add ? add[0] : BOSS };
   };
 
-  // --- The loop: 1 ms resolution, host ticks every 50 ms, players act every ~250 ms.
+  // --- The loop: the committee ticks every 50 ms, players act every ~250 ms.
   const end = 20 * 60 * 13 * TICK_MS;
   for (let t = 0; t < end; t += TICK_MS) {
     net.advance(t);
-    const sim = sims.get(host)!;
+    for (const [id, c] of committees) if (!net.dead.has(id)) c.tick();
+    // Who leads now (the one taking over, after a crash): it sends each player what it sees.
+    const lead = leaderNow();
+    if (lead && lead !== host) {
+      const from = host;
+      host = lead;
+      rep = new Replicator({ acks: true });
+      // Presses the old leader had shown as done that the new one never got: lost in the crash.
+      const s = view(host);
+      for (const h of s.heroes) if (h.id !== from) lostPresses += Math.max(0, bots.get(h.id)!.ackSeen - h.ack);
+      for (const id of ids) if (!net.dead.has(id)) {
+        const b = bots.get(id)!;
+        b.hostId = host;
+        if (id === host) {
+          // Its own view is local: a new session with itself, from the next tick.
+          b.mirror.reset(s.tick + 1);
+          rep.ready(host, rep.welcome(host, s.tick + 1));
+          b.reconnecting = false;
+          continue;
+        }
+        net.send(host, id, { t: 'welcome', fromTick: rep.welcome(id, s.tick + 1) }, true);
+      }
+    }
+    const sim = view(host);
     if (sim.result !== 'fighting') break;
     if (process.env.RAID_DEBUG && t % 5000 === 0) console.log(t, host, sim.tick, sim.boss.hp, sim.heroes.map((h) => `${h.id.slice(0, 4)}:${h.hp}${h.alive ? '' : 'X'}:a${h.ack}`).join(' '), [...bots.values()].map((b) => `${b.id.slice(0, 4)}:${b.reconnecting ? 'R' : ''}${b.mirror.entities.size}/${b.mirror.tick}`).join(' '));
 
-    // Players: one decision per 5 ticks (staggered), inputs resent until acknowledged.
+    // Players: one decision per 5 ticks (staggered), sent to the committee (it runs each once).
     for (const [i, id] of ids.entries()) {
+      if (net.dead.has(id)) continue;
       const b = bots.get(id)!;
+      const c = committees.get(id)!;
       if (net.now - b.lastPacket > 2000 && b.lastPacket > 0 && !b.reconnecting) {
         b.reconnecting = true;
         net.send(id, b.hostId, { t: 'hello' }, true);
       }
       if (b.reconnecting && net.now - b.lastPacket > 4000 && (t / TICK_MS) % 20 === 0) net.send(id, b.hostId, { t: 'hello' }, true);
       if (o.cheat && id === 'wifi' && !b.reconnecting) {
-        for (let k = 0; k < 20; k++) b.unacked.push({ seq: ++b.seq, act: k % 3 ? 'attack' : 'heal', target: k % 5 ? BOSS : 2 ** 40 });
-        if (t % 10_000 === 0) b.unacked.push({ seq: (b.seq += 1_000_000), act: 'attack', target: BOSS }); // jumps ahead: only hurts itself
+        for (let k = 0; k < 20; k++) c.act({ name: 'press', data: { seq: ++b.seq, act: k % 3 ? 'attack' : 'heal', target: k % 5 ? BOSS : 2 ** 40 } });
+        if (t % 10_000 === 0) c.act({ name: 'press', data: { seq: (b.seq += 1_000_000), act: 'attack', target: BOSS } }); // jumps ahead: only hurts itself
       } else if ((t / TICK_MS + i) % 5 === 0) {
         const p = decide(b);
         if (p) {
-          b.unacked.push(p);
+          c.act({ name: 'press', data: p });
           b.sent.set(p.seq, net.now);
         }
       }
-      if (id === host) {
-        const list = inbox.get(id) ?? [];
-        list.push(...b.unacked.slice(-4));
-        inbox.set(id, list);
-      } else net.send(id, b.hostId, { t: 'in', presses: b.unacked.slice(o.cheat && id === 'wifi' ? -20 : -4), ack: b.mirror.tick }, false);
+      // What its mirror has, so the leader sends only what changed.
+      if (id !== host) net.send(id, b.hostId, { t: 'in', ack: b.mirror.tick }, false);
     }
 
-    // Host crash (once, in phase 2): it stops sending; the standby takes over.
+    // The leader crashes (once, in phase 2): it stops sending; the other member takes over.
     if (o.hostCrash !== false && failoverAt === null && sim.boss.hp < sim.boss.max * 0.6 && host === firstHost) {
       net.dead.add(host);
       failoverAt = net.now;
-    }
-    if (failoverAt !== null && host === firstHost) {
-      tribunal.heartbeat(standby, net.now);
-      const ev = tribunal.check(net.now);
-      if (ev.length && ev[0]!.replacement) {
-        host = ev[0]!.replacement;
-        rep = new Replicator({ acks: true });
-        inbox = new Map();
-        const s = sims.get(host)!;
-        for (const j of JUDGES) net.send(host, j, { t: 'resume', tick: s.tick, hash: s.hash() }, true);
-        // Presses the old host had confirmed that never reached the standby: lost in the crash.
-        for (const h of s.heroes) if (h.id !== firstHost) lostPresses += Math.max(0, bots.get(h.id)!.ackSeen - h.ack);
-        for (const id of ids) if (id !== firstHost) {
-          const b = bots.get(id)!;
-          b.hostId = host;
-          if (id === host) {
-            b.mirror.reset(s.tick + 1); // its own view is local
-            b.reconnecting = false;
-            continue;
-          }
-          net.send(host, id, { t: 'welcome', fromTick: rep.welcome(id, s.tick + 1) }, true);
-        }
-        standby = '';
-      }
       continue;
     }
-    tribunal.heartbeat(host, net.now);
-    if (standby) tribunal.heartbeat(standby, net.now);
-    // The crashed player restarts the game 8 s later and rejoins the new host as a player.
+    // The crashed player restarts the game 8 s later and comes back as a player: a new committee
+    // that waits to be told who leads before it may stand.
     if (failoverAt !== null && net.dead.has(firstHost) && net.now > failoverAt + 8000) {
       net.dead.delete(firstHost);
+      join(firstHost, 3000);
       const b = bots.get(firstHost)!;
-      Object.assign(b, { hostId: host, reconnecting: true, lastPacket: net.now - 5000, unacked: [] });
+      Object.assign(b, { hostId: host, reconnecting: true, lastPacket: net.now - 5000, mirror: new ReplicaStore(), sent: new Map() });
       net.send(firstHost, host, { t: 'hello' }, true);
     }
+    if (host === firstHost && net.dead.has(host)) continue;
 
-    // Host tick: apply what arrived, replicate, forward the confirmed frame.
-    const presses: [string, Press[]][] = [...inbox].map(([k, v]) => [k, v.sort((a, b) => a.seq - b.seq)] as [string, Press[]]).sort(([a], [b]) => (a < b ? -1 : 1));
-    inbox = new Map();
-    sim.step(new Map(presses));
-    const frame = { t: 'frame', tick: sim.tick - 1, presses, hash: sim.hash() };
-    for (const f of [...(standby ? [standby] : []), ...JUDGES]) net.send(host, f, frame, true);
+    // The leader sends each player what changed since what it last saw.
     const visible = sim.entities().map(([id, e]) => [id, e, 0] as const);
     for (const id of ids) {
       if (id === host) continue;
@@ -519,21 +543,16 @@ export async function runRaid(o: {
       const pkt = rep.build(id, sim.tick, visible);
       if (pkt) net.send(host, id, codec.encode(pkt), false);
     }
-    // The host's own view is local (no network): latency is one tick.
+    // The leader's own view is local (no network).
     const hb = bots.get(host)!;
     const hp = rep.build(host, sim.tick, visible);
     if (hp) {
       hb.mirror.apply(hp);
       rep.ack(host, hp.tick);
-      const me = hb.mirror.entities.get(HERO0 + sim.heroes.find((h) => h.id === host)!.n);
-      for (const [seq, at] of hb.sent) if (seq <= ((me?.ack as number) ?? -1)) {
-        hb.lat.push(net.now + TICK_MS - at);
-        hb.sent.delete(seq);
-      }
-      hb.unacked = hb.unacked.filter((p) => p.seq > ((me?.ack as number) ?? -1));
+      seen(hb);
       hb.lastPacket = net.now;
     }
-    // Ghost check: anything a player still sees 1 s after the host removed it.
+    // Ghost check: anything a player still sees 1 s after it went.
     for (const id of seenAdds) if (!sim.adds.has(id) && !goneAt.has(id)) goneAt.set(id, sim.tick);
     for (const id of sim.adds.keys()) seenAdds.add(id);
     if (!goneAt.size || sim.tick % 20 !== 0) continue;
@@ -541,14 +560,16 @@ export async function runRaid(o: {
       if (net.dead.has(b.id) || b.reconnecting) continue;
       for (const id of b.mirror.entities.keys()) if (goneAt.has(id) && b.mirror.tick > goneAt.get(id)! + 20) {
         b.ghosts++;
-        if (process.env.RAID_DEBUG) console.log('ghost', b.id, id, 'mirror tick', b.mirror.tick, 'host tick', sim.tick);
+        if (process.env.RAID_DEBUG) console.log('ghost', b.id, id, 'mirror tick', b.mirror.tick, 'leader tick', sim.tick);
       }
     }
   }
-  net.advance(net.now + 2000); // last frames reach the judges
+  // The last ticks reach the other member and the judges.
+  for (let t = net.now, until = net.now + 2000; t < until; t += TICK_MS) net.advance(t);
+  for (const id of [...ids, ...JUDGES]) if (!net.dead.has(id)) divergences += committees.get(id)!.mismatches;
 
   // --- Loot: every judge computes it from its own replay; they must agree.
-  const final = sims.get(host)!;
+  const final = view(host);
   const lootOf = (s: RaidSim) =>
     distributeLoot({
       id: `raid:${instance}:${s.killTick}`, // the boss instance makes it unique forever: item uids come from it
@@ -559,7 +580,7 @@ export async function runRaid(o: {
       assign: 'contribution',
       minShareBp: 300,
     });
-  const verdicts = JUDGES.map((j) => sims.get(j)!).map((s) => ({ hash: s.hash(), loot: lootOf(s) }));
+  const verdicts = JUDGES.map((j) => view(j)).map((s) => ({ hash: s.hash(), loot: lootOf(s) }));
   if (verdicts.some((v) => v.hash !== final.hash() || canonicalJson(v.loot) !== canonicalJson(verdicts[0]!.loot))) divergences++;
   const loot: LootResult = final.result === 'victory' ? verdicts[0]!.loot : { awards: [], ground: [], eligible: [], cursor: 0 };
 

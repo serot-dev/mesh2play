@@ -154,15 +154,7 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the 
 - **Trust.** What the root publishes is checked against its key: something else on the way is passed on but not taken. Each total is checked at the root against its player's key before it counts (1000 a second at most on a computer, 200 on a phone, `checks`; the rest wait their turn): one forged on the way is never counted, the child it came from is told and from then on checks every total it passes on, and the player that forges again is let go and refused for ten minutes. What a signature cannot tell is whether the hits were possible: check that at the root (no hit bigger than a weapon makes, no more than a player can), as Proof-of-Play will.
 - **The map.** With `map`, each player says its cell and the root counts them once a second; everyone gets the counts: the shape of the whole crowd, beyond those it sees one by one.
 
-In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500 in a square smaller than their sight, fighting each other and hitting the boss once a second while it publishes ten times a second):
-
-| Players | Boss state under 0.5 s old | Tree depth | Tree messages the boss's player gets a second | Hits counted | Crowd counted by the map |
-|---|---|---|---|---|---|
-| 80 | 100 % | 2 | 55 | 1120 of 1120 | 100 % |
-| 1000 | 100 % | 4 | 148 | 14000 of 14000 | 99.7 % |
-| 2000 | 100 % | 4 | 249 | 28000 of 28000 | 98.4 % |
-
-The boss's player hears a few hundred messages a second instead of thousands of hits, every hit is counted exactly once, and each player sends 260 to 280 messages a second in all, a little more than in the crowd of 80 above. Two trees double what the boss's player hears (26 a second with one tree, for 80 players) and what each player gets from above, and keep everyone fed while a tree mends.
+A tree's root here is fixed: the trees stop if it goes. A thing many follow that must outlive whoever runs it (a world boss) is a [shared thing followed by a crowd](#followed-by-a-crowd-a-world-boss): its root is its committee's leader, and another takes the trees over.
 
 ## A thing kept by a few: a boss, the ball, a door
 
@@ -197,7 +189,7 @@ type WorldDragon = { hp: number };
 const raid: WorldShared<WorldDragon, never> = world.shared('world-dragon', {
   importance: 'high',
   crowd: true,
-  keep: () => nearLair(world), // only players near it may keep it
+  keep: (player) => nearLair(world, player), // only players near it may keep it
   spawn: () => ({ hp: 1_000_000 }),
   step: (d: WorldDragon, _acts, _near, ctx) => ({ hp: d.hp - [...ctx.added.values()].reduce((n, v) => n + v, 0) }),
 });
@@ -205,8 +197,17 @@ raid.add(25); // a hit, from anyone following it
 ```
 
 - **A new leader takes the trees over.** It shows a mandate: its term and the signed votes of most of the committee before it. Every player checks it before it follows, so nobody follows a false root; the trees stay, the new root keeps the players below it, those below the old one join it, and each player sends its total again, so no hit is lost or counted twice. On a simulated network with 120 players following a boss kept by five: when the leader crashed or its network went, the whole crowd followed the new one 1.9 to 2.7 s later (a 1 s lease; the default 1.5 s adds about half a second); a leader whose messages came 800 ms late was replaced and followed within 2.8 to 4.2 s; after a split only the side with most of the committee went on, and after it every hit counted once.
-- **`keep`**: who may keep it. Players far from it follow it but never lead it, nor start a committee of their own; a newcomer waits a second to be shown the one there is.
-- **What the crowd does to it** goes as `add` (up the trees). `act` reaches the committee only from players linked with a member: those near it.
+- **`keep`**: who may keep it. Players far from it follow it but never lead it, nor start a committee of their own; in the open world a first committee waits a few seconds to see the players near it, and two that formed apart before they saw each other end as one (the leader that gives way signs that it follows the other, and those following it follow that one too).
+
+In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone packed together, past 500 as densely as 500, fighting each other and hitting the boss once a second; eight players guarding its lair keep it, and halfway its leader crashes):
+
+| Players | Boss state under 0.5 s old | Trees' depth | Trees' messages their root gets a second | The whole crowd shows the next leader's state | Hits counted |
+|---|---|---|---|---|---|
+| 80 | 100 % | 4 | 48 | 2.4 to 4.6 s after the crash (12 seeds) | every one that left its player, once |
+| 1000 | 99.9 % | 5 | 169 | 2.8 s | every one that left its player, once |
+
+The leader hears a couple of hundred messages a second instead of thousands of hits; what is lost in a crash is the last hit of the player that crashed, if it had not left it yet.
+- **What the crowd does to it** (`act`: picking up a chest) goes to the committee directly from a player linked with a member, and up the trees to the leader from the rest, signed by its player: either way it runs once, also across a change of leader. Each relay passes on 20 a second from each player, so one that floods takes nobody else's place.
 
 ## Rooms on top
 

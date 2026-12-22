@@ -70,7 +70,7 @@ function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boo
   return { sim, all, run, up, leaders, sent: () => sent, added, links, keys, verify };
 }
 
-const meOf = (c: Committee<Boss, { damage: number }>) => (c as unknown as { o: { me: string } }).o.me;
+const meOf = (c: Committee<never, never> | Committee<Boss, { damage: number }> | object) => (c as unknown as { o: { me: string } }).o.me;
 
 describe('Committee: a shared thing kept by a few', () => {
   it('one leads, the others run each tick too and agree; every hit counts once', () => {
@@ -345,5 +345,194 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(hashState(fresh.state)).toBe(hashState(leader.state));
     expect(fresh.confirmed).toBeGreaterThan(leader.at - 5);
     expect(leader.state.dmg).toBe([...Array(3000).keys()].reduce((n, i) => n + 7 + (i % 5), 0));
+  });
+
+  it('with ranks, the best ranked are the committee and the best of them leads; auditors follow every tick and catch a leader that lies', () => {
+    const sim = new SimNet({ seed: 9, detectMs: 3000 });
+    const ids = ['far', 'fast', 'mid', 'slow', 'judge'];
+    const links = new Map(ids.map((id) => [id, sim.add(id)]));
+    for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+    const rank: Record<string, number> = { fast: 10, mid: 20, slow: 40, far: 90 };
+    const cs = new Map<string, Committee<Boss, { damage: number }>>();
+    for (const id of ids) {
+      const l = links.get(id)!;
+      const c = new Committee<Boss, { damage: number }>({
+        me: id, id: 'boss-1', spec, links: l, size: 2, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+        candidates: () => Object.entries(rank).map(([p, r]) => ({ id: p, rank: r })),
+        auditors: () => ['judge'],
+        ...(id === 'judge' ? { audit: true } : {}),
+      });
+      l.onMessage((from, m) => c.receive(from, m));
+      cs.set(id, c);
+    }
+    const run = (ms: number) => sim.run(ms, (t) => {
+      if (t % 50 === 0) for (const [id, c] of cs) if (sim.isUp(id)) c.tick();
+      if (t % 200 === 0) cs.get('slow')!.act({ name: 'hit', data: { damage: 1 } });
+    });
+    run(4000);
+    expect(cs.get('fast')!.isLeader).toBe(true);
+    expect(cs.get('fast')!.members).toEqual(['fast', 'mid']);
+    const judge = cs.get('judge')!;
+    expect(judge.isLeader).toBe(false);
+    expect(judge.members).not.toContain('judge');
+    expect(judge.at).toBeGreaterThan(cs.get('fast')!.at - 3);
+    expect(hashState(judge.state)).toBe(hashState(cs.get('fast')!.at === judge.at ? cs.get('fast')!.state : judge.state));
+    expect(judge.mismatches).toBe(0);
+    // The leader goes: the next best leads, and the auditor follows it.
+    sim.crash('fast');
+    run(4000);
+    expect(cs.get('mid')!.isLeader).toBe(true);
+    expect(judge.at).toBeGreaterThan(cs.get('mid')!.at - 3);
+    expect(judge.state.hits).toBeGreaterThan(30);
+    // A leader that lies about its ticks (its hash is not what the tick gives): the auditor sees it.
+    sim.tamper('mid', (_to, m) => {
+      const x = m as { k?: string; h?: number };
+      if (x.k === 'b' && typeof x.h === 'number') x.h = (x.h + 1) >>> 0;
+      return m;
+    });
+    run(1000);
+    expect(judge.mismatches).toBeGreaterThan(0);
+  });
+
+  it('a player that floods the committee with actions takes nobody else\'s place: every honest action runs within two ticks', () => {
+    const f = fight(4, 3, 3, 3);
+    f.run(3000);
+    const flood = f.all.get('f3')!;
+    const honest = [f.all.get('f4')!, f.all.get('f5')!];
+    const leader = f.leaders()[0]!;
+    const sent: { id: string; at: number }[] = [];
+    const ranAt = new Map<string, number>();
+    leader.onState((st) => void st);
+    for (let i = 0; i < 40; i++) {
+      for (let k = 0; k < 400; k++) flood.act({ name: 'hit', data: { damage: 0 } });
+      for (const h of honest) sent.push({ id: h.act({ name: 'hit', data: { damage: 1 } }), at: f.sim.t });
+      f.run(100);
+      for (const tk of (leader as unknown as { ran: Map<number, { acts: { id: string }[] }> }).ran.values()) for (const a of tk.acts) if (!ranAt.has(a.id)) ranAt.set(a.id, f.sim.t);
+    }
+    f.run(1000);
+    for (const tk of (leader as unknown as { ran: Map<number, { acts: { id: string }[] }> }).ran.values()) for (const a of tk.acts) if (!ranAt.has(a.id)) ranAt.set(a.id, f.sim.t);
+    for (const x of sent) {
+      expect(ranAt.has(x.id), x.id).toBe(true);
+      expect(ranAt.get(x.id)! - x.at, x.id).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it('a committee changed in the middle of a term (a member went, another came in): the next leader\'s mandate still follows, for one that knew either', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = fight(seed, 6, 2, 3, { signed: true });
+      const seen: Mandate[] = [];
+      for (const c of f.all.values()) c.onMandate((m) => seen.push(m));
+      f.run(3000, 500);
+      const leader = f.leaders()[0]!;
+      const before = leader.mandate!;
+      // A member goes: the leader takes another in, and signs its committee again.
+      const gone = leader.members[2]!;
+      f.sim.crash(gone);
+      f.run(5000, 500);
+      expect(leader.members, `seed ${seed}`).not.toContain(gone);
+      const changed = leader.mandate!;
+      expect(changed.r!.m, `seed ${seed}`).not.toContain(gone);
+      // Every member knows the committee as it is now (one of them may lead next).
+      for (const id of leader.members) expect(f.all.get(id)!.mandate?.r?.m, `seed ${seed} ${id}`).toEqual(changed.r!.m);
+      // The leader goes: the next one's mandate follows from either.
+      f.sim.crash(leader.members[0]!);
+      f.run(5000, 500);
+      const next = f.leaders().find((c) => meOf(c) !== meOf(leader))!.mandate!;
+      expect(next.term, `seed ${seed}`).toBeGreaterThan(before.term);
+      expect(checkMandate(changed, next, f.verify), `seed ${seed}`).toBe(true);
+      expect(checkMandate(before, next, f.verify), `seed ${seed}`).toBe(true);
+    }
+  }, 60_000);
+
+  it('control follows contact (the ball): the lead goes to the player that touches it, in a tick or two, never two leaders, no action lost', () => {
+    type Ball = { holder: string; kicks: number };
+    const kick: CommitteeSpec<Ball, { to: string }> = {
+      spawn: () => ({ holder: 'k0', kicks: 0 }),
+      step: (b, acts) => acts.reduce((x, a) => ({ holder: a.data.to, kicks: x.kicks + 1 }), b),
+    };
+    const sim = new SimNet({ seed: 12, detectMs: 3000 });
+    const ids = ['k0', 'k1', 'k2', 'k3', 'k4', 'k5'];
+    const links = new Map(ids.map((id) => [id, sim.add(id)]));
+    for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+    const cs = new Map<string, Committee<Ball, { to: string }>>();
+    for (const id of ids) {
+      const l = links.get(id)!;
+      const c = new Committee<Ball, { to: string }>({ me: id, id: 'ball', spec: kick, links: l, size: 3, tickMs: 50, leaseMs: 1000, now: () => sim.t, candidates: () => ids.map((p) => ({ id: p })) });
+      l.onMessage((from, m) => c.receive(from, m));
+      cs.set(id, c);
+    }
+    let two = 0, sent = 0;
+    const run = (ms: number) =>
+      sim.run(ms, (t) => {
+        if (t % 25 !== 0) return;
+        for (const c of cs.values()) c.tick();
+        const leaders = [...cs.values()].filter((c) => c.isLeader);
+        if (leaders.length > 1 && new Set(leaders.map((c) => c.currentTerm)).size === 1) two++;
+        // The leader hands the ball's lead to whoever holds it.
+        const l = leaders.sort((a, b) => b.currentTerm - a.currentTerm)[0];
+        if (l && l.state.holder !== meOf(l)) l.handTo(l.state.holder);
+      });
+    run(3000);
+    // Every 1.5 s another player kicks it to the next one; the lead follows the ball.
+    const lag: number[] = [];
+    for (let i = 1; i <= 8; i++) {
+      const to = ids[i % ids.length]!;
+      const holder = [...cs.values()].find((c) => c.isLeader)!.state.holder;
+      cs.get(holder)!.act({ name: 'kick', data: { to } });
+      sent++;
+      const at = sim.t;
+      let led = -1;
+      for (let k = 0; k < 60 && led < 0; k++) {
+        run(25);
+        if (cs.get(to)!.isLeader && cs.get(to)!.state.holder === to) led = sim.t - at;
+      }
+      expect(led, `kick ${i} to ${to}`).toBeGreaterThanOrEqual(0);
+      lag.push(led);
+      run(1500);
+    }
+    expect(two).toBe(0);
+    expect(Math.max(...lag)).toBeLessThanOrEqual(600);
+    const leader = [...cs.values()].find((c) => c.isLeader)!;
+    expect(leader.state.kicks).toBe(sent);
+  });
+
+  it('an action sent again, late or out of order runs once: which ran is in the state, whoever leads and whoever joins', () => {
+    const f = fight(8, 4, 2, 3);
+    f.run(3000);
+    const actor = f.all.get('f4')!;
+    // Its actions, as sent: kept to be sent again.
+    const sent: { to: string; m: unknown }[] = [];
+    f.sim.tamper('f4', (to, m) => {
+      if ((m as { k?: string }).k === 'a') sent.push({ to, m: structuredClone(m) });
+      return m;
+    });
+    for (let i = 0; i < 40; i++) {
+      actor.act({ name: 'hit', data: { damage: 1 } });
+      f.run(50);
+    }
+    f.run(1000);
+    const leader = f.leaders()[0]!;
+    expect(leader.state.hits).toBe(40);
+    // Every one of them again, the newest first, to every member.
+    f.sim.tamper('f4', undefined);
+    for (const x of [...sent].reverse()) f.links.get('f4')!.send(x.to, x.m, { reliable: true });
+    f.run(1000);
+    expect(leader.state.hits).toBe(40);
+    // The leader goes; the next one, and a member that joins, still run none of them again.
+    f.sim.crash(leader.members[0]!);
+    f.run(4000);
+    for (const x of sent) f.links.get('f4')!.send(x.to, x.m, { reliable: true });
+    f.run(1000);
+    const next = f.leaders()[0]!;
+    expect(next.state.hits).toBe(40);
+    for (const id of next.members) expect(f.all.get(id)!.state.hits, id).toBe(40);
+    // Out of order within the window: ten held back and sent newest first all run, once.
+    const held: { to: string; m: unknown }[] = [];
+    f.sim.tamper('f4', (to, m) => ((m as { k?: string }).k === 'a' ? (held.push({ to, m: structuredClone(m) }), undefined) : m));
+    for (let i = 0; i < 10; i++) actor.act({ name: 'hit', data: { damage: 1 } });
+    f.sim.tamper('f4', undefined);
+    for (const x of held.reverse()) f.links.get('f4')!.send(x.to, x.m, { reliable: true });
+    f.run(1000);
+    expect(f.leaders()[0]!.state.hits).toBe(50);
   });
 });

@@ -105,22 +105,22 @@ setTimeout(nextTick, dilation.intervalMs);
 
 ## Latency in practice: a raid fought to the end
 
-`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The host is the player the others measured closest (`rankHosts`), the fight runs at 20 Hz, and the state travels with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
+`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The fight is kept by a committee of two players ([`Committee`](/packages/verified#committee)): it is led by the player the others measured closest (`rankHosts`, given as each candidate's `rank`), the other runs every tick too and confirms it, and three operator judges audit it from outside. The fight runs at 20 Hz, and the state travels from the leader with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
 
-| Player | RTT to the host | Press → seen (median) | Down |
+| Player | RTT to the leader | Press → seen (median) | Down |
 |---|---|---|---|
-| fibre (the host) | 0 ms | 50 ms (one tick) | — |
-| cable | 28 ms | 66 ms | 3 kbit/s |
-| Wi-Fi, 1.5% loss | 36 ms | 75 ms | 6 kbit/s |
-| DSL | 52 ms | 79 ms | 6 kbit/s |
-| 4G, 5% loss, 4.5 s outage | 78 ms | 143 ms | 8 kbit/s |
-| another continent | 158 ms | 184 ms | 9 kbit/s |
+| fibre (the leader) | 0 ms | 64 ms (a tick or two) | — |
+| cable (the other member) | 28 ms | 50 ms | 3 kbit/s |
+| Wi-Fi, 1.5% loss | 36 ms | 78 ms | 8 kbit/s |
+| DSL | 52 ms | 84 ms | 8 kbit/s |
+| 4G, 5% loss, 4.5 s outage | 78 ms | 155 ms | 10 kbit/s |
+| another continent | 158 ms | 188 ms | 10 kbit/s |
 
-Press → seen is the round trip to the host, plus waiting for the next tick, plus the connection's jitter; the library adds nothing else, and a slow or lossy player does not change anyone else's numbers (tested). To go lower:
+Press → seen is the round trip to the leader, plus waiting for the next tick, plus the connection's jitter; the library adds nothing else (the other member confirms apart, without delaying anyone), and a slow, lossy or cheating player does not change anyone else's numbers (tested). The cable player's numbers are after the leader crashed: it led from then on. To go lower:
 
-- **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the host's answer only corrects.
-- **The tick wait:** run the host at 30 or 60 Hz (the wait averages half a tick).
-- **The host:** `rankHosts` puts the closest player first; keep the second as warm standby (`TribunalSession`), so a crash costs a freeze of about 0.5–1 s, not the fight (`timeoutMs: 500` with a heartbeat every tick; measured in `examples/raid`, no confirmed action lost).
+- **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the leader's answer only corrects.
+- **The tick wait:** run the fight at 30 or 60 Hz (the wait averages half a tick).
+- **The leader:** `rankHosts` puts the closest player first; the other member takes over when it crashes, so a crash costs a freeze of about 0.5–1 s, not the fight (`leaseMs: 500` with a tick every 50 ms; measured in `examples/raid`, no action lost).
 
 ## Thousands in one place: a world boss
 

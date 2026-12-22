@@ -91,7 +91,7 @@ for (const g of lootGrants(result, { currencies: ['gold'] }))
 | Nada para quien no hizo nada | `minShareBp` |
 | Una tirada por jugador que nadie puede repetir | la `seed` de cada participante sale de `game.loot(boxId)` |
 
-Cada juez con el mismo plan obtiene el mismo resultado, sea cual sea el orden de los jugadores. Los uids salen de `id`, así que un reintento o un cambio de host nunca pueden entregar nada dos veces. Todo el flujo funciona en `examples/raid` (`npx tsx examples/raid/run.ts`): un jefe derrotado hasta el final por seis jugadores con conexiones distintas, con una caída del host, y el botín llega al hub exactamente una vez.
+Cada juez con el mismo plan obtiene el mismo resultado, sea cual sea el orden de los jugadores. Los uids salen de `id`, así que un reintento o un cambio de host nunca pueden entregar nada dos veces. Todo el flujo funciona en `examples/raid` (`npx tsx examples/raid/run.ts`): un jefe derrotado hasta el final por seis jugadores con conexiones distintas, que lleva un comité cuyo líder se cae, y el botín llega al hub exactamente una vez.
 
 ## 5. En el suelo: quién lo ve y quién puede cogerlo
 

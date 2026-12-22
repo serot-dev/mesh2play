@@ -137,15 +137,19 @@ export interface WorldSharedOptions<S, A> {
   tickMs?: number;
   /** Public positions each tick sees (the players near it): the leader's go with the tick. */
   near?(): readonly Position[];
-  /** Whether this player may keep it now (it is near it, say; default yes). One that may not never leads it, nor starts its committee. */
-  keep?(): boolean;
+  /**
+   * Whether a player may keep it now (it is near it, say; default: any of those here), asked of this
+   * player and of each one it sees, from what this screen knows (their positions). One that may not
+   * is never in its committee and never starts one; it still follows it.
+   */
+  keep?(player: string): boolean;
   /**
    * Followed by a crowd (a world boss): its state reaches everyone through two trees whose root is
    * the committee's leader, and what each player adds goes up them; a new leader takes the trees
    * over, shown by its mandate, so nobody follows a false one and no hit counts twice. Without it,
    * the leader sends the state to each player here, as in a room. `fanout` and `checks` as for
-   * `topic`. In a crowd, `act` reaches the committee only from players linked with a member: what
-   * the crowd does to it goes as `add`.
+   * `topic`. In a crowd, `act` goes to the committee directly when linked with a member, and up the
+   * trees to the leader otherwise.
    */
   crowd?: boolean | { readonly fanout?: number; readonly checks?: number };
 }
@@ -164,6 +168,8 @@ export interface WorldShared<S, A> {
   act(name: string, data: A): string;
   /** Adds to this player's total for it (a hit's damage, points): counted once, signed, whoever leads; its step sees it in `ctx.added`. */
   add(amount: number): void;
+  /** With `crowd`: steps from the leader down its trees (0: this player leads; Infinity: no place yet). Without: 0 in the committee, 1 outside it. */
+  readonly depth: number;
   /** Each new state this screen gets, its tick, and whether it is confirmed. */
   onState(fn: (state: S, tick: number, confirmed: boolean) => void): () => void;
   close(): void;
@@ -580,7 +586,7 @@ class WorldImpl implements World, RoomHost {
     if (this.stopped) return;
     this.verified.frame();
     if (this.sharedThings.size) this.tickShared();
-    if (this.topics.size) {
+    if (this.topics.size || this.sharedThings.size) {
       const now = this.clock();
       if (now - this.topicsAt >= 100) {
         this.topicsAt = now;
@@ -715,11 +721,16 @@ class WorldImpl implements World, RoomHost {
     this.sharedThings.get(id)?.crowd?.leave();
     const tickMs = o.tickMs ?? 100;
     // Who may keep it: this player (if it may) and those here (the room's players, or those it sees); a phone counts less.
-    const candidates = () => [...(o.keep?.() ?? true ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : []), ...this.players.map((p) => ({ id: p }))];
-    const size = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: this.players.length + 1 });
+    const may = (p: string) => o.keep?.(p) ?? true;
+    const candidates = () => [...(may(this.me) ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : []), ...this.players.filter(may).map((p) => ({ id: p }))];
+    // As many as its importance asks for: in a room, of its players (all known); in the open world,
+    // as many as it asks for, waited for a while (then it starts with those it sees, provisional).
+    const size = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: this.room ? candidates().length : Infinity });
     const common = {
       me: this.me, id, tickMs, spec: { spawn: o.spawn, step: o.step }, candidates, size,
       ...(o.near ? { near: o.near } : {}),
+      // In the open world a newcomer waits to see those near it before it may start a committee.
+      ...(this.room ? {} : { waitMs: 4000 }),
       sign: (v: unknown) => signValue(this.secret, v),
       verify: verifyValue,
       now: this.clock,
@@ -758,6 +769,7 @@ class WorldImpl implements World, RoomHost {
       for (const fn of [...entry.fns]) fn(st, n, ok);
     });
     const mine = () => c.members.includes(this.me) || !entry.seen;
+    const me = this.me;
     return {
       id,
       get state() {
@@ -775,8 +787,11 @@ class WorldImpl implements World, RoomHost {
       get members() {
         return c.members;
       },
-      act: (name, data) => c.act({ name, data }),
+      act: (name, data) => (crowd ? crowd.act(name, data) : c.act({ name, data })),
       add: (amount) => (crowd ? crowd.add(amount) : c.add(amount)),
+      get depth() {
+        return crowd ? crowd.trees.depth : c.members.includes(me) ? 0 : 1;
+      },
       onState: (fn) => (entry.fns.add(fn as (s: unknown, n: number, ok: boolean) => void), () => entry.fns.delete(fn as (s: unknown, n: number, ok: boolean) => void)),
       close: () => {
         if (this.sharedThings.get(id) !== entry) return;
@@ -824,6 +839,8 @@ class WorldImpl implements World, RoomHost {
   private holdTopicLinks(): void {
     const need = new Set<string>();
     for (const t of this.topics.values()) for (const p of t.peers) need.add(p);
+    // The other members of each committee this player is in: kept linked, whoever it sees.
+    for (const e of this.sharedThings.values()) if (e.c.members.includes(this.me)) for (const p of e.c.members) if (p !== this.me) need.add(p);
     for (const p of need) if (!this.topicLinks.has(p)) {
       this.topicLinks.add(p);
       if (this.links.hold) this.links.hold(p);

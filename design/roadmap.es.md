@@ -48,7 +48,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Comités para las cosas compartidas (3d-1): `world.shared` | hecho | De tres, si se van dos en el mismo momento la cosa espera (lo seguro, nunca dos líderes); un líder que miente en un tick se nota pero aún no se sustituye (Proof-of-Play) |
 | Orden justo de las acciones | en parte | Hoy por tick y luego por jugador; falta: por cuándo pasaron (reloj híbrido) dentro del límite de rebobinado, para que estar en el comité no dé ventaja |
 | El control sigue al contacto (la pelota) | por hacer | El líder pasa al jugador que la toca, con un turno nuevo, nunca dos a la vez |
-| Pocos candidatos | por hacer | Menos jugadores de los que pide el comité: juega con esos, y lo que da de valor queda provisional hasta una auditoría externa |
+| Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional`; por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
 | Dormir y despertar | por hacer | Lo que nadie ve deja de hacer ticks; al despertar se pone al día con la fórmula del juego para el tiempo pasado. Despertar dos veces no puede crear dos |
 | `turns` | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas; en directo, o asíncronas guardadas en el hub (los dos hubs) |
 | `doc` | por hacer | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
@@ -62,7 +62,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 |---|---|---|
 | Firmas, cadenas de hashes, árboles de Merkle, recibos, auditorías, tribunales, reputación (de la 0.4) | hecho | Pasan a `@mesh2play/proof` |
 | Acciones provisionales con tres resultados (`confirmed`, `conflict`, `undone`) | por hacer | Una acción con consecuencias se ve al momento y solo se guarda confirmada |
-| Testigos y auditores externos, muestreo | por hacer | Confabulación: una auditoría externa decide lo que ganan los confabulados |
+| Testigos y auditores externos, muestreo | en parte | Auditores de fuera de un comité reciben cada tick y comprueban su hash (`auditors`, `audit`, `mismatches`; los jueces del raid); por hacer: muestreo, y a qué lleva una discrepancia. Confabulación: una auditoría externa decide lo que ganan los confabulados |
 | Deshacer en cadena en el hub | por hacer | Se deshace todo lo que causó una trampa |
 | Un líder de comité que miente | por hacer | Los miembros que obtienen otro hash lo demuestran con las entradas firmadas; se sustituye al líder y se le denuncia. Los totales que cuenta un tick van sin firmas (harían cada tick diez veces más grande): el líder las guarda un tiempo y los miembros le piden una muestra; una que no pueda enseñar demuestra que mintió |
 | Estados firmados por el comité | por hacer | Hoy un jugador de fuera de un comité toma el estado de quien dice dirigirlo |
@@ -86,7 +86,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 |---|---|
 | Siete paquetes en lugar de catorce (tabla del final) | por hacer |
 | Quitar el código viejo (el modelo de anfitrión de la 0.4: sectores, `CrowdShards`, `WorldLinks`, `TribunalSession` y el resto de la tabla del final), cuando las piezas nuevas lo superen en los mismos tests | por hacer |
-| Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | por hacer |
+| Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | en parte: el raid (un comité con jueces que lo auditan) y el boss de la arena (un comité y sus árboles, con su líder cayéndose) |
 | Guía de migración de la 0.4 a la 0.5, en inglés y en español | por hacer |
 | Documentación completa; ninguna exportación sin documentar, ningún código sin usar | por hacer |
 

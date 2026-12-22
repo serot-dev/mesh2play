@@ -154,15 +154,7 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la f
 - **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Cada total se comprueba en la raíz con la clave de su jugador antes de contar (como mucho 1000 por segundo en un ordenador y 200 en un móvil, `checks`; el resto espera su turno): uno falsificado por el camino nunca cuenta, se avisa al hijo del que vino y desde entonces comprueba cada total que pasa, y al jugador que vuelve a falsificar se le suelta y se le rechaza diez minutos. Lo que una firma no puede decir es si los golpes eran posibles: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más de los que puede dar un jugador), como hará Proof-of-Play.
 - **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
 
-En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apretados, a partir de 500 con la densidad de 500 en un cuadrado más pequeño que su alcance, peleando entre ellos y golpeando al boss una vez por segundo mientras publica diez veces por segundo):
-
-| Jugadores | Estado del boss de menos de 0,5 s | Profundidad del árbol | Mensajes de los árboles que recibe el jugador del boss por segundo | Golpes contados | Multitud contada por el mapa |
-|---|---|---|---|---|---|
-| 80 | 100 % | 2 | 55 | 1120 de 1120 | 100 % |
-| 1000 | 100 % | 4 | 148 | 14000 de 14000 | 99,7 % |
-| 2000 | 100 % | 4 | 249 | 28000 de 28000 | 98,4 % |
-
-El jugador del boss recibe unos cientos de mensajes por segundo en lugar de miles de golpes, cada golpe cuenta exactamente una vez, y cada jugador envía de 260 a 280 mensajes por segundo en total, algo más que en la aglomeración de 80 de arriba. Dos árboles duplican lo que oye el jugador del boss (26 por segundo con un árbol, para 80 jugadores) y lo que recibe cada jugador desde arriba, y mantienen a todos al día mientras un árbol se arregla.
+Aquí la raíz de un árbol es fija: los árboles se paran si se va. Algo que siguen muchos y que tiene que sobrevivir a quien lo lleva (un boss de mundo) es una [cosa compartida que sigue una multitud](#la-sigue-una-multitud-un-boss-de-mundo): su raíz es el líder de su comité, y otro toma los árboles.
 
 ## Una cosa que llevan unos pocos: un boss, la pelota, una puerta
 
@@ -197,7 +189,7 @@ type WorldDragon = { hp: number };
 const raid: WorldShared<WorldDragon, never> = world.shared('world-dragon', {
   importance: 'high',
   crowd: true,
-  keep: () => nearLair(world), // solo los jugadores cerca pueden llevarla
+  keep: (player) => nearLair(world, player), // solo los jugadores cerca pueden llevarla
   spawn: () => ({ hp: 1_000_000 }),
   step: (d: WorldDragon, _acts, _near, ctx) => ({ hp: d.hp - [...ctx.added.values()].reduce((n, v) => n + v, 0) }),
 });
@@ -205,8 +197,17 @@ raid.add(25); // un golpe, de cualquiera que la siga
 ```
 
 - **Un líder nuevo toma los árboles.** Enseña un mandato: su turno y los votos firmados de la mayoría del comité anterior. Cada jugador lo comprueba antes de seguirlo, así que nadie sigue una raíz falsa; los árboles se quedan, la raíz nueva conserva a los jugadores que tiene debajo, los que estaban debajo de la vieja se unen a ella, y cada jugador vuelve a enviar su total, así que ningún golpe se pierde ni cuenta dos veces. En una red simulada con 120 jugadores siguiendo un boss que llevan cinco: cuando el líder se cayó o se fue su red, toda la multitud siguió al nuevo entre 1,9 y 2,7 s después (con un arriendo de 1 s; el de 1,5 s por defecto añade medio segundo); un líder cuyos mensajes llegaban 800 ms tarde se sustituyó y se siguió en 2,8 a 4,2 s; tras una partición solo siguió el lado con la mayoría del comité, y después cada golpe contó una vez.
-- **`keep`**: quién puede llevarla. Los jugadores lejos de ella la siguen pero nunca la dirigen ni empiezan un comité propio; un recién llegado espera un segundo a que le enseñen el que hay.
-- **Lo que le hace la multitud** va como `add` (subiendo por los árboles). `act` llega al comité solo desde jugadores enlazados con un miembro: los que están cerca.
+- **`keep`**: quién puede llevarla. Los jugadores lejos de ella la siguen pero nunca la dirigen ni empiezan un comité propio; en el mundo abierto un primer comité espera unos segundos a ver a los jugadores cerca, y dos que se formaron por separado antes de verse acaban siendo uno (el líder que cede firma que sigue al otro, y los que lo seguían siguen también a ese).
+
+En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apiñados, a partir de 500 tan juntos como 500, luchando entre sí y golpeando al boss una vez por segundo; ocho jugadores que guardan su guarida lo llevan, y a mitad de camino su líder se cae):
+
+| Jugadores | Estado del boss de menos de 0,5 s | Profundidad de los árboles | Mensajes de los árboles que recibe su raíz por segundo | Toda la multitud ve el estado del siguiente líder | Golpes contados |
+|---|---|---|---|---|---|
+| 80 | 100 % | 4 | 48 | entre 2,4 y 4,6 s tras la caída (12 semillas) | cada uno que salió de su jugador, una vez |
+| 1000 | 99,9 % | 5 | 169 | 2,8 s | cada uno que salió de su jugador, una vez |
+
+El líder oye un par de cientos de mensajes por segundo en vez de miles de golpes; lo que se pierde en una caída es el último golpe del jugador que se cayó, si aún no había salido de él.
+- **Lo que le hace la multitud** (`act`: recoger un cofre) va al comité directamente desde un jugador enlazado con un miembro, y subiendo por los árboles hasta el líder desde los demás, firmado por su jugador: de una forma u otra se ejecuta una vez, también con un cambio de líder. Cada repetidor pasa 20 por segundo de cada jugador, así que uno que inunda no ocupa el sitio de nadie.
 
 ## Las salas, encima
 

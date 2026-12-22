@@ -30,6 +30,8 @@ export interface SharedCrowdOptions<S, A> {
   /** Players that may keep it (this one too, if it may), with what each can carry. */
   candidates(): Iterable<{ id: string; weight?: number }>;
   size?: number | (() => number);
+  /** As for `Committee`: how long the first committee waits for as many candidates as it wants. */
+  waitMs?: number;
   tickMs?: number;
   leaseMs?: number;
   near?(): readonly Position[];
@@ -59,6 +61,7 @@ export class SharedCrowd<S, A> {
       me: o.me, id: o.id, spec: o.spec, links: { send: (p, m, x) => o.links.send(p, m, x) },
       candidates: o.candidates, settleMs: SETTLE_MS, now: o.now,
       ...(o.size !== undefined ? { size: o.size } : {}),
+      ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}),
       ...(o.tickMs !== undefined ? { tickMs: o.tickMs } : {}),
       ...(o.leaseMs !== undefined ? { leaseMs: o.leaseMs } : {}),
       ...(o.near ? { near: o.near } : {}),
@@ -91,7 +94,16 @@ export class SharedCrowd<S, A> {
       const r = roots.take(c.mandates);
       if ((r === 'bad' || r === 'gap') && c.members.includes(o.me)) roots.reset(c.mandates);
     });
+    // This player gave way to another committee's leader: those following it are shown that one.
+    c.onGiveWay((h) => {
+      roots.gaveWay(h);
+      roots.take(c.mandates);
+    });
     t.onData((d) => this.down(d));
+    // At the root: actions that came up the trees, signed by their players, to the committee.
+    t.onTell((by, d) => {
+      if (c.isLeader && d && typeof d === 'object') c.relay((d as { a?: unknown }).a, by);
+    });
     // At the root: each player's total, checked, to the committee (it keeps it and gives the step what each added).
     t.onTotal((_, added) => {
       if (!c.isLeader) return;
@@ -108,6 +120,16 @@ export class SharedCrowd<S, A> {
   /** Adds to this player's total for it: up the trees, counted once by whoever leads. */
   add(amount: number): void {
     this.trees.add(amount);
+  }
+
+  /**
+   * Does something to it (picks up a chest): to the committee directly when linked with it, and up
+   * the trees to the leader otherwise (both: whichever gets there first, run once).
+   */
+  act(name: string, data: A): string {
+    return this.committee.act({ name, data }, (a) => {
+      if (!this.committee.members.includes(this.o.me)) this.trees.tell({ a });
+    });
   }
 
   /** The committee's part, a few times a second: it ticks, and its leader sends each new state down the trees once they have it for their root. The trees tick apart (`trees.tick`). */

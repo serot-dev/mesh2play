@@ -59,7 +59,7 @@ Per-client delta replication with an optional bandwidth budget.
 
 On an **unreliable** channel (the usual for game state), use `acks: true`. Clients send back `mirror.tick`, usually inside their input messages, and the host calls `rep.ack()`. Each packet carries every change the client has not confirmed, so lost, duplicated or reordered packets never lose state. This is tested with 40% loss, duplicates, reordering and lost acks. Without `acks`, send packets on a reliable, ordered channel.
 
-**Reconnects and host changes.** Start a new session so the client never keeps entities that vanished meanwhile: the host calls `rep.welcome(client, tick + 1)` and sends that `fromTick` reliably; the client calls `mirror.reset(fromTick)` and answers `ready` with it; the host calls `rep.ready(client, fromTick)`. Nothing is sent to the client in between, so no new state can land before its reset (tested in `examples/raid` with a host crash and a 4.5 s outage).
+**Reconnects and host changes.** Start a new session so the client never keeps entities that vanished meanwhile: the host calls `rep.welcome(client, tick + 1)` and sends that `fromTick` reliably; the client calls `mirror.reset(fromTick)` and answers `ready` with it; the host calls `rep.ready(client, fromTick)`. Nothing is sent to the client in between, so no new state can land before its reset (tested in `examples/raid` with the leader crashing and a 4.5 s outage).
 
 ```ts
 const rep = new Replicator({ maxUpdates: 64, acks: true });

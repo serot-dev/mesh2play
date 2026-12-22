@@ -59,7 +59,7 @@ Replicación por diferencias para cada cliente, con presupuesto de ancho de band
 
 En un canal **no fiable** (lo habitual para el estado del juego), usa `acks: true`. Los clientes devuelven `mirror.tick`, normalmente dentro de sus mensajes de entrada, y el host llama a `rep.ack()`. Cada paquete lleva todos los cambios que el cliente no ha confirmado, así que perder, duplicar o desordenar paquetes nunca hace perder estado. Está probado con un 40 % de pérdida, duplicados, desorden y confirmaciones perdidas. Sin `acks`, envía los paquetes por un canal fiable y ordenado.
 
-**Reconexiones y cambios de host.** Empieza una sesión nueva para que el cliente nunca se quede con entidades que desaparecieron mientras tanto: el host llama a `rep.welcome(cliente, tick + 1)` y envía ese `fromTick` por un canal fiable; el cliente llama a `mirror.reset(fromTick)` y responde `ready` con él; el host llama a `rep.ready(cliente, fromTick)`. Entre medias no se envía nada al cliente, así que ningún estado nuevo puede llegar antes de su reset (probado en `examples/raid` con una caída del host y un corte de 4,5 s).
+**Reconexiones y cambios de host.** Empieza una sesión nueva para que el cliente nunca se quede con entidades que desaparecieron mientras tanto: el host llama a `rep.welcome(cliente, tick + 1)` y envía ese `fromTick` por un canal fiable; el cliente llama a `mirror.reset(fromTick)` y responde `ready` con él; el host llama a `rep.ready(cliente, fromTick)`. Entre medias no se envía nada al cliente, así que ningún estado nuevo puede llegar antes de su reset (probado en `examples/raid` con una caída del líder y un corte de 4,5 s).
 
 ```ts
 const rep = new Replicator({ maxUpdates: 64, acks: true });

@@ -48,7 +48,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Committees for shared things (3d-1): `world.shared` | done | Of three, two going at the same moment leave it waiting (safe, never two leaders); a leader that lies about a tick is noticed but not yet replaced (Proof-of-Play) |
 | Fair order of actions | partly | Today by tick then player; to do: by when they happened (hybrid clock) within the rewind limit, so being in the committee gives no edge |
 | Control follows contact (the ball) | to do | The leader moves to the player that touches it, through a new term, never two at once |
-| Few candidates | to do | Fewer players than the committee asks for: it plays with those, and what it gives of value stays provisional until an outside audit |
+| Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional`; to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
 | Sleep and wake | to do | What nobody sees stops ticking; on waking it catches up with the game's formula for the time passed. Waking twice must not make two |
 | `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
 | `doc` | to do | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
@@ -62,7 +62,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 |---|---|---|
 | Signatures, hash chains, Merkle trees, receipts, audits, tribunals, reputation (from 0.4) | done | Moved to `@mesh2play/proof` |
 | Provisional actions with three outcomes (`confirmed`, `conflict`, `undone`) | to do | An action with consequences is seen at once and kept only once confirmed |
-| Witnesses and outside auditors, sampling | to do | Collusion: an outside audit decides what colluders win |
+| Witnesses and outside auditors, sampling | partly | Auditors outside a committee get every tick and check its hash (`auditors`, `audit`, `mismatches`; the raid's judges); to do: sampling, and what a mismatch leads to. Collusion: an outside audit decides what colluders win |
 | Undo in a chain on the hub | to do | Everything a cheat caused is undone with it |
 | A committee leader that lies | to do | Members that get another hash prove it with the signed inputs; the leader is replaced and reported. The totals a tick counts carry no signatures (they would make each tick ten times bigger): the leader keeps them for a while and members ask for a sample; one it cannot show proves it lied |
 | States signed by the committee | to do | Today a player outside a committee takes the state from whoever says it leads |
@@ -86,7 +86,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 |---|---|
 | Seven packages instead of fourteen (table at the end) | to do |
 | Old code removed (the 0.4 host model: sectors, `CrowdShards`, `WorldLinks`, `TribunalSession` and the rest in the table at the end), once the new pieces beat it in the same tests | to do |
-| Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | to do |
+| Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | partly: the raid (a committee with judges auditing it) and the arena's boss (a committee and its trees, its leader crashing) |
 | Migration guide 0.4 to 0.5, in English and Spanish | to do |
 | Full documentation; no undocumented export, no unused code | to do |
 

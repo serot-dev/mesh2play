@@ -660,7 +660,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
       w.shared<Boss>('boss', {
         importance: 'high',
         crowd: true,
-        keep: () => near(w),
+        keep: (p) => near(worlds.find((x) => x.me === p)!),
         spawn: () => ({ hp: 100_000, dmg: 0 }),
         step: (b, _acts, _near, ctx) => {
           let d = 0;

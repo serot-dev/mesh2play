@@ -2,14 +2,15 @@
 /**
  * A raid boss fought to the end in a realistic environment (see examples/raid):
  * six connections from fibre to another continent, loss, jitter, duplicates,
- * a player outage, a host crash with failover, the crashed player rejoining,
- * and loot granted through the hub (the PHP hub too when M2P_PHP_HUB is set).
+ * a player outage, the committee's leader crashing and the other member taking
+ * over, the crashed player rejoining, three judges auditing every tick, and loot
+ * granted through the hub (the PHP hub too when M2P_PHP_HUB is set).
  */
 import { describe, expect, it } from 'vitest';
 import { PROFILES, TICK_MS, runRaid, type RaidReport } from '../../../examples/raid/raid';
 
 const consistent = (r: RaidReport) => {
-  expect(r.divergences).toBe(0); // host, standby and three judges agree on every tick
+  expect(r.divergences).toBe(0); // the leader, the other member and three judges agree on every tick
   expect(r.ghosts).toBe(0); // nobody keeps seeing entities that are gone
   expect(r.duplicates).toBe(0); // every award reached the hub exactly once
 };
@@ -20,10 +21,10 @@ describe('raid, fought to the end', () => {
     expect(r.result).toBe('victory');
     consistent(r);
     expect(r.revives).toBeGreaterThan(0); // the boss kills someone; a healer brings them back
-    expect(r.host).toBe('fibre'); // lowest latency to the others, as measured by them
+    expect(r.host).toBe('fibre'); // it leads: the lowest latency to the others, as measured by them
     for (const l of r.latency) {
       const p = PROFILES.find((x) => x.name === l.name)!;
-      // press → seen = round trip + waiting for the next tick + jitter: nothing else is added.
+      // press → seen = round trip + waiting for the next tick + jitter: nothing else is added (the other member confirms apart).
       expect(l.p50, l.name).toBeLessThanOrEqual(l.rttToHost + TICK_MS + 2 * p.jitterMs + 10);
       expect(l.kbps, l.name).toBeLessThan(32); // DeltaCodec: a few kbit/s per player
     }
@@ -43,7 +44,7 @@ describe('raid, fought to the end', () => {
     }
   });
 
-  it('the host crashes mid-fight: the standby takes over, the player rejoins, the fight ends consistently', async () => {
+  it('the leader crashes mid-fight: the other member takes over, the player rejoins, the fight ends consistently', async () => {
     for (const seed of ['raid-1', 'raid-3']) {
       const r = await runRaid({ seed, hostCrash: true });
       expect(r.failoverAt).not.toBeNull();
