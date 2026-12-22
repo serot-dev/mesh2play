@@ -77,6 +77,23 @@ export class Negotiator {
   /** What it sent: its offer or answer (when), and its candidates, to send again if they were lost. */
   private sentDesc: { d: NonNullable<RtcSignal['description']>; at: number } | null = null;
   private readonly sentCandidates: NonNullable<RtcSignal['candidate']>[] = [];
+  /** The public addresses STUN saw for this side and for the other (`sameNetwork`). */
+  private readonly ownAt = new Set<string>();
+  private readonly theirAt = new Set<string>();
+
+  /**
+   * Whether both sides were seen at one public address (behind one router: the same home or office
+   * network). False when not known (`privacy: 'relay'`, no STUN).
+   */
+  get sameNetwork(): boolean {
+    for (const a of this.ownAt) if (this.theirAt.has(a)) return true;
+    return false;
+  }
+
+  private seen(set: Set<string>, line: string): void {
+    const a = publicAddressOf(line);
+    if (a && set.size < 8) set.add(a);
+  }
 
   constructor(private readonly o: { signaler: Signaler; remote: string; iceServers?: RTCIceServer[]; privacy?: 'relay'; RTCPeerConnectionImpl?: RtcPeerConnectionCtor; ch?: string }) {
     const Impl = o.RTCPeerConnectionImpl ?? (globalThis as unknown as { RTCPeerConnection: RtcPeerConnectionCtor }).RTCPeerConnection;
@@ -84,6 +101,7 @@ export class Negotiator {
     const relayOnly = o.privacy === 'relay';
     this.pc = new Impl({ iceServers: o.iceServers ?? [], ...(relayOnly ? { iceTransportPolicy: 'relay' as const } : {}) });
     this.pc.onicecandidate = (e) => {
+      if (e.candidate && !relayOnly) this.seen(this.ownAt, e.candidate.candidate);
       if (e.candidate && (!relayOnly || isRelay(e.candidate.candidate))) {
         const candidate = { candidate: relayOnly ? hideRelated(e.candidate.candidate) : e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex };
         if (this.sentCandidates.length < 64) this.sentCandidates.push(candidate);
@@ -146,6 +164,7 @@ export class Negotiator {
         if (m.description.sdp === this.applying) return;
         if (m.description.type === 'answer' && this.pc.signalingState === 'stable') return; // already answered: no offer of ours waits
         this.applying = m.description.sdp ?? null;
+        if (this.o.privacy !== 'relay') for (const l of (m.description.sdp ?? '').split(/\r?\n/).slice(0, 512)) if (l.startsWith('a=candidate:')) this.seen(this.theirAt, l);
         await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit).finally(() => (this.applying = null));
         // One bad candidate used to stop the loop and the answer below: the connection never opened.
         for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});
@@ -159,6 +178,7 @@ export class Negotiator {
         if (this.pc.signalingState === 'have-local-offer' && this.sentDesc && Date.now() - this.sentDesc.at > 1000) this.resend();
       } else if (m.candidate) {
         if (this.o.privacy === 'relay' && !isRelay(String(m.candidate.candidate ?? ''))) return;
+        this.seen(this.theirAt, String(m.candidate.candidate ?? ''));
         if (this.pc.remoteDescription) await this.pc.addIceCandidate(m.candidate as RTCIceCandidateInit);
         else if (this.pendingCandidates.length < 64) this.pendingCandidates.push(m.candidate); // a flood before the offer is not kept
       }
@@ -227,6 +247,10 @@ export class RtcPeer implements ClientChannel {
   /** The other side's connection id, once one of its signals said it. */
   get remoteSid(): string | null {
     return this.neg.remoteSid;
+  }
+  /** Whether both sides were seen at one public address (behind one router). */
+  get sameNetwork(): boolean {
+    return this.neg.sameNetwork;
   }
   private reliableCh: RTCDataChannel | null = null;
   private fastCh: RTCDataChannel | null = null;
@@ -386,6 +410,12 @@ export class RtcPeer implements ClientChannel {
     this.neg.close();
     this.setStatus('closed', 'closed');
   }
+}
+
+/** The public address in an ICE candidate line, as a STUN server saw it (`srflx`); null for any other. */
+export function publicAddressOf(line: string): string | null {
+  const f = line.replace(/^a=/, '').replace(/^candidate:/, '').trim().split(/\s+/);
+  return f.length >= 8 && f[6] === 'typ' && f[7] === 'srflx' && f[4]!.length <= 64 ? f[4]!.toLowerCase() : null;
 }
 
 /** An ICE candidate of type relay (TURN), the only kind that does not reveal an address. */

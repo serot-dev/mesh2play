@@ -45,6 +45,8 @@ export interface ConformanceOptions {
   money?: boolean;
   /** The hub has `lowerIsBetter: ['laps.*']`. */
   lowerBoards?: boolean;
+  /** The hub has `sumBoards: ['kills.*']`. */
+  sumBoards?: boolean;
   /** The hub's `guildMaxMembers` when it is small enough to fill in a test (e.g. 3). */
   guildCap?: number;
   /** The hub's `committeeValuePerHour` (`committee_value_per_hour`) when it is set: 1000 in the tests. */
@@ -1491,6 +1493,22 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:5900,b:6000', `best (lowest) time first: ${JSON.stringify(entries)}`);
   });
 
+  if (o.sumBoards) await check('leaderboards that add up (kills): each receipt once, only whole numbers from 1 to 10^12', async () => {
+    const a = await user(), b = await user(), j = [await judge(), await judge(), await judge()];
+    const board = `kills.${uniq()}`;
+    const post = async (player: string, score: unknown, r: Receipt = { kind: 'score', player, data: { board, score }, sector: 1, tick: 1, checkpoint: `kill-${uniq()}`, value: 1 }) => {
+      await j[0]!.c.submitBatch({ receipts: [r], members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, [r])) });
+      return r;
+    };
+    const first = await post(a.id, 3);
+    await post(a.id, 5); await post(b.id, 7);
+    // The same receipt again, and what is not a whole number from 1 to 10^12: nothing more.
+    await post(a.id, 3, first);
+    for (const bad of [0, -5, 1.5, 2e12, '9']) await post(a.id, bad);
+    const { entries } = await a.c.leaderboard(board);
+    assert(entries.map((e) => `${e.player === a.id ? 'a' : 'b'}:${e.score}`).join() === 'a:8,b:7', `added up: ${JSON.stringify(entries)}`);
+  });
+
   await check('ice: signed-in players get the STUN/TURN servers; TURN passwords are per account and expire', async () => {
     await expectError(o.client().call('GET', '/ice'), 'unauthorized');
     const a = await user();
@@ -1771,7 +1789,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(o.client().guest(), 'rate_limited');
   });
 
-  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least, never to one of them', async () => {
+  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least, never to one of them; they never take, nor score', async () => {
     const a = await user(), b = await user(), c = await user(), winner = await user();
     const fight = `fight-${uniq()}`;
     const grant = (n: number, tag: string, to = winner.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: 0, tick: 1, checkpoint: `${fight}/${tag}`, value: 1 });
@@ -1796,6 +1814,21 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const again = await b.c.submitReceipts([signed(first, [a, b])]);
     assert(again.results[0]!.status === 'final' && again.results[0]!.id === ok.results[0]!.id, 'the same receipt');
     assert((await winner.c.assets()).items.length === 10, 'ten items in all');
+    // A quest step: kept in the player's ledger (worth nothing).
+    const d = await user(), e = await user(), victim = await user();
+    const quest: Receipt = { kind: 'quest', player: victim.k.publicKey, data: { quest: 'wolves', step: 1 }, sector: 0, tick: 0, checkpoint: `${fight}/quest`, value: 0 };
+    assert((await d.c.submitReceipts([signed(quest, [d, e])])).results[0]!.status === 'final', 'a quest step is kept');
+    assert((await victim.c.ledger()).entries.some((x) => x.receipt.kind === 'quest'), "in the player's ledger");
+    // Gold given, then never taken back, moved or changed by them; nor a score on a leaderboard.
+    const gold: Receipt = { kind: 'grant', player: victim.k.publicKey, data: { add: { gold: 50 } }, sector: 0, tick: 0, checkpoint: `${fight}/gold`, value: 0 };
+    assert((await d.c.submitReceipts([signed(gold, [d, e])])).results[0]!.status === 'final', 'gold given');
+    const takes: Receipt[] = [
+      { kind: 'consume', player: victim.k.publicKey, data: { remove: { gold: 50 } }, sector: 0, tick: 0, checkpoint: `${fight}/take`, value: 0 },
+      { kind: 'transact', player: victim.k.publicKey, data: { remove: { gold: 50 }, add: { gems: 1 } }, sector: 0, tick: 0, checkpoint: `${fight}/swap`, value: 0 },
+      { kind: 'score', player: victim.k.publicKey, data: { board: `kills-${uniq()}`, score: 1_000_000 }, sector: 0, tick: 0, checkpoint: `${fight}/score`, value: 0 },
+    ];
+    for (const r of takes) assert((await d.c.submitReceipts([signed(r, [d, e])])).results[0]!.status === 'rejected', `a ${r.kind} is refused`);
+    assert((await victim.c.assets()).balances.gold === 50, 'the gold is still there');
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

@@ -276,6 +276,11 @@ export class PeerLinks {
     return () => this.statusFns.delete(fn);
   }
 
+  /** Whether the link with `peer` was seen at this player's public address (behind one router: the same home or office network). */
+  sameNetwork(peer: string): boolean {
+    return this.links.get(peer)?.sameNetwork === true;
+  }
+
   /** Peers with an open link. */
   get open(): string[] {
     return [...this.links].filter(([, c]) => c.status === 'open').map(([p]) => p).sort();

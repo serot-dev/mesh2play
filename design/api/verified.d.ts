@@ -47,6 +47,10 @@ export interface Action<A> {
   readonly name: string;
   readonly data: A;
   readonly tick: number;
+  /** When it was made, ms on the shared clock (the actor's word: its place in a tick, 250 ms back at most). */
+  readonly at?: number;
+  /** An attempt: runs within 3 s of being made or never, and its actor hears how it went. */
+  readonly attempt?: true;
   /** The thing's tick as the actor's screen showed it: a shot is checked against where it was then. */
   readonly seen?: number;
 }
@@ -93,6 +97,8 @@ export interface OwnSpec<S, I> {
 /** What a shared thing's step is given besides the actions: what each player added since the last tick, each once. */
 export interface SharedContext extends StepContext {
   readonly added: ReadonlyMap<PlayerId, number>;
+  /** This attempt did nothing (the chest was taken already): its actor hears `conflict`. */
+  refuse(action: Action<unknown>): void;
 }
 
 /**
@@ -120,8 +126,12 @@ export interface SharedSpec<S, A> {
   predict?: 'always' | 'late';
   /** Whether a player may keep it now (near it); one that may not is never in its committee. */
   keep?(player: PlayerId): boolean;
-  /** What a tick gives of value: once confirmed, signed by the committee for the hub (a `grant`, kept once). */
-  gives?(before: S, after: S, tick: number): readonly { readonly id: string; readonly player: PlayerId; readonly add?: Readonly<Record<string, number>>; readonly items?: readonly { readonly kind: string; readonly attrs?: Readonly<Record<string, unknown>> }[] }[];
+  /** What a tick gives: once confirmed, signed by the committee for the hub, kept once (a `grant`; with `kind` and `data`, a note in the player's ledger, as a quest step). */
+  gives?(before: S, after: S, tick: number): readonly { readonly id: string; readonly player: PlayerId; readonly add?: Readonly<Record<string, number>>; readonly items?: readonly { readonly kind: string; readonly attrs?: Readonly<Record<string, unknown>> }[]; readonly kind?: string; readonly data?: Readonly<Record<string, unknown>> }[];
+  /** Who should lead it now (the player with the ball): the lead is handed to it, never two at once. */
+  lead?(state: S): PlayerId | null | undefined;
+  /** Fair order, in ms: an action runs only once that long has passed since it was made, so one made earlier by a farther player goes first. */
+  fair?: number;
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
   crowd?: boolean | { readonly fanout?: number; readonly checks?: number; readonly map?: number };
 }

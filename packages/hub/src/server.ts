@@ -37,6 +37,13 @@ export interface HubOptions {
    * names, or prefixes ending in `*` (`'laps.*'`). Every other board keeps each player's highest.
    */
   lowerIsBetter?: string[];
+  /**
+   * Leaderboards that add up (kills, points over a season): each final `score` receipt adds its
+   * score, a whole number from 1 to 10^12 (any other adds nothing), and a total never passes
+   * 2^53 − 1. Board names, or prefixes ending in `*` (`'kills.*'`); highest first, unless also in
+   * `lowerIsBetter`.
+   */
+  sumBoards?: string[];
   /** Open trade offers / market listings per account (default 50 / 500; 0 = no limit). */
   maxOpenTrades?: number;
   /** Members one guild may have (default 500; 0 = no limit): `/me` and `GET /guilds/:id` list them all. */
@@ -889,10 +896,12 @@ export function createHub(o: HubOptions) {
   /**
    * Signed by players without standing (a committee near a thing): by two accounts at least, none a
    * guest, and within what each signer and the beneficiary may move an hour. Counted when it is.
+   * They only give (`grant`) or note (a quest step): never take, move or change what a player has,
+   * nor put a score on a leaderboard.
    */
   function vouch(r: Receipt, signers: readonly string[]): boolean {
     const cap = o.committeeValuePerHour ?? 0;
-    if (!(cap > 0)) return false;
+    if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || r.kind === 'score') return false;
     const by = new Set<string>();
     for (const k of signers) {
       const owner = keyOwner.get(k);
@@ -945,7 +954,8 @@ export function createHub(o: HubOptions) {
     if (kind === 'score' && typeof data.board === 'string' && utf8.encode(data.board).length <= 64 && Number.isSafeInteger(data.score)) {
       const b = boards.get(data.board) ?? new Map<string, number>();
       const s = data.score as number;
-      b.set(player, ascending(data.board) ? Math.min(b.get(player) ?? Infinity, s) : Math.max(b.get(player) ?? -Infinity, s));
+      if (!summed(data.board)) b.set(player, ascending(data.board) ? Math.min(b.get(player) ?? Infinity, s) : Math.max(b.get(player) ?? -Infinity, s));
+      else if (s >= 1 && s <= 1e12 && (b.get(player) ?? 0) + s <= Number.MAX_SAFE_INTEGER) b.set(player, (b.get(player) ?? 0) + s);
       boards.set(data.board, b);
       boardTop.delete(data.board);
     }
@@ -953,6 +963,8 @@ export function createHub(o: HubOptions) {
 
   /** A board where the lowest score wins (`lowerIsBetter`). */
   const ascending = (board: string) => (o.lowerIsBetter ?? []).some((p) => (p.endsWith('*') ? board.startsWith(p.slice(0, -1)) : board === p));
+  /** A board that adds up (`sumBoards`). */
+  const summed = (board: string) => (o.sumBoards ?? []).some((p) => (p.endsWith('*') ? board.startsWith(p.slice(0, -1)) : board === p));
 
   let beaconChain: string[] | null = null;
   async function beacon() {

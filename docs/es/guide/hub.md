@@ -215,7 +215,7 @@ const hub = createHub({
 | `GET /v1/beacon` | Faro de cadena de hashes (usa drand para aleatoriedad pública) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Semilla de loot sellado (igual hasta reclamarla) |
 | `POST /v1/offline/sync` | Cabeza de la sesión offline (detección de repeticiones) |
-| `GET /v1/leaderboards/:id` | Clasificaciones (con recibos `score` finales; el mejor de cada jugador, o el menor en los tableros de `lowerIsBetter`, como los tiempos de vuelta) |
+| `GET /v1/leaderboards/:id` | Clasificaciones (con recibos `score` finales; el mejor de cada jugador, o el menor en los tableros de `lowerIsBetter`, como los tiempos de vuelta, o la suma en los tableros de `sumBoards`, como las bajas) |
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Amigos (≤ 100 solicitudes enviadas pendientes, ≤ 500 recibidas, ≤ 1000 amigos); para el jugador bloqueado, un bloqueo parece una cuenta que no existe |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Grupos: un líder, su propia sala, entran juntos en la cola; mira [Emparejamiento](/es/recipes/matchmaking#grupos) |
 | `POST`/`GET /v1/messages` | Mensajes a amigos, a tu gremio, a tu grupo y a canales públicos (`?channels=global`), guardados para quien los lee; mira [Chat](/es/recipes/chat) |
@@ -266,7 +266,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `now` · `fetch` (el reloj y el `fetch` para llegar al hub principal: tests) | — | `Date.now` · `fetch` global |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · igual que para alojar · `false` |
-| `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede mover con ellos cada firmante y cada beneficiario por hora; dos cuentas firmantes como mínimo, ninguna invitada) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
+| `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede mover con ellos cada firmante y cada beneficiario por hora; dos cuentas firmantes como mínimo, ninguna invitada; solo `grant` y notas como un paso de una misión, nunca lo que quita o mueve lo de un jugador, ni un `score`) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
 | `ratePerMinute` | `rate_per_minute` | `120`: por dirección para las peticiones sin sesión (registro, inicio de sesión, health; cada inicio de sesión cuesta un hash de contraseña). Con sesión iniciada, cada cuenta tiene el triple (un jugador en una sala consulta cada 2 s, más los puentes y los saludos), y una dirección IPv4 o bloque IPv6 /64, 128 veces (los jugadores detrás de una misma dirección compartida tienen cada uno el suyo, también cinco en una de sus 8 partes) |
 | `trustProxyHeaders` (`cf-connecting-ip` y después `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (la lista que indiques) | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | ninguno · 7 días · `12` |
@@ -283,6 +283,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `maxDevices` · `maxTabsPerDevice` (dispositivos y pestañas jugando en línea a la vez; `0` = sin límite) | `max_devices` · `max_tabs_per_device` | `3` · `3` |
 | `currencies` · `exchange` · `markets` (mira [Comercio](/es/recipes/trading#monedas)) | `currencies` · `exchange` · `markets` | cualquier moneda, sin cambios, un mercado `global` |
 | `lowerIsBetter` (tableros donde gana la puntuación más baja; nombres o `prefijo*`) | `lower_is_better` | `[]` |
+| `sumBoards` (tableros que suman, bajas o los puntos de una temporada: cada recibo `score` final suma su puntuación, un número entero de 1 a 10^12, una vez; un total nunca pasa de 2^53 − 1; nombres o `prefijo*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |

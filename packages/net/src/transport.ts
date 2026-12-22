@@ -111,6 +111,8 @@ export interface ClientChannel {
   onMessage(fn: (msg: unknown) => void): () => void;
   onStatus(fn: (s: ClientStatus, reason?: string) => void): () => void;
   close(): void;
+  /** WebRTC: whether both sides were seen at one public address (behind one router). */
+  readonly sameNetwork?: boolean;
 }
 
 /** Small helper for client implementations: listener lists with unsubscribe. */

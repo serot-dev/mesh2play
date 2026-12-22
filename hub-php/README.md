@@ -39,7 +39,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `market_fee_bp` | `0` | Market fee in basis points (gold sink) |
 | `trade_ttl_ms` | `600000` | Default lifetime of trade offers |
 | `judge_min_reputation` | `min_reputation_to_host` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
-| `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) may move an hour, per signer and per beneficiary; two signer accounts at least, none a guest. 0: never |
+| `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) may move an hour, per signer and per beneficiary; two signer accounts at least, none a guest; only `grant` and notes (a quest step), never `consume`, `modify`, `transact` or `score`. 0: never |
 | `trusted_auditors_only` | `false` | Only operator-trusted keys may audit (recommended with real-money value) |
 | `economy_values` | currency 1, item 100, entitlement day 10, permanent 10000, modify 100 | Value floor of economy receipts (`currencies` => per-currency overrides) |
 | `on_receipt_final` | `null` | Callable `fn ($receipt, $id, $db)` run after each final receipt |
@@ -57,6 +57,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `ice_servers` | free public STUN (Cloudflare, Google) | STUN (and fixed TURN) servers handed to signed-in players by `GET /v1/ice`, so players on different networks can connect. Change them, add your own, or `[]` for none |
 | `turn` | `null` | Your TURN as a plan B, with a password per player that expires (coturn `use-auth-secret`): `['urls' => ['turn:turn.mygame.com:3478'], 'secret' => '…', 'ttl' => 43200]` |
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
+| `sum_boards` | `[]` | Leaderboards that add up (kills): each final `score` receipt adds its score, a whole number from 1 to 10^12; names or `prefix*` |
 | `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `rooms`, `*`) |
 | `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |
 | `exchange` | `[]` | Fixed-rate exchanges: `[['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1]]` |

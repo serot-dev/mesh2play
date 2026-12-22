@@ -570,6 +570,52 @@ describe('WebRTC privacy', () => {
   });
 });
 
+describe('WebRTC: the same network', () => {
+  it('two sides seen at one public address are on one network (behind one router); another address, or relays only, are not', async () => {
+    const mine = 'candidate:2 1 udp 1686052607 81.40.12.7 50001 typ srflx raddr 192.168.1.20 rport 50000';
+    class FakePc {
+      onicecandidate: ((e: { candidate: { candidate: string; sdpMid: string; sdpMLineIndex: number } | null }) => void) | null = null;
+      onconnectionstatechange = null;
+      ondatachannel = null;
+      connectionState = 'new';
+      signalingState = 'stable';
+      localDescription: { type: string; sdp: string } | null = null;
+      remoteDescription: unknown = null;
+      createDataChannel() {
+        return { label: '', readyState: 'connecting' };
+      }
+      async createOffer() {
+        return { type: 'offer', sdp: 'v=0' };
+      }
+      async setLocalDescription(d: { type: string; sdp: string }) {
+        this.localDescription = d;
+        this.onicecandidate?.({ candidate: { candidate: mine, sdpMid: '0', sdpMLineIndex: 0 } });
+      }
+      async setRemoteDescription(d: unknown) {
+        this.remoteDescription = d;
+      }
+      async addIceCandidate() {}
+      close() {}
+    }
+    const peer = async (theirs: string, privacy?: 'relay') => {
+      let onSignal: (m: unknown) => void = () => {};
+      const signaler = { send: () => {}, onMessage: (fn: (m: unknown) => void) => ((onSignal = fn), () => {}) };
+      const p = new RtcPeer({ signaler: signaler as never, remote: 'bob', initiator: true, ...(privacy ? { privacy } : {}), RTCPeerConnectionImpl: FakePc as never });
+      await new Promise((r) => setTimeout(r, 5));
+      onSignal({ t: 'rtc', from: 'bob', description: { type: 'answer', sdp: 'v=0' } });
+      onSignal({ t: 'rtc', from: 'bob', candidate: { candidate: theirs } });
+      await new Promise((r) => setTimeout(r, 5));
+      const same = p.sameNetwork;
+      p.close();
+      return same;
+    };
+    expect(await peer('candidate:7 1 udp 1686052607 81.40.12.7 61000 typ srflx raddr 192.168.1.31 rport 61000')).toBe(true);
+    expect(await peer('candidate:7 1 udp 1686052607 90.1.2.3 61000 typ srflx raddr 10.0.0.4 rport 61000')).toBe(false);
+    expect(await peer('candidate:7 1 udp 2122260223 81.40.12.7 61000 typ host')).toBe(false);
+    expect(await peer('candidate:7 1 udp 1686052607 81.40.12.7 61000 typ srflx raddr 192.168.1.31 rport 61000', 'relay')).toBe(false);
+  });
+});
+
 
 describe('WebSocketClient close', () => {
   it('does not reconnect when closed while waiting to reconnect', async () => {

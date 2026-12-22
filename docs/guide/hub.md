@@ -215,7 +215,7 @@ const hub = createHub({
 | `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Sealed loot seed (same until claimed) |
 | `POST /v1/offline/sync` | Offline session head (replay detection) |
-| `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times) |
+| `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times, or the sum on boards in `sumBoards`, e.g. kills) |
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Friends (≤ 100 pending requests sent, ≤ 500 received, ≤ 1000 friends); a block looks like an unknown account to the blocked player |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Parties: a leader, its own room, queues together; see [Matchmaking](/recipes/matchmaking#parties) |
 | `POST`/`GET /v1/messages` | Messages to friends, your guild, your party and public channels (`?channels=global`), kept for the reader; see [Chat](/recipes/chat) |
@@ -266,7 +266,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
-| `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least, none a guest) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
+| `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least, none a guest; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
 | `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
@@ -283,6 +283,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `maxDevices` · `maxTabsPerDevice` (devices and tabs playing online at once; `0` = no limit) | `max_devices` · `max_tabs_per_device` | `3` · `3` |
 | `currencies` · `exchange` · `markets` (see [Trading](/recipes/trading#currencies)) | `currencies` · `exchange` · `markets` | any currency, no exchanges, one `global` market |
 | `lowerIsBetter` (boards where the lowest score wins; names or `prefix*`) | `lower_is_better` | `[]` |
+| `sumBoards` (boards that add up, kills or a season's points: each final `score` receipt adds its score, a whole number from 1 to 10^12, once; a total never passes 2^53 − 1; names or `prefix*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |

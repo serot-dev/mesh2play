@@ -12,11 +12,11 @@
  * counted twice. `World` uses it; tests run it on `SimNet`.
  */
 import { DualTopic, TOPIC_TAG, type TopicLinks } from '@mesh2play/mesh';
-import { COMMITTEE_TAG, Committee, type CommitteeSpec, type Position } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, type CommitteeSpec, type Outcome, type Position } from '@mesh2play/verified';
 import { MandateRoots } from './mandates';
 
 /** A shared thing's state as its committee sends it to those outside it: its leader's, or, with `b`, one its substitute predicted on top of tick `b`. */
-export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number; z?: number };
+export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number; z?: number; o?: readonly (readonly [string, string, number, 0 | 1])[]; os?: number };
 
 /** What goes down a tree: a state, or the leader's own signed message passed on by the substitute (`f`). */
 type Down = SharedDown | { f: { e: number; n: number; d: SharedDown; s?: string } };
@@ -236,6 +236,13 @@ export class SharedCrowd<S, A> {
     });
   }
 
+  /** As `act`, and how it went (`Committee.attempt`): heard with the newest attempts that go down the trees. */
+  attempt(name: string, data: A): { id: string; outcome: Promise<Outcome> } {
+    return this.committee.attempt({ name, data }, (a) => {
+      if (!this.committee.members.includes(this.o.me)) this.trees.tell({ a });
+    });
+  }
+
   /**
    * The committee's part, a few times a second: it ticks, and its leader sends each new state down
    * its tree once the trees have it for their root, and to its substitute, which passes it on down
@@ -262,7 +269,8 @@ export class SharedCrowd<S, A> {
     if (c.changedAt <= this.sentN && now - this.sentAt < QUIET_SEND_MS && now - this.ledAt >= QUIET_SEND_MS) return;
     this.sentAt = now;
     this.sentN = c.at;
-    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin });
+    const tr = c.triedAll(64);
+    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(tr.tried.length ? { o: tr.tried, os: tr.since } : {}) });
     const sub = c.substitute;
     const msg = this.trees.messageOf(mine);
     if (sub && sub !== this.o.me && msg && this.trees.rootOf((1 - mine) as 0 | 1) === sub) this.o.links.send(sub, { t: COMMITTEE_TAG, i: this.o.id, k: 'f', f: msg }, { reliable: false });
@@ -320,12 +328,18 @@ export class SharedCrowd<S, A> {
     if (!this.following.take(d, from, lead.root, sub === lead.root ? null : sub, now)) return;
     this.heard = now;
     if (d.b === undefined) this.committee.observe(d.term, d.m.filter((x): x is string => typeof x === 'string'));
+    // How this player's attempts went, with the leader's state.
+    if (d.b === undefined && d.z !== undefined && Array.isArray(d.o)) {
+      const mine: [string, number, 0 | 1][] = [];
+      for (const x of d.o.slice(0, 64)) if (Array.isArray(x) && x[0] === this.o.me && typeof x[1] === 'string' && Number.isSafeInteger(x[2]) && (x[3] === 0 || x[3] === 1)) mine.push([x[1], x[2], x[3]]);
+      this.committee.heard(mine, typeof d.os === 'number' ? d.os : d.n, d.c, d.z);
+    }
     const shown = this.following.shown!;
     for (const fn of [...this.fns]) fn(shown);
   }
 
   private static shape(d: unknown): d is SharedDown {
     const x = d as SharedDown | null;
-    return !!x && typeof x === 'object' && typeof x.term === 'number' && typeof x.n === 'number' && typeof x.c === 'number' && Array.isArray(x.m) && x.m.length <= 16 && (x.b === undefined || typeof x.b === 'number') && (x.z === undefined || (typeof x.z === 'number' && Number.isFinite(x.z)));
+    return !!x && typeof x === 'object' && typeof x.term === 'number' && typeof x.n === 'number' && typeof x.c === 'number' && Array.isArray(x.m) && x.m.length <= 16 && (x.b === undefined || typeof x.b === 'number') && (x.z === undefined || (typeof x.z === 'number' && Number.isFinite(x.z))) && (x.o === undefined || (Array.isArray(x.o) && x.o.length <= 64)) && (x.os === undefined || typeof x.os === 'number');
   }
 }

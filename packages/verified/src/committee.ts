@@ -83,6 +83,14 @@ const markRun = (r: Ran32 | undefined, session: number, seq: number): Ran32 => {
 };
 /** Actions in one tick at most, taken in turn from each player. */
 const MAX_TICK_ACTS = 256;
+/** An attempt runs in a tick due within this long of when it was made (and not before it was made, by a second at most), or never. */
+const TRY_MS = 3000;
+/** How far before it came an action's own time (`at`) is taken for its place in a tick: one that says it was made longer ago is put there. */
+const REWIND_MS = 250;
+/** This player's attempts waiting to hear how they went, at most: one more is undone at once (it is not sent). */
+const MAX_TRYING = 8;
+/** Attempts run that each member keeps (for twice `TRY_MS`), so their actors hear how each went. */
+const MAX_TRIED = 1024;
 /** Players' totals in one tick at most (the rest go in the next), and players whose totals are kept. */
 const MAX_TOTALS = 512;
 const MAX_COUNTED = 65_536;
@@ -175,11 +183,24 @@ export function treeRoots(m: Mandate): readonly [string, string] {
 /** What a shared thing's step is given besides the actions: what each player added since the last tick (each once). */
 export interface SharedContext extends StepContext {
   readonly added: ReadonlyMap<string, number>;
+  /**
+   * This attempt did nothing (the chest was taken already): its actor hears `conflict` instead of
+   * `confirmed`. Nothing for an action that is not an attempt.
+   */
+  refuse(action: Action<unknown>): void;
 }
 
 /**
- * Something of value a tick gives a player (`CommitteeOptions.gives`), told on each member once
- * that tick is confirmed (`onGift`): what `World` has the committee sign for the hub (a `grant`).
+ * How an attempt went, once the tick it ran in is confirmed: `confirmed` (it did what it does),
+ * `conflict` (it ran, and the step refused it: another got there first), or `undone` (it never
+ * ran, and never will: lost on the way, or too late).
+ */
+export type Outcome = 'confirmed' | 'conflict' | 'undone';
+
+/**
+ * What a tick gives a player (`CommitteeOptions.gives`), told on each member once that tick is
+ * confirmed (`onGift`): what `World` has the committee sign for the hub. Loot by default (a
+ * `grant`), or a note in the player's ledger (a quest step, a kill counted for an achievement).
  */
 export interface Gift {
   /** Unique for what it gives, for good (a chest of one fight: `fight-12/chest-3`): the hub keeps each once. */
@@ -190,6 +211,14 @@ export interface Gift {
   readonly add?: Readonly<Record<string, number>>;
   /** Items (`{ kind: 'weapon.sword', attrs: { dmg: 7 } }`). */
   readonly items?: readonly { readonly kind: string; readonly attrs?: Readonly<Record<string, unknown>> }[];
+  /**
+   * Instead of loot, a note the hub keeps in the player's ledger (`'quest'`, `'kill'`; 32
+   * characters at most), with its `data` (`{ quest: 'wolves', step: 2 }`); the game rebuilds a
+   * quest's progress from it. Never one that takes or moves what a player has (`consume`,
+   * `modify`, `transact`): those are not signed.
+   */
+  readonly kind?: string;
+  readonly data?: Readonly<Record<string, unknown>>;
 }
 
 /** What a committee runs: the `shared` kind's rules. */
@@ -265,6 +294,27 @@ export interface CommitteeOptions<S, A> {
    */
   latency?(member: string): number | undefined;
   /**
+   * Who should lead it now, from its state (the player with the ball): once a tick of the leader
+   * says another player that may keep it, the lead is handed to it (it joins the committee first;
+   * a second apart at least, never two at once), so its own actions wait for nobody. While it says
+   * someone, the lead never goes to a nearer member instead.
+   */
+  lead?(state: S): string | null | undefined;
+  /**
+   * Whether a member is on this player's network (the same Wi-Fi, behind one router), asked at the
+   * leader: the members are players on other networks while there are enough, and its substitute
+   * is one of them, so an outage of its network takes only the leader (before what each carries and
+   * how near it is).
+   */
+  sameNetwork?(member: string): boolean;
+  /**
+   * Fair order, in ms (default 0): an action runs only once that long has passed since it was made,
+   * so those made before it by players farther from the leader (up a tree, say) are in the same
+   * tick and go first. Every action waits that much more for everyone; within a tick they always go
+   * in the order they were made (each one's word for it, taken back 250 ms at most from when it came).
+   */
+  fair?: number;
+  /**
    * What a member shows (`view`): `'always'` (default) the tick due by the clock, predicted with the
    * actions it has past the leader's last one, so it never waits for the leader's ticks; `'late'`
    * the leader's last tick, predicted only while the leader's ticks are late.
@@ -284,7 +334,7 @@ export interface CommitteeOptions<S, A> {
 
 type Tick<A> = { n: number; acts: Action<A>[]; near: Position[]; tot: [string, number][]; h: number };
 /** One tick run, not yet taken: the state after it, each player's new total, what each added, the totals' hash after it. */
-type Ran<S> = { s: S; tot: Map<string, number>; added: Map<string, number>; th: number; runs: Map<string, Ran32>; rh: number };
+type Ran<S> = { s: S; tot: Map<string, number>; added: Map<string, number>; th: number; runs: Map<string, Ran32>; rh: number; tried: [by: string, id: string, refused: 0 | 1][] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const idOf = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 256 ? v : null);
@@ -370,10 +420,19 @@ export class Committee<S, A> {
   private agreedN = 0;
   /** Actions sent to the thing that no tick ran yet; which ran, per player (in its state, with their hash). */
   private readonly pool = new Map<string, Action<A>>();
+  /** When each waiting action came here. */
+  private readonly came = new Map<string, number>();
   private readonly poolBy = new Map<string, number>();
   private wrong = 0;
   private readonly runs = new Map<string, Ran32>();
   private runsHash = 0;
+  /** Attempts run lately (`by|id`): their player and id, the tick, and whether the step refused them. */
+  private readonly tried = new Map<string, { by: string; id: string; n: number; r: 0 | 1 }>();
+  /** The first tick whose attempts `tried` still has (all of them). */
+  private triedFrom = 0;
+  private triedIndex: { size: number; n: number; by: Map<string, [string, number, 0 | 1][]> } | undefined;
+  /** This player's attempts waiting to hear how they went: when each was made. */
+  private readonly trying = new Map<string, { at: number; done: (o: Outcome) => void }>();
   /** This player's actions: the session they are made in (when it started), and the last number. */
   private session = 0;
   private seq = 0;
@@ -610,13 +669,112 @@ export class Committee<S, A> {
 
   /** Does something to the thing: sent to every member, run once in the next tick of whoever leads. */
   act(action: { name: string; data: A; seen?: number }, also?: (a: Action<A>) => void): string {
+    return this.make(action, false, also).id;
+  }
+
+  /**
+   * Does something whose outcome matters (picks up a chest): as `act`, and `outcome` says how it
+   * went once the tick it ran in is confirmed: `confirmed`, `conflict` (the step refused it,
+   * `ctx.refuse`) or `undone` (it never ran: it runs within a few seconds of being made or never).
+   * Show it at once, and keep it only once confirmed. Eight wait at most: one more is undone at once.
+   * A player outside the committee hears it from the state the leader sends it (`heard`).
+   */
+  attempt(action: { name: string; data: A; seen?: number }, also?: (a: Action<A>) => void): { id: string; outcome: Promise<Outcome> } {
+    if (this.trying.size >= MAX_TRYING) return { id: '', outcome: Promise.resolve('undone') };
+    const a = this.make(action, true, also);
+    return { id: a.id, outcome: new Promise<Outcome>((done) => this.trying.set(a.id, { at: a.at!, done })) };
+  }
+
+  private make(action: { name: string; data: A; seen?: number }, attempt: boolean, also?: (a: Action<A>) => void): Action<A> {
     const id = `${this.o.me.slice(0, 16)}:${this.session}:${++this.seq}`;
-    const a: Action<A> = { id, by: this.o.me, name: action.name, data: action.data, tick: this.n, ...(action.seen !== undefined ? { seen: action.seen } : {}) };
+    const a: Action<A> = { id, by: this.o.me, name: action.name, data: action.data, tick: this.n, at: this.now(), ...(action.seen !== undefined ? { seen: action.seen } : {}), ...(attempt ? { attempt: true as const } : {}) };
     // Kept here too only by a member (it may lead next): one outside has no use for it.
     if (this.list.includes(this.o.me)) this.take(a);
     for (const m of this.targets()) if (m !== this.o.me) this.send(m, { k: 'a', a });
     also?.(a);
-    return id;
+    return a;
+  }
+
+  /**
+   * The attempts of each player run lately, as `[id, tick, refused]` (1: refused), for the leader
+   * to send each player outside the committee its own with the state (`heard`); `since`: the first
+   * tick whose attempts it has, all of them.
+   */
+  triedBy(player: string, max = 64): { tried: readonly (readonly [string, number, 0 | 1])[]; since: number } {
+    const all = this.triedOf(player);
+    if (all.length <= max) return { tried: all, since: this.triedFrom };
+    // Cut short (the newest): complete only from the tick after the newest left out.
+    return { tried: all.slice(-max), since: Math.max(this.triedFrom, all[all.length - max - 1]![1] + 1) };
+  }
+
+  private triedOf(player: string): readonly (readonly [string, number, 0 | 1])[] {
+    if (!this.tried.size) return [];
+    let ix = this.triedIndex;
+    if (!ix || ix.size !== this.tried.size || ix.n !== this.n) {
+      ix = this.triedIndex = { size: this.tried.size, n: this.n, by: new Map() };
+      for (const x of this.tried.values()) {
+        const l = ix.by.get(x.by);
+        if (l) l.push([x.id, x.n, x.r]);
+        else ix.by.set(x.by, [[x.id, x.n, x.r]]);
+      }
+    }
+    return ix.by.get(player) ?? [];
+  }
+
+  /** Every attempt run lately, newest first, `max` at most, as `[player, id, tick, refused]` (down a crowd's trees), and from which tick it has them all. */
+  triedAll(max = 64): { tried: readonly (readonly [string, string, number, 0 | 1])[]; since: number } {
+    const out: [string, string, number, 0 | 1][] = [];
+    const all = [...this.tried.values()];
+    let i = all.length - 1;
+    for (; i >= 0 && out.length < max; i--) out.push([all[i]!.by, all[i]!.id, all[i]!.n, all[i]!.r]);
+    // Cut short: complete only from the tick after the newest left out.
+    return { tried: out, since: i >= 0 ? Math.max(this.triedFrom, all[i]!.n + 1) : this.triedFrom };
+  }
+
+  /**
+   * How this player's attempts went, from a state its leader sent (a player outside the committee):
+   * its attempts run lately (`triedBy`) and from which tick it has them all, the last confirmed
+   * tick and when tick 0 was. One run in a confirmed tick is `confirmed` or `conflict`; one not run
+   * once every tick it could run in is confirmed (and in the list) is `undone`.
+   */
+  heard(tried: readonly (readonly [string, number, 0 | 1])[], since: number, confirmed: number, origin: number): void {
+    if (!this.trying.size || !Number.isFinite(origin) || !Number.isFinite(since)) return;
+    const mine = new Map<string, { n: number; r: 0 | 1 }>();
+    for (const x of tried.slice(0, MAX_TRIED)) mine.set(x[0], { n: x[1], r: x[2] });
+    this.settle((id) => mine.get(id), since, confirmed, origin);
+  }
+
+  /** This player's attempts whose outcome is known: told, and forgotten. */
+  private settle(of: (id: string) => { n: number; r: 0 | 1 } | undefined, since: number, confirmed: number, origin: number): void {
+    // Every tick due by then is confirmed: an attempt not run in one of them never runs (if the
+    // list has every tick it could have run in: from a second before it was made).
+    const until = origin + confirmed * this.tickMs(), from = origin + since * this.tickMs();
+    for (const [id, t] of [...this.trying]) {
+      const x = of(id);
+      const o: Outcome | null = x ? (x.n <= confirmed ? (x.r ? 'conflict' : 'confirmed') : null) : until > t.at + TRY_MS && from <= t.at - 1000 ? 'undone' : null;
+      if (!o) continue;
+      this.trying.delete(id);
+      t.done(o);
+    }
+  }
+
+  /** The attempts run in tick `n` kept (for twice `TRY_MS`, `MAX_TRIED` at most), and those older let go. */
+  private keepTried(tried: Ran<S>['tried'], n: number): void {
+    for (const [by, id, r] of tried) this.tried.set(`${by}|${id}`, { by, id, n, r });
+    const keep = Math.ceil((2 * TRY_MS) / this.tickMs());
+    if (n - keep > this.triedFrom) this.triedFrom = n - keep;
+    for (const [k, x] of this.tried) {
+      if (x.n >= n - keep && this.tried.size <= MAX_TRIED) break;
+      this.tried.delete(k);
+      if (x.n >= this.triedFrom) this.triedFrom = x.n + 1;
+    }
+  }
+
+  /** Whether an attempt may run in tick `n`: due within `TRY_MS` of when it was made, and not long before. */
+  private inTime(a: Action<A>, n: number): boolean {
+    if (!a.attempt) return true;
+    const t = this.t0 + n * this.tickMs();
+    return a.at !== undefined && t <= a.at + TRY_MS && a.at <= t + 1000;
   }
 
   /**
@@ -793,6 +951,14 @@ export class Committee<S, A> {
         this.runs.clear();
         for (const [id, r] of runs) this.runs.set(id, r);
         this.runsHash = rh;
+        // The attempts run lately, so their actors still hear how they went.
+        this.tried.clear();
+        this.triedFrom = Math.min(n, intOf(raw.tf) ?? n);
+        if (Array.isArray(raw.tr))
+          for (const x of raw.tr.slice(0, MAX_TRIED)) {
+            const by = Array.isArray(x) ? idOf(x[0]) : null, id = Array.isArray(x) ? idOf(x[1]) : null, tn = Array.isArray(x) ? intOf(x[2]) : null;
+            if (by && id && tn !== null && tn <= n && (x[3] === 0 || x[3] === 1)) this.tried.set(`${by}|${id}`, { by, id, n: tn, r: x[3] });
+          }
         this.giveBack(-1);
         for (const [key, a] of [...this.pool]) if (this.ranAlready(a)) this.unpool(key);
         this.st = raw.s as S;
@@ -939,6 +1105,8 @@ export class Committee<S, A> {
   /** Leads (ticks), confirms, or takes over a silent leader. A few times a second. */
   tick(): void {
     const now = this.now();
+    // This member's attempts: how they went, from the ticks it ran.
+    if (this.trying.size && this.list.includes(this.o.me)) this.settle((id) => this.tried.get(`${this.o.me}|${id}`), this.triedFrom, this.confirmedN, this.t0);
     if (this.mine > this.mineSent || (this.mine > 0 && now - this.mineSentAt >= TOTAL_AGAIN_MS && now - this.mineAt <= TOTAL_ACTIVE_MS)) this.sendTotal(now);
     // An auditor only follows.
     if (this.o.audit) return;
@@ -1295,7 +1463,7 @@ export class Committee<S, A> {
 
   /** The whole state, to a member that joins or fell behind: the game's, the counted totals, the mandates, and their hash. */
   private snapshot(term: number): Record<string, unknown> {
-    return { k: 's', term, n: this.n, s: this.st, q: [...this.counted], w: [...this.runs].map(([id, r]) => [id, ...r]), h: this.mix(hashState(this.st), (this.totalsHash + this.runsHash) >>> 0), z: this.t0, m: this.list, c: this.confirmedN, md: this.chain, ...(this.roster ? { r: this.roster } : {}) };
+    return { k: 's', term, n: this.n, s: this.st, q: [...this.counted], w: [...this.runs].map(([id, r]) => [id, ...r]), ...(this.tried.size ? { tr: [...this.tried.values()].map((x) => [x.by, x.id, x.n, x.r]) } : {}), tf: this.triedFrom, h: this.mix(hashState(this.st), (this.totalsHash + this.runsHash) >>> 0), z: this.t0, m: this.list, c: this.confirmedN, md: this.chain, ...(this.roster ? { r: this.roster } : {}) };
   }
 
   private runsIn(v: unknown): Map<string, Ran32> | null {
@@ -1416,8 +1584,8 @@ export class Committee<S, A> {
   }
 
   /** The members by rendezvous hashing over the candidates, weighted by what each can carry. */
-  private choose(): string[] {
-    const k = this.k();
+  private choose(all = false): string[] {
+    const k = all ? Infinity : this.k();
     const scored: [string, number, number][] = [];
     const now = this.now();
     this.weights.clear();
@@ -1508,22 +1676,45 @@ export class Committee<S, A> {
   }
 
   /**
-   * The next tick's actions and totals: each player's waiting actions in order, taken in turn (one
-   * that sends many takes nobody else's place), and the totals offered past those counted. Predicted
-   * ticks leave out what the ones before them took.
+   * The next tick's actions and totals: each player's waiting actions in its own order, taken in
+   * turn (one that sends many takes nobody else's place), then put in the order they were made
+   * (each one's `at`, taken back `REWIND_MS` at most from when it came here: being near the leader
+   * gives no edge within a tick; with `fair`, none within that long); and the totals offered past
+   * those counted. Predicted ticks leave out what the ones before them took.
    */
   private nextTick(n: number, pv?: { used: ReadonlySet<string>; tot: ReadonlyMap<string, number> }): Pick<Tick<A>, 'n' | 'acts' | 'near' | 'tot'> {
     const by = new Map<string, Action<A>[]>();
+    const late: string[] = [];
+    const due = this.t0 + n * this.tickMs(), fair = this.o.fair ?? 0;
+    const when = new Map<Action<A>, number>();
     for (const [key, a] of this.pool) {
       if (pv?.used.has(key)) continue;
+      // An attempt too late to run now never runs (one made far ahead of this tick waits).
+      if (!this.inTime(a, n)) {
+        if (a.at !== undefined && due > a.at + TRY_MS) late.push(key);
+        continue;
+      }
+      const came = this.came.get(key) ?? due;
+      const t = Math.min(came, Math.max(came - REWIND_MS, a.at ?? came));
+      // With `fair`: only once that long has passed since it was made (others made before it may still come).
+      if (fair > 0 && due < t + fair) continue;
+      when.set(a, t);
       const l = by.get(a.by);
       if (l) l.push(a);
       else by.set(a.by, [a]);
     }
-    const queues = [...by].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, l]) => l.sort((a, b) => a.tick - b.tick || (a.id < b.id ? -1 : 1)));
+    for (const key of late) this.unpool(key);
+    const seq = (a: Action<A>) => actionKey(a.id)?.[1] ?? 0;
+    const queues = [...by].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, l]) => l.sort((a, b) => seq(a) - seq(b) || (a.id < b.id ? -1 : 1)));
     const acts: Action<A>[] = [];
     for (let i = 0; acts.length < MAX_TICK_ACTS && queues.some((q) => i < q.length); i++) for (const q of queues) if (i < q.length && acts.length < MAX_TICK_ACTS) acts.push(q[i]!);
-    acts.sort((a, b) => a.tick - b.tick || (a.by < b.by ? -1 : a.by > b.by ? 1 : a.id < b.id ? -1 : 1));
+    // In the order they were made; one player's own stay in its order.
+    const rank = new Map(acts.map((a) => [a, when.get(a)!] as const));
+    for (const q of queues) {
+      let t = -Infinity;
+      for (const a of q) if (rank.has(a)) rank.set(a, (t = Math.max(t, rank.get(a)!)));
+    }
+    acts.sort((a, b) => rank.get(a)! - rank.get(b)! || (a.by < b.by ? -1 : a.by > b.by ? 1 : seq(a) - seq(b)));
     const near = [...(this.o.near?.() ?? [])];
     const tot: [string, number][] = [];
     for (const [id, v] of this.offered) {
@@ -1535,15 +1726,18 @@ export class Committee<S, A> {
 
   /**
    * At the leader: its substitute, right after it in the list: the same one as long as it answers,
-   * a computer before a phone. False when it stays.
+   * one on another network before one on the leader's, a computer before a phone. False when it stays.
    */
   private orderSub(now: number, gone: ReadonlySet<string> = new Set()): boolean {
     if (this.list.length < 3 || this.handing) return false;
     const fine = (m: string) => !gone.has(m) && now - (this.ackAt.get(m) ?? now) <= this.demoteAfter();
     const w = (m: string) => this.weights.get(m) ?? 1;
+    // On another network than this leader's first, then a computer before a phone, then the nearest.
+    const apart = (m: string) => !this.o.sameNetwork?.(m);
     const cur = this.list[1]!;
     let best = cur;
-    for (const m of this.list.slice(2)) if (fine(m) && (!fine(best) || w(m) > w(best) || (w(m) === w(best) && this.muchNearer(m, best)))) best = m;
+    for (const m of this.list.slice(2))
+      if (fine(m) && (!fine(best) || (apart(m) && !apart(best)) || (apart(m) === apart(best) && (w(m) > w(best) || (w(m) === w(best) && this.muchNearer(m, best)))))) best = m;
     if (best === cur) return false;
     this.list = [this.list[0]!, best, ...this.list.slice(1).filter((m) => m !== best)];
     return true;
@@ -1562,7 +1756,7 @@ export class Committee<S, A> {
   private nearerLead(now: number): void {
     const sub = this.substitute;
     const w = (m: string) => this.weights.get(m) ?? 1;
-    if (!this.o.latency || !sub || this.handing || now - (this.ackAt.get(sub) ?? -Infinity) > this.demoteAfter() || w(sub) < w(this.o.me) || !this.muchNearer(sub, this.o.me)) {
+    if (!this.o.latency || !sub || this.o.lead?.(this.st) || this.handing || now - (this.ackAt.get(sub) ?? -Infinity) > this.demoteAfter() || w(sub) < w(this.o.me) || !this.muchNearer(sub, this.o.me)) {
       this.nearer = { of: '', rounds: 0 };
       return;
     }
@@ -1587,6 +1781,10 @@ export class Committee<S, A> {
       const now = this.now();
       const to = this.list.slice(1).find((m) => !gone.has(m) && now - (this.ackAt.get(m) ?? now) <= this.demoteAfter());
       if (to) this.handTo(to);
+    } else if (this.o.lead && !this.handing && this.now() - this.handedAt >= 1000) {
+      // The thing says who should lead it (the player with the ball): handed to it, if it may keep it.
+      const want = this.o.lead(this.st);
+      if (want && want !== this.o.me && !gone.has(want) && this.o.may?.(want) !== false && [...this.o.candidates()].some((c) => c.id === want && !c.far)) this.handTo(want);
     }
     if (this.orderSub(this.now(), gone)) this.signRoster();
     const r = this.roster && this.roster.n !== this.rosterSent ? this.roster : undefined;
@@ -1594,7 +1792,7 @@ export class Committee<S, A> {
     // A tick that changed nothing (no action, no total, the same state): after a few, the members
     // are told the leader is quiet (`u`) and sent one only now and then, with the first of those
     // between that changed nothing (`w`).
-    const quiet = !partial.acts.length && !partial.tot.length && !r && !this.handing && tick.h === this.ran.get(n - 1)?.h;
+    const quiet = !partial.acts.length && !this.pool.size && !partial.tot.length && !r && !this.handing && tick.h === this.ran.get(n - 1)?.h;
     this.quietRun = quiet ? this.quietRun + 1 : 0;
     if (!quiet) this.changed = n;
     const now = this.now();
@@ -1625,7 +1823,10 @@ export class Committee<S, A> {
       for (const c of candidates) if (!c.far && !this.list.includes(c.id)) this.send(c.id, { k: 'x', term: this.term, l: this.o.me, m: this.list, ...this.shown() });
       // The one the lead is being handed to stays in it meanwhile.
       const to = this.handing?.to;
-      const fresh = this.choose().filter((m) => m !== this.o.me && m !== to);
+      // Those on this leader's network last: one outage there takes only it, and its substitute goes on.
+      const chosen = this.choose(!!this.o.sameNetwork).filter((m) => m !== this.o.me && m !== to);
+      const near = this.o.sameNetwork ? chosen.filter((m) => this.o.sameNetwork!(m)) : [];
+      const fresh = (near.length ? [...chosen.filter((m) => !near.includes(m)), ...near] : chosen).slice(0, this.k());
       const pick = [...(to ? [to] : []), ...fresh].slice(0, Math.max(this.k(), to ? 2 : 1) - 1);
       // Those staying keep their places (the substitute stays the substitute); those joining go after them.
       const stay = this.list.slice(1).filter((m) => m !== to && pick.includes(m));
@@ -1671,13 +1872,17 @@ export class Committee<S, A> {
     for (const a of tick.acts) {
       const k = actionKey(a.id);
       const was = runs.get(a.by) ?? over?.runs.get(a.by) ?? this.runs.get(a.by);
-      if (!k || hasRun(was, k[0], k[1]) || (!was && this.runs.size + runs.size >= MAX_ACTORS)) continue;
+      if (!k || hasRun(was, k[0], k[1]) || (!was && this.runs.size + runs.size >= MAX_ACTORS) || !this.inTime(a, tick.n)) continue;
       const now = markRun(was, k[0], k[1]);
       runs.set(a.by, now);
       rh = (rh - ranPart(a.by, was) + ranPart(a.by, now)) >>> 0;
       acts.push(a);
     }
-    return { s: this.o.spec.step(state, acts, tick.near, this.ctx(tick.n, added)), tot, added, th, runs, rh };
+    const refused = new Set<Action<unknown>>();
+    const s = this.o.spec.step(state, acts, tick.near, this.ctx(tick.n, added, refused));
+    const tried: Ran<S>['tried'] = [];
+    for (const a of acts) if (a.attempt) tried.push([a.by, a.id, refused.has(a as Action<unknown>) ? 1 : 0]);
+    return { s, tot, added, th, runs, rh, tried };
   }
 
   private advance(r: Ran<S>, tick: Tick<A>, member: boolean): void {
@@ -1692,6 +1897,7 @@ export class Committee<S, A> {
     this.totalsHash = r.th;
     for (const [id, x] of r.runs) this.runs.set(id, x);
     this.runsHash = r.rh;
+    if (r.tried.length || this.tried.size) this.keepTried(r.tried, tick.n);
     this.ran.set(tick.n, tick);
     if (this.ran.size > KEEP) this.ran.delete(Math.min(...this.ran.keys()));
     for (const a of tick.acts) this.unpool(`${a.by}|${a.id}`);
@@ -1756,6 +1962,7 @@ export class Committee<S, A> {
           break;
         }
     this.pool.set(key, a);
+    this.came.set(key, this.now());
     this.poolBy.set(a.by, (this.poolBy.get(a.by) ?? 0) + 1);
     if (this.pool.size > MAX_POOL) this.unpool(this.pool.keys().next().value!);
   }
@@ -1764,6 +1971,7 @@ export class Committee<S, A> {
     const a = this.pool.get(key);
     if (!a) return;
     this.pool.delete(key);
+    this.came.delete(key);
     const n = (this.poolBy.get(a.by) ?? 1) - 1;
     if (n > 0) this.poolBy.set(a.by, n);
     else this.poolBy.delete(a.by);
@@ -1778,7 +1986,8 @@ export class Committee<S, A> {
   private actionOf(v: Record<string, unknown>): Action<A> | null {
     const id = idOf(v.id), by = idOf(v.by), name = typeof v.name === 'string' && v.name.length <= 64 ? v.name : null, tick = intOf(v.tick);
     if (!id || !by || name === null || tick === null) return null;
-    return { id, by, name, data: v.data as A, tick, ...(intOf(v.seen) !== null ? { seen: v.seen as number } : {}) };
+    const at = typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : undefined;
+    return { id, by, name, data: v.data as A, tick, ...(at !== undefined ? { at } : {}), ...(v.attempt === true ? { attempt: true as const } : {}), ...(intOf(v.seen) !== null ? { seen: v.seen as number } : {}) };
   }
 
   private tickOf(raw: Record<string, unknown>, n: number): Tick<A> | null {
@@ -1808,12 +2017,13 @@ export class Committee<S, A> {
     return ids.every((x): x is string => !!x) ? (ids as string[]) : null;
   }
 
-  private ctx(tick: number, added: ReadonlyMap<string, number>): SharedContext {
+  private ctx(tick: number, added: ReadonlyMap<string, number>, refused?: Set<Action<unknown>>): SharedContext {
     let rng: Rng | undefined;
     const match = this.o.match ?? 'world';
     return {
       tick,
       added,
+      refuse: (a) => void (a?.attempt && refused?.add(a)),
       dt: this.tickMs() / 1000,
       owner: `shared/${this.o.id}`,
       random: () => (rng ??= new Rng(fnv1a(`${match}|shared/${this.o.id}|${tick}`))).float(),

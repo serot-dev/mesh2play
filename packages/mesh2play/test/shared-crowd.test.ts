@@ -13,9 +13,10 @@ const spec: CommitteeSpec<Boss, Pick> = {
   step: (b, acts, _near, ctx) => {
     let d = 0;
     for (const n of ctx.added.values()) d += n;
-    // A chest goes to the first that picks it.
+    // A chest goes to the first that picks it (the others are refused).
     const picks = { ...b.picks };
     for (const a of acts) if (a.name === 'pick' && !picks[a.data.c]) picks[a.data.c] = a.by;
+    else if (a.name === 'pick') ctx.refuse(a);
     // It moves every tick, as a boss does (one that changed nothing would be sent only now and then).
     return { hp: b.hp - d, dmg: b.dmg + d, picks, age: b.age + 1 };
   },
@@ -258,24 +259,29 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
     }
   }, 180_000);
 
-  it('what the crowd does to it (chests picked) reaches the leader up the trees from players not linked with the committee, once, also across a change of leader', () => {
+  it('what the crowd does to it (chests picked) reaches the leader up the trees from players not linked with the committee, once, also across a change of leader; each hears down the trees how its attempt went', async () => {
     const w = world(11, 120);
     w.run(6000, 500);
     const old = w.leaders()[0]!;
     // The crowd's actions never reach the committee directly (as for players linked with no member): only up the trees.
     for (const f of w.fans) w.sim.tamper(f, (_to, m) => ((m as { t?: string; k?: string }).t === COMMITTEE_TAG && (m as { k?: string }).k === 'a' ? undefined : m));
     // Each of the first 60 picks its own chest; then the leader crashes, and the other 60 try for the same chests.
-    w.fans.slice(0, 60).forEach((f, i) => w.all.get(f)!.act('pick', { c: i }));
+    const got = new Map<string, string>();
+    const pick = (f: string, c: number) => void w.all.get(f)!.attempt('pick', { c }).outcome.then((o) => got.set(f, o));
+    w.fans.slice(0, 60).forEach((f, i) => pick(f, i));
     w.run(1500);
     w.sim.crash(old);
     w.run(4000);
-    w.fans.slice(60).forEach((f, i) => w.all.get(f)!.act('pick', { c: i }));
+    w.fans.slice(60).forEach((f, i) => pick(f, i));
     w.run(4000);
+    await Promise.resolve();
     const leader = w.leaders().find((k) => k !== old)!;
     const picks = w.all.get(leader)!.committee.state.picks;
     for (let i = 0; i < 60; i++) expect(picks[i], `chest ${i}`).toBe(w.fans[i]);
     // Every screen shows the same.
     for (const f of w.fans) expect((w.all.get(f)!.seen!.s as Boss).picks, f).toEqual(picks);
+    // The first ones got their chests; the others were refused (another had it).
+    for (const [i, f] of w.fans.entries()) expect(got.get(f), f).toBe(i < 60 ? 'confirmed' : 'conflict');
   }, 120_000);
 
   it('keepers that come to see each other one by one (an open world filling up): one committee in the end, one root for the whole crowd, every hit once', () => {

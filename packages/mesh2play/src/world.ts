@@ -10,7 +10,7 @@ import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Gift, type Importance, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Gift, type Importance, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -145,13 +145,27 @@ export interface WorldSharedOptions<S, A> {
   /** Public positions each tick sees (the players near it): the leader's go with the tick. */
   near?(): readonly Position[];
   /**
-   * What a tick gives of value (a chest picked: an item to whoever picked it), from the state
-   * before it and after it. Once the tick is confirmed, the members sign a `grant` receipt for each
-   * gift (not the one that gets it) and its leader sends it to the hub, which keeps it once: the
-   * hub needs judges with standing among them, or `committeeValuePerHour` (two signers at least,
-   * within what each may vouch for an hour). `Gift.id` must be unique for good (`fight-12/chest-3`).
+   * What a tick gives (a chest picked: an item to whoever picked it; a quest's step, with a `kind`
+   * and `data`), from the state before it and after it. Once the tick is confirmed, the members
+   * sign a receipt for each gift (not the one that gets it) and its leader sends it to the hub,
+   * which keeps it once: the hub needs judges with standing among them, or `committeeValuePerHour`
+   * (two signers at least, within what each may vouch for an hour; they only give and note).
+   * `Gift.id` must be unique for good (`fight-12/chest-3`).
    */
   gives?(before: S, after: S, tick: number): readonly Gift[];
+  /**
+   * Who should lead it now, from its state (the player with the ball): the lead is handed to it
+   * (a second apart at least, never two at once), so what it does to the thing waits for nobody.
+   * While it says someone, the lead stays with that player, not with the one nearest the others.
+   */
+  lead?(state: S): string | null | undefined;
+  /**
+   * Fair order, in ms (default 0): each action runs only once that long has passed since it was
+   * made, so one made earlier by a player farther from the leader goes first (a race to a chest).
+   * Every action waits that much more for everyone: 150 to 250 for a contested pick, 0 for a fight.
+   * Within a tick actions always go in the order they were made.
+   */
+  fair?: number;
   /**
    * What a member of its committee shows (`state`): `'always'` (default) the tick due by the clock,
    * predicted from the actions it has, never waiting for the leader's; `'late'` the leader's newest
@@ -231,6 +245,16 @@ export interface WorldShared<S, A> {
   readonly members: readonly string[];
   /** Does something to it: run once, in the next tick of whoever leads. Returns the action's id. */
   act(name: string, data: A): string;
+  /**
+   * Does something whose outcome matters (picks up a chest, opens a door that may be locked): as
+   * `act`, and `outcome` says how it went once the tick it ran in is confirmed: `confirmed`,
+   * `conflict` (the step refused it with `ctx.refuse`: another got there first) or `undone` (it
+   * never ran: lost, or too late; it runs within 3 s of being made or never). Show it at once and
+   * keep it only once confirmed. Eight wait at most (one more is undone at once). A player outside
+   * the committee hears it with the state its leader sends it; with `crowd`, with the newest 64
+   * attempts that go down the trees.
+   */
+  attempt(name: string, data: A): { readonly id: string; readonly outcome: Promise<Outcome> };
   /** Adds to this player's total for it (a hit's damage, points): counted once, signed, whoever leads; its step sees it in `ctx.added`. */
   add(amount: number): void;
   /** With `crowd`: steps from the leader down its trees (0: this player leads; Infinity: no place yet). Without: 0 in the committee, 1 outside it. */
@@ -406,6 +430,14 @@ const SHARED = 'm2p.sh';
 const GIFT = 'm2p.gf';
 /** A receipt not taken by the hub within this long is let go (its gift is lost: a member keeps trying meanwhile). */
 const GIFT_KEEP_MS = 10 * 60_000;
+/** A list of attempts and how they went, `[id, tick, refused]`, as a leader sends it (64 at most). */
+const triedOf = (v: unknown): [string, number, 0 | 1][] => {
+  const out: [string, number, 0 | 1][] = [];
+  if (Array.isArray(v)) for (const x of v.slice(0, 64)) if (Array.isArray(x) && typeof x[0] === 'string' && Number.isSafeInteger(x[1]) && (x[2] === 0 || x[2] === 1)) out.push([x[0], x[1] as number, x[2]]);
+  return out;
+};
+/** Receipts a committee never signs: they take, move or change what a player has (that player signs those). */
+const TAKES = new Set(['consume', 'modify', 'transact']);
 /**
  * A shared thing here: its committee, what to show of it outside the committee (what its leader
  * last sent, or its substitute predicted), when this one last sent it.
@@ -915,6 +947,9 @@ class WorldImpl implements World, RoomHost {
       ...(o.near ? { near: o.near } : {}),
       ...(o.gives ? { gives: o.gives as (before: unknown, after: unknown, tick: number) => readonly Gift[] } : {}),
       ...(o.predict ? { predict: o.predict } : {}),
+      ...(o.lead ? { lead: o.lead as (state: unknown) => string | null | undefined } : {}),
+      ...(o.fair ? { fair: o.fair } : {}),
+      ...(this.links.sameNetwork ? { sameNetwork: (m: string) => this.links.sameNetwork!(m) } : {}),
       ...(this.links.placeOf ? { latency } : {}),
       // In the open world a newcomer waits to see those near it before it may start a committee.
       ...(this.room ? {} : { waitMs: 4000 }),
@@ -990,6 +1025,7 @@ class WorldImpl implements World, RoomHost {
         return c.members;
       },
       act: (name, data) => (crowd ? crowd.act(name, data) : c.act({ name, data })),
+      attempt: (name, data) => (crowd ? crowd.attempt(name, data) : c.attempt({ name, data })),
       add: (amount) => (crowd ? crowd.add(amount) : c.add(amount)),
       get depth() {
         return crowd ? crowd.trees.depth : c.members.includes(me) ? 0 : 1;
@@ -1029,7 +1065,12 @@ class WorldImpl implements World, RoomHost {
       e.sentAt = now;
       e.sentN = e.c.viewAt;
       const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}) };
-      for (const p of this.players) if (!e.c.members.includes(p)) this.links.send(p, msg, { reliable: false });
+      for (const p of this.players) {
+        if (e.c.members.includes(p)) continue;
+        // With the leader's state, how each one's attempts went (its own only).
+        const tr = lead ? e.c.triedBy(p) : undefined;
+        this.links.send(p, tr && tr.tried.length ? { ...msg, o: tr.tried, os: tr.since } : msg, { reliable: false });
+      }
     }
   }
 
@@ -1043,6 +1084,8 @@ class WorldImpl implements World, RoomHost {
     // A leader's state (from the leader it names); a prediction from the substitute it names.
     if (members[0] !== from && (b === undefined || members[1] !== from)) return;
     const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}) };
+    // How this player's attempts went (from the leader, with its state).
+    if (b === undefined && z !== undefined) e.c.heard(triedOf(msg.o), typeof msg.os === 'number' ? msg.os : n, c, z);
     if (!e.follow.take(d, from, members[0] ?? null, members[1] ?? null, this.clock())) return;
     e.seen = e.follow.shown;
     if (b === undefined) e.c.observe(term, members);
@@ -1052,9 +1095,18 @@ class WorldImpl implements World, RoomHost {
   /** A gift of a confirmed tick: its receipt, signed here unless this player gets it, to the leader (or counted, at the leader). */
   private gave(id: string, e: SharedEntry, g: Gift): void {
     if (typeof g.id !== 'string' || !g.id || typeof g.player !== 'string' || !g.player) return;
+    // Loot, or a note in the player's ledger (a quest step); never what takes or moves a player's things.
+    const kind = g.kind ?? 'grant';
+    if (typeof kind !== 'string' || !kind || kind.length > 32 || TAKES.has(kind)) return;
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(JSON.stringify(kind === 'grant' ? { ...(g.add ? { add: g.add } : {}), ...(g.items ? { items: g.items } : {}) } : (g.data ?? {}))) as Record<string, unknown>;
+    } catch {
+      return;
+    }
     const scope = `${this.matchId}|${id}|${g.id}`;
     // (`tick` 0: the hub keeps a gift once, whatever tick gave it.)
-    const receipt: Receipt = { kind: 'grant', player: g.player, data: { ...(g.add ? { add: { ...g.add } } : {}), ...(g.items ? { items: g.items.map((x) => ({ ...x })) } : {}) }, sector: 0, tick: 0, checkpoint: scope.length <= 128 ? scope : `#${hashValue(scope)}`, value: 0 };
+    const receipt: Receipt = { kind, player: g.player, data, sector: 0, tick: 0, checkpoint: scope.length <= 128 ? scope : `#${hashValue(scope)}`, value: 0 };
     const rid = receiptId(receipt);
     const had = e.gifts.get(rid);
     // Those that must sign: the committee but the one that gets it (nine at most, as the hub takes).

@@ -858,7 +858,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of worlds) await w.leave();
   }, 30_000);
 
-  it('a chest picked: once the tick is confirmed, the committee signs the item for whoever picked it and the hub keeps it once, its leader leaving right after too', async () => {
+  it('a chest picked: once the tick is confirmed, the committee signs the item and the quest step for whoever picked it and the hub keeps each once, its leader leaving right after too', async () => {
     type Chest = { owner: string };
     const { join } = setup();
     const a = await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } });
@@ -869,7 +869,12 @@ describe('joinWorld: a shared thing (a committee)', () => {
       importance: 'high',
       spawn: () => ({ owner: '' }),
       step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }),
-      gives: (before, after) => (!before.owner && after.owner ? [{ id: 'fight-1/chest-1', player: after.owner, items: [{ kind: 'loot.chest' }] }] : []),
+      // The chest, a step of the quest that asked for it, and what is never signed (taking the player's gold).
+      gives: (before, after) => (!before.owner && after.owner ? [
+        { id: 'fight-1/chest-1', player: after.owner, items: [{ kind: 'loot.chest' }] },
+        { id: 'fight-1/quest', player: after.owner, kind: 'quest', data: { quest: 'treasure', step: 1 } },
+        { id: 'fight-1/take', player: after.owner, kind: 'consume', data: { remove: { gold: 1 } } },
+      ] : []),
     }));
     await play(worlds, 3000);
     const leader = worlds.find((w, i) => chests[i]!.leader === w.me)!;
@@ -883,9 +888,63 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const [i, w] of worlds.entries()) if (w !== leader) expect(chests[i]!.state.owner).toBe(picker.me);
     const mine = await picker.hub.assets();
     expect(mine.items.map((x) => x.kind)).toEqual(['loot.chest']);
+    // The quest's step in its ledger, once; nothing taken.
+    expect((await picker.hub.ledger()).entries.map((x) => [x.receipt.kind, x.receipt.data])).toEqual([['grant', { items: [{ kind: 'loot.chest' }] }], ['quest', { quest: 'treasure', step: 1 }]]);
     // Nobody else got anything.
     for (const w of left) if (w !== picker) expect((await w.hub.assets()).items).toEqual([]);
     for (const w of left) await w.leave();
+  }, 30_000);
+
+  it('attempts: a chest picked by two at once, a member and a player outside the committee: one is told confirmed, the other conflict, as the chest says on every screen', async () => {
+    type Chest = { owner: string };
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 4; i++) worlds.push(await join({ room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const chests = worlds.map((w) => w.shared<Chest, null>('chest', {
+      importance: 'high',
+      spawn: () => ({ owner: '' }),
+      step: (c, acts, _near, ctx) => acts.reduce((x, k) => (x.owner ? (ctx.refuse(k), x) : { owner: k.by }), c),
+    }));
+    await play(worlds, 3000);
+    const inside = worlds.findIndex((w, i) => chests[i]!.members.includes(w.me) && chests[i]!.leader !== w.me);
+    const outside = worlds.findIndex((w, i) => !chests[i]!.members.includes(w.me));
+    const got: Record<string, string> = {};
+    void chests[inside]!.attempt('pick', null).outcome.then((o) => (got[worlds[inside]!.me] = o));
+    void chests[outside]!.attempt('pick', null).outcome.then((o) => (got[worlds[outside]!.me] = o));
+    await play(worlds, 2000);
+    const owner = chests[0]!.state.owner;
+    expect(Object.keys(got).length).toBe(2);
+    expect(got[owner]).toBe('confirmed');
+    expect(Object.entries(got).filter(([p]) => p !== owner).map(([, o]) => o)).toEqual(['conflict']);
+    for (const c of chests) expect(c.state.owner).toBe(owner);
+    for (const w of worlds) await w.leave();
+  }, 30_000);
+
+  it('the ball (`lead`): its lead goes to whoever kicks it last, on every screen, each kick counted once', async () => {
+    type Ball = { holder: string; kicks: number };
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    const worlds = [a];
+    for (let i = 0; i < 3; i++) worlds.push(await join({ room: { join: a.room!.code } }));
+    await play(worlds, 600);
+    const balls = worlds.map((w) => w.shared<Ball, null>('ball', {
+      importance: 'high',
+      tickMs: 50,
+      spawn: () => ({ holder: '', kicks: 0 }),
+      step: (b, acts) => acts.reduce((x, k) => ({ holder: k.by, kicks: x.kicks + 1 }), b),
+      lead: (b) => b.holder || null,
+    }));
+    await play(worlds, 3000);
+    for (const i of [3, 1, 2, 0]) {
+      balls[i]!.act('kick', null);
+      await play(worlds, 1600);
+      // The one that kicked it leads it now, as every screen sees.
+      for (const b of balls) expect(b.leader).toBe(worlds[i]!.me);
+    }
+    for (const b of balls) expect([b.state.kicks, b.state.holder]).toEqual([4, a.me]);
+    for (const w of worlds) await w.leave();
   }, 30_000);
 
   it('a room of two keeping what asks for three is provisional on every screen; a third player makes it whole', async () => {

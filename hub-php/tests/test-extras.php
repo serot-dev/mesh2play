@@ -26,6 +26,7 @@ $c['markets'] = ['global' => [], 'desert' => ['currencies' => ['sand'], 'feeBp' 
 $c['economy_policy'] = static fn (array $e) => (str_starts_with((string) ($e['kind'] ?? ''), 'cursed') || array_filter($e['kinds'] ?? [], fn ($k) => str_starts_with($k, 'cursed'))) ? 'cursed_item' : null;
 $c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms'], 'lead' => ['roles', 'mute', 'kick']];
 $c['lower_is_better'] = ['laps.*'];
+$c['sum_boards'] = ['kills.*'];
 $c['guild_max_members'] = 3;
 $c['committee_value_per_hour'] = 1000;
 $c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];

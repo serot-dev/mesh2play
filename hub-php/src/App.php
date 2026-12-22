@@ -721,7 +721,18 @@ final class App
     /** A board where the lowest score wins (`lower_is_better`, as the Node hub's `lowerIsBetter`). */
     private function ascending(string $board): bool
     {
-        foreach ($this->cfg['lower_is_better'] ?? [] as $p) {
+        return $this->boardIn($board, 'lower_is_better');
+    }
+
+    /** A board that adds up (`sum_boards`, as the Node hub's `sumBoards`). */
+    private function summed(string $board): bool
+    {
+        return $this->boardIn($board, 'sum_boards');
+    }
+
+    private function boardIn(string $board, string $option): bool
+    {
+        foreach ($this->cfg[$option] ?? [] as $p) {
             if (str_ends_with($p, '*') ? str_starts_with($board, substr($p, 0, -1)) : $board === $p) {
                 return true;
             }
@@ -2271,7 +2282,13 @@ final class App
         }
         $board = $r->data->board ?? null;
         $score = $r->data->score ?? null;
-        if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
+        if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score) && $this->summed($board)) {
+            // Adds up: a whole number from 1 to 10^12, the total never past 2^53 - 1 (as in the Node hub).
+            if ($score >= 1 && $score <= 1_000_000_000_000) {
+                $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $r->player, 'score' => 0], ['board', 'player'], []);
+                $this->db->run('UPDATE m2p_boards SET score = score + ? WHERE board = ? AND player = ? AND score <= ?', [$score, $board, $r->player, 9007199254740991 - $score]);
+            }
+        } elseif (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
             $up = $this->ascending($board);
             $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $r->player, 'score' => $up ? PHP_INT_MAX : -PHP_INT_MAX], ['board', 'player'], []);
             $this->db->run('UPDATE m2p_boards SET score = ? WHERE board = ? AND player = ? AND score ' . ($up ? '>' : '<') . ' ?', [$score, $board, $r->player, $score]);
@@ -2439,7 +2456,9 @@ final class App
     private function vouch(\stdClass $r, array $signers): bool
     {
         $cap = (int) ($this->cfg['committee_value_per_hour'] ?? 0);
-        if ($cap <= 0) {
+        // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score.
+        $kind = (string) ($r->kind ?? '');
+        if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact', 'score'], true)) {
             return false;
         }
         $by = [];

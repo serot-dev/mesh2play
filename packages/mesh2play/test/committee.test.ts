@@ -2,7 +2,7 @@
 import { Rng, hashState } from '@mesh2play/core';
 import { SimNet } from '@mesh2play/mesh';
 import { publicKeyOf, signValue, verifyValue } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, checkMandate, type CommitteeSpec, type Mandate } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, checkMandate, type CommitteeSpec, type Mandate, type Outcome } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 
 type Boss = { hp: number; hits: number; dmg: number };
@@ -874,7 +874,7 @@ describe('Committee: a shared thing kept by a few', () => {
     }
   }, 60_000);
 
-  it('control follows contact (the ball): the lead goes to the player that touches it, in a tick or two, never two leaders, no action lost', () => {
+  it('control follows contact (the ball, `lead`): the lead goes to the player that touches it, in a tick or two, and stays with it even when others are nearer; never two leaders, no action lost', () => {
     type Ball = { holder: string; kicks: number };
     const kick: CommitteeSpec<Ball, { to: string }> = {
       spawn: () => ({ holder: 'k0', kicks: 0 }),
@@ -887,7 +887,8 @@ describe('Committee: a shared thing kept by a few', () => {
     const cs = new Map<string, Committee<Ball, { to: string }>>();
     for (const id of ids) {
       const l = links.get(id)!;
-      const c = new Committee<Ball, { to: string }>({ me: id, id: 'ball', spec: kick, links: l, size: 3, tickMs: 50, leaseMs: 1000, now: () => sim.t, candidates: () => ids.map((p) => ({ id: p })) });
+      // The lead follows whoever holds it; the others are nearer (latency) but never take it from the holder.
+      const c = new Committee<Ball, { to: string }>({ me: id, id: 'ball', spec: kick, links: l, size: 3, tickMs: 50, leaseMs: 1000, now: () => sim.t, candidates: () => ids.map((p) => ({ id: p })), lead: (b) => b.holder, latency: (m) => (m === 'k0' ? 200 : 20) });
       l.onMessage((from, m) => c.receive(from, m));
       cs.set(id, c);
     }
@@ -900,9 +901,6 @@ describe('Committee: a shared thing kept by a few', () => {
         for (const c of cs.values()) ahead = Math.max(ahead, c.at - Math.floor(t / 50), c.viewAt - Math.floor(t / 50));
         const leaders = [...cs.values()].filter((c) => c.isLeader);
         if (leaders.length > 1 && new Set(leaders.map((c) => c.currentTerm)).size === 1) two++;
-        // The leader hands the ball's lead to whoever holds it.
-        const l = leaders.sort((a, b) => b.currentTerm - a.currentTerm)[0];
-        if (l && l.state.holder !== meOf(l)) l.handTo(l.state.holder);
       });
     run(3000);
     // Every 1.5 s another player kicks it to the next one; the lead follows the ball.
@@ -925,8 +923,160 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(two).toBe(0);
     expect(ahead).toBeLessThanOrEqual(1);
     expect(Math.max(...lag)).toBeLessThanOrEqual(600);
+    // Back to k0, the farthest: it keeps the lead while it holds the ball (12 s, past the 10 s a leader leads before a nearer one may take over).
+    const holder = [...cs.values()].find((c) => c.isLeader)!.state.holder;
+    cs.get(holder)!.act({ name: 'kick', data: { to: 'k0' } });
+    sent++;
+    run(12_000);
+    expect([...cs.values()].filter((c) => c.isLeader).map(meOf)).toEqual(['k0']);
     const leader = [...cs.values()].find((c) => c.isLeader)!;
     expect(leader.state.kicks).toBe(sent);
+  });
+
+  it('attempts: two players pick one chest at once, one is confirmed and the other refused; one lost is undone and never runs after; one whose leader crashes is told as it went', async () => {
+    type Chest = { owner: string; picks: number };
+    const chest: CommitteeSpec<Chest, null> = {
+      spawn: () => ({ owner: '', picks: 0 }),
+      step: (c, acts, _near, ctx) => acts.reduce((x, a) => (x.owner ? (ctx.refuse(a), x) : { owner: a.by, picks: x.picks + 1 }), c),
+    };
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const sim = new SimNet({ seed, detectMs: 3000 });
+      const ids = ['k0', 'k1', 'k2', 'k3', 'p0', 'p1'];
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+      const make = (thing: string) => {
+        const cs = new Map<string, Committee<Chest, null>>();
+        for (const id of ids) {
+          const l = links.get(id)!;
+          cs.set(id, new Committee<Chest, null>({ me: id, id: thing, spec: chest, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t, candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })) }));
+        }
+        return cs;
+      };
+      const things = [make('chest-1'), make('chest-2'), make('chest-3')];
+      for (const id of ids) links.get(id)!.onMessage((from, m) => void things[['chest-1', 'chest-2', 'chest-3'].indexOf((m as { i?: string }).i ?? '')]?.get(id)!.receive(from, m));
+      const leaderOf = (cs: Map<string, Committee<Chest, null>>) => [...cs].filter(([id, c]) => sim.isUp(id) && c.isLeader).map(([, c]) => c).sort((a, b) => b.currentTerm - a.currentTerm)[0];
+      // As World does: those outside the committee hear how their attempts went with the leader's state.
+      const run = (ms: number) => sim.run(ms, (t) => {
+        if (t % 50) return;
+        for (const cs of things) {
+          for (const [id, c] of cs) if (sim.isUp(id)) c.tick();
+          const l = leaderOf(cs);
+          if (l) for (const p of ['p0', 'p1']) if (sim.isUp(p)) {
+            const tr = l.triedBy(p);
+            cs.get(p)!.heard(tr.tried, tr.since, l.confirmed, l.origin);
+          }
+        }
+      });
+      run(3000);
+      const got = new Map<string, Outcome>();
+      const tell = (k: string, a: { outcome: Promise<Outcome> }) => void a.outcome.then((o) => got.set(k, o));
+      // A member and a player outside the committee at once: one gets it.
+      const member = [...things[0]!].find(([id, c]) => id.startsWith('k') && c.members.includes(id) && !c.isLeader)![1];
+      tell('member', member.attempt({ name: 'pick', data: null }));
+      tell('outside', things[0]!.get('p0')!.attempt({ name: 'pick', data: null }));
+      run(1500);
+      await Promise.resolve();
+      const owner = leaderOf(things[0]!)!.state.owner;
+      expect([got.get('member'), got.get('outside')].sort(), `seed ${seed}`).toEqual(['confirmed', 'conflict']);
+      expect(owner, `seed ${seed}`).toBe(got.get('member') === 'confirmed' ? meOf(member) : 'p0');
+      // One lost on the way: undone once 3 s have passed, and never run after, even if it comes then.
+      const lost: { to: string; m: unknown }[] = [];
+      sim.tamper('p1', (to, m) => ((m as { k?: string; i?: string }).k === 'a' && (m as { i?: string }).i === 'chest-2' ? (lost.push({ to, m }), undefined) : m));
+      tell('lost', things[1]!.get('p1')!.attempt({ name: 'pick', data: null }));
+      run(2500);
+      await Promise.resolve();
+      expect(got.has('lost'), `seed ${seed}`).toBe(false);
+      run(2000);
+      await Promise.resolve();
+      expect(got.get('lost'), `seed ${seed}`).toBe('undone');
+      sim.tamper('p1', undefined);
+      for (const x of lost) links.get('p1')!.send(x.to, x.m, { reliable: true });
+      run(1500);
+      for (const [id, c] of things[1]!) if (id.startsWith('k') && c.members.includes(id)) expect(c.state, `seed ${seed}`).toEqual({ owner: '', picks: 0 });
+      // Its leader crashes right after it is sent: told as it went (kept once, or never run).
+      tell('crash', things[2]!.get('p1')!.attempt({ name: 'pick', data: null }));
+      run(seed * 20);
+      sim.crash(leaderOf(things[2]!)!.members[0]!);
+      run(6000);
+      await Promise.resolve();
+      const after = leaderOf(things[2]!)!.state;
+      expect(got.get('crash'), `seed ${seed}`).toBe(after.picks ? 'confirmed' : 'undone');
+      expect(after.picks, `seed ${seed}`).toBeLessThanOrEqual(1);
+      if (after.picks) expect(after.owner).toBe('p1');
+    }
+  });
+
+  it('members on other networks than the leader\'s (`sameNetwork`): its whole network going (two players at once), another leads within a second and a half', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const sim = new SimNet({ seed, detectMs: 3000 });
+      // Three homes: two players in two of them, one in the third; the two best ranked at one home.
+      const ids = ['k0', 'k1', 'k2', 'k3', 'k4'];
+      const home = (id: string) => (id === 'k0' || id === 'k1' ? 'a' : id === 'k2' || id === 'k3' ? 'b' : 'c');
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+      const cs = new Map<string, Committee<Boss, { damage: number }>>();
+      for (const id of ids) {
+        const l = links.get(id)!;
+        const c = new Committee<Boss, { damage: number }>({ me: id, id: 'boss', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t, sameNetwork: (m) => home(m) === home(id), candidates: () => [id, ...l.peers].map((p) => ({ id: p, rank: Number(p.slice(1)) })) });
+        l.onMessage((from, m) => c.receive(from, m));
+        cs.set(id, c);
+      }
+      const run = (ms: number) => sim.run(ms, (t) => {
+        if (t % 50 === 0) for (const [id, c] of cs) if (sim.isUp(id)) c.tick();
+      });
+      run(4000);
+      const leader = [...cs.values()].find((c) => c.isLeader)!;
+      // No other member at the leader's home.
+      expect(leader.members.slice(1).map(home), `seed ${seed}`).not.toContain(home(meOf(leader)));
+      // The leader's home goes, both players at once.
+      const gone = ids.filter((id) => home(id) === home(meOf(leader)));
+      for (const id of gone) sim.crash(id);
+      const at = sim.t;
+      let back = -1;
+      for (let i = 0; i < 40 && back < 0; i++) {
+        run(50);
+        const l = [...cs].find(([id, c]) => sim.isUp(id) && c.isLeader);
+        if (l && l[1].at > leader.at) back = sim.t - at;
+      }
+      expect(back, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(back, `seed ${seed}`).toBeLessThanOrEqual(1500);
+    }
+  });
+
+  it('fair order (`fair`): a far player that picks a chest before a member gets it, as it never does without', () => {
+    type Chest = { owner: string };
+    const chest: CommitteeSpec<Chest, null> = { spawn: () => ({ owner: '' }), step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }) };
+    const won = { fair: 0, plain: 0 };
+    for (const fair of [0, 250])
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const sim = new SimNet({ seed, detectMs: 3000 });
+        const ids = ['k0', 'k1', 'k2', 'p0'];
+        const links = new Map(ids.map((id) => [id, sim.add(id)]));
+        for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+        const cs = new Map<string, Committee<Chest, null>>();
+        for (const id of ids) {
+          const l = links.get(id)!;
+          const c = new Committee<Chest, null>({ me: id, id: 'chest', spec: chest, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t, fair, candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })) });
+          l.onMessage((from, m) => c.receive(from, m));
+          cs.set(id, c);
+        }
+        const run = (ms: number) => sim.run(ms, (t) => {
+          if (t % 50 === 0) for (const c of cs.values()) c.tick();
+        });
+        run(3000 + seed * 10);
+        // The far one (150 ms more each way) picks first; a member 60 ms later.
+        sim.slow('p0', 150);
+        cs.get('p0')!.act({ name: 'pick', data: null });
+        run(60);
+        const member = [...cs].find(([id, c]) => id !== 'p0' && !c.isLeader && c.members.includes(id))![1];
+        member.act({ name: 'pick', data: null });
+        run(1500);
+        const leader = [...cs.values()].find((c) => c.isLeader)!;
+        if (leader.state.owner === 'p0') won[fair ? 'fair' : 'plain']++;
+      }
+    // With it the far one always gets it; without it, the member near the leader got it in some.
+    expect(won.fair).toBe(8);
+    expect(won.plain).toBeLessThan(8);
   });
 
   it('an action sent again, late or out of order runs once: which ran is in the state, whoever leads and whoever joins', () => {

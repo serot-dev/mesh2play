@@ -35,6 +35,13 @@ export interface Action<A> {
   readonly name: string;
   readonly data: A;
   readonly tick: number;
+  /** When it was made: ms on the shared clock (the actor's word for it). */
+  readonly at?: number;
+  /**
+   * An attempt (`Committee.attempt`, `WorldShared.attempt`): it runs within a few seconds of when it
+   * was made or never, and its actor hears how it went (kept, refused by the step, or never run).
+   */
+  readonly attempt?: true;
   /**
    * The thing's tick as the actor's screen showed it when acting (another player's thing): to check
    * a shot against where the thing was then, with `AffectContext.at`.

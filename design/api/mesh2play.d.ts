@@ -231,6 +231,8 @@ export interface World {
     readonly leader: PlayerId | null;
     readonly members: readonly PlayerId[];
     act(name: string, data: A): string;
+    /** As `act`, and how it went once confirmed: kept, refused by the step (`ctx.refuse`), or never run (within 3 s or never). */
+    attempt(name: string, data: A): { readonly id: string; readonly outcome: Promise<'confirmed' | 'conflict' | 'undone'> };
     add(amount: number): void;
     readonly depth: number;
     /** With `crowd.map`: the players following it, counted by cells. */

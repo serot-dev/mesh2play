@@ -57,6 +57,12 @@ export interface GameLinks {
   placeOf?(peer: string): Coord | undefined;
   /** The round trip last measured on the link to a player, in ms. */
   rttOf?(peer: string): number | undefined;
+  /**
+   * Whether a player linked with this one is on its network: linked through the local network, seen
+   * at the same public address (behind one router), or 3 ms away at most. A committee's substitute is on another network than
+   * its leader when it can be, so one outage does not take both.
+   */
+  sameNetwork?(peer: string): boolean;
   close(): void;
 }
 
@@ -311,6 +317,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     },
     placeOf: (peer) => (peer === me ? (netmap.error < 1 ? netmap.coord : undefined) : weave.placeOf(peer)),
     rttOf: (peer) => weave.rttOf(peer),
+    sameNetwork: (peer) => weave.pathOf(peer) === 'local' || links.sameNetwork(peer) || (weave.rttOf(peer) ?? Infinity) <= 3,
     close: () => {
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);

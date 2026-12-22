@@ -486,6 +486,11 @@ export class Weave {
     return this.paths.get(peer)?.rtt;
   }
 
+  /** Which way the link to `peer` went when last looked at (`'local'`: on this player's network; see `PeerLinks.path`). */
+  pathOf(peer: string): LinkPath | undefined {
+    return this.paths.get(peer)?.path;
+  }
+
   /** Where `peer` is on the Netmap, as its presence note or (a neighbour) its links tell. */
   placeOf(peer: string): Coord | undefined {
     return this.o.placeOf?.(peer) ?? this.nbr.get(peer)?.co;
