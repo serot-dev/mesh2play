@@ -29,6 +29,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 |---|---|---|
 | Each player's network, TURN last, proven carriers (3a); the game's mesh by latency, rooms on top (3b); the open world, crowds, what each may see, signals through the mesh (3c-1 to 3c-4) | done | |
 | Trees for what many follow (3c-5): totals exact and signed, values, every message in order, two trees, leaves that carry a tree short of relays | done | A tree whose root goes: kept by a committee, see "Root handed over"; `world.topic` with a fixed root still stops with its root |
+| Trees by latency | to do | Choosing the nearest of the places a newcomer is offered changes nothing measurable (players on two continents, 400 in the tree: 2 % more parents on the same one, the same delays): the tree fills first come, first placed. It needs players to move under a nearer parent with room over time, without churning the tree |
 | Players that are gone found in about two seconds (SWIM probe) | done | A busy tab that answers late is taken as gone: its links come back when it answers again |
 | A WebRTC offer or answer lost on the way sent again | done | |
 | A slow leader or root is replaced | done | A committee's leader whose ticks fall more than half a lease behind for a lease is replaced, and a tree kept by a committee follows the new one (800 ms late: followed within 2.8 to 4.2 s); members are never waited for |
@@ -55,6 +56,9 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Committees for shared things (3d-1): `world.shared` | done | Of three, the leader and another going at the same moment leave it waiting (safe, never two leaders); a leader that lies about a tick is noticed but not yet replaced (Proof-of-Play); terms past 2^40 are refused |
 | Fair order of actions | partly | Today by tick then player; to do: by when they happened (hybrid clock) within the rewind limit, so being in the committee gives no edge |
 | Control follows contact (the ball) | to do | The leader moves to the player that touches it, through a new term, never two at once |
+| Continuous prediction (`predict`) | done | A member shows the tick due by the clock, predicted from the actions it has, and what a prediction showed that the leader's tick did not take yet stays shown (nothing goes back); a screen outside the committee shows the newest state and runs it on by itself while the next is late (no actions, no positions: what the thing does on its own). A leader handing over shows its own prediction meanwhile. Over a thousand seeds of each fault no member showed the same thing for more than 170 ms (250 ms before); in the world boss no screen waited more than 0.20 to 0.23 s after its leader crashed (0.47 to 0.63 s before) |
+| Leader by latency | done | The members stay chosen by the weighted hash (each thing on other players); the substitute is the nearest of those that carry as much (`latency`: the mean round trip on the Netmap to the players near it), and the lead goes to it, handed over, once it is nearer by 20 ms and a fifth for 3 s running, past a leader's first 10 s. A member whose claimed place does not fit the round trip the leader measures to it is never taken for near; a leader that lies about its own place keeps the lead it has (it could anyway refuse to hand it over) |
+| Tick rate by kind of thing | done | A guide in [the open world](../docs/guide/open-world.md#how-often-it-ticks): a fight 50 ms, a boss 100 ms (the default), a door or a chest 250 to 500 ms; fewer ticks are fewer messages, and with continuous prediction nobody waits for them |
 | Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional` (fewer than its importance asks for, whoever is there); to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
 | Sleep and wake | to do | What nobody sees stops ticking; on waking it catches up with the game's formula for the time passed. Waking twice must not make two |
 | `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
@@ -73,6 +77,9 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Undo in a chain on the hub | to do | Everything a cheat caused is undone with it |
 | A committee leader that lies | to do | Members that get another hash prove it with the signed inputs; the leader is replaced and reported. The totals a tick counts carry no signatures (they would make each tick ten times bigger): the leader keeps them for a while and members ask for a sample; one it cannot show proves it lied |
 | States signed by the committee | to do | Today a player outside a committee takes the state from whoever says it leads |
+| Receipts from committees | to do | What a confirmed tick gives of value (loot, a quest's reward) becomes `grant` or `consume` receipts signed by most of the committee, never by whoever gets it; the hub keeps its rules (distinct accounts, signers with standing, nothing for guests, an audit above a value) |
+| Value a committee can give | to do | A few friends alone with a thing are its whole committee: what a provisional committee gives waits for an outside audit, and each thing gives at most so much an hour |
+| Quests and drops on committees | to do | A quest counts what confirmed ticks say (a kill, a pickup, a delivery), never what a screen says; drops rolled in the step from a seed nobody knows before (personal loot by `game.loot`); rewards by committee receipts |
 | Reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | to do | |
 
 ### 4 · The hub and running the game (phase 5)
@@ -97,6 +104,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | done: the world boss (a crowd round a boss whose leader crashes, and a race for chests), the raid (a committee with judges auditing it), the arena's boss, fuzzing of committees, trees and mandates |
 | Migration guide 0.4 to 0.5, in English and Spanish | to do |
 | Full documentation; no undocumented export, no unused code | to do |
+| Recipes rewritten for committees (drops, economy, gameplay, trading, companions, characters) | to do |
 
 ### 6 · Platform Race
 
@@ -123,6 +131,9 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Heartbeat through the mesh | |
 | Trades across hubs | None creates or loses value, even if a hub falls halfway |
 | Merged rankings, federated panel, OpenMetrics | The panel shows the network's totals |
+| A boss in parts that depend on each other | Each part its own committee (parts that do not depend on each other already are); what one part does to another agreed by both in the same tick, so neither acts on the other's old state |
+| A crowd that re-checks ticks | Players following a thing check a sample of its ticks, so a leader and its committee together cannot lie to the crowd |
+| Committees without a leader (optional) | Every member orders the actions the same way (by time, within the rewind limit), so no member waits for another's tick |
 
 ## What 0.5 changes from 0.4
 

@@ -38,11 +38,11 @@ Simulated network (the same contract as WebRTC and the hub, a real hub in memory
 
 | Players | Leader crash: the longest any screen waited for the boss | Whole crowd on the next leader | Boss state under 0.5 s old | Its trees' root receives | Each player sends | Nearest heroes drawn one by one |
 |---|---|---|---|---|---|---|
-| 60 | 0.47 s | 1.5 s | 100 % | 41 messages/s | 198 messages/s | 100 % |
-| 150 | 0.50 s | 1.5 s | 100 % | 46 messages/s | 214 messages/s | 100 % |
-| 300 | 0.63 s | 1.6 s | 99.9 % | 49 messages/s | 212 messages/s | 99.9 % |
+| 60 | 0.20 s | 1.4 s | 100 % | 41 messages/s | 198 messages/s | 100 % |
+| 150 | 0.23 s | 1.6 s | 100 % | 45 messages/s | 215 messages/s | 99.9 % |
+| 300 | 0.23 s | 1.8 s | 99.9 % | 49 messages/s | 217 messages/s | 99.8 % |
 
-Before the substitute, every screen waited for the next leader: about 3 s. In every run: each hit counts once (except perhaps the last one the crashed leader sent itself, which never left it), no chest goes to two players, and the committee has three members again 5 s after the crash. The trees' root, a player's home connection, receives tens of messages a second, however many players there are.
+Before the substitute, every screen waited for the next leader: about 3 s; with it, before every screen ran the boss on while its states were late, 0.47 to 0.63 s. In every run: each hit counts once (except perhaps the last one the crashed leader sent itself, which never left it), no chest goes to two players, and the committee has three members again 5 s after the crash. The trees' root, a player's home connection, receives tens of messages a second, however many players there are.
 
 What it does not show: real players on real networks have not been measured yet. The run with 1,000 players in one place is in [The open world](/guide/open-world#followed-by-a-crowd-a-world-boss).
 

@@ -7,7 +7,7 @@
  * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient } from '@mesh2play/hub';
-import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type NatInfo } from '@mesh2play/mesh';
+import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/mesh';
 
 export type { NatInfo };
 
@@ -50,6 +50,13 @@ export interface GameLinks {
   readonly nat?: NatInfo | null;
   /** Its neighbours on the game's mesh, if the transport has one. */
   readonly neighbours?: readonly string[];
+  /**
+   * Where a player is on the Netmap (`me`: this one, once it has measured enough), if known: the
+   * round trip between two players is about the distance between their places (`estimate`).
+   */
+  placeOf?(peer: string): Coord | undefined;
+  /** The round trip last measured on the link to a player, in ms. */
+  rttOf?(peer: string): number | undefined;
   close(): void;
 }
 
@@ -302,6 +309,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     get neighbours() {
       return mesh.neighbours;
     },
+    placeOf: (peer) => (peer === me ? (netmap.error < 1 ? netmap.coord : undefined) : weave.placeOf(peer)),
+    rttOf: (peer) => weave.rttOf(peer),
     close: () => {
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);

@@ -280,7 +280,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
         net.cut(lead.me);
       }
       if (crashAt !== null && net.t > crashAt + 5000 && b.state.fell < 0) fewestAfter = Math.min(fewestAfter ?? Infinity, b.members.length);
-      if (crashed && lead !== crashed && followedAt === null && alive().every((w) => (tickAt.get(bosses[index.get(w.me)!]!.tick) ?? 0) > crashAt!)) followedAt = net.t;
+      if (crashed && lead !== crashed && followedAt === null && alive().every((w) => (tickAt.get(bosses[index.get(w.me)!]!.newest) ?? 0) > crashAt!)) followedAt = net.t;
       // Done: every chest picked up.
       if (b.state.fell >= 0 && Object.values(b.state.chests).every((c) => c.owner)) {
         end = 'victory';
@@ -293,7 +293,8 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
       const nowNear = new Set<string>();
       for (const [w, me] of up) {
         freshN++;
-        const at = tickAt.get(bosses[index.get(w.me)!]!.tick);
+        // The leader's newest tick it has (what it shows runs on from it, to the tick due by the clock).
+        const at = tickAt.get(bosses[index.get(w.me)!]!.newest);
         if (at !== undefined && net.t - at <= 500) freshOk++;
         const view = w.view<Hero>('hero');
         const nearest = up.filter(([o, h]) => o !== w && Math.hypot(h.x - me.x, h.y - me.y) <= 20).sort((a, b) => Math.hypot(a[1].x - me.x, a[1].y - me.y) - Math.hypot(b[1].x - me.x, b[1].y - me.y)).slice(0, 6);

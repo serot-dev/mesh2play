@@ -201,8 +201,9 @@ export interface World {
    * leads, the others run each tick too and confirm it; its leader going pauses nobody, and no
    * action is lost or run twice. What is kept (loot, a win) goes by `confirmed`. `add` grows this
    * player's total for it, counted once whoever leads; with `crowd`, a crowd follows it through
-   * two trees, one rooted at its leader and one at its substitute. While the leader's ticks are
-   * late, `state` is what the substitute predicts (`predicted`).
+   * two trees, one rooted at its leader and one at its substitute. Nobody waits for its ticks: a
+   * member shows the tick due by the clock, a screen outside the committee runs the newest state on
+   * while the next is late (`predicted`, `newest`).
    */
   shared<S, A = unknown>(
     id: ThingId,
@@ -210,8 +211,10 @@ export interface World {
   ): {
     readonly state: S;
     readonly tick: number;
-    /** The leader's ticks are late: `state` is predicted, and replaced by the leader's when it comes. */
+    /** `state` is predicted past the leader's newest tick here, and replaced by the leader's when it comes. */
     readonly predicted: boolean;
+    /** The leader's newest tick this screen has. */
+    readonly newest: number;
     readonly confirmed: number;
     /** Fewer members than its importance asks for: what it gives of value waits. */
     readonly provisional: boolean;

@@ -481,6 +481,16 @@ export class Weave {
     });
   }
 
+  /** The round trip last measured on the link to `peer`, in ms (none: not linked, or not measured yet). */
+  rttOf(peer: string): number | undefined {
+    return this.paths.get(peer)?.rtt;
+  }
+
+  /** Where `peer` is on the Netmap, as its presence note or (a neighbour) its links tell. */
+  placeOf(peer: string): Coord | undefined {
+    return this.o.placeOf?.(peer) ?? this.nbr.get(peer)?.co;
+  }
+
   /** Every change of the way to a player (for the game's messages and for the record). */
   onRoute(fn: (peer: string, route: WeaveRoute) => void): () => void {
     this.routeFns.add(fn);

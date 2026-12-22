@@ -30,8 +30,8 @@ function keysOf(seed: number, ids: readonly string[]) {
  * network. `add`: the fighters' hits go as their totals (`add`) instead of actions; `signed`:
  * votes, committees and totals signed and checked.
  */
-function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean; detectMs?: number } = {}) {
-  const sim = new SimNet({ seed, detectMs: o.detectMs ?? 3000 });
+function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean; detectMs?: number; latency?: { base: number; jitter: number }; predict?: 'always' | 'late'; far?: Record<string, number> } = {}) {
+  const sim = new SimNet({ seed, detectMs: o.detectMs ?? 3000, ...(o.latency ? { latency: o.latency } : {}) });
   const ids = [...Array(keepers + fighters).keys()].map((i) => (i < keepers ? `k${i}` : `f${i}`));
   const keys = keysOf(seed, ids);
   const verify = (p: string, v: unknown, sig: string) => !!keys.get(p) && verifyValue(keys.get(p)!.publicKey, v, sig);
@@ -42,6 +42,8 @@ function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boo
     const l = links.get(id)!;
     const c = new Committee<Boss, { damage: number }>({
       me: id, id: 'boss-1', spec, links: l, size, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+      ...(o.predict ? { predict: o.predict } : {}),
+      ...(o.far ? { latency: (m: string) => o.far![m] } : {}),
       ...(o.signed ? { sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify } : {}),
       // Those linked now that may keep it (the keepers), itself too: one whose network went is still
       // linked until its links are found closed.
@@ -160,8 +162,84 @@ describe('Committee: a shared thing kept by a few', () => {
       expect(f.leaders().length, `seed ${seed}`).toBe(1);
       expect(leader.state.hits, `seed ${seed}`).toBe(f.sent());
       expect(leader.state.hp, `seed ${seed}`).toBe(100_000 - 5 * f.sent());
-      for (const m of leader.members) expect(f.all.get(m)!.predicted, `seed ${seed}`).toBe(false);
+      for (const m of leader.members) expect(f.all.get(m)!.late, `seed ${seed}`).toBe(false);
     }
+  });
+
+  it('every member shows the tick due by the clock, never waiting for the leader\'s, and nothing it showed goes back (hits as actions and as totals)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) for (const add of [false, true]) {
+      const f = fight(seed, 5, 6, 3, { add, latency: { base: 40, jitter: 30 } });
+      f.run(400);
+      f.run(2000, 100);
+      const leader = f.leaders()[0]!;
+      const members = leader.members.filter((m) => m !== meOf(leader)).map((m) => f.all.get(m)!);
+      // The boss's health as each member shows it: it only goes down.
+      let back = 0, behind = 0, samples = 0;
+      const last = new Map<object, number>();
+      for (const c of members) c.onView((st) => {
+        if (st.hp > (last.get(c) ?? Infinity)) back++;
+        last.set(c, st.hp);
+      });
+      // Hits at any moment (not on the ticks): some reach a member before they reach the leader.
+      for (let i = 0; i < 80; i++) {
+        f.run(50, 30);
+        for (const c of members) {
+          samples++;
+          if (c.viewAt < Math.floor((f.sim.t - c.origin) / 100)) behind++;
+        }
+      }
+      expect(f.leaders(), `seed ${seed}`).toEqual([leader]);
+      expect(behind, `seed ${seed} add ${add}: behind the clock`).toBe(0);
+      expect(back, `seed ${seed} add ${add}: went back`).toBe(0);
+      expect(samples).toBeGreaterThan(0);
+    }
+    // `predict: 'late'`: the leader's last tick while it is on time, never a prediction.
+    const f = fight(1, 5, 6, 3, { latency: { base: 40, jitter: 30 }, predict: 'late' });
+    f.run(400);
+    f.run(2000, 100);
+    const leader = f.leaders()[0]!;
+    let predicted = 0;
+    for (const m of leader.members) if (m !== meOf(leader)) f.all.get(m)!.onView((_, __, p) => void (p && predicted++));
+    f.run(4000, 100);
+    expect(predicted).toBe(0);
+  });
+
+  it('with latencies, the lead goes to the member nearest the others, handed over once (nobody waits, every hit once); near ones never change it', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const far = { k0: 220, k1: 200, k2: 40, k3: 70, k4: 210 };
+      const f = fight(seed, 5, 6, 3, { far });
+      f.run(400);
+      f.run(3000, 200);
+      const first = f.leaders()[0]!;
+      const leaders: string[] = [meOf(first)];
+      let gap = 0;
+      const last = new Map<string, number>();
+      for (const [id, c] of f.all) if (id.startsWith('k')) c.onView(() => {
+        if (c.members.includes(id) && !c.isLeader) gap = Math.max(gap, f.sim.t - (last.get(id) ?? f.sim.t));
+        last.set(id, f.sim.t);
+      });
+      for (let i = 0; i < 200; i++) {
+        f.run(100, 200);
+        const l = f.leaders();
+        if (l.length === 1 && meOf(l[0]!) !== leaders[leaders.length - 1]) leaders.push(meOf(l[0]!));
+      }
+      f.run(2000);
+      const leader = f.leaders()[0]!;
+      const members = leader.members;
+      // The nearest of its members leads, the next nearest is its substitute; the lead changed once at most.
+      const byNear = [...members].sort((a, b) => far[a as keyof typeof far] - far[b as keyof typeof far]);
+      expect(meOf(leader), `seed ${seed}`).toBe(byNear[0]);
+      expect(leaders.length, `seed ${seed} ${leaders.join(' ')}`).toBeLessThanOrEqual(2);
+      expect(gap, `seed ${seed}`).toBeLessThanOrEqual(200);
+      expect(leader.state.hits, `seed ${seed}`).toBe(f.sent());
+    }
+    // Latencies within 20 ms of each other: the leader stays.
+    const f = fight(1, 5, 6, 3, { far: { k0: 100, k1: 110, k2: 95, k3: 105, k4: 98 } });
+    f.run(400);
+    f.run(3000, 200);
+    const first = meOf(f.leaders()[0]!);
+    f.run(20_000, 200);
+    expect(f.leaders().map(meOf)).toEqual([first]);
   });
 
   it('a late tick of the leader replaces what was predicted: the leader stays, nothing is run twice', () => {
@@ -185,7 +263,7 @@ describe('Committee: a shared thing kept by a few', () => {
       expect(leader.currentTerm, `seed ${seed}`).toBe(term);
       for (const m of leader.members) {
         const c = f.all.get(m)!;
-        expect(c.predicted, `seed ${seed}`).toBe(false);
+        expect(c.late, `seed ${seed}`).toBe(false);
         expect(hashState(c.state), `seed ${seed}`).toBe(hashState(leader.state));
       }
       expect(leader.state.hits, `seed ${seed}`).toBe(f.sent());

@@ -14,17 +14,18 @@
  * chosen by rendezvous hashing over the candidates the game gives (those with the thing near),
  * weighted by what each can carry, so every screen comes to the same list without voting.
  *
- * The member after the leader is its substitute (a computer before a phone). While the leader's
- * ticks are late, every member predicts the next ones from the actions it has (`view`,
- * `predicted`): nobody sees the thing stop. The leader's tick, when it comes, replaces the
- * prediction. If the leader is gone, the substitute stands first, and a member votes only once it
+ * Every member shows the tick due by the clock (`view`, `predicted`): past the leader's last one it
+ * predicts the next from the actions it has, so it does not wait for the leader's ticks and nobody
+ * sees the thing stop when they are late (`predict: 'late'`: only then). The leader's tick, when it
+ * comes, replaces the prediction, and what a prediction showed that the tick did not take yet stays
+ * shown. The member after the leader is its substitute (a computer before a phone). If the leader is gone, the substitute stands first, and a member votes only once it
  * no longer hears the leader itself (never the leader while it holds its lease); the one elected
  * carries on from its prediction, so nothing jumps back. When it goes quiet itself, the next member
  * is the substitute; one the game says may keep it no more (`may`: killed, and back elsewhere) is
  * out at once, a leader handing the lead to its substitute first. How late is late follows each
- * leader's usual gaps (their mean and deviation, as TCP's retransmission timer does): a prediction
- * after two ticks at least (never past the ticks due by the clock), a new leader after six. A tick
- * is confirmed when most of the committee has it, so a new leader always has it.
+ * leader's usual gaps (their mean and deviation, as TCP's retransmission timer does): late after
+ * two ticks at least, a new leader after six. A prediction is never past the ticks due by the
+ * clock. A tick is confirmed when most of the committee has it, so a new leader always has it.
  *
  * What players add (`add`: hits, points) is kept in the committee's state as each player's running
  * total, signed by that player: a tick takes the newest of each, so a total sent twice, late or to
@@ -94,6 +95,11 @@ const CHAIN = 8;
 const BENCH_MS = 10_000;
 /** Ticks predicted at most past the last real one (a new leader is there long before). */
 const MAX_PREDICT = 40;
+/** Rounds (seconds) running a substitute must be much nearer the others before the lead goes to it, and the least a leader leads first. */
+const NEARER_ROUNDS = 3;
+const LEAD_AT_LEAST_MS = 10_000;
+/** Nothing added (a tick run with no totals). */
+const NOTHING: ReadonlyMap<string, number> = new Map();
 /** Another committee's mandate passed to the leader at most this often by a member. */
 const RIVAL_MS = 1000;
 
@@ -226,6 +232,20 @@ export interface CommitteeOptions<S, A> {
   waitMs?: number;
   /** Public positions the step sees (those near the thing): the leader's go with each tick. */
   near?(): readonly Position[];
+  /**
+   * How far a member is from the players near the thing, in ms (the round trip on the Netmap to
+   * them, say; undefined: not known), asked at the leader once a second. The substitute is the
+   * nearest of those that carry as much, and the lead goes to it, handed over (nobody waits), once
+   * it is much nearer than the leader for a few seconds: by 20 ms and a fifth at least, past a
+   * leader's first 10 s, so leaders do not change back and forth.
+   */
+  latency?(member: string): number | undefined;
+  /**
+   * What a member shows (`view`): `'always'` (default) the tick due by the clock, predicted with the
+   * actions it has past the leader's last one, so it never waits for the leader's ticks; `'late'`
+   * the leader's last tick, predicted only while the leader's ticks are late.
+   */
+  predict?: 'always' | 'late';
   /** For the deterministic random of each tick (default 'world'). */
   match?: string;
   config?: Readonly<Record<string, unknown>>;
@@ -355,6 +375,9 @@ export class Committee<S, A> {
   /** The lead being handed to a player (`handTo`): at the leader, and at each member it told; when the last one went. */
   private handing: { to: string; term: number; at: number; n: number; told: boolean } | undefined;
   private handedAt = -Infinity;
+  /** When this one last took the lead, and for how many rounds running its substitute was much nearer the others. */
+  private ledAt = -Infinity;
+  private nearer = { of: '', rounds: 0 };
   /** At the leader: the last tick each member confirmed. */
   private readonly ackedN = new Map<string, number>();
   /**
@@ -436,9 +459,10 @@ export class Committee<S, A> {
   }
 
   /**
-   * What to show: the state, or, while the leader's ticks are late, the state predicted from it
-   * with the actions this member has (`predicted`). The leader's tick replaces the prediction when
-   * it comes; nothing of value goes by a prediction (see `confirmed`).
+   * What to show: the tick due by the clock, predicted with the actions this member has past the
+   * leader's last one (`predicted`; with `predict: 'late'`, only while the leader's ticks are late).
+   * The leader's tick replaces the prediction when it comes; nothing of value goes by a prediction
+   * (see `confirmed`).
    */
   get view(): S {
     return this.pv?.ticks[this.pv.ticks.length - 1]?.ran.s ?? this.st;
@@ -447,9 +471,33 @@ export class Committee<S, A> {
   get viewAt(): number {
     return this.pv ? this.pv.base + this.pv.ticks.length : this.n;
   }
-  /** Whether `view` is predicted (the leader's ticks are late). */
+  /** Whether `view` is predicted (past the leader's last tick here). */
   get predicted(): boolean {
     return !!this.pv?.ticks.length;
+  }
+  /** Whether the leader's ticks are late here (two ticks at least, past its usual gaps): its substitute then shows the others what it predicts. */
+  get late(): boolean {
+    if (!this.leaderId || this.leaderId === this.o.me || !this.list.includes(this.o.me) || this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt)) return false;
+    const now = this.now();
+    // The leader said it hands the lead over (it pauses until the other takes it): late after one tick.
+    const handing = this.handing?.told && now - this.handing.at <= this.lease();
+    return now - this.tickAt >= (handing ? this.tickMs() : this.fillAfter());
+  }
+  /** When its tick 0 was due, on the clock (`now`): tick `n` is due at `origin + n · tickMs`. */
+  get origin(): number {
+    return this.t0;
+  }
+  /**
+   * What the thing does on its own from a state at tick `from` to tick `to` (a second's worth at
+   * most): its step with no actions, no positions and nothing added (timers, attacks, movement; it
+   * decides nothing from players a screen outside the committee may see otherwise). What a player
+   * outside the committee shows while the leader's next state is late.
+   */
+  extrapolate(state: S, from: number, to: number): S {
+    const last = Math.min(to, from + Math.max(2, Math.round(1000 / this.tickMs())));
+    let s = state;
+    for (let n = from + 1; n <= last; n++) s = this.o.spec.step(s, [], [], this.ctx(n, NOTHING));
+    return s;
   }
 
   /** Each time what to show changes: a tick, or a prediction (`predicted`; a newer one replaces it). */
@@ -860,9 +908,13 @@ export class Committee<S, A> {
             h.told = true;
             for (const m of this.list) if (m !== this.o.me) this.send(m, { k: 'h', term: h.term, to: h.to });
           }
+          // Paused: what it shows runs on meanwhile, as on the members' screens.
+          this.predict(now, true);
           return;
         } else h.n = Math.max(h.n, this.n - 1);
       }
+      // Leading again (the other did not take over): its own ticks from here, not what it predicted.
+      if (this.pv) this.pv = undefined;
       const target = Math.floor((now - this.t0) / this.tickMs());
       for (let i = 0; i < CATCH_UP && this.n < target; i++) this.lead1();
       return;
@@ -967,31 +1019,44 @@ export class Committee<S, A> {
     this.gapDev += (Math.abs(err) - this.gapDev) / 4;
   }
 
-  /** The leader's next tick is late: the ones it should have sent by now, predicted from what this member has. */
-  private predict(now: number): void {
-    if (this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt) || this.o.audit) return;
-    const silent = now - this.tickAt;
-    // The leader said it hands the lead over (it pauses until the other takes it): predicted at once, tick by tick.
-    const handing = this.handing?.told && now - this.handing.at <= this.lease();
-    if (silent < (handing ? this.tickMs() : this.fillAfter())) return;
-    // Never past the ticks due by the clock: a new leader that carries on from them is never ahead of it.
+  /** The ticks due by the clock past the leader's last one here (`'late'`: only while its ticks are late; `paused`: a leader handing the lead over), predicted from what this member has. */
+  private predict(now: number, paused = false): void {
+    if (this.o.audit) return;
     const due = Math.floor((now - this.t0) / this.tickMs());
-    const head = Math.min(this.n + Math.min(MAX_PREDICT, Math.floor(silent / this.tickMs())), Number.isFinite(due) ? due : Infinity);
+    const always = (this.o.predict !== 'late' || paused) && Number.isFinite(due);
+    // (Always: also while a new leader's first tick is on its way.)
+    if (!always && (this.gapOf !== this.leaderId || !Number.isFinite(this.tickAt) || !this.late)) return;
+    // Never past the ticks due by the clock: a new leader that carries on from them is never ahead of it.
+    const late = this.n + Math.floor((now - this.tickAt) / this.tickMs());
+    const head = Math.min(this.n + MAX_PREDICT, always ? due : late, Number.isFinite(due) ? due : Infinity);
     if (head <= this.viewAt) return;
     this.pv ??= { base: this.n, ticks: [], tot: new Map(), runs: new Map(), used: new Set() };
     this.extend(head);
     this.showView();
   }
 
-  /** A tick of the leader came: what was predicted past it is predicted again from it (nothing jumps back), or dropped once it caught up. */
+  /**
+   * A tick of the leader came: what was predicted past it is predicted again from it, or dropped
+   * once it caught up. Nothing goes back: if a prediction showed an action or a total that came here
+   * before it reached the leader (the tick did not take it yet), the next tick is predicted with it.
+   */
   private repredict(): void {
-    const head = this.viewAt;
+    const old = this.pv;
+    let head = this.viewAt;
     this.pv = undefined;
+    if (old && head <= this.n && this.waiting(old)) head = this.n + 1;
     if (head > this.n) {
       this.pv = { base: this.n, ticks: [], tot: new Map(), runs: new Map(), used: new Set() };
       this.extend(head);
     }
     this.showView();
+  }
+
+  /** Whether a prediction took an action or a total that no tick of the leader has taken yet. */
+  private waiting(pv: { used: ReadonlySet<string>; tot: ReadonlyMap<string, number> }): boolean {
+    for (const k of pv.used) if (this.pool.has(k)) return true;
+    for (const [id, v] of pv.tot) if (v > this.countedOf(id)) return true;
+    return false;
   }
 
   /** Predicted ticks up to `head`, each with the actions and totals waiting here that the ones before it did not take. */
@@ -1323,6 +1388,8 @@ export class Committee<S, A> {
    * further confirmed, or would not have elected it, so those who watched it see nothing jump back.
    */
   private lead(term: number, now: number): void {
+    this.ledAt = now;
+    this.nearer = { of: '', rounds: 0 };
     const pv = this.pv;
     this.pv = undefined;
     if (pv && pv.base === this.n) {
@@ -1397,10 +1464,31 @@ export class Committee<S, A> {
     const w = (m: string) => this.weights.get(m) ?? 1;
     const cur = this.list[1]!;
     let best = cur;
-    for (const m of this.list.slice(2)) if (fine(m) && (!fine(best) || w(m) > w(best))) best = m;
+    for (const m of this.list.slice(2)) if (fine(m) && (!fine(best) || w(m) > w(best) || (w(m) === w(best) && this.muchNearer(m, best)))) best = m;
     if (best === cur) return false;
     this.list = [this.list[0]!, best, ...this.list.slice(1).filter((m) => m !== best)];
     return true;
+  }
+
+  /** Whether `a` is much nearer the players near the thing than `b` (`latency`): by 20 ms and a fifth at least. */
+  private muchNearer(a: string, b: string): boolean {
+    const x = this.o.latency?.(a), y = this.o.latency?.(b) ?? Infinity;
+    return x !== undefined && Number.isFinite(x) && (!Number.isFinite(y) || x < y - Math.max(20, y / 5));
+  }
+
+  /**
+   * At the leader, once a second: the lead goes to its substitute, handed over, once it is much
+   * nearer the others for a few rounds running (and carries as much), past this leader's first 10 s.
+   */
+  private nearerLead(now: number): void {
+    const sub = this.substitute;
+    const w = (m: string) => this.weights.get(m) ?? 1;
+    if (!this.o.latency || !sub || this.handing || now - (this.ackAt.get(sub) ?? -Infinity) > this.demoteAfter() || w(sub) < w(this.o.me) || !this.muchNearer(sub, this.o.me)) {
+      this.nearer = { of: '', rounds: 0 };
+      return;
+    }
+    this.nearer = { of: sub, rounds: this.nearer.of === sub ? this.nearer.rounds + 1 : 1 };
+    if (this.nearer.rounds >= NEARER_ROUNDS && now - this.ledAt >= LEAD_AT_LEAST_MS) this.handTo(sub);
   }
 
   /** One tick as leader: the actions waiting, oldest first, run and sent to the members. */
@@ -1457,6 +1545,7 @@ export class Committee<S, A> {
       const was = this.list;
       this.list = want;
       this.orderSub(now);
+      this.nearerLead(now);
       if (this.list.join() !== was.join()) {
         const leaving = was.filter((m) => !this.list.includes(m));
         // Signed, and sent to every member with the next tick (those staying must know it: one of them may lead next).

@@ -185,14 +185,14 @@ for (let frame = 0; frame < SECONDS * 60; frame++) {
     // When the whole crowd shows a tick of the new leader.
     if (crashed && !followedAt && lead && lead !== crashed) {
       const t0 = bossAt.get(`${bosses[worlds.indexOf(lead)]!.tick}`) ?? 0;
-      if (alive().every((w) => (bossAt.get(`${bosses[worlds.indexOf(w)]!.tick}`) ?? 0) > crashAt && t0 > crashAt)) followedAt = net.t;
+      if (alive().every((w) => (bossAt.get(`${bosses[worlds.indexOf(w)]!.newest}`) ?? 0) > crashAt && t0 > crashAt)) followedAt = net.t;
     }
   }
   if (BOSS && frame % 60 === 59 && net.t > 8000 && (!crashed || net.t > crashAt + 4000)) {
-    // Fresh: a tick its leader ran at most 0.5 s ago (the trees' own delay included).
+    // Fresh: the newest tick it has of its leader ran at most 0.5 s ago (the trees' own delay included).
     for (const w of alive()) {
       bossChecks++;
-      const at = bossAt.get(`${bosses[worlds.indexOf(w)]!.tick}`);
+      const at = bossAt.get(`${bosses[worlds.indexOf(w)]!.newest}`);
       if (at !== undefined && net.t - at <= 500) bossFresh++;
     }
     depthMax = Math.max(depthMax, ...alive().map((w) => bosses[worlds.indexOf(w)]!.depth).map((d) => (Number.isFinite(d) ? d : 99)));

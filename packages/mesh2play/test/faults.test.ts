@@ -3,7 +3,7 @@
  * A committee under every fault, over many seeds: its leader, its substitute, both at once, a
  * member; each crashing, going silent (its links stay open), slow, cut from some, or gone elsewhere
  * (killed, and back where it may keep it no more). Whatever the fault: never two leaders of one
- * term, every member keeps showing the thing (predicted while the leader is late), one leader again
+ * term, every member keeps showing the thing (the tick due by the clock), one leader again
  * after it, and every hit counted once. `M2P_FAULT_SEEDS=1000` runs a thousand seeds of each.
  */
 import { SimNet } from '@mesh2play/mesh';
@@ -40,20 +40,20 @@ type Fault =
   | 'substitute goes elsewhere'
   | 'a member goes elsewhere';
 
-/** The longest a member may show the same thing after each fault (a prediction comes within three ticks, a new leader within a second). */
+/** The longest a member may show the same thing after each fault (every member shows the tick due by the clock: ticks of 100 ms). */
 const WAIT: Record<Fault, number> = {
-  'leader crashes': 450,
-  'leader goes silent': 450,
-  'leader is slow': 450,
-  'substitute crashes': 300,
-  'leader and substitute crash': 450,
-  'a member crashes': 300,
-  'leader cut from its substitute': 450,
-  'leader cut from most': 450,
+  'leader crashes': 250,
+  'leader goes silent': 250,
+  'leader is slow': 250,
+  'substitute crashes': 250,
+  'leader and substitute crash': 250,
+  'a member crashes': 250,
+  'leader cut from its substitute': 250,
+  'leader cut from most': 250,
   // Killed and back somewhere else (the game's `keep` says no): out of the committee at once.
-  'leader goes elsewhere': 300,
-  'substitute goes elsewhere': 300,
-  'a member goes elsewhere': 300,
+  'leader goes elsewhere': 250,
+  'substitute goes elsewhere': 250,
+  'a member goes elsewhere': 250,
 };
 
 function run(seed: number, fault: Fault) {
@@ -189,7 +189,7 @@ function run(seed: number, fault: Fault) {
   }
   step(6000, false);
   const leaders = up().map(([, c]) => c).filter((c) => c.isLeader);
-  return { twice, leaders: leaders.length, hits: leaders[0]?.state.hits, sent, wait, predicting: up().filter(([, c]) => c.predicted).length, outAfter: away.size ? outAfter || Infinity : 0, awayLeads: leaders.some((c) => away.has(meOf(c))) };
+  return { twice, leaders: leaders.length, hits: leaders[0]?.state.hits, sent, wait, late: up().filter(([, c]) => c.late).length, outAfter: away.size ? outAfter || Infinity : 0, awayLeads: leaders.some((c) => away.has(meOf(c))) };
 }
 
 describe('a committee under every fault', () => {
@@ -201,7 +201,7 @@ describe('a committee under every fault', () => {
         expect(r.twice, `seed ${seed}`).toBe('');
         expect(r.leaders, `seed ${seed}`).toBe(1);
         expect(r.hits, `seed ${seed}`).toBe(r.sent);
-        expect(r.predicting, `seed ${seed}`).toBe(0);
+        expect(r.late, `seed ${seed}`).toBe(0);
         expect(r.wait, `seed ${seed}`).toBeLessThanOrEqual(WAIT[fault]);
         expect(r.outAfter, `seed ${seed}`).toBeLessThanOrEqual(1000);
         out = Math.max(out, r.outAfter);

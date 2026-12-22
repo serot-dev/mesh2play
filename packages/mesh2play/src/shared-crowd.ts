@@ -16,7 +16,7 @@ import { COMMITTEE_TAG, Committee, type CommitteeSpec, type Position } from '@me
 import { MandateRoots } from './mandates';
 
 /** A shared thing's state as its committee sends it to those outside it: its leader's, or, with `b`, one its substitute predicted on top of tick `b`. */
-export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number };
+export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number; z?: number };
 
 /** What goes down a tree: a state, or the leader's own signed message passed on by the substitute (`f`). */
 type Down = SharedDown | { f: { e: number; n: number; d: SharedDown; s?: string } };
@@ -91,6 +91,10 @@ export interface SharedCrowdOptions<S, A> {
   tickMs?: number;
   leaseMs?: number;
   near?(): readonly Position[];
+  /** As for `Committee`: what a member shows (default `'always'`, the tick due by the clock). */
+  predict?: 'always' | 'late';
+  /** As for `Committee`: how far a member is from the players near the thing (the nearest leads). */
+  latency?(member: string): number | undefined;
   /** As for `Topic`: players each passes things on to, and totals the root checks a second. */
   fanout?: number;
   checks?: number;
@@ -113,6 +117,7 @@ export class SharedCrowd<S, A> {
   heard = -Infinity;
   private sentAt = -Infinity;
   private predAt = -Infinity;
+  private predN = -1;
   private readonly fns = new Set<(d: SharedDown) => void>();
   private readonly name: string;
 
@@ -130,6 +135,8 @@ export class SharedCrowd<S, A> {
       ...(o.tickMs !== undefined ? { tickMs: o.tickMs } : {}),
       ...(o.leaseMs !== undefined ? { leaseMs: o.leaseMs } : {}),
       ...(o.near ? { near: o.near } : {}),
+      ...(o.predict ? { predict: o.predict } : {}),
+      ...(o.latency ? { latency: o.latency } : {}),
       ...(o.sign ? { sign: o.sign } : {}),
       ...(o.verify ? { verify: o.verify } : {}),
     }));
@@ -190,14 +197,6 @@ export class SharedCrowd<S, A> {
       if (!c.members.includes(o.me)) return;
       for (const p of added.keys()) c.offer(p, t.totalOf(p));
     });
-    // The substitute, while the leader's ticks are late: what it predicts, down its tree.
-    c.onView((_, n, predicted) => {
-      if (!predicted || c.isLeader || c.substitute !== o.me || !this.ownTree()) return;
-      const now = o.now();
-      if (now - this.predAt < tickMs / 2) return;
-      this.predAt = now;
-      this.trees.publish({ term: c.currentTerm, n, s: c.view, c: c.confirmed, m: [...c.members], b: c.at });
-    });
   }
 
   /** What this player shows when it is not in the committee: the newest state of its leader, or one its substitute predicted. */
@@ -241,9 +240,15 @@ export class SharedCrowd<S, A> {
     c.tick();
     const now = this.o.now();
     const mine = this.ownTree();
+    // The substitute, while the leader's ticks are late: what it predicts, down its tree (each new tick, as soon as they are late).
+    if (!c.isLeader && c.substitute === this.o.me && mine !== undefined && c.late && c.predicted && c.viewAt > this.predN && now - this.predAt >= (this.o.tickMs ?? 100) / 2) {
+      this.predAt = now;
+      this.predN = c.viewAt;
+      this.trees.publish({ term: c.currentTerm, n: c.viewAt, s: c.view, c: c.confirmed, m: [...c.members], b: c.at, z: c.origin });
+    }
     if (!c.isLeader || mine === undefined || now - this.sentAt < (this.o.tickMs ?? 100)) return;
     this.sentAt = now;
-    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members] });
+    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin });
     const sub = c.substitute;
     const msg = this.trees.messageOf(mine);
     if (sub && sub !== this.o.me && msg && this.trees.rootOf((1 - mine) as 0 | 1) === sub) this.o.links.send(sub, { t: COMMITTEE_TAG, i: this.o.id, k: 'f', f: msg }, { reliable: false });
@@ -307,6 +312,6 @@ export class SharedCrowd<S, A> {
 
   private static shape(d: unknown): d is SharedDown {
     const x = d as SharedDown | null;
-    return !!x && typeof x === 'object' && typeof x.term === 'number' && typeof x.n === 'number' && typeof x.c === 'number' && Array.isArray(x.m) && x.m.length <= 16 && (x.b === undefined || typeof x.b === 'number');
+    return !!x && typeof x === 'object' && typeof x.term === 'number' && typeof x.n === 'number' && typeof x.c === 'number' && Array.isArray(x.m) && x.m.length <= 16 && (x.b === undefined || typeof x.b === 'number') && (x.z === undefined || (typeof x.z === 'number' && Number.isFinite(x.z)));
   }
 }

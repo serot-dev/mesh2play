@@ -15,8 +15,9 @@ describe('world boss kept by a crowd', () => {
     expect(r.committee.crashAt).not.toBeNull();
     expect(r.committee.followedMs).not.toBeNull();
     expect(r.committee.followedMs!).toBeLessThanOrEqual(5000);
-    // Nobody saw the boss stop: what its substitute predicted filled the wait for the next leader.
-    expect(r.committee.stallMs!).toBeLessThanOrEqual(1000);
+    // Nobody saw the boss stop: every screen runs it on to the tick due by the clock (and its
+    // substitute predicts) while the next leader takes over.
+    expect(r.committee.stallMs!).toBeLessThanOrEqual(300);
     expect(r.committee.fewestAfter).toBe(r.committee.size); // it took another member
     // One count on every screen: every hit sent, but perhaps the last one the crashed leader sent.
     expect(r.hits.shown).toHaveLength(1);

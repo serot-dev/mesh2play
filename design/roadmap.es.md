@@ -29,6 +29,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 |---|---|---|
 | La red de cada jugador, TURN al final, portadores probados (3a); la malla del juego por latencia, las salas encima (3b); el mundo abierto, las multitudes, lo que puede ver cada uno, señales por la malla (3c-1 a 3c-4) | hecho | |
 | Árboles para lo que siguen muchos (3c-5): totales exactos y firmados, valores, cada mensaje en orden, dos árboles, hojas que llevan un árbol que se queda sin repetidores | hecho | Un árbol cuya raíz se va: que lo lleve un comité, ver «Relevo de la raíz»; `world.topic` con una raíz fija sigue parándose con su raíz |
+| Árboles por latencia | por hacer | Elegir el más cercano de los sitios que se ofrecen a un recién llegado no cambia nada medible (jugadores en dos continentes, 400 en el árbol: un 2 % más de padres en el mismo, los mismos retrasos): el árbol se llena por orden de llegada. Hace falta que los jugadores se muevan con el tiempo bajo un padre más cercano con hueco, sin revolver el árbol |
 | Jugadores que se han ido, detectados en unos dos segundos (sonda SWIM) | hecho | Una pestaña ocupada que contesta tarde se da por ida: sus conexiones vuelven cuando contesta otra vez |
 | Una oferta o respuesta WebRTC perdida por el camino, enviada otra vez | hecho | |
 | Un líder o una raíz lentos se sustituyen | hecho | El líder de un comité cuyos ticks se quedan más de medio arriendo por detrás durante un arriendo se sustituye, y un árbol que lleva un comité sigue al nuevo (800 ms tarde: seguido en 2,8 a 4,2 s); a los miembros nunca se les espera |
@@ -55,6 +56,9 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Comités para las cosas compartidas (3d-1): `world.shared` | hecho | De tres, si se van el líder y otro en el mismo momento la cosa espera (lo seguro, nunca dos líderes); un líder que miente en un tick se nota pero aún no se sustituye (Proof-of-Play); se rechazan los turnos por encima de 2^40 |
 | Orden justo de las acciones | en parte | Hoy por tick y luego por jugador; falta: por cuándo pasaron (reloj híbrido) dentro del límite de rebobinado, para que estar en el comité no dé ventaja |
 | El control sigue al contacto (la pelota) | por hacer | El líder pasa al jugador que la toca, con un turno nuevo, nunca dos a la vez |
+| Predicción continua (`predict`) | hecho | Un miembro muestra el tick que toca por el reloj, predicho con las acciones que tiene, y lo que una predicción mostró y el tick del líder aún no tomó se sigue mostrando (nada va hacia atrás); una pantalla de fuera del comité muestra el estado más nuevo y lo corre por sí sola mientras el siguiente llega tarde (sin acciones ni posiciones: lo que la cosa hace por sí sola). Un líder que pasa el mando muestra mientras su propia predicción. En mil semillas de cada fallo ningún miembro mostró lo mismo más de 170 ms (250 ms antes); en el boss de mundo ninguna pantalla esperó más de 0,20 a 0,23 s tras caerse su líder (0,47 a 0,63 s antes) |
+| Líder por latencia | hecho | Los miembros siguen elegidos por el hash ponderado (cada cosa en otros jugadores); el suplente es el más cercano de los que llevan lo mismo (`latency`: la ida y vuelta media en el Netmap a los jugadores de cerca), y el mando pasa a él, con un traspaso, cuando está más cerca por 20 ms y una quinta parte durante 3 s seguidos, pasados los primeros 10 s de un líder. Un miembro cuyo sitio declarado no encaja con la ida y vuelta que le mide el líder nunca se toma por cercano; un líder que miente sobre su propio sitio conserva el mando que tiene (igualmente podría negarse a pasarlo) |
+| Ritmo de ticks según la cosa | hecho | Una guía en [el mundo abierto](../docs/es/guide/open-world.md#cada-cuanto-hace-tick): un combate 50 ms, un boss 100 ms (por defecto), una puerta o un cofre de 250 a 500 ms; menos ticks son menos mensajes, y con la predicción continua nadie los espera |
 | Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional` (menos de los que pide su importancia, haya quien haya); por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
 | Dormir y despertar | por hacer | Lo que nadie ve deja de hacer ticks; al despertar se pone al día con la fórmula del juego para el tiempo pasado. Despertar dos veces no puede crear dos |
 | `turns` | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas; en directo, o asíncronas guardadas en el hub (los dos hubs) |
@@ -73,6 +77,9 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Deshacer en cadena en el hub | por hacer | Se deshace todo lo que causó una trampa |
 | Un líder de comité que miente | por hacer | Los miembros que obtienen otro hash lo demuestran con las entradas firmadas; se sustituye al líder y se le denuncia. Los totales que cuenta un tick van sin firmas (harían cada tick diez veces más grande): el líder las guarda un tiempo y los miembros le piden una muestra; una que no pueda enseñar demuestra que mintió |
 | Estados firmados por el comité | por hacer | Hoy un jugador de fuera de un comité toma el estado de quien dice dirigirlo |
+| Recibos de los comités | por hacer | Lo que da de valor un tick confirmado (botín, la recompensa de una misión) pasa a recibos `grant` o `consume` firmados por la mayoría del comité, nunca por quien lo recibe; el hub mantiene sus reglas (cuentas distintas, firmantes con reputación, nada para invitados, auditoría a partir de un valor) |
+| El valor que puede dar un comité | por hacer | Unos pocos amigos solos con una cosa son todo su comité: lo que da un comité provisional espera a una auditoría de fuera, y cada cosa da como mucho tanto por hora |
+| Misiones y drops en comités | por hacer | Una misión cuenta lo que dicen los ticks confirmados (una muerte, una recogida, una entrega), nunca lo que dice una pantalla; los drops se tiran en el paso con una semilla que nadie conoce antes (el botín personal con `game.loot`); las recompensas por recibos del comité |
 | Reputación, apelaciones, veredictos y denuncias en el panel, listas de baneo firmadas en la malla | por hacer | |
 
 ### 4 · El hub y llevar el juego (fase 5)
@@ -97,6 +104,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | hecho: el boss de mundo (una multitud alrededor de un boss cuyo líder se cae, y una carrera por cofres), el raid (un comité con jueces que lo auditan), el boss de la arena, fuzzing de comités, árboles y mandatos |
 | Guía de migración de la 0.4 a la 0.5, en inglés y en español | por hacer |
 | Documentación completa; ninguna exportación sin documentar, ningún código sin usar | por hacer |
+| Recetas reescritas para comités (drops, economía, gameplay, intercambios, compañeros, personajes) | por hacer |
 
 ### 6 · Platform Race
 
@@ -123,6 +131,9 @@ La 0.5.0 cuando todas las filas de arriba estén hechas, con la CI completa, una
 | Latido a través de la malla | |
 | Intercambios entre hubs | Ninguno crea ni pierde valor, aunque un hub caiga a medias |
 | Rankings unidos, panel federado, OpenMetrics | El panel muestra los totales de la red |
+| Un jefe por partes que dependen unas de otras | Cada parte su comité (las partes independientes ya pueden serlo); lo que una parte hace a otra lo acuerdan las dos en el mismo tick, así ninguna actúa sobre el estado viejo de la otra |
+| Una multitud que vuelve a comprobar ticks | Los jugadores que siguen una cosa comprueban una muestra de sus ticks, así un líder y su comité juntos no pueden mentir a la multitud |
+| Comités sin líder (opcional) | Cada miembro ordena las acciones igual (por tiempo, dentro del límite de rebobinado), así ningún miembro espera al tick de otro |
 
 ## Lo que cambia la 0.5 respecto a la 0.4
 

@@ -6,7 +6,7 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { HubClock, type HubClient, type Revocation } from '@mesh2play/hub';
-import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, type TopicValue } from '@mesh2play/mesh';
+import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { signValue, verifyValue } from '@mesh2play/trust';
 import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Importance, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
@@ -144,6 +144,15 @@ export interface WorldSharedOptions<S, A> {
   /** Public positions each tick sees (the players near it): the leader's go with the tick. */
   near?(): readonly Position[];
   /**
+   * What a member of its committee shows (`state`): `'always'` (default) the tick due by the clock,
+   * predicted from the actions it has, never waiting for the leader's; `'late'` the leader's newest
+   * tick, predicted only while its ticks are late. Outside the committee a screen shows the newest
+   * state it got, and while the next is late runs it on by itself (no actions, no positions, nothing
+   * added: timers, attacks landing, movement; a second's worth at most), so it never stops; the
+   * leader's state replaces it when it comes.
+   */
+  predict?: 'always' | 'late';
+  /**
    * Whether a player may keep it now (near it and alive, say; default: any of those here), asked of
    * this player and of each one it sees, from what this screen knows (their positions). One that
    * may not is never in its committee and never starts one; it still follows it. One that may no
@@ -168,15 +177,18 @@ export interface WorldSharedOptions<S, A> {
 export interface WorldShared<S, A> {
   readonly id: string;
   /**
-   * The state as this screen has it (a member's own, or the last its leader sent), and its tick.
-   * While the leader's ticks are late, what its substitute (or this member) predicts from the
-   * actions it has (`predicted`): the leader's tick replaces it when it comes, and if the leader
-   * went, the substitute carries on from it.
+   * The state as this screen shows it, and its tick. A member: the tick due by the clock (see
+   * `predict`), predicted past the leader's newest from the actions it has. Outside the committee:
+   * the newest state it got (while the leader's ticks are late, what its substitute predicts), run
+   * on by itself while the next is late. Past the leader's newest it is `predicted`; the leader's
+   * tick replaces it when it comes, and if the leader went, the substitute carries on from it.
    */
   readonly state: S;
   readonly tick: number;
-  /** Whether `state` is predicted (the leader's ticks are late): nothing of value goes by it. */
+  /** Whether `state` is predicted (past the leader's newest tick here): nothing of value goes by it. */
   readonly predicted: boolean;
+  /** The leader's newest tick this screen has (`tick` is past it while predicted): how old what it knows is. */
+  readonly newest: number;
   /** The last tick two members agreed on: what is kept (loot, a score) goes by it. */
   readonly confirmed: number;
   /**
@@ -360,6 +372,10 @@ const SHARED = 'm2p.sh';
 type SharedEntry = {
   c: Committee<unknown, unknown>;
   seen?: SharedDown;
+  /** Outside the committee: what this screen shows, run on from `seen` (`d`) to tick `n`; when `seen` came, and how many ticks behind the clock its states usually come. */
+  shown?: { d: SharedDown; n: number; s: unknown };
+  seenAt?: number;
+  lag?: number;
   follow: Following;
   sentAt: number;
   tickMs: number;
@@ -780,11 +796,32 @@ class WorldImpl implements World, RoomHost {
     // As many as its importance asks for: in a room, of its players (all known); in the open world,
     // as many as it asks for, waited for a while (then it starts with those it sees, provisional).
     const size = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: this.room ? candidates().length : Infinity });
+    // How far a member is from the players near it: the mean round trip on the Netmap to some of
+    // them (this one, those it sees, the crowd its neighbours see), with its claimed place checked
+    // against the round trip this player measured to it (one that claims to be nearer is not taken).
+    const latency = (m: string): number | undefined => {
+      const placeOf = this.links.placeOf!;
+      const place = placeOf(m);
+      if (!place) return undefined;
+      const mine = placeOf(this.me), rtt = m === this.me ? undefined : this.links.rttOf?.(m);
+      if (mine && rtt !== undefined && rtt > 1.5 * estimate(mine, place) + 30) return Infinity;
+      let sum = 0, n = 0;
+      for (const p of new Set([this.me, ...this.players, ...this.crowdSeen.keys()])) {
+        if (n >= 32) break;
+        const at = p === m ? undefined : placeOf(p);
+        if (!at) continue;
+        sum += estimate(place, at);
+        n++;
+      }
+      return n ? sum / n : undefined;
+    };
     // How many it asks for whoever is here: with fewer, it is provisional (what it gives of value waits).
     const ideal = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: Infinity });
     const common = {
       me: this.me, id, tickMs, spec: { spawn: o.spawn, step: o.step }, candidates, size, ideal, may,
       ...(o.near ? { near: o.near } : {}),
+      ...(o.predict ? { predict: o.predict } : {}),
+      ...(this.links.placeOf ? { latency } : {}),
       // In the open world a newcomer waits to see those near it before it may start a committee.
       ...(this.room ? {} : { waitMs: 4000 }),
       sign: (v: unknown) => signValue(this.secret, v),
@@ -817,7 +854,7 @@ class WorldImpl implements World, RoomHost {
       // Its state down the trees: what a player outside its committee shows.
       crowd.onDown((d) => {
         entry.seen = d;
-        if (!c.members.includes(this.me)) for (const fn of [...entry.fns]) fn(d.s, d.n, d.b === undefined && d.n <= d.c);
+        this.followed(entry);
       });
       this.topics.set(topicName, crowd.trees as unknown as Topic<unknown, TopicValue>);
     }
@@ -827,20 +864,25 @@ class WorldImpl implements World, RoomHost {
       for (const fn of [...entry.fns]) fn(st, n, !predicted && n <= c.confirmed);
     });
     const mine = () => c.members.includes(this.me) || !entry.seen;
+    // Outside the committee: what it shows, run on from the newest state it got (or that state).
+    const shown = () => (entry.shown?.d === entry.seen ? entry.shown : undefined);
     const me = this.me;
     return {
       id,
       get state() {
-        return (mine() ? c.view : entry.seen!.s) as S;
+        return (mine() ? c.view : (shown()?.s ?? entry.seen!.s)) as S;
       },
       get tick() {
-        return mine() ? c.viewAt : entry.seen!.n;
+        return mine() ? c.viewAt : (shown()?.n ?? entry.seen!.n);
       },
       get confirmed() {
         return mine() ? c.confirmed : entry.seen!.c;
       },
       get predicted() {
-        return mine() ? c.predicted : entry.seen!.b !== undefined;
+        return mine() ? c.predicted : entry.seen!.b !== undefined || (shown()?.n ?? -Infinity) > entry.seen!.n;
+      },
+      get newest() {
+        return mine() ? c.at : (entry.seen!.b ?? entry.seen!.n);
       },
       get provisional() {
         return (mine() ? c.members : entry.seen!.m).length < ideal();
@@ -874,6 +916,8 @@ class WorldImpl implements World, RoomHost {
   private tickShared(): void {
     const now = this.clock();
     for (const [id, e] of this.sharedThings) {
+      // Outside the committee: what it shows runs on while the leader's states are late.
+      this.followed(e);
       // Followed by a crowd: its leader sends each state down the trees.
       if (e.crowd) {
         e.crowd.tick();
@@ -881,10 +925,10 @@ class WorldImpl implements World, RoomHost {
       }
       e.c.tick();
       // The leader sends each state; its substitute, while the leader's ticks are late, what it predicts.
-      const lead = e.c.isLeader, sub = !lead && e.c.substitute === this.me && e.c.predicted;
+      const lead = e.c.isLeader, sub = !lead && e.c.substitute === this.me && e.c.late && e.c.predicted;
       if ((!lead && !sub) || now - e.sentAt < e.tickMs) continue;
       e.sentAt = now;
-      const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, ...(sub ? { b: e.c.at } : {}) };
+      const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}) };
       for (const p of this.players) if (!e.c.members.includes(p)) this.links.send(p, msg, { reliable: false });
     }
   }
@@ -892,17 +936,50 @@ class WorldImpl implements World, RoomHost {
   /** A shared thing's state from its leader (or predicted by its substitute): what a player outside its committee shows. */
   private sharedIn(from: string, msg: Record<string, unknown>): void {
     const e = this.sharedThings.get(msg.i as string);
-    const term = msg.term, n = msg.n, c = msg.c, m = msg.m, b = msg.b;
+    const term = msg.term, n = msg.n, c = msg.c, m = msg.m, b = msg.b, z = msg.z;
     if (!e || typeof term !== 'number' || typeof n !== 'number' || typeof c !== 'number' || !Array.isArray(m) || m.length > 16 || (b !== undefined && typeof b !== 'number')) return;
+    if (z !== undefined && (typeof z !== 'number' || !Number.isFinite(z))) return;
     const members = m.filter((x): x is string => typeof x === 'string');
     // A leader's state (from the leader it names); a prediction from the substitute it names.
     if (members[0] !== from && (b === undefined || members[1] !== from)) return;
-    const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}) };
+    const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}) };
     if (!e.follow.take(d, from, members[0] ?? null, members[1] ?? null, this.clock())) return;
     e.seen = e.follow.shown;
     if (b === undefined) e.c.observe(term, members);
-    if (e.c.members.includes(this.me)) return;
-    for (const fn of [...e.fns]) fn(e.seen!.s, e.seen!.n, e.seen!.b === undefined && e.seen!.n <= e.seen!.c);
+    this.followed(e);
+  }
+
+  /**
+   * Outside a shared thing's committee: what this screen shows. The newest state it got; while the
+   * next is late (half a tick past how far behind the clock the leader's states usually come here),
+   * that state run on by itself, as far behind the clock as usual (what the thing does on its own,
+   * a second's worth at most); and never a tick older than the one it showed of the same term. Told
+   * when it changes.
+   */
+  private followed(e: SharedEntry): void {
+    const d = e.seen;
+    if (!d || e.c.members.includes(this.me)) return;
+    const now = this.clock();
+    const was = e.shown, same = was?.d === d;
+    if (!same) e.seenAt = now;
+    let top = d.n;
+    if (d.z !== undefined) {
+      // How far behind the clock the leader's states come here, as usual: down at once, up slowly.
+      const clock = (now - d.z) / e.tickMs;
+      if (!same && d.b === undefined) e.lag = e.lag === undefined || clock - d.n < e.lag ? clock - d.n : e.lag + (clock - d.n - e.lag) / 16;
+      if (e.lag !== undefined) top = Math.min(Math.floor(clock - e.lag - 0.5), Math.floor(clock));
+    } else if (now - (e.seenAt ?? now) >= 2 * e.tickMs) top = d.n + Math.floor((now - e.seenAt!) / e.tickMs);
+    if (was && was.d.term === d.term) top = Math.max(top, was.n);
+    top = Math.max(d.n, Math.min(top, d.n + Math.max(2, Math.round(1000 / e.tickMs))));
+    if (same && top <= was!.n) return;
+    if (top <= d.n) {
+      e.shown = { d, n: d.n, s: d.s };
+      for (const fn of [...e.fns]) fn(d.s, d.n, d.b === undefined && d.n <= d.c);
+      return;
+    }
+    const s = same ? e.c.extrapolate(was!.s, was!.n, top) : e.c.extrapolate(d.s, d.n, top);
+    e.shown = { d, n: top, s };
+    for (const fn of [...e.fns]) fn(s, top, false);
   }
 
   /** The links every tree needs now are held; those none needs any more are let go. */

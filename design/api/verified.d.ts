@@ -111,6 +111,13 @@ export interface SharedSpec<S, A> {
   /** Depends only on its state, the actions that reached it, public positions and what each added. */
   step(state: S, actions: readonly Action<A>[], near: readonly Position[], ctx: SharedContext): S;
   near?(): readonly Position[];
+  /**
+   * What a member shows: `'always'` (default) the tick due by the clock, predicted from its actions,
+   * never waiting for the leader's; `'late'` the leader's newest, predicted only while its ticks are
+   * late. Outside the committee: the newest state, run on by itself (no actions, no positions) while
+   * the next is late.
+   */
+  predict?: 'always' | 'late';
   /** Whether a player may keep it now (near it); one that may not is never in its committee. */
   keep?(player: PlayerId): boolean;
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
