@@ -59,7 +59,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.15.0",
     "i18next": "^27.2.0",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.13",
     "node-datachannel": "^0.33.6",
     "prettier": "^3.10.1",
     "puppeteer-core": "^25.19.0",
