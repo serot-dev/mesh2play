@@ -1,8 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { canonicalJson } from '@mesh2play/core';
 import type { Receipt } from '@mesh2play/trust';
 import { refill } from './persist';
 import type {
-  AssetsView, Bundle, CatalogEntry, ContentEntry, ContentsView, HubErrorCode, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView,
+  AssetsView, Bundle, CatalogEntry, ContentEntry, ContentsView, HubErrorCode, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
 } from './types';
 
 /** Validation patterns shared with the PHP hub. */
@@ -39,6 +40,43 @@ interface Item {
   kind: string;
   attrs: Record<string, unknown>;
   locked: string | null;
+  /** On hold until then (ms): used as any other, but it goes to no other player yet. */
+  until?: number;
+  /** The receipt that made it, and, once somebody paid for it, who was paid, by whom and what: what undoing that receipt needs. */
+  src?: string;
+  sold?: { by: string; to: string; currency: Record<string, number>; items: string[] };
+}
+
+/** What a receipt changed, kept to undo it (`undoDays`). `was`: 0, it had none; null, for good. */
+export interface Applied {
+  account: string;
+  at: number;
+  add?: [string, number][];
+  paid?: [string, number][];
+  made?: string[];
+  gone?: Item[];
+  mod?: { uid: string; was: Record<string, unknown>; set: Record<string, unknown> }[];
+  ent?: [id: string, days: number, was: number | null][];
+  /** On a leaderboard: whose score, and the best (or the sum) before it. */
+  board?: { name: string; player: string; score: number; was: number | null };
+  done?: true;
+}
+
+/** Undone steps, taken back in reverse: what `preview` shows, nothing of it kept. */
+export class Journal {
+  private readonly steps: (() => void)[] = [];
+  /** Before `map`'s entry `key` changes, in any way. */
+  touch<K, V>(map: Map<K, V>, key: K): void {
+    const had = map.has(key), was = structuredClone(map.get(key));
+    this.steps.push(() => void (had ? map.set(key, was as V) : map.delete(key)));
+  }
+  toggle<T>(set: Set<T>, value: T): void {
+    const had = set.has(value);
+    this.steps.push(() => void (had ? set.add(value) : set.delete(value)));
+  }
+  back(): void {
+    for (const step of this.steps.splice(0).reverse()) step();
+  }
 }
 
 /** Options for `Economy`. */
@@ -80,6 +118,8 @@ export interface EconomyOptions {
    * change anything itself.
    */
   policy?: (e: EconomyAction) => string | null | undefined | void;
+  /** How long what a receipt changed is kept, to undo it, in ms (0: never). */
+  undoMs?: number;
   now: () => number;
   uuid: () => string;
   fail: Fail;
@@ -162,6 +202,15 @@ export class Economy {
   private readonly contentsOf = new Map<string, ContentsView>();
   private readonly entitlements = new Map<string, Map<string, number | null>>();
   private readonly orders = new Map<string, OrderView>();
+  /** Money on hold: `[until, amount]` per account and currency, the first to be free first. */
+  private readonly holds = new Map<string, Map<string, [number, number][]>>();
+  /** What an account owes (it was undone after it was spent): taken from what it earns. */
+  private readonly owed = new Map<string, Map<string, number>>();
+  /** What each receipt changed, in order; and which one used up an item another receipt made. */
+  private readonly applied = new Map<string, Applied>();
+  private readonly used = new Map<string, string>();
+  /** While something is undone: what to put back if it was only a preview. */
+  private journal: Journal | undefined;
   /** Open offers/listings only, so sweeps and searches never scan history. */
   private readonly openTrades = new Set<string>();
   private readonly openListings = new Set<string>();
@@ -221,8 +270,8 @@ export class Economy {
 
   /** Everything that must survive a restart (see `hub.snapshot()`). */
   dump() {
-    const { balances, items, byOwner, trades, listings, contentsOf, entitlements, orders, openTrades, openListings } = this;
-    return { balances, items, byOwner, trades, listings, contentsOf, entitlements, orders, openTrades, openListings };
+    const { balances, items, byOwner, trades, listings, contentsOf, entitlements, orders, openTrades, openListings, holds, owed, applied, used } = this;
+    return { balances, items, byOwner, trades, listings, contentsOf, entitlements, orders, openTrades, openListings, holds, owed, applied, used };
   }
 
   /** Loads what `dump()` produced (after `parseState`). */
@@ -241,9 +290,67 @@ export class Economy {
   }
 
   private add(account: string, name: string, amount: number): void {
+    this.journal?.touch(this.balances, account);
     const m = this.balances.get(account) ?? new Map<string, number>();
     m.set(name, (m.get(name) ?? 0) + amount);
     this.balances.set(account, m);
+  }
+
+  /** How much of a currency is on hold: spent as any other, but it goes to no other player yet. */
+  private held(account: string, name: string): number {
+    const t = this.o.now();
+    return (this.holds.get(account)?.get(name) ?? []).reduce((n, [until, x]) => (until > t ? n + x : n), 0);
+  }
+
+  private hold(account: string, name: string, amount: number, until: number): void {
+    if (!amount || until <= this.o.now()) return;
+    this.journal?.touch(this.holds, account);
+    const m = this.holds.get(account) ?? new Map<string, [number, number][]>();
+    const list = (m.get(name) ?? []).filter(([u]) => u > this.o.now());
+    const same = list.find(([u]) => u === until);
+    if (same) same[1] += amount;
+    else list.push([until, amount]);
+    m.set(name, list.sort((a, b) => a[0] - b[0]));
+    this.holds.set(account, m);
+  }
+
+  /** Takes `amount` off what is on hold, the first to be free first. Returns until when the last of it was (0: none). */
+  private unhold(account: string, name: string, amount: number): number {
+    const m = this.holds.get(account);
+    if (!m?.has(name) || amount <= 0) return 0;
+    this.journal?.touch(this.holds, account);
+    let until = 0;
+    const t = this.o.now(), rest: [number, number][] = [];
+    for (const [u, n] of m.get(name)!) {
+      if (u <= t) continue;
+      const k = Math.min(n, amount);
+      if (k) until = Math.max(until, u);
+      amount -= k;
+      if (n > k) rest.push([u, n - k]);
+    }
+    if (rest.length) m.set(name, rest);
+    else m.delete(name);
+    if (!m.size) this.holds.delete(account);
+    return until;
+  }
+
+  /** Spends (checked before): what is free first. Returns until when what it bought stays on hold (0: it does not). */
+  private pay(account: string, name: string, amount: number): number {
+    this.add(account, name, -amount);
+    return this.unhold(account, name, this.held(account, name) - this.balance(account, name));
+  }
+
+  /** What an account earns, or is paid by another: what it owes first. */
+  private earn(account: string, name: string, amount: number, until = 0): void {
+    const m = this.owed.get(account), due = Math.min(amount, m?.get(name) ?? 0);
+    if (m && due) {
+      this.journal?.touch(this.owed, account);
+      m.set(name, m.get(name)! - due);
+      if (!m.get(name)) m.delete(name);
+      if (!m.size) this.owed.delete(account);
+    }
+    this.add(account, name, amount - due);
+    this.hold(account, name, amount - due, until);
   }
 
   private setOwner(it: Item, owner: string): void {
@@ -260,8 +367,10 @@ export class Economy {
     if (max > 0 && incoming > outgoing && (this.byOwner.get(account)?.size ?? 0) + incoming - outgoing > max) this.o.fail(409, 'limit_reached');
   }
 
-  private create(owner: string, uid: string, kind: string, attrs: Record<string, unknown>): Item {
-    const it: Item = { uid, owner, kind, attrs, locked: null };
+  private create(owner: string, uid: string, kind: string, attrs: Record<string, unknown>, more: Pick<Item, 'until' | 'src' | 'sold'> = {}): Item {
+    const it: Item = { uid, owner, kind, attrs, locked: null, ...(more.until && more.until > this.o.now() ? { until: more.until } : {}), ...(more.src !== undefined ? { src: more.src } : {}), ...(more.sold ? { sold: more.sold } : {}) };
+    this.journal?.touch(this.items, uid);
+    this.journal?.touch(this.byOwner, owner);
     this.items.set(uid, it);
     const s = this.byOwner.get(owner) ?? new Set<string>();
     s.add(uid);
@@ -270,20 +379,24 @@ export class Economy {
   }
 
   private destroy(it: Item): void {
+    this.journal?.touch(this.items, it.uid);
+    this.journal?.touch(this.byOwner, it.owner);
+    this.journal?.touch(this.contentsOf, it.uid);
     this.items.delete(it.uid);
     this.byOwner.get(it.owner)?.delete(it.uid);
     this.contentsOf.delete(it.uid);
   }
 
   private itemView(it: Item): ItemView {
-    return { uid: it.uid, owner: it.owner, kind: it.kind, attrs: it.attrs, locked: it.locked };
+    return { uid: it.uid, owner: it.owner, kind: it.kind, attrs: it.attrs, locked: it.locked, ...(it.until && it.until > this.o.now() ? { until: it.until } : {}) };
   }
 
-  /** An item `account` can move right now (owned, not locked, not a furnished container). */
+  /** An item `account` can move right now (owned, not locked, not a furnished container, not on hold). */
   private movable(account: string, uid: string): Item {
     const it = this.items.get(uid);
     if (!it || it.owner !== account) this.o.fail(404, 'not_found');
     if (it!.locked || this.hasContents(uid)) this.o.fail(409, 'item_locked');
+    if (it!.until && it!.until > this.o.now()) this.o.fail(409, 'on_hold');
     return it!;
   }
 
@@ -338,22 +451,30 @@ export class Economy {
     return Math.floor(amount / 10_000) * bp + Math.floor(((amount % 10_000) * bp) / 10_000);
   }
 
-  /** Applies a validated grant; fails (returns the duplicate uid) without changes if an item uid exists. */
-  private applyGrant(account: string, g: NonNullable<ReturnType<Economy['parseGrant']>>): string | null {
+  /**
+   * Applies a validated grant; fails (returns the duplicate uid) without changes if an item uid
+   * exists. `src`: the receipt it comes from (what the account owes is taken first), on hold `until`.
+   */
+  private applyGrant(account: string, g: NonNullable<ReturnType<Economy['parseGrant']>>, from?: { src: string; until: number }): string | null {
     if (!this.fits(account, g.add)) return 'overflow';
     const seen = new Set<string>();
     for (const it of g.items) {
       if (this.items.has(it.uid) || seen.has(it.uid)) return it.uid;
       seen.add(it.uid);
     }
-    for (const [c, n] of g.add) this.add(account, c, n);
-    for (const it of g.items) this.create(account, it.uid, it.kind, it.attrs);
+    for (const [c, n] of g.add) if (from) this.earn(account, c, n, from.until);
+    else this.add(account, c, n);
+    for (const it of g.items) this.create(account, it.uid, it.kind, it.attrs, from);
     for (const [id, days] of g.entitle) this.entitle(account, id, days);
     return null;
   }
 
-  private checkFunds(account: string, currency: Record<string, number> | undefined): void {
-    for (const [c, n] of Object.entries(currency ?? {})) if (this.balance(account, c) < n) this.o.fail(409, 'insufficient');
+  /** Whether it has these amounts; `free`: to give another player, so none of it on hold. */
+  private checkFunds(account: string, currency: Record<string, number> | undefined, free = false): void {
+    for (const [c, n] of Object.entries(currency ?? {})) {
+      if (this.balance(account, c) < n) this.o.fail(409, 'insufficient');
+      if (free && this.balance(account, c) - this.held(account, c) < n) this.o.fail(409, 'on_hold');
+    }
   }
 
   /** When closed trades and listings were last pruned. */
@@ -369,6 +490,16 @@ export class Economy {
       const old = t - 30 * 86_400_000;
       for (const [id, tr] of this.trades) if (tr.status !== 'open' && tr.expires < old) this.trades.delete(id);
       for (const [id, l] of this.listings) if (l.status !== 'open' && (l.ends || l.created) < old) this.listings.delete(id);
+      // What receipts changed, past what can be undone; and what is no longer on hold.
+      for (const [id, u] of this.applied) {
+        if (u.at >= t - (this.o.undoMs ?? 0)) break;
+        this.applied.delete(id);
+        for (const it of u.gone ?? []) if (this.used.get(it.uid) === id) this.used.delete(it.uid);
+      }
+      for (const [account, m] of this.holds) {
+        for (const [c, list] of m) if (list.every(([until]) => until <= t)) m.delete(c);
+        if (!m.size) this.holds.delete(account);
+      }
     }
     for (const id of this.openTrades) {
       const tr = this.trades.get(id)!;
@@ -399,8 +530,9 @@ export class Economy {
    * - `transact`: any mix in ONE atomic step — `remove`, `destroy` (uids), `modify`, `add`, `items`, `entitle`
    *   (crafting, paid upgrades, NPC trades: nothing is created unless everything is paid)
    * All are all-or-nothing. `player` is the account (the hub gives it the account of a device key). Item uids default to `<receiptId>:<index>`.
+   * `until`: what it gives is on hold until then.
    */
-  applyReceipt(id: string, r: Receipt): void {
+  applyReceipt(id: string, r: Receipt, until = 0): void {
     if (!['grant', 'consume', 'modify', 'transact'].includes(r.kind)) return;
     if (!this.o.accountExists(r.player)) return this.o.flag(r.player, 'economy_unknown_player', id);
     const d = (r.data ?? {}) as Record<string, unknown>;
@@ -410,12 +542,12 @@ export class Economy {
       modify: r.kind === 'modify' ? d.items : r.kind === 'transact' ? d.modify : undefined,
       grant: r.kind === 'grant' || r.kind === 'transact' ? { add: d.add, items: d.items, entitle: d.entitle } : undefined,
     };
-    const problem = this.transact(r.player, id, plan);
+    const problem = this.transact(r.player, id, plan, until);
     if (problem) this.o.flag(r.player, problem, id);
   }
 
   /** Validates everything first, then applies; returns a flag name if nothing was applied. */
-  private transact(player: string, id: string, p: { remove?: unknown; destroy?: unknown; modify?: unknown; grant?: { add?: unknown; items?: unknown; entitle?: unknown } }): string | null {
+  private transact(player: string, id: string, p: { remove?: unknown; destroy?: unknown; modify?: unknown; grant?: { add?: unknown; items?: unknown; entitle?: unknown } }, until = 0): string | null {
     const remove = this.amounts(p.remove);
     // A uid listed twice counts once (as in PHP): destroying it the second time threw halfway through,
     // after the currencies were taken and before the grant, leaving the account half-changed.
@@ -451,12 +583,238 @@ export class Economy {
     }
     if (!this.fits(player, g.add)) return 'economy_overflow';
     if (g.add.some(([c]) => !this.currencyRule(c).earnable)) return 'economy_not_earnable';
-    // Apply: pay first, then create.
-    for (const [c, n] of remove) this.add(player, c, -n);
-    for (const u of destroy) this.destroy(this.items.get(u)!);
-    for (const [it, next] of changes) it.attrs = next;
-    this.applyGrant(player, g);
+    // Apply: pay first, then create. What comes of something on hold is on hold as long.
+    const gone = destroy.map((u) => this.items.get(u)!);
+    for (const [c, n] of remove) until = Math.max(until, this.pay(player, c, n));
+    for (const it of gone) {
+      until = Math.max(until, it.until ?? 0);
+      this.destroy(it);
+    }
+    const mod: NonNullable<Applied['mod']> = [];
+    for (const [it, next] of changes) {
+      const keys = [...new Set([...Object.keys(it.attrs), ...Object.keys(next)])].filter((k) => canonicalJson(it.attrs[k] ?? null) !== canonicalJson(next[k] ?? null));
+      const only = (a: Record<string, unknown>) => Object.fromEntries(keys.filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
+      mod.push({ uid: it.uid, was: only(it.attrs), set: only(next) });
+      it.attrs = next;
+    }
+    const had = this.entitlements.get(player);
+    const ent = g.entitle.map(([e, days]): [string, number, number | null] => [e, days, had?.get(e) === undefined ? 0 : had.get(e)!]);
+    this.applyGrant(player, g, { src: id, until });
+    const some = <T>(k: string, list: T[]) => (list.length ? { [k]: list } : {});
+    this.note(id, player, { ...some('add', g.add.filter(([, n]) => n)), ...some('paid', remove.filter(([, n]) => n)), ...some('made', g.items.map((x) => x.uid)), ...some('gone', gone), ...some('mod', mod), ...some('ent', ent) });
+    if ((this.o.undoMs ?? 0) > 0) for (const it of gone) if (it.src !== undefined) this.used.set(it.uid, id);
     return null;
+  }
+
+  /** Keeps what a receipt changed (or more of it), to undo it. */
+  note(id: string, account: string, what: Omit<Applied, 'account' | 'at' | 'done'>): void {
+    if (!((this.o.undoMs ?? 0) > 0) || !Object.keys(what).length) return;
+    const had = this.applied.get(id);
+    this.applied.set(id, { ...(had ?? { account, at: this.o.now() }), ...what });
+  }
+
+  // --------------------------------------------------------------- undoing
+
+  /**
+   * Undoes what a receipt changed. What it gave is taken back: an item from whoever has it if it
+   * only changed hands as a gift; one somebody paid for stays with whoever paid (`take`: is taken
+   * too, and the seller gives back what it still has of the price), and the seller loses what it
+   * was paid. Money it no longer has it owes, taken from what it earns next: nothing is ever
+   * made from nothing. What it took is given back, and what was made with it is undone too.
+   * False when it was undone already.
+   */
+  undoReceipt(id: string, account: string, take: boolean, out: UndoReport): boolean {
+    const u = this.applied.get(id);
+    if (u?.done) return false;
+    if (u) {
+      this.journal?.touch(this.applied, id);
+      u.done = true;
+    }
+    for (const uid of [...(u?.made ?? [])].reverse()) this.takeBack(id, uid, take, out);
+    for (const m of [...(u?.mod ?? [])].reverse()) {
+      const it = this.items.get(m.uid);
+      if (!it || it.owner !== u!.account) {
+        out.lost.push(m.uid);
+        continue;
+      }
+      if (it.locked && !it.locked.startsWith('in:')) this.detach(it);
+      this.journal?.touch(this.items, it.uid);
+      const attrs = { ...it.attrs };
+      for (const k of new Set([...Object.keys(m.was), ...Object.keys(m.set)])) {
+        if (canonicalJson(attrs[k] ?? null) !== canonicalJson(m.set[k] ?? null)) continue; // changed again since
+        if (m.was[k] === undefined) delete attrs[k];
+        else attrs[k] = m.was[k];
+      }
+      it.attrs = attrs;
+    }
+    for (const g of u?.gone ?? []) {
+      if (this.items.has(g.uid)) out.lost.push(g.uid);
+      else this.create(u!.account, g.uid, g.kind, g.attrs, g);
+      if (this.used.get(g.uid) === id) {
+        this.journal?.touch(this.used, g.uid);
+        this.used.delete(g.uid);
+      }
+    }
+    for (const [c, n] of u?.paid ?? []) this.add(u!.account, c, Math.min(n, ECONOMY_RULES.maxBalance - this.balance(u!.account, c)));
+    for (const [c, n] of u?.add ?? []) this.charge(u!.account, c, n, out);
+    for (const [e, days, was] of [...(u?.ent ?? [])].reverse()) this.disentitle(u!.account, e, days, was);
+    out.undone.push({ id, account: u?.account ?? account });
+    return true;
+  }
+
+  /** Runs `fn` with every change to be put back after it (a preview), or kept. */
+  journaled<T>(preview: boolean, fn: (j: Journal | undefined) => T): T {
+    if (!preview) return fn(undefined);
+    const j = (this.journal = new Journal());
+    try {
+      return fn(j);
+    } finally {
+      this.journal = undefined;
+      j.back();
+    }
+  }
+
+  /** What was applied, in order (a leaderboard's scores among it). */
+  get history(): Map<string, Applied> {
+    return this.applied;
+  }
+
+  private takeBack(id: string, uid: string, take: boolean, out: UndoReport): void {
+    let it = this.items.get(uid);
+    if (!it) {
+      // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it.
+      const by = this.used.get(uid), g = by === undefined ? undefined : this.applied.get(by)?.gone?.find((x) => x.uid === uid);
+      if (!g) return void out.lost.push(uid);
+      if (g.sold && !take) return this.keepSold(g, g.owner, out);
+      this.undoReceipt(by!, g.owner, take, out);
+      it = this.items.get(uid);
+      if (!it) return void out.lost.push(uid);
+    }
+    if (it.src !== id) return void out.lost.push(uid); // another of the same name, made since
+    if (it.sold && !take) {
+      this.journal?.touch(this.items, uid);
+      this.keepSold(it, it.owner, out);
+      delete it.src;
+      delete it.sold;
+      return;
+    }
+    out.items.push({ uid, kind: it.kind, owner: it.owner });
+    this.detach(it);
+    this.destroy(it);
+    if (!it.sold) return;
+    // What was paid for it goes back to whoever paid, as far as the seller still has it.
+    const { by, to, currency, items } = it.sold;
+    for (const [c, n] of Object.entries(currency)) {
+      const back = Math.min(n, this.balance(by, c), ECONOMY_RULES.maxBalance - this.balance(to, c));
+      this.unhold(by, c, back);
+      this.add(by, c, -back);
+      this.add(to, c, back);
+      this.took(out, by, c, back, 0);
+    }
+    for (const x of items) {
+      const j = this.items.get(x);
+      if (!j || j.owner !== by || j.sold) continue;
+      this.detach(j);
+      this.journal?.touch(this.items, x);
+      this.journal?.touch(this.byOwner, by);
+      this.journal?.touch(this.byOwner, to);
+      this.setOwner(j, to);
+    }
+  }
+
+  /** An item somebody paid for stays with whoever has it: its seller loses what it got for it instead. */
+  private keepSold(it: Item, owner: string, out: UndoReport): void {
+    const { by, currency, items } = it.sold!;
+    out.kept.push({ uid: it.uid, kind: it.kind, owner, seller: by, paid: { currency, items } });
+    for (const [c, n] of Object.entries(currency)) this.charge(by, c, n, out);
+    for (const x of items) {
+      const j = this.items.get(x);
+      if (!j || j.owner !== by || j.sold) continue;
+      out.items.push({ uid: x, kind: j.kind, owner: by });
+      this.detach(j);
+      this.destroy(j);
+    }
+  }
+
+  /** Takes an amount from an account: what it has, and the rest it owes. */
+  private charge(account: string, name: string, amount: number, out: UndoReport): void {
+    const taken = Math.min(amount, this.balance(account, name)), due = amount - taken;
+    this.unhold(account, name, taken);
+    this.add(account, name, -taken);
+    if (due) {
+      this.journal?.touch(this.owed, account);
+      const m = this.owed.get(account) ?? new Map<string, number>();
+      m.set(name, Math.min(ECONOMY_RULES.maxBalance, (m.get(name) ?? 0) + due));
+      this.owed.set(account, m);
+    }
+    this.took(out, account, name, taken, due);
+  }
+
+  private took(out: UndoReport, account: string, currency: string, taken: number, owed: number): void {
+    const row = out.money.find((x) => x.account === account && x.currency === currency);
+    if (!row) return void out.money.push({ account, currency, taken, owed });
+    row.taken += taken;
+    row.owed += owed;
+  }
+
+  private disentitle(account: string, id: string, days: number, was: number | null): void {
+    const m = this.entitlements.get(account);
+    if (!m || !m.has(id) || was === null) return;
+    this.journal?.touch(this.entitlements, account);
+    const cur = m.get(id)!;
+    // For good only thanks to this one: as before it. Else its days less.
+    const next = cur === null ? (days === 0 ? was : null) : cur - days * 86_400_000;
+    if (next !== null && next <= this.o.now()) m.delete(id);
+    else m.set(id, next);
+  }
+
+  /** Out of whatever holds it: a trade (cancelled), the market (cancelled, the bid given back), a container. What it contains is out of it too. */
+  private detach(it: Item): void {
+    const [where, ref] = it.locked ? [it.locked.slice(0, it.locked.indexOf(':')), it.locked.slice(it.locked.indexOf(':') + 1)] : ['', ''];
+    if (where === 'trade') {
+      const tr = this.trades.get(ref);
+      if (tr?.status === 'open') {
+        for (const u of tr.give.items ?? []) this.journal?.touch(this.items, u);
+        this.journal?.touch(this.trades, ref);
+        this.journal?.toggle(this.openTrades, ref);
+        this.release(tr);
+        tr.status = 'cancelled';
+        this.openTrades.delete(ref);
+      }
+    } else if (where === 'market') {
+      const l = this.listings.get(ref);
+      if (l?.status === 'open') {
+        this.journal?.touch(this.listings, ref);
+        this.journal?.toggle(this.openListings, ref);
+        this.journal?.toggle(this.openAuctions, ref);
+        if (l.bidder) this.add(l.bidder, l.price.currency, l.bid);
+        l.status = 'cancelled';
+        this.openListings.delete(ref);
+        this.openAuctions.delete(ref);
+      }
+    } else if (where === 'in') {
+      const c = this.contentsOf.get(ref);
+      if (c) {
+        this.journal?.touch(this.contentsOf, ref);
+        this.contentsOf.set(ref, { ...c, version: c.version + 1, entries: c.entries.filter((e) => e.uid !== it.uid) });
+      }
+    }
+    this.journal?.touch(this.items, it.uid);
+    it.locked = null;
+    for (const e of this.contentsOf.get(it.uid)?.entries ?? []) {
+      const inside = this.items.get(e.uid);
+      if (inside?.locked !== `in:${it.uid}`) continue;
+      this.journal?.touch(this.items, e.uid);
+      inside.locked = null;
+    }
+  }
+
+  /** Remembers that something made by a receipt was paid for (the first time: whoever has it after that is no accomplice). */
+  private markSold(it: Item, by: string, to: string, paid: Bundle, share: number): void {
+    const items = paid.items ?? [], currency = Object.entries(paid.currency ?? {});
+    if (it.src === undefined || it.sold || (!items.length && !currency.length)) return;
+    // Of several things given at once, each its part of the money.
+    it.sold = { by, to, currency: Object.fromEntries(currency.map(([c, n]): [string, number] => [c, Math.floor(n / share)]).filter(([, n]) => n)), items: share === 1 ? [...items] : [] };
   }
 
   /** Admin compensation / support grant (logged as a flag for traceability). */
@@ -482,7 +840,13 @@ export class Economy {
     for (const [k, v] of [...(this.entitlements.get(account) ?? new Map<string, number | null>())].sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (v === null || v > t) entitlements[k] = v;
     }
-    return { account, next, balances, items, entitlements };
+    const held: Record<string, { amount: number; until: number }> = {}, owed: Record<string, number> = {};
+    for (const c of [...(this.holds.get(account)?.keys() ?? [])].sort()) {
+      const amount = this.held(account, c);
+      if (amount) held[c] = { amount, until: Math.max(...this.holds.get(account)!.get(c)!.map(([u]) => u)) };
+    }
+    for (const [c, n] of [...(this.owed.get(account) ?? new Map<string, number>())].sort(([a], [b]) => (a < b ? -1 : 1))) owed[c] = n;
+    return { account, next, balances, items, entitlements, ...(Object.keys(held).length ? { held } : {}), ...(Object.keys(owed).length ? { owed } : {}) };
   }
 
   // ----------------------------------------------------------------- shop
@@ -500,8 +864,8 @@ export class Economy {
     this.checkFunds(account, { [e.price.currency]: e.price.amount });
     this.room(account, 1);
     this.ask({ action: 'shop', account, ref: sku, kind: e.kind, currency: e.price.currency, amount: e.price.amount });
-    this.add(account, e.price.currency, -e.price.amount);
-    return this.itemView(this.create(account, e.unique ? `shop:${e.sku}` : `shop:${e.sku}:${this.o.uuid()}`, e.kind, e.attrs ?? {}));
+    const until = this.pay(account, e.price.currency, e.price.amount);
+    return this.itemView(this.create(account, e.unique ? `shop:${e.sku}` : `shop:${e.sku}:${this.o.uuid()}`, e.kind, e.attrs ?? {}, { until }));
   }
 
   // --------------------------------------------------------------- trades
@@ -523,7 +887,7 @@ export class Economy {
     if (empty(give) && empty(get)) this.o.fail(400, 'bad_request'); // nothing for nothing
     if (to === from || !this.o.accountExists(to) || blocked?.(from, to)) this.o.fail(404, 'not_found');
     const its = (give.items ?? []).map((u) => this.movable(from, u));
-    this.checkFunds(from, give.currency);
+    this.checkFunds(from, give.currency, true);
     this.ask({ action: 'offer', account: from, to, give, get, kinds: this.kindsOf([...(give.items ?? []), ...(get.items ?? [])]) });
     const maxT = this.o.maxOpenTrades ?? 50;
     if (maxT > 0) {
@@ -559,7 +923,7 @@ export class Economy {
     const tr = this.openTrade(id);
     if (tr.to !== account) this.o.fail(403, 'forbidden');
     const theirs = (tr.get.items ?? []).map((u) => this.movable(account, u));
-    this.checkFunds(account, tr.get.currency);
+    this.checkFunds(account, tr.get.currency, true);
     if (!this.fits(tr.to, Object.entries(tr.give.currency ?? {})) || !this.fits(tr.from, Object.entries(tr.get.currency ?? {}))) this.o.fail(409, 'conflict');
     const gives = (tr.give.items ?? []).length, gets = (tr.get.items ?? []).length;
     this.room(tr.to, gives, gets);
@@ -569,15 +933,19 @@ export class Economy {
     for (const u of tr.give.items ?? []) {
       const it = this.items.get(u)!;
       it.locked = null;
+      this.markSold(it, tr.from, tr.to, tr.get, gives);
       this.setOwner(it, tr.to);
     }
-    for (const [c, n] of Object.entries(tr.give.currency ?? {})) this.add(tr.to, c, n);
     // to → from
-    for (const it of theirs) this.setOwner(it, tr.from);
+    for (const it of theirs) {
+      this.markSold(it, tr.to, tr.from, tr.give, gets);
+      this.setOwner(it, tr.from);
+    }
     for (const [c, n] of Object.entries(tr.get.currency ?? {})) {
       this.add(tr.to, c, -n);
-      this.add(tr.from, c, n);
+      this.earn(tr.from, c, n);
     }
+    for (const [c, n] of Object.entries(tr.give.currency ?? {})) this.earn(tr.to, c, n);
     tr.status = 'done';
     this.openTrades.delete(id);
     return tr;
@@ -680,9 +1048,11 @@ export class Economy {
 
   /** Hands the item to the buyer and the money (less the fee) to the seller. */
   private sell(l: Listing, buyer: string, amount: number): void {
-    this.add(l.seller, l.price.currency, amount - Economy.fee(amount, this.feeOf(l)));
+    const got = amount - Economy.fee(amount, this.feeOf(l));
+    this.earn(l.seller, l.price.currency, got);
     const it = this.items.get(l.uid)!;
     it.locked = null;
+    this.markSold(it, l.seller, buyer, { currency: { [l.price.currency]: got } }, 1);
     this.setOwner(it, buyer);
     l.status = 'sold';
     l.buyer = buyer;
@@ -708,7 +1078,7 @@ export class Economy {
       return this.bid(account, id, l.buyout);
     }
     if (l.seller === account) this.o.fail(409, 'conflict');
-    this.checkFunds(account, { [l.price.currency]: l.price.amount });
+    this.checkFunds(account, { [l.price.currency]: l.price.amount }, true);
     if (!this.fits(l.seller, [[l.price.currency, l.price.amount]])) this.o.fail(409, 'conflict');
     this.room(account, 1);
     this.ask({ action: 'buy_listing', account, market: l.market ?? 'global', ref: id, kind: l.kind, currency: l.price.currency, amount: l.price.amount });
@@ -734,6 +1104,7 @@ export class Economy {
     const c = l.price.currency;
     const back = l.bidder === account ? l.bid : 0;
     if (this.balance(account, c) + back < pay) this.o.fail(409, 'insufficient');
+    if (this.balance(account, c) - this.held(account, c) + back < pay) this.o.fail(409, 'on_hold');
     if (!this.fits(l.seller, [[c, pay]])) this.o.fail(409, 'conflict');
     if (l.bidder !== account) this.room(account, 1);
     this.ask({ action: 'bid', account, market: l.market ?? 'global', ref: id, kind: l.kind, currency: c, amount: pay, auction: true });
@@ -766,8 +1137,9 @@ export class Economy {
     this.checkFunds(account, { [from]: amount });
     if (!this.fits(account, [[to, out]])) this.o.fail(409, 'conflict');
     this.ask({ action: 'exchange', account, currency: from, amount, into: to });
-    this.add(account, from, -amount);
+    const until = this.pay(account, from, amount);
     this.add(account, to, out);
+    this.hold(account, to, out, until);
     return { [from]: this.balance(account, from), [to]: this.balance(account, to) };
   }
 
@@ -895,6 +1267,9 @@ export class Economy {
     this.byOwner.delete(account);
     this.balances.delete(account);
     this.entitlements.delete(account);
+    this.holds.delete(account);
+    this.owed.delete(account);
+    for (const [id, u] of this.applied) if (u.account === account) this.applied.delete(id);
   }
 
   /** Data export (GDPR): holdings, orders. */

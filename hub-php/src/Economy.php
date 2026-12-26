@@ -176,12 +176,13 @@ final class Economy
         return $row ? (json_decode($row['data'], true) ?: []) : [];
     }
 
-    private static function itemView(array $it): array
+    private function itemView(array $it): array
     {
-        return ['uid' => $it['uid'], 'owner' => $it['owner'], 'kind' => $it['kind'], 'attrs' => json_decode($it['attrs'], false), 'locked' => $it['locked']];
+        return ['uid' => $it['uid'], 'owner' => $it['owner'], 'kind' => $it['kind'], 'attrs' => json_decode($it['attrs'], false), 'locked' => $it['locked']]
+            + ((int) $it['held'] > $this->now() ? ['until' => (int) $it['held']] : []);
     }
 
-    /** Owned, unlocked and not a furnished container. */
+    /** Owned, unlocked, not a furnished container and not on hold. */
     private function movable(string $account, string $uid): array
     {
         $it = $this->item($uid);
@@ -191,7 +192,96 @@ final class Economy
         if ($it['locked'] !== null || $this->placements($uid)) {
             self::fail(409, 'item_locked');
         }
+        if ((int) $it['held'] > $this->now()) {
+            self::fail(409, 'on_hold');
+        }
         return $it;
+    }
+
+    // ---- on hold, owed (as in the Node hub)
+
+    /** How much of a currency is on hold: spent as any other, but it goes to no other player yet. */
+    private function held(string $account, string $name): int
+    {
+        return (int) ($this->db->one('SELECT SUM(amount) AS n FROM m2p_holds WHERE account = ? AND name = ? AND until_ms > ?', [$account, $name, $this->now()])['n'] ?? 0);
+    }
+
+    private function hold(string $account, string $name, int $amount, int $until): void
+    {
+        if ($amount <= 0 || $until <= $this->now()) {
+            return;
+        }
+        $this->db->upsert('m2p_holds', ['account' => $account, 'name' => $name, 'until_ms' => $until, 'amount' => 0], ['account', 'name', 'until_ms'], []);
+        $this->db->run('UPDATE m2p_holds SET amount = amount + ? WHERE account = ? AND name = ? AND until_ms = ?', [$amount, $account, $name, $until]);
+    }
+
+    /** Takes `$amount` off what is on hold, the first to be free first. Returns until when the last of it was (0: none). */
+    private function unhold(string $account, string $name, int $amount): int
+    {
+        if ($amount <= 0) {
+            return 0;
+        }
+        $until = 0;
+        foreach ($this->db->all('SELECT until_ms, amount FROM m2p_holds WHERE account = ? AND name = ? AND until_ms > ? ORDER BY until_ms' . $this->db->forUpdate(), [$account, $name, $this->now()]) as $h) {
+            $k = min((int) $h['amount'], $amount);
+            if ($k <= 0) {
+                break;
+            }
+            $until = max($until, (int) $h['until_ms']);
+            $amount -= $k;
+            $at = [$account, $name, $h['until_ms']];
+            if ($k === (int) $h['amount']) {
+                $this->db->run('DELETE FROM m2p_holds WHERE account = ? AND name = ? AND until_ms = ?', $at);
+            } else {
+                $this->db->run('UPDATE m2p_holds SET amount = amount - ? WHERE account = ? AND name = ? AND until_ms = ?', [$k, ...$at]);
+            }
+        }
+        return $until;
+    }
+
+    /** What it has now, read under a lock (inside a transaction). */
+    private function balanceNow(string $account, string $name): int
+    {
+        return (int) ($this->db->one('SELECT amount FROM m2p_balances WHERE account = ? AND name = ?' . $this->db->forUpdate(), [$account, $name])['amount'] ?? 0);
+    }
+
+    /** Spends: what is free first. Returns until when what it bought stays on hold (0: it does not), or null if it has not that much. */
+    private function pay(string $account, string $name, int $amount): ?int
+    {
+        if (!$this->db->debit($account, $name, $amount)) {
+            return null;
+        }
+        return $this->unhold($account, $name, $this->held($account, $name) - $this->balanceNow($account, $name));
+    }
+
+    /** What an account earns, or is paid by another: what it owes first. */
+    private function earn(string $account, string $name, int $amount, int $until = 0): void
+    {
+        $owed = (int) ($this->db->one('SELECT amount FROM m2p_owed WHERE account = ? AND name = ?' . $this->db->forUpdate(), [$account, $name])['amount'] ?? 0);
+        $due = min($amount, $owed);
+        if ($due > 0) {
+            if ($due === $owed) {
+                $this->db->run('DELETE FROM m2p_owed WHERE account = ? AND name = ?', [$account, $name]);
+            } else {
+                $this->db->run('UPDATE m2p_owed SET amount = amount - ? WHERE account = ? AND name = ?', [$due, $account, $name]);
+            }
+        }
+        $this->db->credit($account, $name, $amount - $due);
+        $this->hold($account, $name, $amount - $due, $until);
+    }
+
+    /** Whether it has these amounts, none of it on hold: to give another player. */
+    private function checkFree(string $account, array $currency): void
+    {
+        foreach ($currency as $c => $n) {
+            $has = $this->balance($account, (string) $c);
+            if ($has < $n) {
+                self::fail(409, 'insufficient');
+            }
+            if ($has - $this->held($account, (string) $c) < $n) {
+                self::fail(409, 'on_hold');
+            }
+        }
     }
 
     /** Whether crediting these amounts keeps every balance exact (≤ 2^53 − 1). */
@@ -275,6 +365,10 @@ final class Economy
             "DELETE FROM m2p_listings WHERE status <> 'open' AND ((ends > 0 AND ends < ?) OR (ends = 0 AND created < ?))",
             [$old, $old],
         );
+        // What receipts changed, past what can be undone; and what is no longer on hold.
+        $this->db->run('DELETE FROM m2p_undo WHERE at < ?', [$this->now() - $this->undoMs()]);
+        $this->db->run('DELETE FROM m2p_used WHERE at < ?', [$this->now() - $this->undoMs()]);
+        $this->db->run('DELETE FROM m2p_holds WHERE until_ms <= ?', [$this->now()]);
     }
 
     /** Ends an auction: the highest bid wins (its money was held since the bid); no bids → the item goes back. */
@@ -304,7 +398,8 @@ final class Economy
             self::fail(409, 'sold_out');
         }
         $fee = intdiv($amount * $this->feeBp($l), 10000); // exact in 64-bit (amount ≤ 10^12)
-        $this->db->credit($l['seller'], $l['currency'], $amount - $fee);
+        $this->earn($l['seller'], $l['currency'], $amount - $fee);
+        $this->markSold($l['uid'], $l['seller'], $buyer, ['currency' => [$l['currency'] => $amount - $fee]], 1);
         $this->db->run('UPDATE m2p_items SET owner = ?, locked = NULL WHERE uid = ? AND locked = ?', [$buyer, $l['uid'], "market:$id"]);
     }
 
@@ -371,8 +466,11 @@ final class Economy
         return ['add' => $add, 'items' => $items, 'entitle' => $entitle];
     }
 
-    /** Applies a validated grant. Returns the duplicate uid (and changes nothing) if an item already exists. */
-    private function applyGrant(string $account, array $g): ?string
+    /**
+     * Applies a validated grant. Returns the duplicate uid (and changes nothing) if an item already
+     * exists. `$src`: the receipt it comes from (what the account owes is taken first), on hold `$until`.
+     */
+    private function applyGrant(string $account, array $g, ?string $src = null, int $until = 0): ?string
     {
         $seen = [];
         foreach ($g['items'] as [$uid]) {
@@ -382,10 +480,14 @@ final class Economy
             $seen[$uid] = true;
         }
         foreach ($g['add'] as [$c, $n]) {
-            $this->db->credit($account, $c, $n);
+            if ($src !== null) {
+                $this->earn($account, $c, $n, $until);
+            } else {
+                $this->db->credit($account, $c, $n);
+            }
         }
         foreach ($g['items'] as [$uid, $kind, $attrs]) {
-            $this->db->upsert('m2p_items', ['uid' => $uid, 'owner' => $account, 'kind' => $kind, 'attrs' => Canonical::encode($attrs), 'locked' => null, 'created' => $this->now()], ['uid'], []);
+            $this->db->upsert('m2p_items', ['uid' => $uid, 'owner' => $account, 'kind' => $kind, 'attrs' => Canonical::encode($attrs), 'locked' => null, 'created' => $this->now(), 'held' => $until, 'src' => $src, 'sold' => null], ['uid'], []);
         }
         foreach ($g['entitle'] as [$id, $days]) {
             $cur = $this->db->one('SELECT expires FROM m2p_entitlements WHERE account = ? AND id = ?', [$account, $id]);
@@ -400,8 +502,9 @@ final class Economy
      * Applies a final economy receipt, all-or-nothing:
      * grant (add, items, entitle) · consume (remove, items = uids) · modify (items = [{uid, attrs}])
      * · transact (remove, destroy, modify, add, items, entitle — crafting, paid upgrades, NPC trades).
+     * `$until`: what it gives is on hold until then.
      */
-    public function applyReceipt(string $id, \stdClass $r): void
+    public function applyReceipt(string $id, \stdClass $r, int $until = 0): void
     {
         if (!in_array($r->kind, ['grant', 'consume', 'modify', 'transact'], true)) {
             return;
@@ -428,14 +531,14 @@ final class Economy
             'modify' => $k === 'modify' ? ($d->items ?? null) : ($k === 'transact' ? ($d->modify ?? null) : null),
             'grant' => $grant,
         ];
-        $problem = $this->db->tx(fn () => $this->transact($player, $id, $plan));
+        $problem = $this->db->tx(fn () => $this->transact($player, $id, $plan, $until));
         if ($problem !== null) {
             ($this->flag)($player, $problem, $id);
         }
     }
 
     /** Validates everything, then applies. Returns a flag name if nothing was applied. */
-    private function transact(string $player, string $id, array $p): ?string
+    private function transact(string $player, string $id, array $p, int $until = 0): ?string
     {
         $remove = self::amounts($p['remove']);
         $destroy = $p['destroy'] ?? [];
@@ -444,6 +547,7 @@ final class Economy
         if ($remove === null || !is_array($destroy) || array_filter($destroy, static fn ($u) => !is_string($u)) || !is_array($mods) || $g === null) {
             return 'economy_bad_receipt';
         }
+        $destroy = array_values(array_unique($destroy));
         foreach ($remove as [$c, $n]) {
             if ($this->balance($player, $c) < $n) {
                 return 'economy_insufficient';
@@ -476,7 +580,7 @@ final class Economy
             if (strlen($enc) > 2048) {
                 return 'economy_bad_receipt';
             }
-            $changes[] = [$it['uid'], $enc];
+            $changes[] = [$it['uid'], $enc, json_decode($it['attrs'], false), $next];
         }
         $seen = [];
         foreach ($g['items'] as [$uid]) {
@@ -493,21 +597,302 @@ final class Economy
                 return 'economy_not_earnable';
             }
         }
-        // Apply: pay first, then create.
+        // Apply: pay first, then create. What comes of something on hold is on hold as long.
         foreach ($remove as [$c, $n]) {
-            if (!$this->db->debit($player, $c, $n)) {
+            $was = $this->pay($player, $c, $n);
+            if ($was === null) {
                 throw new Retry('balance changed'); // lost a race: start over on fresh data
             }
+            $until = max($until, $was);
         }
+        $gone = [];
         foreach ($destroy as $u) {
-            $this->db->run('DELETE FROM m2p_items WHERE uid = ?', [$u]);
-            $this->db->run('DELETE FROM m2p_contents WHERE container = ?', [$u]);
+            $it = $this->item($u);
+            $until = max($until, (int) $it['held']);
+            $gone[] = ['uid' => $u, 'owner' => $it['owner'], 'kind' => $it['kind'], 'attrs' => json_decode($it['attrs'], false), 'until' => (int) $it['held'], 'src' => $it['src'], 'sold' => $it['sold'] === null ? null : json_decode($it['sold'], false)];
+            $this->remove($u);
+            if ($it['src'] !== null && $this->undoMs() > 0) {
+                $this->db->upsert('m2p_used', ['uid' => $u, 'receipt' => $id, 'at' => $this->now()], ['uid']);
+            }
         }
-        foreach ($changes as [$uid, $enc]) {
+        $mod = [];
+        foreach ($changes as [$uid, $enc, $old, $next]) {
+            [$was, $set] = [new \stdClass(), new \stdClass()];
+            foreach (array_keys(get_object_vars($old) + get_object_vars($next)) as $k) {
+                $k = (string) $k;
+                if (self::same($old->{$k} ?? null, $next->{$k} ?? null)) {
+                    continue;
+                }
+                if (property_exists($old, $k)) {
+                    $was->{$k} = $old->{$k};
+                }
+                if (property_exists($next, $k)) {
+                    $set->{$k} = $next->{$k};
+                }
+            }
+            $mod[] = ['uid' => $uid, 'was' => $was, 'set' => $set];
             $this->db->run('UPDATE m2p_items SET attrs = ? WHERE uid = ?', [$enc, $uid]);
         }
-        $this->applyGrant($player, $g);
+        $ent = [];
+        foreach ($g['entitle'] as [$e, $days]) {
+            $had = $this->db->one('SELECT expires FROM m2p_entitlements WHERE account = ? AND id = ?', [$player, $e]);
+            $ent[] = [$e, $days, $had ? ($had['expires'] === null ? null : (int) $had['expires']) : 0];
+        }
+        $this->applyGrant($player, $g, $id, $until);
+        $some = static fn (array $l) => array_values(array_filter($l, static fn ($x) => $x[1] > 0));
+        $this->note($id, $player, array_filter(['add' => $some($g['add']), 'paid' => $some($remove), 'made' => array_column($g['items'], 0), 'gone' => $gone, 'mod' => $mod, 'ent' => $ent]));
         return null;
+    }
+
+    private static function same(mixed $a, mixed $b): bool
+    {
+        return Canonical::encode($a) === Canonical::encode($b);
+    }
+
+    private function remove(string $uid): void
+    {
+        $this->db->run('DELETE FROM m2p_items WHERE uid = ?', [$uid]);
+        $this->db->run('DELETE FROM m2p_contents WHERE container = ?', [$uid]);
+    }
+
+    /** How long what a receipt changed is kept, to undo it (ms; 0: never). */
+    public function undoMs(): int
+    {
+        return (int) round((float) ($this->cfg['undo_days'] ?? 30) * 86400000);
+    }
+
+    /** Keeps what a receipt changed (a leaderboard's score: `$board`), to undo it. */
+    public function note(string $id, string $account, array $what, ?array $board = null): void
+    {
+        if ($this->undoMs() <= 0 || (!$what && !$board)) {
+            return;
+        }
+        $this->db->upsert('m2p_undo', ['receipt' => $id, 'account' => $account, 'at' => $this->now(), 'done' => 0, 'data' => '{}'], ['receipt'], []);
+        if ($what) {
+            $this->db->run('UPDATE m2p_undo SET data = ? WHERE receipt = ?', [Canonical::encode(json_decode(json_encode($what, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE), false)), $id]);
+        }
+        if ($board) {
+            $this->db->run('UPDATE m2p_undo SET board = ?, who = ?, score = ?, was = ? WHERE receipt = ?', [$board['name'], $board['player'], $board['score'], $board['was'], $id]);
+        }
+    }
+
+    // ------------------------------------------------------------------ undoing
+
+    /**
+     * Undoes what a receipt changed, inside a transaction (the same as the Node hub's
+     * `undoReceipt`, which says how). `$out`: the report. False when it was undone already.
+     */
+    public function undoReceipt(string $id, string $account, bool $take, array &$out): bool
+    {
+        $row = $this->db->one('SELECT account, done, data FROM m2p_undo WHERE receipt = ?' . $this->db->forUpdate(), [$id]);
+        if ($row && (int) $row['done']) {
+            return false;
+        }
+        $u = $row ? json_decode($row['data'], false) : new \stdClass();
+        $who = $row ? (string) $row['account'] : $account;
+        if ($row) {
+            $this->db->run('UPDATE m2p_undo SET done = 1 WHERE receipt = ?', [$id]);
+        }
+        foreach (array_reverse($u->made ?? []) as $uid) {
+            $this->takeBack($id, $uid, $take, $out);
+        }
+        foreach (array_reverse($u->mod ?? []) as $m) {
+            $it = $this->item($m->uid);
+            if (!$it || $it['owner'] !== $who) {
+                $out['lost'][] = $m->uid;
+                continue;
+            }
+            if ($it['locked'] !== null && !str_starts_with($it['locked'], 'in:')) {
+                $this->detach($it);
+            }
+            $attrs = json_decode($it['attrs'], false);
+            foreach (array_keys(get_object_vars($m->was) + get_object_vars($m->set)) as $k) {
+                $k = (string) $k;
+                if (!self::same($attrs->{$k} ?? null, $m->set->{$k} ?? null)) {
+                    continue; // changed again since
+                }
+                if (property_exists($m->was, $k)) {
+                    $attrs->{$k} = $m->was->{$k};
+                } else {
+                    unset($attrs->{$k});
+                }
+            }
+            $this->db->run('UPDATE m2p_items SET attrs = ? WHERE uid = ?', [Canonical::encode($attrs), $m->uid]);
+        }
+        foreach ($u->gone ?? [] as $g) {
+            if ($this->item($g->uid)) {
+                $out['lost'][] = $g->uid;
+            } else {
+                $this->db->upsert('m2p_items', ['uid' => $g->uid, 'owner' => $who, 'kind' => $g->kind, 'attrs' => Canonical::encode($g->attrs), 'locked' => null, 'created' => $this->now(),
+                    'held' => $g->until, 'src' => $g->src, 'sold' => $g->sold === null ? null : Canonical::encode($g->sold)], ['uid'], []);
+            }
+            $this->db->run('DELETE FROM m2p_used WHERE uid = ? AND receipt = ?', [$g->uid, $id]);
+        }
+        foreach ($u->paid ?? [] as [$c, $n]) {
+            $this->db->credit($who, $c, min($n, Db::MAX_BALANCE - $this->balanceNow($who, $c)));
+        }
+        foreach ($u->add ?? [] as [$c, $n]) {
+            $this->charge($who, $c, $n, $out);
+        }
+        foreach (array_reverse($u->ent ?? []) as [$e, $days, $was]) {
+            $this->disentitle($who, $e, $days, $was);
+        }
+        $out['undone'][] = ['id' => $id, 'account' => $who];
+        return true;
+    }
+
+    private function takeBack(string $id, string $uid, bool $take, array &$out): void
+    {
+        $it = $this->item($uid);
+        if (!$it) {
+            // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it.
+            $by = $this->db->one('SELECT receipt FROM m2p_used WHERE uid = ?', [$uid])['receipt'] ?? null;
+            $row = $by === null ? null : $this->db->one('SELECT data FROM m2p_undo WHERE receipt = ?', [$by]);
+            $g = null;
+            foreach ($row ? (json_decode($row['data'], false)->gone ?? []) : [] as $x) {
+                $g = $x->uid === $uid ? $x : $g;
+            }
+            if (!$g) {
+                $out['lost'][] = $uid;
+                return;
+            }
+            if ($g->sold !== null && !$take) {
+                $this->keepSold($uid, $g->kind, $g->owner, $g->sold, $out);
+                return;
+            }
+            $this->undoReceipt($by, $g->owner, $take, $out);
+            $it = $this->item($uid);
+        }
+        if (!$it || $it['src'] !== $id) {
+            $out['lost'][] = $uid; // gone, or another of the same name made since
+            return;
+        }
+        $sold = $it['sold'] === null ? null : json_decode($it['sold'], false);
+        if ($sold && !$take) {
+            $this->keepSold($uid, $it['kind'], $it['owner'], $sold, $out);
+            $this->db->run('UPDATE m2p_items SET src = NULL, sold = NULL WHERE uid = ?', [$uid]);
+            return;
+        }
+        $out['items'][] = ['uid' => $uid, 'kind' => $it['kind'], 'owner' => $it['owner']];
+        $this->detach($it);
+        $this->remove($uid);
+        if (!$sold) {
+            return;
+        }
+        // What was paid for it goes back to whoever paid, as far as the seller still has it.
+        foreach (get_object_vars($sold->currency) as $c => $n) {
+            $c = (string) $c;
+            $back = min($n, $this->balanceNow($sold->by, $c), Db::MAX_BALANCE - $this->balanceNow($sold->to, $c));
+            $this->unhold($sold->by, $c, $back);
+            if (!$this->db->debit($sold->by, $c, $back)) {
+                throw new Retry('balance changed');
+            }
+            $this->db->credit($sold->to, $c, $back);
+            $this->took($out, $sold->by, $c, $back, 0);
+        }
+        foreach ($sold->items as $x) {
+            $j = $this->item($x);
+            if ($j && $j['owner'] === $sold->by && $j['sold'] === null) {
+                $this->detach($j);
+                $this->db->run('UPDATE m2p_items SET owner = ? WHERE uid = ?', [$sold->to, $x]);
+            }
+        }
+    }
+
+    /** An item somebody paid for stays with whoever has it: its seller loses what it got for it instead. */
+    private function keepSold(string $uid, string $kind, string $owner, \stdClass $sold, array &$out): void
+    {
+        $out['kept'][] = ['uid' => $uid, 'kind' => $kind, 'owner' => $owner, 'seller' => $sold->by, 'paid' => ['currency' => $sold->currency, 'items' => $sold->items]];
+        foreach (get_object_vars($sold->currency) as $c => $n) {
+            $this->charge($sold->by, (string) $c, $n, $out);
+        }
+        foreach ($sold->items as $x) {
+            $j = $this->item($x);
+            if ($j && $j['owner'] === $sold->by && $j['sold'] === null) {
+                $out['items'][] = ['uid' => $x, 'kind' => $j['kind'], 'owner' => $sold->by];
+                $this->detach($j);
+                $this->remove($x);
+            }
+        }
+    }
+
+    /** Takes an amount from an account: what it has, and the rest it owes. */
+    private function charge(string $account, string $name, int $amount, array &$out): void
+    {
+        $taken = min($amount, $this->balanceNow($account, $name));
+        $due = $amount - $taken;
+        $this->unhold($account, $name, $taken);
+        if (!$this->db->debit($account, $name, $taken)) {
+            throw new Retry('balance changed');
+        }
+        if ($due > 0) {
+            $this->db->upsert('m2p_owed', ['account' => $account, 'name' => $name, 'amount' => 0], ['account', 'name'], []);
+            $this->db->run('UPDATE m2p_owed SET amount = CASE WHEN amount > ? THEN ? ELSE amount + ? END WHERE account = ? AND name = ?', [Db::MAX_BALANCE - $due, Db::MAX_BALANCE, $due, $account, $name]);
+        }
+        $this->took($out, $account, $name, $taken, $due);
+    }
+
+    private function took(array &$out, string $account, string $currency, int $taken, int $owed): void
+    {
+        foreach ($out['money'] as &$row) {
+            if ($row['account'] === $account && $row['currency'] === $currency) {
+                $row['taken'] += $taken;
+                $row['owed'] += $owed;
+                return;
+            }
+        }
+        unset($row);
+        $out['money'][] = ['account' => $account, 'currency' => $currency, 'taken' => $taken, 'owed' => $owed];
+    }
+
+    private function disentitle(string $account, string $id, int $days, ?int $was): void
+    {
+        $row = $this->db->one('SELECT expires FROM m2p_entitlements WHERE account = ? AND id = ?', [$account, $id]);
+        if (!$row || $was === null) {
+            return;
+        }
+        // For good only thanks to this one: as before it. Else its days less.
+        $next = $row['expires'] === null ? ($days === 0 ? $was : null) : (int) $row['expires'] - $days * 86400000;
+        if ($next !== null && $next <= $this->now()) {
+            $this->db->run('DELETE FROM m2p_entitlements WHERE account = ? AND id = ?', [$account, $id]);
+        } else {
+            $this->db->run('UPDATE m2p_entitlements SET expires = ? WHERE account = ? AND id = ?', [$next, $account, $id]);
+        }
+    }
+
+    /** Out of whatever holds it: a trade (cancelled), the market (cancelled, the bid given back), a container. What it contains is out of it too. */
+    private function detach(array $it): void
+    {
+        [$where, $ref] = $it['locked'] === null ? ['', ''] : explode(':', $it['locked'], 2);
+        if ($where === 'trade') {
+            $t = $this->db->one('SELECT * FROM m2p_trades WHERE id = ?', [$ref]);
+            if ($t && $this->db->run("UPDATE m2p_trades SET status = 'cancelled' WHERE id = ? AND status = 'open'", [$ref])->rowCount() === 1) {
+                $this->release($t);
+            }
+        } elseif ($where === 'market') {
+            $l = $this->db->one('SELECT * FROM m2p_listings WHERE id = ?' . $this->db->forUpdate(), [$ref]);
+            if ($l && $this->db->run("UPDATE m2p_listings SET status = 'cancelled' WHERE id = ? AND status = 'open'", [$ref])->rowCount() === 1 && $l['bidder'] !== null) {
+                $this->db->credit($l['bidder'], $l['currency'], (int) $l['bid']);
+            }
+        } elseif ($where === 'in') {
+            $rest = array_values(array_filter($this->placements($ref), static fn ($e) => $e['uid'] !== $it['uid']));
+            $this->db->run('UPDATE m2p_contents SET version = version + 1, data = ? WHERE container = ?', [json_encode($rest), $ref]);
+        }
+        $this->db->run('UPDATE m2p_items SET locked = NULL WHERE uid = ?', [$it['uid']]);
+        $this->db->run('UPDATE m2p_items SET locked = NULL WHERE locked = ?', ['in:' . $it['uid']]);
+    }
+
+    /** Remembers that something made by a receipt was paid for (the first time: whoever has it after that is no accomplice). */
+    private function markSold(string $uid, string $by, string $to, array $paid, int $share): void
+    {
+        [$items, $currency] = [$paid['items'] ?? [], $paid['currency'] ?? []];
+        $it = $this->item($uid);
+        if (!$it || $it['src'] === null || $it['sold'] !== null || (!$items && !$currency)) {
+            return;
+        }
+        // Of several things given at once, each its part of the money.
+        $part = array_filter(array_map(static fn ($n) => intdiv((int) $n, $share), $currency));
+        $this->db->run('UPDATE m2p_items SET sold = ? WHERE uid = ?', [json_encode(['by' => $by, 'to' => $to, 'currency' => (object) $part, 'items' => $share === 1 ? array_values($items) : []]), $uid]);
     }
 
     /** Admin compensation / support grant (logged as a flag). */
@@ -549,7 +934,15 @@ final class Economy
         foreach ($this->db->all('SELECT id, expires FROM m2p_entitlements WHERE account = ? AND (expires IS NULL OR expires > ?)', [$account, $this->now()]) as $e) {
             $ents[$e['id']] = $e['expires'] === null ? null : (int) $e['expires'];
         }
-        return ['account' => $account, 'next' => $next, 'balances' => self::sortedObject($balances), 'items' => array_map([self::class, 'itemView'], $items), 'entitlements' => self::sortedObject($ents)];
+        [$held, $owed] = [[], []];
+        foreach ($this->db->all('SELECT name, SUM(amount) AS n, MAX(until_ms) AS u FROM m2p_holds WHERE account = ? AND until_ms > ? AND amount > 0 GROUP BY name', [$account, $this->now()]) as $h) {
+            $held[$h['name']] = (object) ['amount' => (int) $h['n'], 'until' => (int) $h['u']];
+        }
+        foreach ($this->db->all('SELECT name, amount FROM m2p_owed WHERE account = ? AND amount > 0', [$account]) as $o) {
+            $owed[$o['name']] = (int) $o['amount'];
+        }
+        return ['account' => $account, 'next' => $next, 'balances' => self::sortedObject($balances), 'items' => array_map(fn ($i) => $this->itemView($i), $items), 'entitlements' => self::sortedObject($ents)]
+            + ($held ? ['held' => self::sortedObject($held)] : []) + ($owed ? ['owed' => self::sortedObject($owed)] : []);
     }
 
     // --------------------------------------------------------------------- shop
@@ -610,18 +1003,16 @@ final class Economy
         $this->room($account, 1);
         $this->ask(['action' => 'shop', 'account' => $account, 'ref' => $sku, 'kind' => (string) $e['kind'], 'currency' => $currency, 'amount' => $amount]);
         return $this->db->tx(function () use ($account, $e, $unique, $sku, $currency, $amount) {
-            if (!$this->db->debit($account, $currency, $amount)) {
-                self::fail(409, 'insufficient');
-            }
+            $until = $this->pay($account, $currency, $amount) ?? self::fail(409, 'insufficient');
             $uid = $unique ? "shop:$sku" : "shop:$sku:" . ($this->uuid)();
             $attrs = Canonical::encode(json_decode(json_encode((object) ($e['attrs'] ?? [])), false));
             try {
                 // A unique item's uid is its sku: the primary key lets only the first buyer in.
-                $this->db->run('INSERT INTO m2p_items (uid, owner, kind, attrs, locked, created) VALUES (?, ?, ?, ?, NULL, ?)', [$uid, $account, (string) $e['kind'], $attrs, $this->now()]);
+                $this->db->run('INSERT INTO m2p_items (uid, owner, kind, attrs, locked, created, held) VALUES (?, ?, ?, ?, NULL, ?, ?)', [$uid, $account, (string) $e['kind'], $attrs, $this->now(), $until]);
             } catch (\PDOException) {
                 self::fail(409, 'sold_out');
             }
-            return self::itemView($this->item($uid));
+            return $this->itemView($this->item($uid));
         });
     }
 
@@ -710,11 +1101,7 @@ final class Economy
         foreach ($give['items'] ?? [] as $u) {
             $this->movable($from, $u);
         }
-        foreach ($give['currency'] ?? [] as $c => $n) {
-            if ($this->balance($from, $c) < $n) {
-                self::fail(409, 'insufficient');
-            }
-        }
+        $this->checkFree($from, $give['currency'] ?? []);
         $this->ask(['action' => 'offer', 'account' => $from, 'to' => $to, 'give' => self::bundleOut($give), 'get' => self::bundleOut($get),
             'kinds' => $this->kindsOf([...($give['items'] ?? []), ...($get['items'] ?? [])])]);
         $maxT = (int) ($this->cfg['max_open_trades'] ?? 50);
@@ -728,7 +1115,7 @@ final class Economy
                 $this->lock($u, $from, "trade:$id");
             }
             foreach ($give['currency'] ?? [] as $c => $n) {
-                if (!$this->db->debit($from, $c, $n)) {
+                if (!$this->db->debitFree($from, $c, $n, $this->now())) {
                     self::fail(409, 'insufficient');
                 }
             }
@@ -779,11 +1166,7 @@ final class Economy
         foreach ($get['items'] ?? [] as $u) {
             $this->movable($account, $u);
         }
-        foreach ($get['currency'] ?? [] as $c => $n) {
-            if ($this->balance($account, $c) < $n) {
-                self::fail(409, 'insufficient');
-            }
-        }
+        $this->checkFree($account, $get['currency'] ?? []);
         [$gives, $gets] = [count($give['items'] ?? []), count($get['items'] ?? [])];
         $this->room($account, $gives, $gets);
         $this->room($t['from_acc'], $gets, $gives);
@@ -793,22 +1176,25 @@ final class Economy
             if ($this->db->run("UPDATE m2p_trades SET status = 'done' WHERE id = ? AND status = 'open'", [$id])->rowCount() !== 1) {
                 self::fail(409, 'conflict');
             }
+            [$gives, $gets] = [count($give['items'] ?? []), count($get['items'] ?? [])];
             foreach ($get['items'] ?? [] as $u) {
+                $this->markSold($u, $account, $t['from_acc'], $give, $gets);
                 if ($this->db->run('UPDATE m2p_items SET owner = ? WHERE uid = ? AND owner = ? AND locked IS NULL', [$t['from_acc'], $u, $account])->rowCount() !== 1) {
                     self::fail(409, 'item_locked');
                 }
             }
             foreach ($get['currency'] ?? [] as $c => $n) {
-                if (!$this->db->debit($account, $c, $n)) {
+                if (!$this->db->debitFree($account, (string) $c, $n, $this->now())) {
                     self::fail(409, 'insufficient');
                 }
-                $this->db->credit($t['from_acc'], $c, $n);
+                $this->earn($t['from_acc'], (string) $c, $n);
             }
             foreach ($give['items'] ?? [] as $u) {
+                $this->markSold($u, $t['from_acc'], $account, $get, $gives);
                 $this->db->run('UPDATE m2p_items SET owner = ?, locked = NULL WHERE uid = ? AND locked = ?', [$account, $u, "trade:$id"]);
             }
             foreach ($give['currency'] ?? [] as $c => $n) {
-                $this->db->credit($account, $c, $n);
+                $this->earn($account, (string) $c, $n);
             }
             return self::tradeView($this->db->one('SELECT * FROM m2p_trades WHERE id = ?', [$id]));
         });
@@ -971,13 +1357,11 @@ final class Economy
             self::fail(409, 'conflict');
         }
         $amount = (int) $l['price'];
-        if ($this->balance($account, $l['currency']) < $amount) {
-            self::fail(409, 'insufficient');
-        }
+        $this->checkFree($account, [$l['currency'] => $amount]);
         $this->room($account, 1);
         $this->ask(['action' => 'buy_listing', 'account' => $account, 'market' => (string) $l['market'], 'ref' => $id, 'kind' => $l['kind'], 'currency' => $l['currency'], 'amount' => $amount]);
         return $this->db->tx(function () use ($l, $id, $account, $amount) {
-            if (!$this->db->debit($account, $l['currency'], $amount)) {
+            if (!$this->db->debitFree($account, $l['currency'], $amount, $this->now())) {
                 self::fail(409, 'insufficient');
             }
             $this->sellTo($l, $account, $amount);
@@ -1012,6 +1396,9 @@ final class Economy
         if ($this->balance($account, $c) + $back < $pay) {
             self::fail(409, 'insufficient');
         }
+        if ($this->balance($account, $c) - $this->held($account, $c) + $back < $pay) {
+            self::fail(409, 'on_hold');
+        }
         if (!$this->fits($l['seller'], [[$c, $pay]])) {
             self::fail(409, 'conflict');
         }
@@ -1027,7 +1414,7 @@ final class Economy
             if ($l['bidder'] !== null) {
                 $this->db->credit($l['bidder'], $c, $prev); // the last bidder gets their money back
             }
-            if (!$this->db->debit($account, $c, $pay)) {
+            if (!$this->db->debitFree($account, $c, $pay, $this->now())) {
                 self::fail(409, 'insufficient');
             }
             if ($buyout && $pay >= $buyout) {
@@ -1087,10 +1474,9 @@ final class Economy
         }
         $this->ask(['action' => 'exchange', 'account' => $account, 'currency' => $from, 'amount' => $amount, 'into' => $to]);
         return $this->db->tx(function () use ($account, $from, $to, $amount, $out) {
-            if (!$this->db->debit($account, $from, $amount)) {
-                self::fail(409, 'insufficient');
-            }
+            $until = $this->pay($account, $from, $amount) ?? self::fail(409, 'insufficient');
             $this->db->credit($account, $to, $out);
+            $this->hold($account, $to, $out, $until);
             return ['balances' => [$from => $this->balance($account, $from), $to => $this->balance($account, $to)]];
         });
     }
@@ -1309,6 +1695,9 @@ final class Economy
         $this->db->run('DELETE FROM m2p_items WHERE owner = ?', [$account]);
         $this->db->run('DELETE FROM m2p_balances WHERE account = ?', [$account]);
         $this->db->run('DELETE FROM m2p_entitlements WHERE account = ?', [$account]);
+        $this->db->run('DELETE FROM m2p_holds WHERE account = ?', [$account]);
+        $this->db->run('DELETE FROM m2p_owed WHERE account = ?', [$account]);
+        $this->db->run('DELETE FROM m2p_undo WHERE account = ?', [$account]);
     }
 
     /** Data export (GDPR): holdings, orders, trades. */

@@ -14,7 +14,10 @@ export type HubErrorCode =
   | 'bad_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'conflict' | 'too_large' | 'rate_limited'
   | 'invalid_email' | 'too_short' | 'too_long' | 'too_common' | 'email_taken' | 'name_taken' | 'device_limit' | 'tab_limit' | 'invalid_credentials'
   | 'locked' | 'banned' | 'google_disabled' | 'google_invalid' | 'bad_signature'
-  | 'insufficient' | 'item_locked' | 'sold_out' | 'expired' | 'limit_reached' | 'provider_unavailable'
+  | 'insufficient' | 'item_locked'
+  /** 409: given a short while ago by players without standing (`committeeHoldHours`): it can be used, but not go to another player yet. */
+  | 'on_hold'
+  | 'sold_out' | 'expired' | 'limit_reached' | 'provider_unavailable'
   | 'invalid_purchase'
   /** 500: something failed inside the hub (it is in the server's log, never in the answer). */
   | 'internal'
@@ -113,7 +116,7 @@ export interface SaveView<T = Record<string, unknown>> {
 }
 
 /** Status of a submitted Proof-of-Play receipt. */
-export type ReceiptStatus = 'final' | 'pending_audit' | 'rejected' | 'disputed';
+export type ReceiptStatus = 'final' | 'pending_audit' | 'rejected' | 'disputed' | 'undone';
 
 /** A Proof-of-Play receipt sent to the hub with its tribunal signatures. */
 export interface ReceiptSubmission {
@@ -248,6 +251,8 @@ export interface ItemView {
   attrs: Record<string, unknown>;
   /** Why it cannot move right now: `trade:<id>`, `market:<id>`, `in:<container>` — or null. */
   locked: string | null;
+  /** On hold until then (ms): it can be used, but goes to no other player yet (`committeeHoldHours`). */
+  until?: number;
 }
 
 /** Current holdings of an account: answered from indexed tables, never by scanning the ledger. */
@@ -260,6 +265,29 @@ export interface AssetsView {
   items: ItemView[];
   /** Active entitlements (memberships, passes, unlocks): id → expiry in Unix ms, or null if permanent. */
   entitlements: Record<string, number | null>;
+  /** Of the balances, how much is on hold (it can be spent, but not go to another player yet), and when the last of it is free. */
+  held?: Record<string, { amount: number; until: number }>;
+  /** What the account owes: something undone after it was spent. Taken from what it earns next. */
+  owed?: Record<string, number>;
+}
+
+/** What undoing receipts did, or would do (`preview`). */
+export interface UndoReport {
+  /** The receipts undone: those asked for, newest first, and those that used up something they made. */
+  undone: { id: string; account: string }[];
+  /** Items taken, and from whom. */
+  items: { uid: string; kind: string; owner: string }[];
+  /** Items somebody had paid for: they stay with their owner, and the seller loses what it was paid. */
+  kept: { uid: string; kind: string; owner: string; seller: string; paid: { currency: Record<string, number>; items: string[] } }[];
+  /** Money taken from each account, and what it now owes (it had spent it). */
+  money: { account: string; currency: string; taken: number; owed: number }[];
+  /** Leaderboard entries as they are now (null: none). */
+  boards: { board: string; player: string; score: number | null }[];
+  /** Items that could not be put back as they were (gone, or another player's now). */
+  lost: string[];
+  skipped: { id: string; reason: 'not_found' | 'not_final' | 'undone' | 'too_old' }[];
+  /** More of the account's receipts since then are left: ask again. */
+  more: boolean;
 }
 
 /** A price in a currency, in its smallest unit. */

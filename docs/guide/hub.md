@@ -198,7 +198,7 @@ const hub = createHub({
 | `POST /v1/edge/ticket` | Short-lived ticket for regional edge hubs |
 | `GET /v1/ledger` | Final receipts of a player, in order (source of truth for value) |
 | `GET /v1/worlds` | Configured worlds with players online (server picker) |
-| `GET /v1/assets[?account=]` | Balances and items (indexed holdings, not the ledger) |
+| `GET /v1/assets[?account=]` | Balances and items (indexed holdings, not the ledger); your own with what is on hold (`held`, an item's `until`) and what you owe (`owed`) |
 | `GET /v1/shop` · `POST /v1/shop/buy` | Catalog with server-side prices, atomic purchase, unique items |
 | `GET`/`POST /v1/trades` · `POST /v1/trades/:id/accept`, `/cancel` | Player-to-player trades with escrow |
 | `GET`/`POST /v1/market` · `GET /v1/market/:id` · `POST /v1/market/:id/buy`, `/bid`, `/cancel` | Markets (one `global`, or one per zone, with their currencies and fee): fixed prices and auctions with bids and buyout, a seller's note; `GET` pages oldest first (`?after=` the `next` of the previous page) |
@@ -210,6 +210,7 @@ const hub = createHub({
 | `POST /v1/admin/grant` | Support / compensation grants (admin token or staff with `grant`) |
 | `POST /v1/admin/trust` | Mark a node key as operator-trusted judge/auditor (admin token or staff with `trust`) |
 | `POST /v1/admin/resolve` | Settle a disputed/pending receipt by hand (admin token or staff with `resolve`) |
+| `POST /v1/admin/undo` | Undo receipts with all they caused: `{ receipts: [ids] }` (100 at most) or `{ account, since }` (100 at a time, `more` says there are more), with `preview` and `take` (admin token or staff with `undo`; see [Undoing what a cheat caused](#undoing-what-a-cheat-caused)) |
 | `GET /v1/me/export` · `DELETE /v1/me` | Data export and account erasure (GDPR) |
 | `GET /v1/nodes/:key` · `POST /v1/reports` | Node reputation |
 | `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
@@ -245,6 +246,30 @@ Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, 
 - **Rejected receipts are not remembered**: a copy submitted first with bad signatures cannot block the legitimate submission.
 - **Exact arithmetic**: one operation moves at most 10¹² units, balances stay ≤ 2⁵³−1, fees are computed exactly; anything beyond is refused, never rounded.
 
+### Undoing what a cheat caused
+
+A cheat found today may have earned things days ago, and passed them on. `POST /v1/admin/undo` undoes receipts with all they caused, and says exactly what it did. Ask for it first with `preview: true`: the same answer, and nothing changes.
+
+```ts
+const seen = await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000, preview: true });
+// { undone, items, kept, money, boards, lost, skipped, more }
+await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000 });
+await hub.adminUndo(adminToken, { receipts: [receiptId] });   // or only some receipts
+```
+
+| What the receipt did | Undone |
+|---|---|
+| Gave an item, still with that player or given to a friend | Taken, out of whatever holds it (a trade, the market, a house) |
+| Gave an item somebody else **paid for** | It stays with whoever paid, who did nothing wrong; the seller loses what it was paid. With `take: true` it is taken too, and the buyer gets back what the seller still has of the price |
+| Gave an item used up to make another | What was made with it is undone too, and the other ingredients come back |
+| Gave money | Taken. What was already spent the account **owes** (`owed` in `GET /v1/assets`), paid from the next it earns |
+| Took money or items, changed an item | Given back, and as it was (only what nobody changed again since) |
+| Memberships, scores | Its days less; the leaderboard as if that score had never been |
+
+**Nothing is ever made from nothing.** The hub never pays a refund it does not take from somebody: otherwise a cheat could sell to a friend, pass the money to another and, once undone, both would be richer. The ledger keeps every line, and adds one that says it was undone (`kind` `undo`, `data.receipt`), which only the hub can write.
+
+**On hold.** What players without standing give each other (a shared thing's loot, `committeeValuePerHour`) is used at once, but cannot go to another player for a day (`committeeHoldHours`): not traded, not sold, nor what is bought or made with it (`until` on the item, `held` in the balances; `409 on_hold`). So almost always a cheat is undone before it reached anybody. What judges with standing sign has no such wait.
+
 ## Privacy (GDPR)
 
 - `GET /v1/me/export` returns everything stored about the player: account, save, holdings, orders, trades, friends, guild and ledger.
@@ -267,6 +292,8 @@ The two hubs take the same options under different names. Defaults are the same 
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
 | `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
+| `committeeHoldHours` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_hours` | `24` (`0`: not at all) |
+| `undoDays` (days what a receipt changed is kept, so it can be undone) | `undo_days` | `30` (`0`: never) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
 | `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
@@ -275,7 +302,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | — | `signal_wait_slots` | 2: polls that may wait at once in PHP; set it a few below your PHP workers |
 | `worlds` · `catalog` · `marketFeeBp` · `tradeTtlMs` · `store` · `economyValues` | `worlds` · `catalog` · `market_fee_bp` · `trade_ttl_ms` · `store` · `economy_values` | see `hub-php/README.md` |
 | `publicHoldings` · `publicLedger` | `public_holdings` · `public_ledger` | `'items'` (others see items, not balances or memberships) · `false` (only your own ledger, and judges/auditors) |
-| `hooks.onReceiptFinal` | `on_receipt_final` | — |
+| `hooks.onReceiptUndone` (a receipt was undone: take back what your own mechanics gave for it) | `on_receipt_undone` | — |
 | `restore` (snapshot) | — (the database) | — |
 | `extraRoutes` (your own endpoints under `/v1`, after the built-in ones) | `extra_routes` | — |
 | `chatChannels` (public chat channels) | `chat_channels` | `['global']` |
@@ -310,7 +337,7 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `guest` | 403 | A guest cannot do that (saves, economy, shared spaces, guilds, audits): it must add an email and password first |
 | `not_found` | 404 | Unknown account, item, order… |
 | `conflict` | 409 | Version conflict, already done, duplicate |
-| `insufficient` · `item_locked` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Economy rules (`not_accepted`: that currency cannot be used there; `too_low`: a bid under `minBid`) |
+| `insufficient` · `item_locked` · `on_hold` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Economy rules (`on_hold`: given a short while ago by players without standing, it goes to no other player yet; `not_accepted`: that currency cannot be used there; `too_low`: a bid under `minBid`) |
 | `invalid_email` · `too_short` · `too_long` · `too_common` | 400 | Registration or new password refused (email format; password of at least 8 characters, at most 72 bytes, and not a common one) |
 | `bad_signature` | 400 | Device key: the proof is not signed by that key (a sixth device key retires the oldest instead of failing) |
 | `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |

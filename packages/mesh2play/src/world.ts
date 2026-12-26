@@ -1371,6 +1371,8 @@ class WorldImpl implements World, RoomHost {
         if (!d || typeof d !== 'object' || !('s' in d)) return;
         s.newer = typeof d.sv === 'number' && d.sv > s.sv;
         s.kept ??= hashValue([d.s, d.c ?? null]);
+        // (Long there: kept again, though this one was given the thing awake and never read when.)
+        s.renew = typeof d.at === 'number' && this.clock() - d.at > SLEEP_RENEW_MS;
       }, () => {});
       return;
     }

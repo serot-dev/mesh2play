@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 28; // 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 29; // 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -78,6 +78,24 @@ final class Db
             return true;
         }
         return $this->run('UPDATE m2p_balances SET amount = amount - ? WHERE account = ? AND name = ? AND amount >= ?', [$amount, $account, $name, $amount])->rowCount() === 1;
+    }
+
+    /** As `debit`, of what is not on hold (m2p_holds): to give it to another player. */
+    public function debitFree(string $account, string $name, int $amount, int $now): bool
+    {
+        if ($amount === 0) {
+            return true;
+        }
+        return $this->run(
+            'UPDATE m2p_balances SET amount = amount - ? WHERE account = ? AND name = ? AND amount >= ? + COALESCE((SELECT SUM(h.amount) FROM m2p_holds h WHERE h.account = ? AND h.name = ? AND h.until_ms > ?), 0)',
+            [$amount, $account, $name, $amount, $account, $name, $now],
+        )->rowCount() === 1;
+    }
+
+    /** ` FOR UPDATE` where the database has it: what is read is what is there now, and stays so until the end of the transaction. */
+    public function forUpdate(): string
+    {
+        return $this->driver === 'sqlite' ? '' : ' FOR UPDATE';
     }
 
     /**
@@ -316,6 +334,12 @@ final class Db
             // What each account moved this hour with receipts signed by players without standing (committee_value_per_hour).
             // Gifts of committees given (`k` = SHA-256 of kind|checkpoint), and the receipt that did: each once, for good.
             "m2p_given (k CHAR(64) PRIMARY KEY, receipt CHAR(64) NOT NULL)",
+            // Money on hold (`committee_hold_hours`), what an account owes, what each receipt changed
+            // (`undo_days`, in order: `n`), and which receipt used up an item another one made.
+            "m2p_holds (account VARCHAR(36) NOT NULL, name VARCHAR(32) NOT NULL, until_ms BIGINT NOT NULL, amount BIGINT NOT NULL, PRIMARY KEY (account, name, until_ms))",
+            "m2p_owed (account VARCHAR(36) NOT NULL, name VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, PRIMARY KEY (account, name))",
+            "m2p_undo (n $auto, receipt CHAR(64) NOT NULL UNIQUE, account VARCHAR(128) NOT NULL, at BIGINT NOT NULL, done INT NOT NULL DEFAULT 0, board VARCHAR(64) NULL, who VARCHAR(128) NULL, score BIGINT NULL, was BIGINT NULL, data $text NOT NULL)",
+            "m2p_used (uid VARCHAR(128) PRIMARY KEY, receipt CHAR(64) NOT NULL, at BIGINT NOT NULL)",
             "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, PRIMARY KEY (account, hour))",
             "m2p_audits (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (receipt, account))",
             "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
@@ -368,6 +392,10 @@ final class Db
             ['m2p_listings', 'bid', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_listings', 'bidder', 'VARCHAR(36) NULL'],
             ['m2p_listings', 'buyout', 'BIGINT NOT NULL DEFAULT 0'],
+            // On hold until then (ms), the receipt that made it, and who was paid for it first (JSON).
+            ['m2p_items', 'held', 'BIGINT NOT NULL DEFAULT 0'],
+            ['m2p_items', 'src', 'CHAR(64) NULL'],
+            ['m2p_items', 'sold', "$text NULL"],
             // What each player says about its device and connections (GET /v1/admin/online).
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
         ];
@@ -401,6 +429,9 @@ final class Db
             'm2p_guild_members_guild ON m2p_guild_members (guild)',
             'm2p_ledger_player ON m2p_ledger (player, seq)',
             'm2p_items_owner ON m2p_items (owner)',
+            'm2p_undo_board ON m2p_undo (board, who)',
+            'm2p_undo_at ON m2p_undo (at)',
+            'm2p_used_at ON m2p_used (at)',
             'm2p_trades_open ON m2p_trades (status, expires)',
             'm2p_listings_open ON m2p_listings (status, kind, created)',
             'm2p_orders_account ON m2p_orders (account, product, status)',

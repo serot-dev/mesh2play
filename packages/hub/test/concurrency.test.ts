@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { HubClient, HubError, createHub } from '@mesh2play/hub';
-import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
+import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 import { appleTx } from './iap-fixture';
 import { TEST_BUNDLE, TEST_ROOT_FP } from './iap-fixture';
 
@@ -15,7 +15,7 @@ const N = 20;
 const iapProduct = { id: 'gems_iap', name: '100 gems', price: { amount: 99, currency: 'eur' }, grants: { add: { gems: 100 } }, apple: 'com.mesh2play.test.gems', google: 'gems_test' };
 const nodeHub = createHub({
   secret: 'c'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, exchange: [{ from: 'gold', to: 'silver', give: 1, get: 100 }],
-  roomLimits: { 'cap-': 2 },
+  roomLimits: { 'cap-': 2 }, committeeValuePerHour: 1000,
   catalog: [{ sku: 'plot-1', kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }, { sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }],
   store: { products: [iapProduct], iap: { apple: { bundleId: TEST_BUNDLE, environment: 'Sandbox', rootFingerprints: [TEST_ROOT_FP] } } },
 });
@@ -351,5 +351,50 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
       expect((await lead.c.party()).party!.members).not.toContain(m.id);
     }
   });
-});
 
+  /** Loot from two players without standing: on hold for a day. */
+  const loot = async (to: Awaited<ReturnType<typeof user>>, by: Awaited<ReturnType<typeof user>>[], data: Record<string, unknown>) => {
+    const r: Receipt = { kind: 'grant', player: to.id, data, sector: -1, tick: 0, checkpoint: `storm-${run}-${n++}`, value: 0 };
+    const out = await to.c.submitReceipts([{ receipt: r, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) }]);
+    expect(out.results[0]!.status).toBe('final');
+  };
+
+  it(`${N} offers at once of an account with half of its gold on hold: never more than what is free goes out`, async () => {
+    const [p, a, b, to] = await Promise.all([user(), user(), user(), user()]);
+    await gold(p, 50);
+    await loot(p, [a, b], { add: { gold: 50 } });
+    const r = await settle(Array.from({ length: N }, () => p.c.offerTrade({ to: to.id, give: { currency: { gold: 10 } }, get: {} })));
+    expect(count(r, 'ok')).toBeGreaterThan(0);
+    expect(count(r, 'ok')).toBeLessThanOrEqual(5);
+    const v = await p.c.assets();
+    expect(v.balances.gold).toBe(100 - 10 * count(r, 'ok'));
+    expect(v.held!.gold!.amount).toBe(50);
+  });
+
+  it('receipts undone while what they gave is traded, sold and spent, and by two of the staff at once: each once, no gold made, no item twice nor left', async () => {
+    for (let round = 0; round < 8; round++) {
+      const [p, friend, buyer] = await Promise.all([user(), user(), user()]);
+      const judges = await Promise.all([user(), user(), user()]);
+      for (const j of judges) await j.c.call('POST', '/admin/trust', { key: j.k.publicKey, trusted: true }, { 'x-admin-token': ADMIN });
+      const r: Receipt = { kind: 'grant', player: p.id, data: { add: { gold: 100 }, items: [{ kind: 'gem' }, { kind: 'ring' }] }, sector: 0, tick: round, checkpoint: `storm-${run}-${n++}`, value: 0 };
+      const id = (await p.c.submitBatch({ receipts: [r], members: judges.map((j) => j.k.publicKey), signatures: judges.map((j) => signBatch(j.k.secretKey, j.k.publicKey, [r])) })).results[0]!.id;
+      await gold(buyer, 40);
+      const gift = await p.c.offerTrade({ to: friend.id, give: { items: [`${id}:0`], currency: { gold: 30 } }, get: {} });
+      const sale = await p.c.sell(`${id}:1`, { currency: 'gold', amount: 40 });
+      const undo = () => p.c.adminUndo(ADMIN, { receipts: [id] });
+      const [one, two] = await Promise.all([undo(), undo(), settle([friend.c.acceptTrade(gift.id)]), settle([buyer.c.buyListing(sale.id)]), settle([p.c.buy('chair')])]);
+      expect(one.undone.length + two.undone.length, `round ${round}`).toBe(1);
+      const did = one.undone.length ? one : two;
+      const [vp, vf, vb] = await Promise.all([p, friend, buyer].map((x) => x.c.assets()));
+      const items = [vp, vf, vb].flatMap((v) => v!.items).filter((i) => i.uid.startsWith(id));
+      // Gone, but the ring if the buyer had paid for it by then.
+      expect(items.map((i) => i.uid), `round ${round}`).toEqual(did.kept.length ? [`${id}:1`] : []);
+      if (did.kept.length) expect([vb!.items[0]!.uid, vb!.balances.gold ?? 0]).toEqual([`${id}:1`, 0]);
+      const chairs = vp!.items.filter((i) => i.kind === 'furniture.chair').length;
+      const all = [vp, vf, vb].reduce((x, v) => x + (v!.balances.gold ?? 0) - (v!.owed?.gold ?? 0), 0);
+      // 40 of the buyer's, less the chairs, less what the seller was paid for what stays (and the market's fee).
+      const paid = did.kept.length ? 40 : 0;
+      expect(all, `round ${round}: ${JSON.stringify([did, vp, vf, vb])}`).toBe(40 - 50 * chairs - paid);
+    }
+  });
+});

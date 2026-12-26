@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { canonicalJson } from '@mesh2play/core';
 import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/trust';
 import { HubError, verifyRevocation, verifySeat, type HubClient } from './client';
 import { hmacHex } from './payments';
@@ -888,6 +889,12 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert((await panel[0]!.c.receipt(res.results[0]!.id)).status === 'final', 'grant receipt final');
     return res.results[0]!.id;
   };
+  /** A receipt signed by judges with standing that the hub refuses all the same. */
+  const expectGrantRejected = async (r: Receipt) => {
+    const panel = judgePanel!.slice(0, 3);
+    const res = await panel[0]!.c.submitBatch({ receipts: [r], members: panel.map((j) => j.k.publicKey), signatures: panel.map((j) => signBatch(j.k.secretKey, j.k.publicKey, [r])) });
+    assert(res.results[0]!.status === 'rejected', `refused (${res.results[0]!.status})`);
+  };
   const codeOf = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof HubError ? e.code : String(e)));
 
   await check('economy: holdings come from final receipts', async () => {
@@ -1189,6 +1196,126 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await grant(me.id, { remove: { iron: 2 }, destroy: [`${ore}:0`, `${ore}:0`], items: [{ kind: 'ingot' }] }, 'transact');
     v = await me.c.assets();
     assert(!v.items.some((i) => i.uid === `${ore}:0`) && v.items.some((i) => i.kind === 'ingot') && (v.balances.iron ?? 0) === 0, `twice-listed uid: all or nothing ${JSON.stringify(v)}`);
+  });
+
+  if (o.adminToken) await check('undo: a receipt undone takes back what it gave wherever it went as a gift, and what was made with it; what somebody paid for stays with them and the seller loses the price; what was spent is owed; a preview changes nothing', async () => {
+    const T = o.adminToken, admin = o.client();
+    const cheat = await user(), friend = await user(), buyer = await user(), nobody = await user();
+    const id = await grant(cheat.id, { add: { gold: 100 }, items: [{ kind: 'weapon.sword' }, { kind: 'armor.shield' }, { kind: 'ring' }, { kind: 'ore.lump' }], entitle: { pass: 5 } });
+    const [sword, shield, ring, ore] = [0, 1, 2, 3].map((i) => `${id}:${i}`) as [string, string, string, string];
+    await grant(buyer.id, { add: { gold: 60 } });
+    // A gift to a friend, who makes something with it and an iron of its own.
+    const gift = async (from: typeof cheat, to: typeof cheat, items: string[]) => to.c.acceptTrade((await from.c.offerTrade({ to: to.id, give: { items }, get: {} })).id);
+    await gift(cheat, friend, [sword, ore]);
+    await grant(friend.id, { add: { iron: 3 } });
+    const craft = await grant(friend.id, { remove: { iron: 3 }, destroy: [ore], items: [{ kind: 'ingot' }] }, 'transact');
+    // Sold on the market: whoever bought it paid for it. And one more for sale, with nobody there yet.
+    await buyer.c.buyListing((await cheat.c.sell(shield, { currency: 'gold', amount: 60 })).id);
+    await cheat.c.sell(ring, { currency: 'gold', amount: 10 });
+    // Half of its gold is spent.
+    const had = (await cheat.c.assets()).balances.gold!;
+    await grant(cheat.id, { remove: { gold: had - 30 } }, 'consume');
+    const before = async () => JSON.stringify(await Promise.all([cheat, friend, buyer].map((x) => x.c.assets())));
+    await expectError(nobody.c.adminUndo(undefined, { receipts: [id] }), 'forbidden');
+    await expectError(admin.adminUndo(T, { receipts: [id], account: cheat.id, since: 0 } as never), 'bad_request');
+    await expectError(admin.adminUndo(T, { account: cheat.id } as never), 'bad_request');
+    const as = await before(), seen = await admin.adminUndo(T, { receipts: [id], preview: true });
+    assert((await before()) === as && (await cheat.c.receipt(id)).status === 'final', 'a preview changes nothing');
+    const done = await admin.adminUndo(T, { receipts: [id] });
+    assert(canonicalJson(done) === canonicalJson(seen), `as the preview said (${JSON.stringify([seen, done])})`);
+    assert(canonicalJson(done.undone) === canonicalJson([{ id: craft, account: friend.id }, { id, account: cheat.id }]), `with what was made with it (${JSON.stringify(done.undone)})`);
+    // The ring is out of the market and gone, the sword too; the friend has its iron again and no ingot.
+    const [c2, f2, b2] = [await cheat.c.assets(), await friend.c.assets(), await buyer.c.assets()];
+    assert(c2.items.length === 0 && f2.items.length === 0 && f2.balances.iron === 3, `taken back (${JSON.stringify([c2, f2])})`);
+    assert((await cheat.c.market({ limit: 200 })).listings.every((l) => l.uid !== ring), 'not for sale any more');
+    assert(b2.items.map((i) => i.uid).join() === shield && !b2.balances.gold, 'whoever paid keeps it');
+    const got = done.kept[0]?.paid.currency.gold ?? 0;
+    assert(done.kept.length === 1 && done.kept[0]!.seller === cheat.id && got > 0 && got <= 60, `kept, with what was paid for it (${JSON.stringify(done.kept)})`);
+    assert(c2.entitlements.pass === undefined, 'its days too');
+    // It had 30 left of 100 and what it was paid: the rest it owes, and pays from what it earns next.
+    assert(!c2.balances.gold && c2.owed?.gold === 100 + got - 30, `owed (${JSON.stringify(c2)})`);
+    await grant(cheat.id, { add: { gold: c2.owed!.gold! - 5 } });
+    let c3 = await cheat.c.assets();
+    assert(!c3.balances.gold && c3.owed?.gold === 5, 'what it earns pays it');
+    await grant(cheat.id, { add: { gold: 12 } });
+    c3 = await cheat.c.assets();
+    assert(c3.balances.gold === 7 && c3.owed === undefined, `paid (${JSON.stringify(c3)})`);
+    // Said in the ledger, and never twice.
+    const line = (await cheat.c.ledger()).entries.find((x) => x.receipt.kind === 'undo');
+    assert(line?.receipt.data.receipt === id && (await cheat.c.receipt(id)).status === 'undone', 'in the ledger');
+    const twice = await admin.adminUndo(T, { receipts: [id, 'f'.repeat(64)] });
+    assert(twice.undone.length === 0 && canonicalJson(twice.skipped) === canonicalJson([{ id, reason: 'undone' }, { id: 'f'.repeat(64), reason: 'not_found' }]), `once (${JSON.stringify(twice)})`);
+    await expectError(admin.adminResolve(T, id, 'final'), 'conflict');
+    // Nobody else writes such a line.
+    await expectGrantRejected({ kind: 'undo', player: buyer.id, data: { receipt: id }, sector: 0, tick: 0, checkpoint: '', value: 0 });
+  });
+
+  if (o.adminToken) await check('undo: everything an account got since a time, the newest first, with its scores; what changed an item is put back; a sold item is taken too if asked, and the buyer gets back what the seller still has', async () => {
+    const T = o.adminToken, admin = o.client();
+    const p = await user(), rival = await user(), buyer = await user();
+    const board = `best-${uniq()}`;
+    const old = await grant(p.id, { items: [{ kind: 'weapon.bow', attrs: { level: 1, name: 'Ash' } }] });
+    await grant(p.id, { board, score: 40 }, 'score');
+    await grant(rival.id, { board, score: 70 }, 'score');
+    await new Promise((r) => setTimeout(r, 30));
+    assert((await admin.adminUndo(T, { account: p.id, since: 0, preview: true })).undone.length === 2, 'two so far');
+    const since = (await o.client().health()).time;
+    await new Promise((r) => setTimeout(r, 30));
+    await grant(p.id, { items: [{ uid: `${old}:0`, attrs: { level: 9, fire: true, name: null } }] }, 'modify');
+    await grant(p.id, { board, score: 900 }, 'score');
+    await grant(p.id, { board, score: 50 }, 'score');
+    const gem = await grant(p.id, { items: [{ kind: 'gem' }] });
+    await grant(buyer.id, { add: { gold: 80 } });
+    await p.c.acceptTrade((await buyer.c.offerTrade({ to: p.id, give: { currency: { gold: 80 } }, get: { items: [`${gem}:0`] } })).id);
+    await grant(p.id, { remove: { gold: 50 } }, 'consume');
+    const out = await admin.adminUndo(T, { account: p.id, since, take: true });
+    assert(out.undone.length === 5 && !out.more && out.kept.length === 0 && out.undone.every((x) => x.account === p.id), `five receipts (${JSON.stringify(out)})`);
+    const bow = (await p.c.assets()).items;
+    assert(bow.length === 1 && canonicalJson(bow[0]!.attrs) === canonicalJson({ level: 1, name: 'Ash' }), `as it was (${JSON.stringify(bow)})`);
+    assert(canonicalJson((await p.c.leaderboard(board)).entries) === canonicalJson([{ player: rival.id, score: 70 }, { player: p.id, score: 40 }]), 'its best before');
+    // The gem is gone from the buyer, who has again what the seller had left (the 50 it spent came back with that receipt).
+    const [pa, ba] = [await p.c.assets(), await buyer.c.assets()];
+    assert(ba.items.length === 0 && ba.balances.gold === 80 && !pa.balances.gold, `money back, none made (${JSON.stringify([pa.balances, ba.balances])})`);
+  });
+
+  if (o.committeeCap && o.adminToken) await check('committees: what they give is on hold for a while: used at once, but it goes to nobody else, nor does what is bought or made with it; undone meanwhile, it touches nobody', async () => {
+    const T = o.adminToken, a = await user(), b = await user(), p = await user(), other = await user();
+    const by = async (data: Record<string, unknown>, tag: string) => {
+      const r: Receipt = { kind: 'grant', player: p.k.publicKey, data, sector: -1, tick: 0, checkpoint: `hold-${uniq()}/${tag}`, value: 0 };
+      const res = (await a.c.submitReceipts([{ receipt: r, members: [a, b].map((x) => x.k.publicKey), signatures: [a, b].map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) }])).results[0]!;
+      assert(res.status === 'final', `given (${res.status})`);
+      return res.id;
+    };
+    await grant(p.id, { add: { gold: 20 }, items: [{ kind: 'hat' }] });
+    const loot = await by({ add: { gold: 50 }, items: [{ kind: 'loot.chest' }] }, 'chest');
+    const v = await p.c.assets(), chest = v.items.find((i) => i.kind === 'loot.chest')!, hat = v.items.find((i) => i.kind === 'hat')!;
+    assert(v.balances.gold === 70 && v.held?.gold?.amount === 50 && v.held.gold.until > 0 && (chest.until ?? 0) > 0 && hat.until === undefined, `on hold (${JSON.stringify(v)})`);
+    // It cannot go to anybody: not given, not sold, nor its gold beyond what is free.
+    await expectError(p.c.offerTrade({ to: other.id, give: { items: [chest.uid] }, get: {} }), 'on_hold');
+    await expectError(p.c.sell(chest.uid, { currency: 'gold', amount: 5 }), 'on_hold');
+    await expectError(p.c.offerTrade({ to: other.id, give: { currency: { gold: 21 } }, get: {} }), 'on_hold');
+    await expectError(p.c.offerTrade({ to: other.id, give: { currency: { gold: 71 } }, get: {} }), 'insufficient');
+    const offer = await other.c.offerTrade({ to: p.id, give: {}, get: { currency: { gold: 21 } } });
+    await expectError(p.c.acceptTrade(offer.id), 'on_hold');
+    await other.c.cancelTrade(offer.id);
+    await grant(other.id, { items: [{ kind: 'cap' }, { kind: 'cape' }] });
+    const [cap, cape] = (await other.c.assets()).items.map((i) => i.uid) as [string, string];
+    const fixed = await other.c.sell(cap, { currency: 'gold', amount: 21 });
+    await expectError(p.c.buyListing(fixed.id), 'on_hold');
+    const auction = await other.c.sell(cape, { currency: 'gold', amount: 5 }, { auction: { ms: 60_000 } });
+    await expectError(p.c.bid(auction.id, 21), 'on_hold');
+    // What is free does (what was there before), and it can be used for anything of one's own.
+    await other.c.acceptTrade((await p.c.offerTrade({ to: other.id, give: { items: [hat.uid], currency: { gold: 20 } }, get: {} })).id);
+    const made = await grant(p.id, { remove: { gold: 10 }, items: [{ kind: 'potion' }], add: { silver: 3 } }, 'transact');
+    const w = await p.c.assets();
+    assert(w.balances.gold === 40 && w.held?.gold?.amount === 40 && w.held.silver?.amount === 3 && (w.items.find((i) => i.uid === `${made}:0`)?.until ?? 0) > 0, `what comes of it is on hold too (${JSON.stringify(w)})`);
+    assert((await other.c.assets(p.id)).held === undefined, 'nobody else sees it');
+    // Undone meanwhile, all of it: whoever traded with it has what it had.
+    const out = await o.client().adminUndo(T, { receipts: [made, loot] });
+    assert(out.undone.length === 2 && out.kept.length === 0 && out.money.every((m) => m.owed === 0), `whole (${JSON.stringify(out)})`);
+    const z = await p.c.assets();
+    assert(z.items.length === 0 && Object.keys(z.balances).length === 0 && z.held === undefined && z.owed === undefined, `nothing left of it (${JSON.stringify(z)})`);
+    assert((await other.c.assets()).balances.gold === 20, 'nobody else lost anything');
   });
 
   await check('security: front-running, hostile auditors, overflow', async () => {

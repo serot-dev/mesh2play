@@ -1170,18 +1170,51 @@ describe('joinWorld: a shared thing (a committee)', () => {
     expect(now).toMatchObject({ version: 2, data: { s: { open: true } } });
     expect(clock.t - now.data!.at).toBeLessThan(60_000);
     await leave(later.ws);
+    // Another week: the only one that read the hub cannot write there, and goes; whoever leads next, which was
+    // given the thing already awake, keeps it again all the same.
+    clock.t += 9 * 86_400_000;
+    const ws: World[] = [];
+    for (let i = 0; i < 4; i++) {
+      const w = await join({ account: true, things: { ghost }, sight: 300, grain: 10 });
+      w.move({ at: [i * 10, 0] });
+      ws.push(w);
+    }
+    await fast(ws, clock, 2500);
+    type Shared = { sharedGet(...x: unknown[]): Promise<unknown>; sharedPut(...x: unknown[]): Promise<unknown> };
+    const gets = ws.map((w) => {
+      const hub = (w as unknown as { hub: Shared }).hub, get = hub.sharedGet.bind(hub);
+      hub.sharedPut = async () => Promise.reject(new Error('the hub does not answer'));
+      hub.sharedGet = async () => Promise.reject(new Error('the hub does not answer'));
+      return () => void (hub.sharedGet = get);
+    });
+    const doors = ws.map((w) => spec(w));
+    await fast(ws, clock, 5000);
+    const li = doors.findIndex((d, i) => d.leader === ws[i]!.me);
+    gets[li]!();
+    await fast(ws, clock, 40_000);
+    expect(doors.map((d) => d.state.open)).toEqual([true, true, true, true]);
+    for (const [i, w] of ws.entries()) if (i !== li) {
+      gets[i]!();
+      const hub = (w as unknown as { hub: Shared }).hub as unknown as { sharedPut?: unknown };
+      delete hub.sharedPut;
+    }
+    const rest = ws.filter((_, i) => i !== li);
+    await ws[li]!.leave();
+    await fast(rest, clock, 70_000);
+    expect(await kept(rest[0]!)).toMatchObject({ version: 3, data: { s: { open: true } } });
+    await leave(rest);
     // A newer game keeps another thing there (`version` 2); then players of the older one come: theirs is as spawned, and not kept.
     const newer = await near(2);
     newer.doors[0]!.act('set', true);
     await fast(newer.ws, clock, 8000);
-    expect(await kept(newer.ws[0]!)).toMatchObject({ version: 3, data: { sv: 2 } });
+    expect(await kept(newer.ws[0]!)).toMatchObject({ version: 4, data: { sv: 2 } });
     await leave(newer.ws);
     const older = await near(1);
     expect(older.doors[0]!.state.open).toBe(false);
     older.doors[0]!.act('set', true);
     await fast(older.ws, clock, 8000);
     expect(older.doors[0]!.state.open).toBe(true);
-    expect(await kept(older.ws[0]!)).toMatchObject({ version: 3, data: { sv: 2 } });
+    expect(await kept(older.ws[0]!)).toMatchObject({ version: 4, data: { sv: 2 } });
     await leave(older.ws);
   }, 90_000);
 

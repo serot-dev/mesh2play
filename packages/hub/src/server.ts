@@ -5,9 +5,9 @@ import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, 
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
-import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RoomType, WorldConfig } from './types';
+import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RoomType, UndoReport, WorldConfig } from './types';
 import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
-import { ECONOMY_RULES, Economy, type EconomyOptions } from './economy';
+import { ECONOMY_RULES, Economy, type Applied, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
 import { GooglePlay, verifyAppleJws, verifyAppleTransaction, type VerifiedPurchase } from './iap';
 import { hmacHex, safeEqual, stripeCheckout, verifyStripeSignature, type StoreOptions } from './payments';
@@ -209,6 +209,14 @@ export interface HubOptions {
    * Default 0: never (receipts need judges with standing).
    */
   committeeValuePerHour?: number;
+  /**
+   * What such receipts give is on hold this long, in hours (default 24; 0: not at all): its player
+   * has it and uses it at once, but it goes to no other player yet (trades, the market), nor does
+   * what is bought or made with it. A cheat found meanwhile is undone before it reaches anybody.
+   */
+  committeeHoldHours?: number;
+  /** How many days what a receipt changed is kept, so it can be undone (`POST /v1/admin/undo`; default 30; 0: never). */
+  undoDays?: number;
   /** Only trusted keys (operator-run auditors) may audit. Recommended in production. */
   trustedAuditorsOnly?: boolean;
   /**
@@ -228,7 +236,11 @@ export interface HubOptions {
   /** Trust `cf-connecting-ip` / `x-forwarded-for` for rate limiting (only behind a proxy that sets them). */
   trustProxyHeaders?: boolean;
   /** Extension point: called after a receipt becomes final (custom server-side mechanics). */
-  hooks?: { onReceiptFinal?: (receipt: Receipt, id: string) => void };
+  hooks?: {
+    onReceiptFinal?: (receipt: Receipt, id: string) => void;
+    /** A final receipt was undone (`POST /v1/admin/undo`): take back what your own mechanics gave for it. */
+    onReceiptUndone?: (receipt: Receipt, id: string) => void;
+  };
   /**
    * Your own endpoints, served under `/v1` after the built-in ones (the PHP hub's `extra_routes`).
    * `:name` in the path matches one segment. Return any JSON value; call `ctx.fail(status, code)`
@@ -277,6 +289,8 @@ export interface ExtraRoute {
 const SHARED_KEYS = 100_000, PLAYER_KEYS = 1000, PLAYER_BYTES = 4 * 1024 * 1024;
 /** The `sector` of a receipt for a committee's gift: its `checkpoint` says which, and it is kept once, whoever signs it. */
 const GIFT_SECTOR = -1;
+/** Kind of the ledger line that says a receipt was undone: only the hub writes it. */
+const UNDO_KIND = 'undo';
 /** A value of a shared space, its version, and when it was written (`committeeKeepDays`; none: before 0.5). */
 type SharedValue = { version: number; data: unknown; at?: number };
 /** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
@@ -383,7 +397,7 @@ export interface HubStatus {
 /** Default staff roles and the actions each may perform (`*` = everything). */
 export const DEFAULT_STAFF_ROLES: Record<string, string[]> = {
   admin: ['*'],
-  gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
+  gm: ['grant', 'resolve', 'undo', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
   moderator: ['ban', 'mute', 'kick', 'flags', 'rooms'],
 };
 /** A role name: lower-case letters, digits, `_` and `-`, up to 24 (same rule in PHP). */
@@ -612,6 +626,12 @@ export function createHub(o: HubOptions) {
   const staffLog: { at: number; actor: string; action: string; target: string; detail: string }[] = [];
   const buckets = new Map<string, { tokens: number; at: number }>();
 
+  const days = (v: number | undefined, def: number, unit: number, name: string) => {
+    if (v !== undefined && !(Number.isFinite(v) && v >= 0 && v <= 36_500)) throw new Error(`Invalid ${name}`);
+    return (v ?? def) * unit;
+  };
+  const undoMs = days(o.undoDays, 30, 86_400_000, 'undoDays');
+  const holdMs = days(o.committeeHoldHours, 24, 3_600_000, 'committeeHoldHours');
   const economy = new Economy({
     catalog: o.catalog,
     marketFeeBp: o.marketFeeBp,
@@ -623,6 +643,7 @@ export function createHub(o: HubOptions) {
     exchange: o.exchange,
     markets: o.markets,
     policy: o.economyPolicy,
+    undoMs,
     now,
     uuid: () => crypto.randomUUID(),
     fail,
@@ -947,22 +968,25 @@ export function createHub(o: HubOptions) {
     for (const k of vouched.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) < hour) vouched.delete(k);
     return true;
   }
-  /** Final status of one receipt given the quorum result. */
-  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = []): ReceiptStatus {
+  /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it. */
+  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = []): { status: ReceiptStatus; vouched?: true } {
+    const rejected = { status: 'rejected' as const };
+    // (Only the hub writes that a receipt was undone.)
+    if (r.kind === UNDO_KIND) return rejected;
     // (Its beneficiary's account: one of its device keys is that account too.)
-    if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : (keyOwner.get(r.player) ?? null))) return 'rejected';
+    if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : (keyOwner.get(r.player) ?? null))) return rejected;
     // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
-    if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return 'rejected';
+    if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return rejected;
     // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint), or the
     // players of a committee within what each may vouch for an hour (`committeeValuePerHour`).
     const standing = members.filter(eligibleKey).length >= Math.floor(members.length / 2) + 1;
     // A committee's gift is given once, to one player: another committee for the same thing (cut from
     // that one, or two players that agree) cannot give it to somebody else.
     const gift = !standing || r.sector === GIFT_SECTOR ? `${r.kind}|${r.checkpoint}` : undefined;
-    if (gift !== undefined && given.has(gift)) return 'rejected';
-    if (!standing && !vouch(r, signers)) return 'rejected';
+    if (gift !== undefined && given.has(gift)) return rejected;
+    if (!standing && !vouch(r, signers)) return rejected;
     if (gift !== undefined) given.add(gift);
-    return worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final';
+    return { status: worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final', ...(standing ? {} : { vouched: true as const }) };
   }
 
   /** Final receipts in order, indexed per player (so reading one ledger never scans everyone's). */
@@ -970,15 +994,24 @@ export function createHub(o: HubOptions) {
   /** Receipts moved out by `archive()`: only their ids stay, so they can never be credited twice. */
   const archivedIds = new Set<string>();
   const known = (id: string) => receipts.get(id) ?? (archivedIds.has(id) ? { status: 'final' as ReceiptStatus } : undefined);
-  function finalize(id: string) {
-    const e = receipts.get(id)!;
-    e.status = 'final';
-    // Its beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's.
-    const owner = accounts.has(e.r.player) ? e.r.player : (keyOwner.get(e.r.player) ?? e.r.player);
+  const beneficiary = (r: Receipt) => (accounts.has(r.player) ? r.player : (keyOwner.get(r.player) ?? r.player));
+  const enter = (owner: string, id: string) => {
     const list = ledger.byPlayer.get(owner) ?? [];
     ledger.byPlayer.set(owner, list);
     list.push({ seq: ++ledger.seq, id, at: now() });
-    economy.applyReceipt(id, owner === e.r.player ? e.r : { ...e.r, player: owner });
+  };
+  /** When what a receipt vouched for by players without standing gives is free: in steps, so an account has few of them. */
+  const heldUntil = () => {
+    const step = Math.max(1, Math.floor(holdMs / 24));
+    return holdMs > 0 ? Math.ceil((now() + holdMs) / step) * step : 0;
+  };
+  function finalize(id: string, vouched = false) {
+    const e = receipts.get(id)!;
+    e.status = 'final';
+    // Its beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's.
+    const owner = beneficiary(e.r);
+    enter(owner, id);
+    economy.applyReceipt(id, owner === e.r.player ? e.r : { ...e.r, player: owner }, vouched ? heldUntil() : 0);
     try {
       o.hooks?.onReceiptFinal?.(e.r, id);
     } catch (err) {
@@ -988,11 +1021,64 @@ export function createHub(o: HubOptions) {
     // Board names up to 64 bytes, as in the PHP hub (a longer one was kept here and dropped there).
     if (kind === 'score' && typeof data.board === 'string' && utf8.encode(data.board).length <= 64 && Number.isSafeInteger(data.score)) {
       const b = boards.get(data.board) ?? new Map<string, number>();
-      const s = data.score as number;
-      if (!summed(data.board)) b.set(player, ascending(data.board) ? Math.min(b.get(player) ?? Infinity, s) : Math.max(b.get(player) ?? -Infinity, s));
-      else if (s >= 1 && s <= 1e12 && (b.get(player) ?? 0) + s <= Number.MAX_SAFE_INTEGER) b.set(player, (b.get(player) ?? 0) + s);
+      const score = data.score as number, was = b.get(player) ?? null, next = scored(data.board, was, score);
+      if (next !== null) b.set(player, next);
       boards.set(data.board, b);
       boardTop.delete(data.board);
+      economy.note(id, owner, { board: { name: data.board, player, score, was } });
+    }
+  }
+  /** What a leaderboard shows for a player that had `was` (null: nothing) after one more score. */
+  const scored = (board: string, was: number | null, s: number): number | null => {
+    if (!summed(board)) return ascending(board) ? Math.min(was ?? Infinity, s) : Math.max(was ?? -Infinity, s);
+    return s >= 1 && s <= 1e12 && (was ?? 0) + s <= Number.MAX_SAFE_INTEGER ? (was ?? 0) + s : was;
+  };
+
+  /** The ledger line that says a receipt was undone: `kind` `undo`, `data.receipt` its id. */
+  const undoLine = (id: string, player: string): Receipt => ({ kind: UNDO_KIND, player, data: { receipt: id }, sector: 0, tick: 0, checkpoint: '', value: 0 });
+
+  /**
+   * Undoes final receipts, the newest first, with all they caused (`Economy.undoReceipt`), and
+   * their scores. The ledger keeps them, and says they were undone. `preview`: nothing changes.
+   */
+  function undo(wanted: { id: string; account: string }[], out: UndoReport, take: boolean, preview: boolean) {
+    economy.journaled(preview, (j) => {
+      for (const { id, account } of wanted) if (!out.undone.some((x) => x.id === id)) economy.undoReceipt(id, account, take, out);
+      // Leaderboards: each entry as if those scores had never been.
+      const touched = new Set(out.undone.map(({ id }) => economy.history.get(id)?.board).filter((b) => b !== undefined).map((b) => canonicalJson([b.name, b.player])));
+      if (touched.size) {
+        const of = new Map<string, { id: string; e: Applied }[]>([...touched].map((k) => [k, []]));
+        for (const [id, e] of economy.history) if (e.board) of.get(canonicalJson([e.board.name, e.board.player]))?.push({ id, e });
+        for (const list of of.values()) {
+          const { name, player } = list[0]!.e.board!;
+          let v = list[0]!.e.board!.was;
+          for (const { id, e } of list) {
+            j?.touch(economy.history, id);
+            e.board!.was = v;
+            if (!e.done) v = scored(name, v, e.board!.score);
+          }
+          const b = boards.get(name) ?? new Map<string, number>();
+          j?.touch(b, player);
+          if (v === null) b.delete(player);
+          else b.set(player, v);
+          boardTop.delete(name);
+          out.boards.push({ board: name, player, score: v });
+        }
+      }
+    });
+    if (preview) return;
+    for (const { id, account } of out.undone) {
+      const e = receipts.get(id);
+      if (!e) continue;
+      e.status = 'undone';
+      const line = undoLine(id, account), lineId = receiptId(line);
+      receipts.set(lineId, { r: line, status: 'final', members: [], audits: 0, auditors: new Set() });
+      enter(account, lineId);
+      try {
+        o.hooks?.onReceiptUndone?.(e.r, id);
+      } catch (err) {
+        flag({ account, kind: 'hook_error', detail: String(err).slice(0, 200), at: now() });
+      }
     }
   }
 
@@ -1840,10 +1926,9 @@ export function createHub(o: HubOptions) {
       // A rejected receipt is not remembered as such: whoever saw it first cannot block the legit submission.
       if (existing && existing.status !== 'rejected') return { id, status: existing.status };
       const ev = evaluateReceipt(receipt, signatures, members, {});
-      let status: ReceiptStatus = decide(receipt, ev.status !== 'rejected', members, ev.signers);
+      const { status, vouched } = decide(receipt, ev.status !== 'rejected', members, ev.signers);
       receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
-      if (status === 'final') finalize(id);
-      status = receipts.get(id)!.status;
+      if (status === 'final') finalize(id, vouched);
       return { id, status };
     });
     return { results };
@@ -1859,9 +1944,9 @@ export function createHub(o: HubOptions) {
       const id = receiptId(receipt);
       const existing = known(id);
       if (existing && existing.status !== 'rejected') return { id, status: existing.status };
-      const status: ReceiptStatus = decide(receipt, ev.statuses[i] !== 'rejected', members, ev.signers);
+      const { status, vouched } = decide(receipt, ev.statuses[i] !== 'rejected', members, ev.signers);
       receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
-      if (status === 'final') finalize(id);
+      if (status === 'final') finalize(id, vouched);
       return { id, status };
     });
     return { root: ev.root, results };
@@ -1911,7 +1996,7 @@ export function createHub(o: HubOptions) {
     if (account !== a.id && view === 'none') fail(403, 'forbidden');
     const r = economy.assets(account, { after: qStr(url, 'after', 128), limit: qInt(url, 'limit', 1000) || 1000 });
     // Someone else's: items only unless the game shares balances and memberships too.
-    return account === a.id || view === 'all' ? r : { ...r, balances: {}, entitlements: {} };
+    return account === a.id || view === 'all' ? r : { account: r.account, next: r.next, balances: {}, items: r.items, entitlements: {} };
   });
   route('GET', '/shop', async (req, url) => {
     await econ(req);
@@ -2739,11 +2824,49 @@ export function createHub(o: HubOptions) {
     const who = await staff(req, 'resolve');
     const b = await body(req, z.object({ receiptId: z.string().max(128), status: z.enum(['final', 'rejected']) }));
     const e = receipts.get(b.receiptId) ?? fail(404, 'not_found');
-    if (e!.status === 'final') fail(409, 'conflict');
+    if (e!.status === 'final' || e!.status === 'undone') fail(409, 'conflict');
     if (b.status === 'final') finalize(b.receiptId);
     else e!.status = 'rejected';
     log(who, 'resolve', b.receiptId, b.status);
     return { id: b.receiptId, status: e!.status };
+  });
+
+  /**
+   * Undoes final receipts and all they caused: those listed, or every one an account got since a
+   * time (a hundred at a time, the newest first). `preview` says what it would do.
+   */
+  route('POST', '/admin/undo', async (req) => {
+    const who = await staff(req, 'undo');
+    const b = await body(req, z.object({
+      receipts: z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1).max(100).optional(), account: z.string().max(36).optional(), since: z.number().int().safe().min(0).optional(),
+      take: z.boolean().optional(), preview: z.boolean().optional(),
+    }));
+    if ((b.receipts === undefined) === (b.account === undefined) || (b.account === undefined) !== (b.since === undefined)) fail(400, 'bad_request');
+    const out: UndoReport = { undone: [], items: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
+    const oldest = now() - undoMs;
+    const wanted: { id: string; account: string; seq: number }[] = [];
+    if (b.account !== undefined) {
+      target(who, b.account);
+      const list = (ledger.byPlayer.get(b.account) ?? []).filter((l) => l.at >= Math.max(b.since!, oldest) && receipts.get(l.id)!.status === 'final' && receipts.get(l.id)!.r.kind !== UNDO_KIND).reverse();
+      out.more = list.length > 100;
+      wanted.push(...list.slice(0, 100).map((l) => ({ id: l.id, account: b.account!, seq: l.seq })));
+    } else {
+      for (const id of new Set(b.receipts)) {
+        const e = receipts.get(id), account = e && beneficiary(e.r);
+        const line = account === undefined ? undefined : ledger.byPlayer.get(account)?.find((l) => l.id === id);
+        const reason = !e || e.r.kind === UNDO_KIND ? (archivedIds.has(id) ? 'too_old' : 'not_found') : e.status === 'undone' ? 'undone' : e.status !== 'final' || !line ? 'not_final' : line.at < oldest ? 'too_old' : undefined;
+        if (reason) {
+          out.skipped.push({ id, reason });
+          continue;
+        }
+        if (accounts.has(account!)) target(who, account!);
+        wanted.push({ id, account: account!, seq: line!.seq });
+      }
+      wanted.sort((x, y) => y.seq - x.seq);
+    }
+    undo(wanted, out, b.take === true, b.preview === true);
+    if (!b.preview && out.undone.length) log(who, 'undo', b.account ?? out.undone[0]!.account, `${out.undone.length} receipts${b.take ? ', sold items too' : ''}`);
+    return out;
   });
 
   route('POST', '/admin/trust', async (req) => {

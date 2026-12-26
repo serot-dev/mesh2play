@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { HubClient, HubError, createHub } from '@mesh2play/hub';
-import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
+import { generateKeyPair, receiptId, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 
 const PHP = process.env.M2P_PHP_HUB;
 const ADMIN = process.env.M2P_PHP_ADMIN ?? 'admin-token-123';
@@ -23,11 +23,13 @@ interface Side {
   client: () => HubClient;
   users: U[];
   judges: U[];
+  /** The ids of the receipts sent, in order: each hub's own (its accounts are others). */
+  receipts: string[];
 }
 
 const nodeHub = () => {
   const hub = createHub({
-    secret: 'd'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, marketFeeBp: 0,
+    secret: 'd'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, marketFeeBp: 0, committeeValuePerHour: 1000,
     catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))],
   });
   return () => new HubClient({ url: 'http://node', fetch: (i, init) => hub.fetch(new Request(i, init)) });
@@ -49,11 +51,15 @@ function normaliser() {
     if (Array.isArray(v)) {
       const out = v.map((x) => walk(x));
       // Friends are ordered by account id, and ids differ between hubs: compare as sets.
-      return key === 'friends' ? out.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) : out;
+      if (key === 'friends') out.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+      // (So are those with the same score on a leaderboard.)
+      const score = (x: unknown) => (x as { score?: number } | null)?.score;
+      if (key === 'entries' && typeof score(out[0]) === 'number') out.sort((a, b) => score(b)! - score(a)! || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+      return out;
     }
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, walk(x, k, key)]));
-    if (['created', 'expires', 'at', 'time', 'now', 'since'].includes(key) && typeof v === 'number') return 'T';
-    if (['id', 'cursor'].includes(key) && typeof v === 'number') return 'N'; // message ids: each hub counts its own
+    if (['created', 'expires', 'at', 'time', 'now', 'since', 'until'].includes(key) && typeof v === 'number') return 'T';
+    if (['id', 'cursor', 'seq'].includes(key) && typeof v === 'number') return 'N'; // message ids, ledger lines: each hub counts its own
     if (['seed', 'token', 'url', 'root'].includes(key)) return key.toUpperCase();
     if (parent === 'entitlements' && typeof v === 'number') return 'T'; // expiry times
     if (typeof v === 'string' && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) || /^[0-9a-f]{64}$/.test(v) || /^(iap|order|shop)[-:]/.test(v) || /^((match|party):)?[0-9a-f]{16}$/.test(v))) {
@@ -75,8 +81,8 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
     const run = Date.now().toString(36);
     for (let seed = 1; seed <= SEEDS; seed++) {
       const sides: Side[] = [
-        { name: 'node', client: nodeHub(), users: [], judges: [] },
-        { name: 'php', client: () => new HubClient({ url: PHP! }), users: [], judges: [] },
+        { name: 'node', client: nodeHub(), users: [], judges: [], receipts: [] },
+        { name: 'php', client: () => new HubClient({ url: PHP! }), users: [], judges: [], receipts: [] },
       ];
       for (const s of sides) {
         const mk = async (n: string): Promise<U> => {
@@ -126,7 +132,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
       const ops: { name: string; run: (s: Side) => Promise<Res> }[] = [];
       for (let i = 0; i < OPS; i++) {
         const who = rng.int(0, 2), other = (who + rng.int(1, 2)) % 3;
-        const kind = rng.int(0, 21);
+        const kind = rng.int(0, 25);
         if (kind <= 2) {
           const k = pick(['grant', 'grant', 'consume', 'modify', 'transact']);
           const data = k === 'grant' ? grantData()
@@ -138,6 +144,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
             const r: Receipt[] = [{ kind: k, player: s.users[who]!.id, data, sector: seed, tick: t, checkpoint: `c${t}`, value: 1 }];
             const j = s.judges;
             const res = await call(j[0]!.c, 'POST', '/receipts/batch', { receipts: r, members: j.map((x) => x.k.publicKey), signatures: j.map((x) => signBatch(x.k.secretKey, x.k.publicKey, r)) });
+            s.receipts.push(receiptId(r[0]!));
             return res;
           } });
         } else if (kind === 3) {
@@ -267,7 +274,8 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
             return call(writer.c, 'PUT', `/shared/${space}/${encodeURIComponent(key).replace(/%3A/g, ':')}`, { version, data });
           } });
         } else if (kind === 19) {
-          ops.push({ name: `shared list town by ${who}`, run: (s) => call(s.users[who]!.c, 'GET', `/shared/town-${run}-${seed}?after=&limit=${pick([1, 3, 100, 0])}`) });
+          const limit = pick([1, 3, 100, 0]); // (drawn once: the same for both)
+          ops.push({ name: `shared list town by ${who}`, run: (s) => call(s.users[who]!.c, 'GET', `/shared/town-${run}-${seed}?after=&limit=${limit}`) });
         } else if (kind === 20) {
           // Names are unique on the whole hub (and the PHP database outlives a run): a per-run suffix.
           const name = `${pick(['Ana', 'ANA', 'José', 'Jose', 'Zoë', 'Σσ', 'bad!', '  x'])}${run.slice(-5)}${seed}`;
@@ -286,12 +294,39 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
               : act === 'save' ? call(u.c, 'PUT', `/characters/${id}/save`, { version, data: { lvl: version } })
               : call(u.c, 'GET', `/characters/${id}/save`);
           } });
+        } else if (kind === 22) {
+          // A score, on a board where the best counts.
+          const score = pick([0, 5, 40, 900, 1.5]), t = ++tick;
+          ops.push({ name: `score ${score} for ${who}`, run: async (s) => {
+            const r: Receipt[] = [{ kind: 'score', player: s.users[who]!.id, data: { board: `diff-${run}-${seed}`, score }, sector: seed, tick: t, checkpoint: `c${t}`, value: 1 }];
+            s.receipts.push(receiptId(r[0]!));
+            await call(s.judges[0]!.c, 'POST', '/receipts/batch', { receipts: r, members: s.judges.map((x) => x.k.publicKey), signatures: s.judges.map((x) => signBatch(x.k.secretKey, x.k.publicKey, r)) });
+            return call(s.users[who]!.c, 'GET', `/leaderboards/diff-${run}-${seed}`);
+          } });
+        } else if (kind === 23) {
+          // Loot given by the other two (a committee): on hold for a day.
+          const data = pick([{ add: { gold: 60 } }, { add: { gold: 7 }, items: [{ uid: uid(uidN), kind: 'weapon.bow' }] }]), t = ++tick;
+          if ('items' in data) known.push(uid(uidN++));
+          ops.push({ name: `loot for ${who} ${JSON.stringify(data)}`, run: async (s) => {
+            const r: Receipt = { kind: 'grant', player: s.users[who]!.id, data, sector: -1, tick: t, checkpoint: `loot-${run}-${seed}-${t}`, value: 0 };
+            const by = s.users.filter((_, x) => x !== who);
+            s.receipts.push(receiptId(r));
+            return call(s.users[who]!.c, 'POST', '/receipts', { receipts: [{ receipt: r, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) }] });
+          } });
+        } else if (kind === 24 || kind === 25) {
+          // Some receipts undone, or all of one player's; often only to see what it would do.
+          const at = Array.from({ length: rng.int(1, 4) }, () => rng.int(0, 200)), preview = rng.chance(4000), take = pick([undefined, true, false]), all = rng.chance(2000);
+          ops.push({ name: `undo ${all ? `all of ${who}` : at.join()}${preview ? ' (preview)' : ''}${take ? ' (sold too)' : ''}`, run: async (s) => {
+            const ids = [...new Set(at.filter(() => s.receipts.length > 0).map((x) => s.receipts[x % s.receipts.length]!))];
+            const what = all ? { account: s.users[who]!.id, since: 0 } : { receipts: ids };
+            return call(s.users[who]!.c, 'POST', '/admin/undo', { ...what, preview, ...(take === undefined ? {} : { take }) }, { 'x-admin-token': ADMIN });
+          } });
         } else {
           ops.push({ name: `transact via receipt by ${who}`, run: async (s) => call(s.users[who]!.c, 'GET', '/assets') });
         }
       }
       // Snapshot calls for comparing whole state.
-      const state = async (s: Side) => Promise.all(s.users.map(async (u) => [await call(u.c, 'GET', '/assets'), await call(u.c, 'GET', '/trades'), await call(u.c, 'GET', '/friends'), await call(u.c, 'GET', '/save'), await call(u.c, 'GET', '/party'), await call(u.c, 'GET', '/match'), await call(u.c, 'GET', '/messages'), await call(u.c, 'GET', '/characters')]));
+      const state = async (s: Side) => Promise.all(s.users.map(async (u) => [await call(u.c, 'GET', '/assets'), await call(u.c, 'GET', '/trades'), await call(u.c, 'GET', '/friends'), await call(u.c, 'GET', '/save'), await call(u.c, 'GET', '/party'), await call(u.c, 'GET', '/match'), await call(u.c, 'GET', '/messages'), await call(u.c, 'GET', '/characters'), await call(u.c, 'GET', '/ledger?limit=500'), await call(u.c, 'GET', `/leaderboards/diff-${run}-${seed}`)]));
       for (const op of ops) {
         const out = [] as unknown[];
         for (const [i, s] of sides.entries()) out.push(norm[i]!(await op.run(s)));

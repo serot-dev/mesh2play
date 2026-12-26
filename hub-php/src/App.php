@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Mesh2Play\Hub;
 
+/** Thrown at the end of a transaction that was only to see what it would do: nothing of it stays. */
+final class Previewed extends \Exception
+{
+}
+
 /** Thrown by handlers: becomes `{ "error": code }` with an HTTP status. */
 final class Fail extends \Exception
 {
@@ -60,7 +65,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_hold_hours' => 24, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -77,7 +82,7 @@ final class App
             'turn_provider' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
-            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms']],
+            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms']],
             // Kinds of room players may create (HubOptions.roomTypes); null: one type `default`
             // (8 players, every visibility). ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 60], …]
             'room_types' => null,
@@ -389,6 +394,7 @@ final class App
             ['POST', '/admin/grant', fn ($c) => $this->adminGrant($c)],
             ['POST', '/admin/trust', fn ($c) => $this->adminTrust($c)],
             ['POST', '/admin/resolve', fn ($c) => $this->adminResolve($c)],
+            ['POST', '/admin/undo', fn ($c) => $this->adminUndo($c)],
             ['POST', '/loot/claim', fn ($c) => $this->lootClaim($c)],
             ['GET', '/me/export', fn ($c) => $this->exportMe($c)],
             ['DELETE', '/me', fn ($c) => $this->deleteMe($c)],
@@ -2123,7 +2129,7 @@ final class App
         }
         $out = $this->db->tx(function () use ($id, $to) {
             $e = $this->db->one('SELECT * FROM m2p_receipts WHERE id = ?', [$id]) ?? throw new Fail(404, 'not_found');
-            if ($e['status'] === 'final' || $this->db->run("UPDATE m2p_receipts SET status = ? WHERE id = ? AND status <> 'final'", [$to, $id])->rowCount() !== 1) {
+            if (in_array($e['status'], ['final', 'undone'], true) || $this->db->run("UPDATE m2p_receipts SET status = ? WHERE id = ? AND status NOT IN ('final', 'undone')", [$to, $id])->rowCount() !== 1) {
                 throw new Fail(409, 'conflict');
             }
             if ($to === 'final') {
@@ -2279,15 +2285,28 @@ final class App
         return $fn($this->economy(), $a);
     }
 
-    private function finalize(string $id, \stdClass $r): void
+    /** A receipt's beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's. */
+    private function beneficiary(\stdClass $r): string
+    {
+        return (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
+    }
+
+    /** When what a receipt vouched for by players without standing gives is free (`committee_hold_hours`): in steps, so an account has few of them. */
+    private function heldUntil(): int
+    {
+        $ms = (int) round((float) $this->cfg['committee_hold_hours'] * 3600000);
+        $step = max(1, intdiv($ms, 24));
+        return $ms > 0 ? intdiv($this->now() + $ms + $step - 1, $step) * $step : 0;
+    }
+
+    private function finalize(string $id, \stdClass $r, bool $vouched = false): void
     {
         $this->db->run('UPDATE m2p_receipts SET status = ? WHERE id = ?', ['final', $id]);
-        // Its beneficiary: an account, or one of its device keys (a player as the mesh knows it): the account's.
-        $owner = (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
+        $owner = $this->beneficiary($r);
         $this->db->upsert('m2p_ledger', ['player' => $owner, 'receipt' => $id, 'at' => $this->now()], ['receipt'], []);
         $mine = clone $r;
         $mine->player = $owner;
-        $this->economy()->applyReceipt($id, $mine);
+        $this->economy()->applyReceipt($id, $mine, $vouched ? $this->heldUntil() : 0);
         $hook = $this->cfg['on_receipt_final'];
         if (is_callable($hook)) {
             try {
@@ -2298,17 +2317,147 @@ final class App
         }
         $board = $r->data->board ?? null;
         $score = $r->data->score ?? null;
-        if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score) && $this->summed($board)) {
-            // Adds up: a whole number from 1 to 10^12, the total never past 2^53 - 1 (as in the Node hub).
-            if ($score >= 1 && $score <= 1_000_000_000_000) {
-                $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $r->player, 'score' => 0], ['board', 'player'], []);
-                $this->db->run('UPDATE m2p_boards SET score = score + ? WHERE board = ? AND player = ? AND score <= ?', [$score, $board, $r->player, 9007199254740991 - $score]);
-            }
-        } elseif (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
-            $up = $this->ascending($board);
-            $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $r->player, 'score' => $up ? PHP_INT_MAX : -PHP_INT_MAX], ['board', 'player'], []);
-            $this->db->run('UPDATE m2p_boards SET score = ? WHERE board = ? AND player = ? AND score ' . ($up ? '>' : '<') . ' ?', [$score, $board, $r->player, $score]);
+        if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
+            $player = (string) $r->player;
+            $this->db->tx(function () use ($id, $owner, $board, $player, $score) {
+                // (A row nobody reads until it has a score: what makes two at once take turns.)
+                $none = $this->summed($board) ? 0 : ($this->ascending($board) ? PHP_INT_MAX : -PHP_INT_MAX);
+                $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $player, 'score' => $none], ['board', 'player'], []);
+                $was = (int) $this->db->one('SELECT score FROM m2p_boards WHERE board = ? AND player = ?' . $this->db->forUpdate(), [$board, $player])['score'];
+                $was = $was === $none ? null : $was;
+                $this->putScore($board, $player, $this->scored($board, $was, $score));
+                $this->economy()->note($id, $owner, [], ['name' => $board, 'player' => $player, 'score' => $score, 'was' => $was]);
+            });
         }
+    }
+
+    /** What a leaderboard shows for a player that had `$was` (null: nothing) after one more score (as in the Node hub). */
+    private function scored(string $board, ?int $was, int $s): ?int
+    {
+        if (!$this->summed($board)) {
+            return $was === null ? $s : ($this->ascending($board) ? min($was, $s) : max($was, $s));
+        }
+        // Adds up: a whole number from 1 to 10^12, the total never past 2^53 - 1.
+        return $s >= 1 && $s <= 1_000_000_000_000 && ($was ?? 0) + $s <= 9007199254740991 ? ($was ?? 0) + $s : $was;
+    }
+
+    private function putScore(string $board, string $player, ?int $score): void
+    {
+        if ($score === null) {
+            $this->db->run('DELETE FROM m2p_boards WHERE board = ? AND player = ?', [$board, $player]);
+        } else {
+            $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $player, 'score' => $score], ['board', 'player']);
+        }
+    }
+
+    /**
+     * Undoes final receipts and all they caused: those listed, or every one an account got since a
+     * time (a hundred at a time, the newest first). `preview` says what it would do.
+     */
+    private function adminUndo(array $c): array
+    {
+        $who = $this->staff($c, 'undo');
+        $b = $this->json($c);
+        [$ids, $account, $since, $take, $preview] = [$b->receipts ?? null, $b->account ?? null, $b->since ?? null, $b->take ?? false, $b->preview ?? false];
+        if (($ids === null) === ($account === null) || ($account === null) !== ($since === null) || !is_bool($take) || !is_bool($preview)
+            || ($ids !== null && (!is_array($ids) || !$ids || count($ids) > 100 || array_filter($ids, static fn ($i) => !is_string($i) || !preg_match(self::HEX64, $i))))
+            || ($since !== null && (!is_int($since) || $since < 0 || $since > 9007199254740991))) {
+            throw new Fail(400, 'bad_request');
+        }
+        $oldest = $this->now() - $this->economy()->undoMs();
+        $out = ['undone' => [], 'items' => [], 'kept' => [], 'money' => [], 'boards' => [], 'lost' => [], 'skipped' => [], 'more' => false];
+        $wanted = [];
+        if ($account !== null) {
+            $this->staffTarget($who, $account);
+            $rows = $this->db->all("SELECT l.receipt FROM m2p_ledger l JOIN m2p_receipts r ON r.id = l.receipt WHERE l.player = ? AND l.at >= ? AND r.status = 'final' AND r.audits >= 0 ORDER BY l.seq DESC LIMIT 101", [$account, max($since, $oldest)]);
+            $out['more'] = count($rows) > 100;
+            foreach (array_slice($rows, 0, 100) as $r) {
+                $wanted[] = [$r['receipt'], $account];
+            }
+        } else {
+            $seqs = [];
+            foreach (array_values(array_unique($ids)) as $id) {
+                $e = $this->db->one('SELECT r.status, r.audits, r.body, l.player, l.seq, l.at FROM m2p_receipts r LEFT JOIN m2p_ledger l ON l.receipt = r.id WHERE r.id = ?', [$id]);
+                $reason = !$e || (int) $e['audits'] < 0 ? 'not_found' : ($e['body'] === '{"archived":true}' ? 'too_old' : ($e['status'] === 'undone' ? 'undone'
+                    : ($e['status'] !== 'final' || $e['seq'] === null ? 'not_final' : ((int) $e['at'] < $oldest ? 'too_old' : null))));
+                if ($reason !== null) {
+                    $out['skipped'][] = ['id' => $id, 'reason' => $reason];
+                    continue;
+                }
+                if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ?', [$e['player']])) {
+                    $this->staffTarget($who, $e['player']);
+                }
+                $wanted[] = [$id, $e['player']];
+                $seqs[] = -(int) $e['seq'];
+            }
+            array_multisort($seqs, $wanted);
+        }
+        try {
+            $this->db->tx(function () use ($wanted, $take, $preview, &$out) {
+                $done = $this->undoAll($wanted, $take, $out);
+                if ($preview) {
+                    $out = $done;
+                    throw new Previewed(); // nothing of it stays
+                }
+                $out = $done;
+            });
+        } catch (Previewed) {
+            return $out;
+        }
+        foreach ($out['undone'] as ['id' => $id, 'account' => $a]) {
+            $hook = $this->cfg['on_receipt_undone'];
+            if (is_callable($hook)) {
+                try {
+                    $hook(json_decode($this->db->one('SELECT body FROM m2p_receipts WHERE id = ?', [$id])['body'], false), $id, $this->db);
+                } catch (\Throwable $e) {
+                    $this->flag($a, 'hook_error', mb_substr($e->getMessage(), 0, 200));
+                }
+            }
+        }
+        if ($out['undone']) {
+            $this->staffLog($who, 'undo', $account ?? $out['undone'][0]['account'], count($out['undone']) . ' receipts' . ($take ? ', sold items too' : ''));
+        }
+        return $out;
+    }
+
+    /** Inside a transaction: each receipt with all it caused, the leaderboards without their scores, and a line in the ledger for each. */
+    private function undoAll(array $wanted, bool $take, array $out): array
+    {
+        foreach ($wanted as [$id, $account]) {
+            if (!in_array($id, array_column($out['undone'], 'id'), true)) {
+                $this->economy()->undoReceipt($id, $account, $take, $out);
+            }
+        }
+        $touched = [];
+        foreach ($out['undone'] as ['id' => $id]) {
+            $b = $this->db->one('SELECT board, who FROM m2p_undo WHERE receipt = ? AND board IS NOT NULL', [$id]);
+            if ($b) {
+                $touched[$b['board'] . '|' . $b['who']] = [$b['board'], $b['who']];
+            }
+        }
+        foreach ($touched as [$board, $player]) {
+            $rows = $this->db->all('SELECT n, done, score, was FROM m2p_undo WHERE board = ? AND who = ? ORDER BY n' . $this->db->forUpdate(), [$board, $player]);
+            $v = $rows[0]['was'] === null ? null : (int) $rows[0]['was'];
+            foreach ($rows as $r) {
+                $this->db->run('UPDATE m2p_undo SET was = ? WHERE n = ?', [$v, $r['n']]);
+                if (!(int) $r['done']) {
+                    $v = $this->scored($board, $v, (int) $r['score']);
+                }
+            }
+            $this->putScore($board, $player, $v);
+            $out['boards'][] = ['board' => $board, 'player' => $player, 'score' => $v];
+        }
+        foreach ($out['undone'] as ['id' => $id, 'account' => $account]) {
+            if ($this->db->run("UPDATE m2p_receipts SET status = 'undone' WHERE id = ? AND status = 'final'", [$id])->rowCount() !== 1) {
+                continue;
+            }
+            $line = (object) ['checkpoint' => '', 'data' => (object) ['receipt' => $id], 'kind' => 'undo', 'player' => $account, 'sector' => 0, 'tick' => 0, 'value' => 0];
+            $lineId = Canonical::sha256($line);
+            // (`audits` -1: a line of the hub's own, no receipt of anybody's.)
+            $this->db->upsert('m2p_receipts', ['id' => $lineId, 'body' => Canonical::encode($line), 'status' => 'final', 'members' => '[]', 'audits' => -1, 'created' => $this->now()], ['id']);
+            $this->db->upsert('m2p_ledger', ['player' => $account, 'receipt' => $lineId, 'at' => $this->now()], ['receipt'], []);
+        }
+        return $out;
     }
 
     private function receipts(array $c): array
@@ -2344,12 +2493,12 @@ final class App
                     $signers[$node] = true;
                 }
             }
-            $status = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
+            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
             } elseif ($status === 'final') {
-                $this->finalize($id, $receipt);
+                $this->finalize($id, $receipt, $vouched);
             }
             $results[] = ['id' => $id, 'status' => $status];
         }
@@ -2533,22 +2682,27 @@ final class App
         });
     }
 
-    /** Status of a receipt: judges must be distinct, standing accounts that do not benefit from it. */
-    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = []): string
+    /**
+     * Status of a receipt: judges must be distinct, standing accounts that do not benefit from it. And
+     * whether only players without standing vouch for it.
+     * @return array{0: string, 1: bool}
+     */
+    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = []): array
     {
-        if (!$quorumOk) {
-            return 'rejected';
+        // (Only the hub writes that a receipt was undone.)
+        if (!$quorumOk || $r->kind === 'undo') {
+            return ['rejected', false];
         }
         // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
         if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE guest = 1 AND (id = ? OR id IN (SELECT account FROM m2p_keys WHERE pk = ?))', [$r->player, $r->player])) {
-            return 'rejected';
+            return ['rejected', false];
         }
         $owners = [];
         $eligible = 0;
         foreach ($members as $m) {
             $row = is_string($m) ? $this->db->one('SELECT k.account, a.banned, a.banned_until FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ?', [$m]) : null;
             if (!$row || $this->bannedRow($row) || isset($owners[$row['account']])) {
-                return 'rejected'; // unknown, banned, or one account filling several seats
+                return ['rejected', false]; // unknown, banned, or one account filling several seats
             }
             $owners[$row['account']] = true;
             $eligible += $this->eligibleKey($m) ? 1 : 0;
@@ -2556,7 +2710,7 @@ final class App
         // Its beneficiary's account: one of its device keys is that account too.
         $player = (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
         if (isset($owners[$player])) {
-            return 'rejected'; // self-judging
+            return ['rejected', false]; // self-judging
         }
         // Judges without standing (fresh Sybil accounts) cannot mint, but the players of a committee
         // may within what each vouches for an hour (`committee_value_per_hour`).
@@ -2565,13 +2719,13 @@ final class App
         // from that one, or two players that agree) cannot give it to somebody else.
         $gift = !$standing || (int) $r->sector === self::GIFT_SECTOR ? hash('sha256', $r->kind . '|' . $r->checkpoint) : null;
         if ($gift !== null && !$this->give($gift, $id)) {
-            return 'rejected';
+            return ['rejected', false];
         }
         if (!$standing && !$this->vouch($r, $signers)) {
             $this->db->run('DELETE FROM m2p_given WHERE k = ? AND receipt = ?', [$gift, $id]);
-            return 'rejected';
+            return ['rejected', false];
         }
-        return $this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final';
+        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final', !$standing];
     }
 
     private function membersKnown(array $members): bool
@@ -2619,7 +2773,7 @@ final class App
                     $results[] = ['id' => $id, 'status' => $existing['status']];
                     continue;
                 }
-                $status = $this->decide($id, $r, $ok, $members, array_keys($signers));
+                [$status, $vouched] = $this->decide($id, $r, $ok, $members, array_keys($signers));
                 $won = $this->storeReceipt($id, $r, $status, $members);
                 if (!$won && $status !== 'rejected') {
                     // A current read: under MariaDB's repeatable read a plain SELECT would not see the row a
@@ -2627,7 +2781,7 @@ final class App
                     $lock = $this->db->driver === 'sqlite' ? '' : ' FOR UPDATE';
                     $status = $this->db->one("SELECT status FROM m2p_receipts WHERE id = ?$lock", [$id])['status'] ?? 'pending';
                 } elseif ($status === 'final') {
-                    $this->finalize($id, $r);
+                    $this->finalize($id, $r, $vouched);
                 }
                 $results[] = ['id' => $id, 'status' => $status];
             }
@@ -2695,6 +2849,7 @@ final class App
         if ($account !== $a['id'] && $view !== 'all') {
             $r['balances'] = new \stdClass();
             $r['entitlements'] = new \stdClass();
+            unset($r['held'], $r['owed']);
         }
         return $r;
     }

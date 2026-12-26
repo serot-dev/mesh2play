@@ -4,7 +4,7 @@ import { signValue, verifyValue } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
 import type {
   ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
-  AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView,
+  AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
   AdminRoomView, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
@@ -483,6 +483,16 @@ export class HubClient {
   /** Resolves a disputed or pending receipt by hand (admin token). */
   adminResolve(adminToken: string | undefined, receiptId: string, status: 'final' | 'rejected') {
     return this.call<{ id: string; status: string }>('POST', '/admin/resolve', { receiptId, status }, adm(adminToken));
+  }
+
+  /**
+   * Undoes final receipts with all they caused: those listed (100 at most), or every one an
+   * account got since a time (ms; 100 at a time, `more` says there are more). `preview` changes
+   * nothing: what it would do. Items somebody else paid for stay with them and the seller loses
+   * what it was paid; `take` takes those too. Permission `undo`.
+   */
+  adminUndo(adminToken: string | undefined, what: ({ receipts: string[] } | { account: string; since: number }) & { preview?: boolean; take?: boolean }) {
+    return this.call<UndoReport>('POST', '/admin/undo', what, adm(adminToken));
   }
 
   /** Support / compensation: gives currencies, items or entitlements to an account (admin token). */
