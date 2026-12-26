@@ -832,6 +832,18 @@ class WorldImpl implements World, RoomHost {
     return out;
   }
 
+  /**
+   * The round trip between two players (ms), for the trees (placed where things reach them
+   * soonest): measured when one is this player, else as their places on the Netmap tell.
+   */
+  private readonly distanceOf = (a: string, b: string): number | undefined => {
+    const other = a === this.me ? b : b === this.me ? a : undefined;
+    const rtt = other === undefined ? undefined : this.links.rttOf?.(other);
+    if (rtt !== undefined) return rtt;
+    const pa = this.links.placeOf?.(a), pb = this.links.placeOf?.(b);
+    return pa && pb ? estimate(pa, pb) : undefined;
+  };
+
   topic<D = unknown, V extends TopicValue = number>(name: string, o: WorldTopicOptions): WorldTopic<D, V> {
     this.topics.get(name)?.leave();
     const links = this.links;
@@ -852,6 +864,7 @@ class WorldImpl implements World, RoomHost {
       ...(o.reduce ? { reduce: o.reduce } : {}),
       ...(o.upMs !== undefined ? { upMs: o.upMs } : {}),
       ...(o.map ? { cell: () => this.cellOf(o.map!) } : {}),
+      ...(this.links.placeOf ? { distance: this.distanceOf } : {}),
       now: this.clock,
     };
     const t = o.paths === 1 ? new Topic<D, V>(options) : new DualTopic<D, V>(options);
@@ -1008,6 +1021,7 @@ class WorldImpl implements World, RoomHost {
           fanout: crowdOf.fanout ?? (canCarry() ? 8 : 2),
           checks: crowdOf.checks ?? (canCarry() ? 1000 : 200),
           ...(crowdOf.map ? { cell: () => this.cellOf(crowdOf.map!) } : {}),
+          ...(this.links.placeOf ? { distance: this.distanceOf } : {}),
         })
       : undefined;
     const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, links: { send: (p, m, x) => links.send(p, m, x) } });

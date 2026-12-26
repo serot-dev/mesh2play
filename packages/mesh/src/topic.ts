@@ -75,6 +75,14 @@ export interface TopicOptions {
   links: TopicLinks;
   /** Players this one is linked with now: a member among them is asked for a place first. */
   near?: () => Iterable<string>;
+  /**
+   * How long a round trip between two players takes, in ms, as far as this player can tell (the
+   * Netmap's estimate; undefined if it cannot). With it, a player with no room sends a newcomer to
+   * its children nearest the newcomer, and each player, now and then, moves under a parent with
+   * room that brings it what the root publishes sooner: by 20 ms and a fifth at least, once a
+   * minute at most, taking those below it along.
+   */
+  distance?: (a: string, b: string) => number | undefined;
   /** How many players it passes things on to (default 8; 0: a leaf, as a phone should be). */
   fanout?: number;
   /** How many it passes things on to while it is the root (default `fanout`; `DualTopic`: the same in both trees). */
@@ -134,6 +142,23 @@ export interface TopicCensus {
 
 /** Messages of the trees. */
 export const TOPIC_TAG = 'm2p.t';
+/**
+ * Trees by latency (`distance`): what one more step down the tree costs besides the way (a relay
+ * passing it on), how often a player sees whether a nearer place would bring it things sooner
+ * (from 10 s after it found its place), how long after a move it stays, and how long it waits
+ * after looking in vain (doubling up to five minutes).
+ */
+const HOP_MS = 5;
+const MOVE_MS = 15_000;
+const SETTLED_MS = 10_000;
+const MOVED_MS = 60_000;
+const MOVE_AGAIN_MS = 30_000;
+const MOVE_AGAIN_MAX_MS = 300_000;
+/** A player whose parent has had no way to the root for this long (a parent that finds no place) looks for one itself. */
+const PATHLESS_MS = 10_000;
+/** A nearer place looked for: given up if none is offered within this long; and how many searches each player passes on a second. */
+const FIND_MS = 5000;
+const FIND_RATE = 10;
 /** A member asks for a place above itself through a neighbour that is deeper than this: the root instead. */
 const DEEP = 4;
 /** No word from the parent for this long: it looks for another place. */
@@ -232,7 +257,19 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; sp: number; f: number; m?: Record<string, number> }>();
   private censusAt = -Infinity;
   private censusIn: { cells: Record<string, number>; at: number } | undefined;
-  private asking: { id: string; at: number; sent: boolean; tried: Set<string> } | null = null;
+  /** The place it asks for: while it has none, or a nearer one while it keeps its own (`move`, with what it must beat). */
+  private asking: { id: string; at: number; sent: boolean; tried: Set<string>; move?: number } | null = null;
+  /** Trees by latency: how soon what the root publishes comes through its parent (as the parent says), when it found its place, when it looks again, how long it waits after looking in vain. */
+  private parentDl: number | undefined;
+  private placedAt = -Infinity;
+  private moveAt = -Infinity;
+  private moveWait = MOVE_AGAIN_MS;
+  private pathlessSince = -Infinity;
+  /** Looking for a nearer place (sent up to the root, which sends it down to where it would be sooner): since when, and what it must beat. */
+  private finding: { at: number; bound: number } | null = null;
+  /** Players this one offered a place (it found it nearer them): until the link opens and the offer goes. */
+  private readonly offers = new Map<string, number>();
+  private finds = { n: 2 * FIND_RATE, at: -Infinity };
   /** Where to ask first after being let go (a computer took this phone's place: under it). */
   private hint: string | undefined;
   /** Asking its neighbours whether they are in the tree, since then. */
@@ -436,6 +473,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     const out = [...this.kids.keys()];
     if (this.parentId) out.push(this.parentId);
     if (this.asking && !out.includes(this.asking.id)) out.push(this.asking.id);
+    for (const id of this.offers.keys()) if (!out.includes(id)) out.push(id);
     return out;
   }
 
@@ -607,7 +645,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         return true;
       case 'j':
         this.showRoot(from, raw.e, raw.r);
-        this.join(from, now, typeof raw.f === 'number' && raw.f >= 0 && raw.f <= 64 ? raw.f : 0);
+        this.join(from, now, typeof raw.f === 'number' && raw.f >= 0 && raw.f <= 64 ? raw.f : 0, typeof raw.b === 'number' && Number.isFinite(raw.b) ? raw.b : undefined);
         return true;
       case 'a': {
         // Given a place: this is the parent now (with the proof of who the root is, when it can change).
@@ -617,6 +655,12 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         const old = this.parentId;
         this.parentId = from;
         this.path = [...p, from];
+        this.parentDl = this.dlOf(raw.dl);
+        if (this.asking.move !== undefined) {
+          this.moveAt = now + MOVED_MS;
+          this.moveWait = MOVE_AGAIN_MS;
+        }
+        this.placedAt = now;
         this.asking = null;
         this.heardParent = now;
         this.parentHead = seqOf(raw.e) === this.epoch ? (seqOf(raw.h) ?? -1) : -1;
@@ -635,7 +679,12 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         if (!this.asking || this.asking.id !== from) return true;
         const tried = this.asking.tried;
         const to = Array.isArray(raw.to) ? raw.to.map(idOf).filter((x): x is string => !!x && x !== this.o.me && !tried.has(x) && !this.avoid.has(x)) : [];
-        if (from !== this.rootNow) this.o.links.release(from);
+        if (from !== this.rootNow && from !== this.parentId) this.o.links.release(from);
+        // The nearer place it was offered is taken now: it stays.
+        if (this.asking.move !== undefined) {
+          this.moveFailed(now);
+          return true;
+        }
         // One it is linked with already first: a new link takes a while to open.
         const linked = new Set(this.o.near?.() ?? []);
         to.sort((a, b) => Number(linked.has(b)) - Number(linked.has(a)));
@@ -690,8 +739,15 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         if (from !== this.parentId) return true;
         this.heardParent = now;
         const p = raw.p === null ? null : this.pathOf(raw.p);
+        // Its parent's way to the root goes through this one: a loop (two that moved at once), left at once.
+        if (p?.includes(this.o.me)) {
+          this.send(from, { k: 'l' });
+          this.lost();
+          return true;
+        }
         const was = this.path?.join();
-        this.path = p && !p.includes(this.o.me) && (p.length ? p[0] : from) === this.rootNow ? [...p, from] : null;
+        this.path = p && (p.length ? p[0] : from) === this.rootNow ? [...p, from] : null;
+        this.parentDl = this.dlOf(raw.dl);
         // Just below the root: who takes over if it goes.
         if (p && !p.length && Array.isArray(raw.hs)) this.heirsOf = raw.hs.map(idOf).filter((x): x is string => !!x && x !== this.o.me).slice(0, 16);
         const e = seqOf(raw.e), h = seqOf(raw.h);
@@ -748,6 +804,34 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         if (a.n < 1) return true;
         a.n--;
         this.tellUp({ k: 'o', by, i: raw.i, d: raw.d, ...(raw.s !== undefined ? { s: raw.s } : {}) });
+        return true;
+      }
+      case 'f': {
+        // Trees by latency: a search for a nearer place. Up from a child to the root; then down
+        // from the root, each time to the child through which things would reach it soonest,
+        // until one with room where they would reach it sooner than now: that one offers it a place.
+        const m = idOf(raw.m), b = typeof raw.b === 'number' && Number.isFinite(raw.b) ? raw.b : null, h = seqOf(raw.h) ?? 0;
+        if (!m || b === null || h > MAX_DEPTH || !this.o.distance || !this.path) return true;
+        const up = raw.u === 1;
+        if (up ? !this.kids.has(from) : from !== this.parentId) return true;
+        this.finds.n = Math.min(2 * FIND_RATE, this.finds.n + ((now - this.finds.at) / 1000) * FIND_RATE);
+        this.finds.at = now;
+        if (this.finds.n < 1) return true;
+        this.finds.n--;
+        const parent = raw.p === undefined ? undefined : idOf(raw.p) ?? undefined;
+        if (up && !this.isRoot) {
+          if (this.parentId) this.send(this.parentId, { k: 'f', m, b, u: 1, h: h + 1, ...(parent !== undefined ? { p: parent } : {}) });
+          return true;
+        }
+        this.findDown(m, b, parent, h, now);
+        return true;
+      }
+      case 'i': {
+        // A place offered nearer than this one's (it looked for one): asked for, if things would come sooner through it.
+        const f = this.finding, dl = this.dlOf(raw.dl), d = this.o.distance?.(from, this.o.me);
+        if (!f || this.asking || from === this.parentId || dl === undefined || d === undefined || dl + HOP_MS + d / 2 >= f.bound) return true;
+        this.finding = null;
+        this.ask(from, new Set(), f.bound);
         return true;
       }
       case 'l':
@@ -811,6 +895,12 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         this.o.links.release(id);
       }
     for (const [id, e] of this.sentUp) if (now - e.at > SENT_MS) this.sentUp.delete(id);
+    for (const [id, at] of this.offers) {
+      if (now - at > FIND_MS) {
+        this.offers.delete(id);
+        if (!this.kids.has(id)) this.o.links.release(id);
+      } else this.offer(id);
+    }
     for (const m of [this.careful, this.banned, this.avoid]) for (const [id, until] of m) if (now > until) m.delete(id);
     for (const [id, at] of this.accused) if (now - at > CAREFUL_MS) this.accused.delete(id);
     // A leaf now (`leafWhen`: it became the root of the other tree) lets those below it go, one at
@@ -827,6 +917,21 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     } else this.leafSince = -Infinity;
     if (!this.isRoot) {
       if (this.parentId && now - this.heardParent > LOST_MS) this.lost();
+      // A parent with no way to the root for long (it finds no place, or a loop): a place of its own.
+      if (this.parentId && !this.path) {
+        if (!Number.isFinite(this.pathlessSince)) this.pathlessSince = now;
+        else if (now - this.pathlessSince > PATHLESS_MS) {
+          this.send(this.parentId, { k: 'l' });
+          this.lost();
+        }
+      } else this.pathlessSince = -Infinity;
+      // A nearer place asked for, unanswered: it stays.
+      const a = this.asking;
+      if (a?.move !== undefined) {
+        if (!a.sent && (a.sent = this.send(a.id, { k: 'j', f: this.fanout(), e: this.epoch, r: this.rootNow, b: a.move }))) a.at = now;
+        if (now - a.at > (a.sent ? 1500 : UNREACHED_MS)) this.moveFailed(now);
+      }
+      if (this.parentId) this.moveCheck(now);
       if (!this.parentId) this.seek(now);
       // Ordered: missing ones asked for again (the parent has newer ones, or some came out of order).
       if (this.o.ordered && this.parentId && this.lastSeq >= 0 && (this.early.size || this.parentHead > this.lastSeq) && now - this.gapAt >= GAP_MS) {
@@ -973,26 +1078,62 @@ export class Topic<D = unknown, V extends TopicValue = number> {
    * it, which goes under it; else it is sent to children with room below, chosen at random by how
    * much (so newcomers spread out).
    */
-  private join(from: string, now: number, f: number): void {
-    // Not while this one has no place, never an ancestor (a loop with no root), nor one let go for forging.
-    if (from === this.rootNow || !this.path || this.path.includes(from) || this.banned.has(from)) return void this.send(from, { k: 'r', to: [] });
+  private join(from: string, now: number, f: number, bound?: number): void {
+    // Not while this one has no place or looks for a nearer one itself (two moving under each
+    // other would make a loop), never an ancestor (a loop with no root), nor one let go for forging.
+    if (from === this.rootNow || !this.path || this.path.includes(from) || this.banned.has(from) || this.asking?.move !== undefined) return void this.send(from, { k: 'r', to: [] });
+    // One with a place that takes a nearer one it was offered (`bound`: how soon things must reach
+    // it): taken only if there is still room and they would reach it sooner here.
+    if (bound !== undefined && !this.kids.has(from)) {
+      const here = this.delay, d = this.o.distance?.(this.o.me, from);
+      if (here === undefined || d === undefined || this.kids.size >= this.fanout() || here + HOP_MS + d / 2 >= bound) return void this.send(from, { k: 'r', to: [] });
+      this.kids.set(from, { heard: now, c: 1, r: f, sp: 0, f });
+      return this.accept(from);
+    }
     if (!this.kids.has(from) && this.kids.size >= this.fanout()) {
       const leaf = [...this.kids].find(([, k]) => k.f < f && k.c === 1)?.[0];
       if (leaf) {
         this.kids.delete(leaf);
         this.send(leaf, { k: 'l', to: from });
       } else {
-        const to = this.spread('r');
+        const near = this.o.distance?.(this.o.me, from) !== undefined ? this.nearest(from) : [];
+        const to = near.length ? near : this.spread('r');
         if (to.length) return void this.send(from, { k: 'r', to });
         // No room left below: a spare place here, else below those that have one (the tree's leaves, when its relays went).
         if (this.kids.size >= this.fanout() + this.spare()) return void this.send(from, { k: 'r', to: this.spread('sp') });
       }
     }
     if (!this.kids.has(from)) this.kids.set(from, { heard: now, c: 1, r: f, sp: 0, f });
+    this.accept(from);
+  }
+
+  /** A place given (or given again): its way to the root, how soon things come through here, its newest message. */
+  private accept(from: string): void {
     const proof = this.o.roots?.current?.proof;
-    this.send(from, { k: 'a', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}), ...(proof !== undefined ? { c: [proof] } : {}) });
+    const dl = this.delay;
+    this.send(from, { k: 'a', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}), ...(proof !== undefined ? { c: [proof] } : {}), ...(dl !== undefined ? { dl } : {}) });
     if (this.isRoot) this.keepAlive();
     if (this.last) this.send(from, this.dOf(this.last));
+  }
+
+  /**
+   * Trees by latency: up to three children with room below, those through which things would reach
+   * `to` soonest first (a few ms at random between those about as good, so newcomers spread out);
+   * with `bound`, only those under which it could be sooner than that.
+   */
+  private nearest(to: string, bound = Infinity): string[] {
+    const here = this.delay ?? 0, dist = this.o.distance!;
+    const out: [string, number][] = [];
+    for (const [id, k] of this.kids) {
+      if (k.r <= 0 || id === to) continue;
+      const toKid = dist(this.o.me, id), fromKid = dist(id, to);
+      if (toKid === undefined || fromKid === undefined) continue;
+      const kid = here + HOP_MS + toKid / 2;
+      // Under it, or deeper below it (one step more at least).
+      if (kid + HOP_MS >= bound) continue;
+      out.push([id, kid + HOP_MS + fromKid / 2 + this.rng.float() * 4]);
+    }
+    return out.sort((a, b) => a[1] - b[1]).slice(0, 3).map(([id]) => id);
   }
 
   /** Up to three children with room (or spare room) below, chosen at random by how much (so newcomers spread out). */
@@ -1056,12 +1197,81 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     this.ask(best ? best[0] : root, new Set());
   }
 
-  private ask(id: string, tried: Set<string>): void {
+  private ask(id: string, tried: Set<string>, move?: number): void {
     tried.add(id);
-    this.asking = { id, at: this.now(), sent: false, tried };
+    this.asking = { id, at: this.now(), sent: false, tried, ...(move !== undefined ? { move } : {}) };
     this.o.links.connect(id);
-    this.asking.sent = this.send(id, { k: 'j', f: this.fanout(), e: this.epoch, r: this.rootNow });
+    this.asking.sent = this.send(id, { k: 'j', f: this.fanout(), e: this.epoch, r: this.rootNow, ...(move !== undefined ? { b: move } : {}) });
     if (this.asking.sent) this.asking.at = this.now();
+  }
+
+  /** How soon (ms) what the root publishes reaches this player as far as it can tell: undefined if it cannot (no `distance`, or no place). */
+  private get delay(): number | undefined {
+    if (this.isRoot) return 0;
+    if (!this.o.distance || !this.parentId || !this.path || this.parentDl === undefined) return undefined;
+    const d = this.o.distance(this.parentId, this.o.me);
+    return d === undefined ? undefined : this.parentDl + HOP_MS + d / 2;
+  }
+
+  private dlOf(v: unknown): number | undefined {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 60_000 ? v : undefined;
+  }
+
+  /**
+   * Trees by latency, now and then: a nearer place, looked for from the root down while it keeps
+   * its own, when things come here later than they would straight from the root by 20 ms and a
+   * fifth at least.
+   */
+  private moveCheck(now: number): void {
+    if (this.finding && now - this.finding.at > FIND_MS) this.moveFailed(now);
+    if (!this.o.distance || this.isRoot || !this.parentId || !this.path || this.asking || this.finding || now < this.moveAt || now - this.placedAt < SETTLED_MS) return;
+    this.moveAt = now + MOVE_MS * (0.75 + 0.5 * this.rng.float());
+    const dl = this.delay, direct = this.o.distance(this.rootNow, this.o.me);
+    if (dl === undefined || direct === undefined) return;
+    const bound = dl - Math.max(20, dl / 5);
+    if (bound <= HOP_MS + direct / 2) return;
+    // Through the tree, over the links it has: nobody opens one to the root to ask.
+    this.finding = { at: now, bound };
+    this.send(this.parentId, { k: 'f', m: this.o.me, b: bound, u: 1, h: 1, p: this.parentId });
+  }
+
+  /**
+   * A search for a nearer place for `m`, on its way down (at the root first): this one offers it a
+   * place if it has room and things would reach `m` sooner here than `bound`; else the search goes
+   * to the child through which they would reach it soonest (never `m` itself, nor below it).
+   * `parent`: `m`'s parent now, never offered (it is there already).
+   */
+  private findDown(m: string, b: number, parent: string | undefined, h: number, now: number): void {
+    const here = this.delay, d = this.o.distance!(this.o.me, m);
+    if (here === undefined || d === undefined || this.path!.includes(m) || m === this.o.me) return;
+    if (this.o.me !== parent && this.kids.size < this.fanout() && !this.kids.has(m) && here + HOP_MS + d / 2 < b) {
+      if (this.offers.size < 16 || this.offers.has(m)) {
+        this.offers.set(m, now);
+        this.o.links.connect(m);
+        this.offer(m);
+      }
+      return;
+    }
+    const next = this.nearest(m, b).find((k) => k !== m);
+    if (next) this.send(next, { k: 'f', m, b, h: h + 1, ...(parent !== undefined ? { p: parent } : {}) });
+  }
+
+  /** A place offered (`findDown`): sent once the link to it is open (given up after a while). */
+  private offer(m: string): void {
+    const dl = this.delay;
+    if (dl !== undefined && this.send(m, { k: 'i', dl })) this.offers.delete(m);
+  }
+
+  /** No nearer place: it stays, and looks again later (later each time). */
+  private moveFailed(now: number): void {
+    const a = this.asking;
+    if (a && a.move !== undefined) {
+      if (a.id !== this.parentId && a.id !== this.rootNow) this.o.links.release(a.id);
+      this.asking = null;
+    }
+    this.finding = null;
+    this.moveAt = now + this.moveWait * (0.75 + 0.5 * this.rng.float());
+    this.moveWait = Math.min(MOVE_AGAIN_MAX_MS, this.moveWait * 2);
   }
 
   private lost(): void {
@@ -1085,7 +1295,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private keepAlive(): void {
     this.sentDown = this.now();
     const hs = this.isRoot ? this.o.roots?.heirs?.().filter((h) => h !== this.o.me).slice(0, 16) : undefined;
-    for (const id of this.kids.keys()) this.send(id, { k: 'k', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}), ...(hs?.length ? { hs } : {}) });
+    const dl = this.delay;
+    for (const id of this.kids.keys()) this.send(id, { k: 'k', p: this.path, ...(this.lastSeq >= 0 ? { e: this.epoch, h: this.lastSeq } : {}), ...(hs?.length ? { hs } : {}), ...(dl !== undefined ? { dl } : {}) });
   }
 
   // ---- down

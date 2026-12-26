@@ -100,6 +100,8 @@ export interface SharedCrowdOptions<S, A> extends Pick<CommitteeOptions<S, A>, '
   checks?: number;
   /** As for `Topic`: this player's map cell, counted up the trees (the whole crowd's shape). */
   cell?(): string | undefined;
+  /** As for `Topic`: the round trip between two players (ms), to place each where things reach it soonest. */
+  distance?(a: string, b: string): number | undefined;
   sign?(value: unknown): string;
   verify?(player: string, value: unknown, signature: string): boolean;
   now(): number;
@@ -163,6 +165,7 @@ export class SharedCrowd<S, A> {
       ...(o.fanout !== undefined ? { fanout: o.fanout } : {}),
       ...(o.checks !== undefined ? { checks: o.checks } : {}),
       ...(o.cell ? { cell: () => o.cell!() } : {}),
+      ...(o.distance ? { distance: (a: string, b: string) => o.distance!(a, b) } : {}),
       ...(o.sign ? { sign: o.sign } : {}),
       ...(o.verify ? { verify: o.verify } : {}),
       // At the root: what the committee already counted is not checked again.

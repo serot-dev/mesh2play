@@ -31,6 +31,8 @@ class Net {
   /** What each player sends goes through this first (a liar changes it). */
   readonly tamper = new Map<string, (to: string, msg: Record<string, unknown>) => void>();
   readonly places = new Map<string, [number, number]>();
+  /** How long a message takes from one player to another (ms). */
+  lat: (from: string, to: string) => number = () => 20;
   sent = 0;
   linked(a: string, b: string): boolean {
     const since = Math.min(this.asks.get(a)?.get(b) ?? Infinity, this.asks.get(b)?.get(a) ?? Infinity);
@@ -62,7 +64,7 @@ class Net {
           this.sent++;
           const m = structuredClone(msg) as Record<string, unknown>;
           this.tamper.get(id)?.(to, m);
-          this.q.push({ at: this.t + 20, from: id, to, msg: m });
+          this.q.push({ at: this.t + this.lat(id, to), from: id, to, msg: m });
           return true;
         },
         connect: (p) => void (asks.has(p) || asks.set(p, this.t)),
@@ -117,6 +119,113 @@ describe('Topic: a tree for what many follow', () => {
     expect(got.size).toBe(2000);
     expect([...got.values()].every((v) => v === 42)).toBe(true);
   }, 60_000);
+
+  /**
+   * Players on two continents (10 ms one way within one, 60 ms across; the root on the first), each
+   * placed at random in the game, so its neighbours are on either; the Netmap's round trips a fifth
+   * off either way. With `options`, what to add.
+   */
+  const continents = (seed: number) => {
+    const net = new Net();
+    const rng = new Rng(seed);
+    const where = new Map<string, number>([['root', 0]]);
+    net.lat = (a, b) => (where.get(a) === where.get(b) ? 10 : 60);
+    const off = new Map<string, number>();
+    const distance = (a: string, b: string) => {
+      const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (!off.has(k)) off.set(k, 0.8 + 0.4 * rng.float());
+      return 2 * net.lat(a, b) * off.get(k)!;
+    };
+    const place = (id: string) => where.set(id, rng.float() < 0.5 ? 0 : 1);
+    const parents = () => new Map([...net.trees].map(([id, t]) => [id, t.parent]));
+    const changed = (a: Map<string, string | null>, b: Map<string, string | null>) => [...b].filter(([id, p]) => a.has(id) && a.get(id) !== p).length;
+    return { net, where, distance, place, parents, changed };
+  };
+
+  it('trees by latency (`distance`): on two continents, players move under parents with room that bring what the root publishes sooner; once settled, the tree stays', () => {
+    const run = (byLatency: boolean) => {
+      const { net, distance, place, parents, changed } = continents(11);
+      const options = { name: 'boss', root: 'root', ...(byLatency ? { distance } : {}) };
+      const root = net.add<number>('root', options);
+      const at = new Map<string, Map<number, number>>();
+      for (let i = 0; i < 400; i++) {
+        const id = `p${i}`;
+        place(id);
+        at.set(id, new Map());
+        net.add<number>(id, options).onData((k) => at.get(id)!.set(k, net.t));
+        net.run(50);
+      }
+      net.run(5000);
+      const placed = parents();
+      net.run(115_000);
+      const settled = parents();
+      const sentAt: number[] = [];
+      for (let k = 0; k < 50; k++) {
+        sentAt.push(net.t);
+        root.publish(k);
+        net.run(200);
+      }
+      net.run(50_000);
+      const all: number[] = [];
+      for (const got of at.values()) for (let k = 0; k < 50; k++) if (got.has(k)) all.push(got.get(k)! - sentAt[k]!);
+      all.sort((x, y) => x - y);
+      const q = (f: number) => all[Math.min(all.length - 1, Math.floor(all.length * f))]!;
+      return { got: all.length / (400 * 50), mean: all.reduce((a, b) => a + b, 0) / all.length, p95: q(0.95), max: q(1), moves: changed(placed, settled), after: changed(settled, parents()) };
+    };
+    const plain = run(false), near = run(true);
+    expect(plain.got).toBe(1);
+    expect(near.got).toBe(1);
+    // Those that crossed the ocean twice (or more) cross it once now.
+    expect(plain.p95).toBeGreaterThanOrEqual(120);
+    expect(near.p95).toBeLessThanOrEqual(90);
+    expect(near.max).toBeLessThanOrEqual(100);
+    expect(near.mean).toBeLessThan(plain.mean * 0.9);
+    // A few moved (an eighth), then nobody in the next minute.
+    expect(plain.moves).toBe(0);
+    expect(near.moves).toBeGreaterThan(10);
+    expect(near.moves).toBeLessThan(80);
+    expect(near.after).toBe(0);
+  }, 120_000);
+
+  it('trees by latency: while players move, every message still reaches everyone once and in order, and every total counts once; two trees too', () => {
+    for (const dual of [false, true]) {
+      const { net, distance, place, parents, changed } = continents(5);
+      const options = { name: 'boss', root: 'root', ordered: true, distance };
+      const make = (id: string) => (dual ? net.dual<number>(id, options) : net.add<number>(id, options));
+      const root = make('root');
+      let total = 0;
+      root.onTotal((t) => (total = t));
+      const got = new Map<string, number[]>();
+      const players: (Topic<number> | DualTopic<number>)[] = [];
+      for (let i = 0; i < 200; i++) {
+        const id = `p${i}`;
+        place(id);
+        got.set(id, []);
+        const t = make(id);
+        t.onData((k) => got.get(id)!.push(k));
+        players.push(t);
+        net.run(50);
+      }
+      net.run(5000);
+      const placed = parents();
+      // Through the minute and a half the moves take: a message every 200 ms, a hit from each player every second.
+      let k = 0, added = 0;
+      for (let s = 0; s < 90; s++) {
+        for (let i = 0; i < 5; i++) {
+          root.publish(k++);
+          net.run(200);
+        }
+        for (const p of players) p.add(1);
+        added += players.length;
+      }
+      net.run(10_000);
+      expect(changed(placed, parents()), `dual ${dual}`).toBeGreaterThan(5);
+      expect(total, `dual ${dual}`).toBe(added);
+      // Each player: every message from the first it got on, once and in order.
+      for (const [id, list] of got) expect(list, `${id} dual ${dual}`).toEqual([...Array(k - list[0]!).keys()].map((x) => x + list[0]!));
+      expect(Math.max(...[...got.values()].map((l) => l[0]!)), `dual ${dual}`).toBeLessThanOrEqual(30);
+    }
+  }, 120_000);
 
   it('what the players add goes up: the root hears every hit, each once, from a few', () => {
     const net = new Net();
