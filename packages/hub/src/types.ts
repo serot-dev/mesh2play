@@ -15,7 +15,7 @@ export type HubErrorCode =
   | 'invalid_email' | 'too_short' | 'too_long' | 'too_common' | 'email_taken' | 'name_taken' | 'device_limit' | 'tab_limit' | 'invalid_credentials'
   | 'locked' | 'banned' | 'google_disabled' | 'google_invalid' | 'bad_signature'
   | 'insufficient' | 'item_locked'
-  /** 409: given a short while ago by players without standing (`committeeHoldHours`): it can be used, but not go to another player yet. */
+  /** 409: given a short while ago by players without standing (`committeeHoldSeconds`): it can be used, but not go to another player yet. */
   | 'on_hold'
   | 'sold_out' | 'expired' | 'limit_reached' | 'provider_unavailable'
   | 'invalid_purchase'
@@ -251,7 +251,7 @@ export interface ItemView {
   attrs: Record<string, unknown>;
   /** Why it cannot move right now: `trade:<id>`, `market:<id>`, `in:<container>` — or null. */
   locked: string | null;
-  /** On hold until then (ms): it can be used, but goes to no other player yet (`committeeHoldHours`). */
+  /** On hold until then (ms): it can be used, but goes to no other player yet (`committeeHoldSeconds`). */
   until?: number;
 }
 
@@ -277,9 +277,11 @@ export interface UndoReport {
   undone: { id: string; account: string }[];
   /** Items taken, and from whom. */
   items: { uid: string; kind: string; owner: string }[];
-  /** Items somebody had paid for: they stay with their owner, and the seller loses what it was paid. */
+  /** Sales undone with them, the last first: what each buyer got back from whoever it had paid, and the market's fee. */
+  refunds: { from: string; to: string; currency: string; amount: number; fee: number }[];
+  /** Items somebody had paid for that could not be paid back whole: they stay with their owner, and the first seller loses what it was paid. */
   kept: { uid: string; kind: string; owner: string; seller: string; paid: { currency: Record<string, number>; items: string[] } }[];
-  /** Money taken from each account, and what it now owes (it had spent it). */
+  /** Money taken from each account (refunds apart), and what it now owes (it had spent it). */
   money: { account: string; currency: string; taken: number; owed: number }[];
   /** Leaderboard entries as they are now (null: none). */
   boards: { board: string; player: string; score: number | null }[];

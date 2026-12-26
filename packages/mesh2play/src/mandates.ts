@@ -5,18 +5,24 @@
  * take their root from it, so nobody follows a root that most of the committee before it did not
  * choose. A player that knows none takes the first right one it is shown. One that missed more
  * changes than it can be shown, and has not heard its root for `QUIET_MS`, takes a whole chain
- * that holds together, as a newcomer would: a player that hears its root is never moved off it.
+ * that holds together (of a later term, or of another leader of the same one), as a newcomer
+ * would: a player that hears its root is never moved off it.
  * A mandate of another committee, better than its own (`onRival`), is for its leader to judge.
  * The thing's two trees have their own roots (`tree`): its leader of one, its substitute of the
  * other, as the leader signed it in its committee (`treeRoots`).
  */
 import type { TopicRoots } from '@mesh2play/mesh';
-import { checkMandate, handedOver, treeRoots, type Handover, type Mandate } from '@mesh2play/verified';
+import { checkMandate, handedOver, joinHandovers, treeRoots, type Handover, type Mandate } from '@mesh2play/verified';
 
 /** Mandates kept (the newest last), and given to a player that missed some. */
 const KEEP = 8;
 /** Its root not heard for this long: a chain it cannot link to its own is taken as a newcomer takes one. */
 const QUIET_MS = 10_000;
+/** A mandate with what others that gave way signed too. */
+const shownWith = (m: Mandate, ...more: (readonly Handover[] | undefined)[]): Mandate => {
+  const g = joinHandovers(...more, m.g);
+  return g.length ? { ...m, g } : m;
+};
 /** The same rival told of once in this long at most. */
 const RIVAL_MS = 3000;
 
@@ -84,7 +90,7 @@ export class MandateRoots implements TopicRoots {
   gaveWay(h: Handover): void {
     this.gave = h;
     const head = this.chain[this.chain.length - 1];
-    if (head && head.term === h.to && head.l === h.l && !head.g) this.chain[this.chain.length - 1] = { ...head, g: h };
+    if (head && head.term === h.to && head.l === h.l) this.chain[this.chain.length - 1] = { ...head, g: joinHandovers(head.g, [h]) };
   }
 
   /** Called when the root changes (the trees follow it). */
@@ -130,7 +136,7 @@ export class MandateRoots implements TopicRoots {
       const next = m as Mandate;
       // The leader it follows gave way to another committee's (they met): that one, whatever its term.
       if (head && next.l !== head.l && next.g && handedOver(head, next, this.verify)) {
-        this.chain = [next];
+        this.chain = [shownWith(next, head.g)];
         out = 'kept';
         continue;
       }
@@ -138,7 +144,7 @@ export class MandateRoots implements TopicRoots {
       // The one this player gave way to: followed, with what it signed.
       const g = this.gave;
       if (g && head && head.l === g.from && next.term === g.to && next.l === g.l && !checkMandate(head, next, this.verify)) {
-        const shown = { ...next, g };
+        const shown = shownWith(next, head.g, [g]);
         if (handedOver(head, shown, this.verify)) {
           this.chain = [shown];
           this.gave = undefined;
@@ -154,12 +160,15 @@ export class MandateRoots implements TopicRoots {
         continue;
       }
       // The same leader with a newer committee: what the leader before it signed when it gave way stays shown with it.
-      if (head && next.term === head.term) this.chain[this.chain.length - 1] = head.g && !next.g ? { ...next, g: head.g } : next;
+      if (head && next.term === head.term) this.chain[this.chain.length - 1] = shownWith(next, head.g);
       else this.chain = [...this.chain, next].slice(-KEEP);
       out = 'kept';
     }
-    // Far behind (or on a committee that gave way), and its root silent: a whole chain that holds together, as a newcomer would.
-    if ((out === 'gap' || out === 'bad') && this.quiet() >= this.quietMs && this.holds(list)) {
+    // Far behind (or on a committee that gave way, to one of a later term or of the same), and its
+    // root silent: a whole chain that holds together, as a newcomer would.
+    const head = this.chain[this.chain.length - 1], last = list[list.length - 1] as Mandate | undefined;
+    const apart = out === 'gap' || out === 'bad' || (out === 'old' && !!head && !!last && last.term === head.term && last.l !== head.l);
+    if (apart && this.quiet() >= this.quietMs && this.holds(list)) {
       this.chain = (list as Mandate[]).slice(-KEEP);
       out = 'kept';
     }

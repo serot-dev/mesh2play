@@ -11,6 +11,7 @@ import type { Receipt } from '@mesh2play/trust';
 import { Economy, type Applied } from '../src/economy';
 import type { UndoReport } from '../src/types';
 
+type Sale = { by: string; to: string; currency: Record<string, number>; fee?: Record<string, number>; items: string[]; part?: true };
 const DAY = 86_400_000;
 const PLAYERS = ['ana', 'ben', 'cris', 'dan'];
 
@@ -27,7 +28,7 @@ function world(seed: number) {
   const receipts: { id: string; account: string }[] = [];
   const dump = () => e.dump() as unknown as {
     balances: Map<string, Map<string, number>>; owed: Map<string, Map<string, number>>; holds: Map<string, Map<string, [number, number][]>>; applied: Map<string, Applied>;
-    items: Map<string, { uid: string; owner: string; locked: string | null; until?: number; src?: string }>; byOwner: Map<string, Set<string>>;
+    items: Map<string, { uid: string; owner: string; locked: string | null; until?: number; src?: string[]; sold?: Sale[] }>; byOwner: Map<string, Set<string>>;
     trades: Map<string, { id: string; status: string; give: { items?: string[]; currency?: Record<string, number> } }>; openTrades: Set<string>;
     listings: Map<string, { id: string; uid: string; status: string; price: { currency: string }; bid: number; bidder: string | null }>; openListings: Set<string>; contentsOf: Map<string, { entries: { uid: string }[] }>;
   };
@@ -81,21 +82,26 @@ function world(seed: number) {
   const step = () => {
     t += rng.int(0, DAY / 12);
     e.sweep();
-    const a = pick(PLAYERS), b = pick(PLAYERS.filter((x) => x !== a)), mine = own(a), what = rng.int(0, 13);
+    const a = pick(PLAYERS), b = pick(PLAYERS.filter((x) => x !== a)), mine = own(a), what = rng.int(0, 15);
     if (what <= 2) receipt(a, 'grant', { add: { gold: rng.int(0, 60) }, items: Array.from({ length: rng.int(0, 3) }, () => ({ kind: pick(['sword', 'ore', 'house']), attrs: { lvl: 1 } })), ...(rng.chance(3000) ? { entitle: { vip: pick([0, 3, 30]) } } : {}) }, rng.chance(4000) ? t + DAY : 0);
     else if (what === 3 && mine.length) receipt(a, 'transact', { remove: { gold: rng.int(0, 20) }, destroy: mine.slice(0, rng.int(0, 2)), items: [{ kind: 'ingot' }], add: { iron: 2 } });
     else if (what === 4 && mine.length) receipt(a, 'modify', { items: [{ uid: pick(mine), attrs: { lvl: rng.int(1, 5), gem: rng.chance(5000) ? 'ruby' : null } }] });
     else if (what === 5) receipt(a, 'consume', { remove: { gold: rng.int(0, 40) }, items: mine.slice(0, rng.int(0, 1)) });
     else if (what === 6) attempt(() => e.offer(a, b, { items: mine.slice(0, rng.int(0, 2)), ...(rng.chance(4000) ? { currency: { gold: rng.int(1, 30) } } : {}) }, { items: own(b).slice(0, rng.int(0, 1)), ...(rng.chance(5000) ? { currency: { gold: rng.int(1, 30) } } : {}) }, DAY));
     else if (what === 7) for (const tr of e.myTrades(a)) attempt(() => (rng.chance(7000) ? e.accept(tr.to, tr.id) : e.cancelTrade(a, tr.id)));
-    else if (what === 8 && mine.length) attempt(() => e.list(a, pick(mine), { currency: 'gold', amount: rng.int(1, 40) }, rng.chance(4000) ? { auction: { ms: DAY / 4 } } : {}));
-    else if (what === 9) for (const l of e.market({ viewer: a }).listings) attempt(() => (l.auction ? e.bid(a, l.id, l.auction.minBid + rng.int(0, 5)) : e.buyListing(a, l.id)));
+    else if ((what === 8 || what === 13) && mine.length) attempt(() => e.list(a, pick(mine), { currency: 'gold', amount: rng.int(1, 40) }, rng.chance(4000) ? { auction: { ms: DAY / 4 } } : {}));
+    else if (what === 9 || what === 15) for (const l of e.market({ viewer: a }).listings) attempt(() => (l.auction ? e.bid(a, l.id, l.auction.minBid + rng.int(0, 5)) : e.buyListing(a, l.id)));
     else if (what === 10) attempt(() => e.buy(a, 'chair'));
     else if (what === 11) attempt(() => e.exchange(a, 'gold', 'gems', 10));
-    else if (what === 12 && mine.length > 1) attempt(() => e.setContents(a, mine[0]!, e.contents(mine[0]!).version, mine.slice(1, 3).map((uid) => ({ uid }))));
+    else if (what === 14 && mine.length) {
+      // Dropped, and picked up by another a moment later: the same item (or by nobody).
+      const uid = pick(mine), it = dump().items.get(uid)! as unknown as { kind: string; attrs: object };
+      receipt(a, 'consume', { items: [uid] });
+      if (!dump().items.has(uid) && rng.chance(8000)) receipt(b, 'grant', { items: [{ uid, kind: it.kind, attrs: it.attrs }] });
+    } else if (what === 12 && mine.length > 1) attempt(() => e.setContents(a, mine[0]!, e.contents(mine[0]!).version, mine.slice(1, 3).map((uid) => ({ uid }))));
   };
   const undo = (wanted: { id: string; account: string }[], take: boolean, preview: boolean): UndoReport => {
-    const out: UndoReport = { undone: [], items: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
+    const out: UndoReport = { undone: [], items: [], refunds: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
     e.journaled(preview, () => {
       for (const x of wanted) if (!out.undone.some((y) => y.id === x.id)) e.undoReceipt(x.id, x.account, take, out);
     });
@@ -106,7 +112,7 @@ function world(seed: number) {
 
 describe('undoing receipts', () => {
   it('60 random histories: nothing made from nothing, nothing twice, no lock on something closed; a preview changes nothing and says what happens', () => {
-    let kept = 0, chained = 0, owed = 0, taken = 0;
+    let kept = 0, chained = 0, owed = 0, taken = 0, refunded = 0, far = 0;
     for (let seed = 1; seed <= 60; seed++) {
       const w = world(seed);
       for (let k = 0; k < 6; k++) {
@@ -133,11 +139,21 @@ describe('undoing receipts', () => {
             for (const [x, n] of u?.add ?? []) if (x === c) want -= n;
           }
           for (const x of done.kept) want -= x.paid.currency[c] ?? 0;
+          // (A sale undone: the market gives back its fee.)
+          for (const x of done.refunds) if (x.currency === c) want += x.fee;
           expect(w.net(c), `seed ${seed}.${k}: ${c}`).toBe(want);
         }
         // Nothing they made is left, but what somebody paid for.
         const gone = new Set(done.undone.map((x) => x.id));
-        for (const it of w.dump().items.values()) expect(it.src !== undefined && gone.has(it.src), `seed ${seed}.${k}: ${it.uid}`).toBe(false);
+        for (const it of w.dump().items.values()) expect(it.src?.some((r) => gone.has(r)) ?? false, `seed ${seed}.${k}: ${it.uid}`).toBe(false);
+        // Whoever paid has it all back (each sale since, whole), or keeps the item: never neither.
+        const sales = [...before.items.values(), ...[...before.applied.values()].flatMap((u) => (u.gone ?? []) as unknown as { sold?: Sale[] }[])].flatMap((it) => it.sold ?? []);
+        if (!take) for (const r of done.refunds) expect(sales.some((x) => x.by === r.from && x.to === r.to && x.currency[r.currency] === r.amount && (x.fee?.[r.currency] ?? 0) === r.fee), `seed ${seed}.${k}: ${JSON.stringify(r)}`).toBe(true);
+        for (const x of done.items) {
+          const n = before.items.get(x.uid)?.sold?.length ?? 0;
+          if (!take && n) refunded++;
+          if (!take && n > 1) far++;
+        }
         if (take) expect(done.kept).toEqual([]);
         expect(w.undo(wanted, take, false).undone, 'once').toEqual([]);
         kept += done.kept.length;
@@ -147,7 +163,8 @@ describe('undoing receipts', () => {
       }
     }
     // (All of it happened, many times.)
-    for (const n of [kept, chained, owed, taken]) expect(n).toBeGreaterThan(20);
+    for (const n of [kept, chained, owed, taken, refunded]) expect(n).toBeGreaterThan(20);
+    expect(far).toBeGreaterThan(5);
   }, 60_000);
 
   it('what is on hold never gets to another player, whatever its owner does with it', () => {
@@ -165,6 +182,55 @@ describe('undoing receipts', () => {
       expect(first.size).toBeGreaterThan(5);
     }
   }, 60_000);
+
+  it('the whole chain: dropped and picked up, sold, sold again and given away; each buyer has all its money back, and nobody else loses any', () => {
+    const w = world(1), e = w.e;
+    const r = (id: string, kind: string, who: string, data: Record<string, unknown>) => e.applyReceipt(id, { kind, player: who, data, sector: 0, tick: 0, checkpoint: '', value: 0 } as Receipt);
+    const sell = (from: string, to: string, uid: string, amount: number) => e.buyListing(to, e.list(from, uid, { currency: 'gold', amount }).id);
+    const gold = () => PLAYERS.map((p) => e.balance(p, 'gold'));
+    const start = () => {
+      for (const p of PLAYERS.slice(1)) r(`g-${p}-${w.now()}-${w.receipts.push({ id: '', account: '' })}`, 'grant', p, { add: { gold: 200 } });
+    };
+    start();
+    // ana (the cheat) drops it; ben picks it up and sells it to cris, who sells it to dan for more, who gives it to ben.
+    r('cheat', 'grant', 'ana', { items: [{ uid: 'sword', kind: 'sword' }] });
+    r('drop', 'consume', 'ana', { items: ['sword'] });
+    r('pick', 'grant', 'ben', { items: [{ uid: 'sword', kind: 'sword' }] });
+    const before = gold();
+    sell('ben', 'cris', 'sword', 40);
+    sell('cris', 'dan', 'sword', 100);
+    e.accept('ben', e.offer('dan', 'ben', { items: ['sword'] }, {}).id);
+    const out = w.undo([{ id: 'cheat', account: 'ana' }], false, false);
+    expect(e.assets('ben').items).toEqual([]);
+    expect(out.kept).toEqual([]);
+    expect(out.refunds).toEqual([{ from: 'cris', to: 'dan', currency: 'gold', amount: 95, fee: 5 }, { from: 'ben', to: 'cris', currency: 'gold', amount: 38, fee: 2 }]);
+    expect(gold()).toEqual(before);
+    // The same, but whoever was paid last has spent some of it: dan keeps it, nobody innocent pays, and the cheat loses what it got.
+    r('cheat2', 'grant', 'ana', { items: [{ uid: 'bow', kind: 'bow' }] });
+    sell('ana', 'cris', 'bow', 40);
+    sell('cris', 'dan', 'bow', 100);
+    r('spent', 'consume', 'cris', { remove: { gold: e.balance('cris', 'gold') - 10 } });
+    const [, b, c, d] = gold();
+    const kept = w.undo([{ id: 'cheat2', account: 'ana' }], false, false);
+    expect([kept.items, kept.refunds, kept.kept.map((x) => [x.uid, x.owner, x.seller])]).toEqual([[], [], [['bow', 'dan', 'ana']]]);
+    expect(gold()).toEqual([0, b, c, d]);
+    // It is dan's for good now: no other receipt takes it.
+    expect(w.undo([{ id: 'cheat2', account: 'ana' }], true, false).undone).toEqual([]);
+    expect(e.assets('dan').items.map((i) => i.uid)).toEqual(['bow']);
+    // Sold to a friend for one coin, a second ago: undone too.
+    r('cheat3', 'grant', 'ana', { items: [{ uid: 'ring', kind: 'ring' }] });
+    e.accept('ben', e.offer('ana', 'ben', { items: ['ring'] }, { currency: { gold: 1 } }).id);
+    w.undo([{ id: 'cheat3', account: 'ana' }], false, false);
+    expect(e.assets('ben').items).toEqual([]);
+    expect(e.balance('ben', 'gold')).toBe(b);
+    // Taken anyway (`take`): each buyer has back what there is.
+    r('cheat4', 'grant', 'ana', { items: [{ uid: 'hat', kind: 'hat' }] });
+    sell('ana', 'dan', 'hat', 20);
+    r('spent2', 'consume', 'ana', { remove: { gold: 9 } });
+    const some = w.undo([{ id: 'cheat4', account: 'ana' }], true, false);
+    expect([some.items.length, some.refunds]).toEqual([1, [{ from: 'ana', to: 'dan', currency: 'gold', amount: 10, fee: 0 }]]);
+    w.check('the end');
+  });
 
   it('undone with nobody else in it, everything is as if it had never been', () => {
     const w = world(1), e = w.e;

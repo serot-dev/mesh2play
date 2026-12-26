@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import type { Mandate } from '@mesh2play/verified';
+import type { Handover, Mandate } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 import { MandateRoots } from '../src/mandates';
 
@@ -20,6 +20,49 @@ describe('MandateRoots: who leads a shared thing, as one player knows it', () =>
     roots.reset([m1, m3, m4]);
     expect(roots.current).toMatchObject({ root: 'a', run: 4 });
     expect(roots.since(0)).toEqual([m3, m4]);
+  });
+
+  it("the leader it follows gone silent, another's of the same term (two committees that started apart) is taken, as one of a later term is; while it is heard, never", () => {
+    for (const term of [1, 2]) {
+      let quiet = 0;
+      const roots = new MandateRoots('boss', undefined, () => quiet, () => 0, 2000);
+      roots.take([mandate(1, 'a', ['a'], ['a'])]);
+      const other = mandate(term, 'b', ['b', 'c'], ['b', 'c']);
+      expect(roots.take([other])).not.toBe('root');
+      expect(roots.current?.root).toBe('a');
+      quiet = 2000;
+      expect(roots.take([mandate(term, 'b', ['b', 'c'], [])]), 'nobody signed it').not.toBe('root');
+      expect(roots.take([other]), `term ${term}`).toBe('root');
+      expect(roots.current).toMatchObject({ root: 'b', run: term });
+    }
+    // An older term of its own never comes back, however long nothing is heard.
+    const roots = new MandateRoots('boss', undefined, () => Infinity, () => 0, 2000);
+    roots.take([mandate(3, 'a', ['a', 'b'], ['a', 'b'])]);
+    expect(roots.take([mandate(2, 'b', ['a', 'b'], ['a', 'b'])])).toBe('old');
+  });
+
+  it('three committees that met at once: a player that follows the first goes to the third with the words of the first two leaders, in one step; with a word missing, or of an older term, not', () => {
+    const word = (from: string, l: string, term = 1, to = 1): Handover => ({ from, term, to, l, s: '' });
+    const own = mandate(1, 'a', ['a'], ['a']), third = mandate(1, 'c', ['c', 'd'], ['c', 'd']);
+    const goes = (g: Handover[], next = third) => {
+      const roots = new MandateRoots('boss');
+      roots.take([own]);
+      return [roots.take([{ ...next, g }]), roots.current!.root];
+    };
+    expect(goes([word('a', 'b'), word('b', 'c')])).toEqual(['root', 'c']);
+    // (In any order, with others that gave way too, and two that gave way to each other.)
+    expect(goes([word('b', 'c'), word('x', 'c'), word('b', 'a'), word('a', 'b')])).toEqual(['root', 'c']);
+    // (The one that goes on leads a later term by then.)
+    expect(goes([word('a', 'b'), word('b', 'c')], mandate(3, 'c', ['c', 'd'], ['c', 'd']))).toEqual(['root', 'c']);
+    expect(goes([word('b', 'c')])).toEqual(['old', 'a']);
+    expect(goes([word('a', 'b')])).toEqual(['old', 'a']);
+    expect(goes([word('a', 'b', 1, 4), word('b', 'c', 2)])).toEqual(['old', 'a']);
+    // What it goes by is shown on: a player that still follows the first can take the same step.
+    const roots = new MandateRoots('boss');
+    roots.take([own]);
+    roots.take([{ ...mandate(1, 'b', ['b'], ['b']), g: [word('a', 'b')] }]);
+    roots.take([{ ...third, g: [word('b', 'c')] }]);
+    expect(goes([...roots.current!.proof.g!])).toEqual(['root', 'c']);
   });
 
   it("another committee's mandate, better than its own, is told of (once in a while); a worse one is not", () => {

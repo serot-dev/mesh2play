@@ -120,7 +120,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
         if (rng.chance(5000)) {
           const n = rng.int(1, 3);
           d.items = Array.from({ length: n }, () => {
-            const u = rng.chance(1500) ? pick(['shop:chair', 'order:x', 'admin:y', 'bad uid!']) : uid(uidN++);
+            const u = rng.chance(1500) ? pick(['shop:chair', 'order:x', 'admin:y', 'bad uid!']) : known.length && rng.chance(2500) ? pick(known) /* dropped, and picked up */ : uid(uidN++);
             known.push(u);
             return { uid: u, kind: pick(['weapon.sword', 'house.base', 'furniture.chair', 'Bad Kind']), attrs: pick([{}, { dmg: 7 }, { lvl: 2.5 }, { tiny: 1e-7, big: 1e20 }, { name: 'é😀\u2028' }]) };
           });
@@ -304,7 +304,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
             return call(s.users[who]!.c, 'GET', `/leaderboards/diff-${run}-${seed}`);
           } });
         } else if (kind === 23) {
-          // Loot given by the other two (a committee): on hold for a day.
+          // Loot given by the other two (a committee): on hold for a minute.
           const data = pick([{ add: { gold: 60 } }, { add: { gold: 7 }, items: [{ uid: uid(uidN), kind: 'weapon.bow' }] }]), t = ++tick;
           if ('items' in data) known.push(uid(uidN++));
           ops.push({ name: `loot for ${who} ${JSON.stringify(data)}`, run: async (s) => {

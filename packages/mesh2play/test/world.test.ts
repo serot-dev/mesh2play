@@ -31,6 +31,8 @@ class Bus {
   readonly claims = new Map<string, Coord>();
   /** Players whose messages are lost on the way, for now. */
   readonly muted = new Set<string>();
+  /** Messages lost on the way, for now: by who sends them, to whom, and their kind. */
+  lost: ((from: string, to: string, kind: string) => boolean) | undefined;
   /** Messages sent, by their kind (`t`). */
   readonly sent = new Map<string, number>();
   /** Lets an outsider (with no seat) talk to `me` directly, as a neighbour might introduce it. */
@@ -55,6 +57,7 @@ class Bus {
       if (this.muted.has(me)) return true;
       const kind = String((msg as { t?: unknown } | null)?.t ?? '');
       this.sent.set(kind, (this.sent.get(kind) ?? 0) + 1);
+      if (this.lost?.(me, to, kind)) return true;
       const copy = structuredClone(msg);
       setTimeout(() => {
         if (this.members.get(me) === self) for (const fn of this.members.get(to)?.msg ?? []) fn(me, copy);
@@ -836,6 +839,43 @@ describe('joinWorld: a shared thing (a committee)', () => {
     }
   }, 60_000);
 
+  it('a player taken out of the committee that is never told (what its members say does not reach it) goes on with what the crowd shows it, and never stops', async () => {
+    type Clock = { t: number };
+    const { bus, join } = setup(undefined, 40);
+    const worlds: World[] = [];
+    for (let i = 0; i < 9; i++) {
+      const w = await join({ things: { ghost }, sight: 25, grain: 10 });
+      w.move({ at: [i * 10, 0] });
+      worlds.push(w);
+    }
+    await play(worlds, 1500);
+    const out = new Set<string>();
+    const things = worlds.map((w) => w.shared<Clock, never>('clock', { crowd: true, spawn: () => ({ t: 0 }), step: (_, __, ___, ctx) => ({ t: ctx.tick }), size: 3, keep: (p) => !out.has(p) }));
+    await play(worlds, 4000);
+    const li = things.findIndex((x, i) => x.leader === worlds[i]!.me);
+    const who = things[li]!.members[2]!, x = things[worlds.findIndex((w) => w.me === who)]!;
+    expect(x.members).toContain(who);
+    // Nothing of the committees' reaches it any more (only what comes down the trees), and it is taken out.
+    bus.lost = (_from, to, kind) => to === who && kind === 'm2p.cm';
+    out.add(who);
+    let last = { n: x.tick, at: Date.now() }, longest = 0, back = 0;
+    const end = Date.now() + 14_000;
+    while (Date.now() < end) {
+      for (const w of worlds) w.frame();
+      const n = x.tick;
+      if (n < last.n) back++;
+      if (n !== last.n) {
+        longest = Math.max(longest, Date.now() - last.at);
+        last = { n, at: Date.now() };
+      } else longest = Math.max(longest, Date.now() - last.at);
+      await wait(10);
+    }
+    expect({ longest: longest < 700, back }, `${longest} ms`).toEqual({ longest: true, back: 0 });
+    expect(x.members).not.toContain(who);
+    expect(x.leader).toBe(things[li]!.leader);
+    for (const w of worlds) await w.leave();
+  }, 40_000);
+
   it("its leader is the member nearest the others on the Netmap (one far hands the lead over), and one that claims a place nearer than its round trips is never handed it", async () => {
     const clock = { t: Date.now() };
     const { bus, join } = setup(clock);
@@ -1122,6 +1162,69 @@ describe('joinWorld: a shared thing (a committee)', () => {
     }
   }, 120_000);
 
+  it('players that all start a thing a crowd follows at once (several committees at first, which meet in the same second): each follows the one that goes on, and everything done is on every screen', async () => {
+    type Board = { by: Record<string, number> };
+    await Promise.all(Array.from({ length: 5 }, async () => {
+      const { join } = setup(undefined, 40);
+      const ws: World[] = [];
+      for (let i = 0; i < 9; i++) {
+        const w = await join({ things: { ghost }, sight: 25, grain: 10 });
+        w.move({ at: [i * 10, 0] });
+        ws.push(w);
+      }
+      await play(ws, 1500);
+      const boards = ws.map((w) => w.shared<Board, number>('board', {
+        crowd: true, size: 3, spawn: () => ({ by: {} }),
+        step: (b, acts) => acts.reduce((x, a) => ({ by: { ...x.by, [a.by]: (x.by[a.by] ?? 0) + a.data } }), b),
+      }));
+      await play(ws, 2500);
+      for (let k = 0; k < 20 && new Set(boards.map((b) => b.leader)).size > 1; k++) await play(ws, 250);
+      expect(new Set(boards.map((b) => b.leader)).size, 'one leader').toBe(1);
+      for (const b of boards) b.act('do', 1);
+      await play(ws, 2500);
+      const all = { by: Object.fromEntries(ws.map((w) => [w.me, 1])) };
+      for (const b of boards) expect(b.state).toEqual(all);
+      for (const w of ws) await w.leave();
+    }));
+  }, 60_000);
+
+  it('two committees that started apart in the open world (two groups far from each other) meet, in the same term: everyone follows the one that goes on, and no screen stops', async () => {
+    type Mill = { turns: number };
+    for (const at of [0, 0, 100, 700, 700, 3000]) {
+      const clock = { t: Date.now() };
+      const { join } = setup(clock);
+      const ws: World[] = [];
+      for (let i = 0; i < 8; i++) {
+        const w = await join({ account: true, things: { ghost }, sight: 300, grain: 10 });
+        w.move({ at: [i * 10 + (i % 2) * 5000, 0] });
+        ws.push(w);
+      }
+      await fast(ws, clock, 3000);
+      const mills: ReturnType<typeof mill>[] = [];
+      const mill = (w: World) => w.shared<Mill, number>('mill', { spawn: () => ({ turns: 0 }), step: (m) => ({ turns: m.turns + 1 }) });
+      // (Those of one side come a while later than the other's: which of the two goes on, and whose ticks are ahead, changes.)
+      for (const i of [0, 1]) {
+        for (const [x, w] of ws.entries()) if (x % 2 === i) mills[x] = mill(w);
+        await fast(ws, clock, i ? 8000 : at);
+      }
+      expect(new Set(mills.map((m) => m.leader)).size).toBe(2);
+      const last = ws.map(() => clock.t), stop = ws.map(() => 0);
+      mills.forEach((m, i) => m.onState(() => {
+        stop[i] = Math.max(stop[i]!, clock.t - last[i]!);
+        last[i] = clock.t;
+      }));
+      // Those of one side walk to the other.
+      for (const [i, w] of ws.entries()) if (i % 2) w.move({ at: [i * 10, 0] });
+      await fast(ws, clock, 20_000);
+      last.forEach((t, i) => (stop[i] = Math.max(stop[i]!, clock.t - t)));
+      expect(new Set(mills.map((m) => m.leader)).size, 'one leader').toBe(1);
+      expect(Math.max(...stop), `stopped: ${stop.join()}`).toBeLessThan(700);
+      const turns = mills.map((m) => m.state.turns);
+      expect(Math.max(...turns) - Math.min(...turns), `turns: ${turns.join()}`).toBeLessThan(15);
+      for (const w of ws) await w.leave();
+    }
+  }, 90_000);
+
   it('sleep and wake: a thing somebody comes back to is kept again after a week, though nobody does anything to it; what a newer game kept is not written over by an older one', async () => {
     type Door = { open: boolean };
     const clock = { t: Date.now() };
@@ -1164,9 +1267,12 @@ describe('joinWorld: a shared thing (a committee)', () => {
     clock.t += 7 * 86_400_000;
     const later = await near(1);
     expect(later.doors.map((d) => d.state.open)).toEqual([true, true, true]);
-    // (Woken five seconds in, and kept once it was quiet for two more.)
-    await fast(later.ws, clock, 6000);
-    const now = await kept(later.ws[0]!);
+    // (Woken five seconds in, and kept once two of them met and it was quiet for two more.)
+    let now = await kept(later.ws[0]!);
+    for (let k = 0; k < 10 && now.version < 2; k++) {
+      await fast(later.ws, clock, 3000);
+      now = await kept(later.ws[0]!);
+    }
     expect(now).toMatchObject({ version: 2, data: { s: { open: true } } });
     expect(clock.t - now.data!.at).toBeLessThan(60_000);
     await leave(later.ws);
@@ -1188,18 +1294,23 @@ describe('joinWorld: a shared thing (a committee)', () => {
       return () => void (hub.sharedGet = get);
     });
     const doors = ws.map((w) => spec(w));
-    await fast(ws, clock, 5000);
-    const li = doors.findIndex((d, i) => d.leader === ws[i]!.me);
-    gets[li]!();
-    await fast(ws, clock, 40_000);
-    expect(doors.map((d) => d.state.open)).toEqual([true, true, true, true]);
-    for (const [i, w] of ws.entries()) if (i !== li) {
-      gets[i]!();
-      const hub = (w as unknown as { hub: Shared }).hub as unknown as { sharedPut?: unknown };
-      delete hub.sharedPut;
+    // Whoever leads (another may, while the hub answers nobody) is the only one that can read it.
+    const read = new Set<number>();
+    for (let k = 0; k < 14 && !doors.every((d) => d.state.open); k++) {
+      await fast(ws, clock, 5000);
+      const li = doors.findIndex((d, x) => d.leader === ws[x]!.me);
+      if (li < 0 || read.has(li)) continue;
+      read.add(li);
+      gets[li]!();
     }
-    const rest = ws.filter((_, i) => i !== li);
-    await ws[li]!.leave();
+    expect(doors.map((d) => d.state.open)).toEqual([true, true, true, true]);
+    const rest = ws.filter((_, x) => !read.has(x));
+    expect(rest.length).toBeGreaterThan(1);
+    for (const [x, w] of ws.entries()) if (!read.has(x)) {
+      gets[x]!();
+      delete (w as unknown as { hub: { sharedPut?: unknown } }).hub.sharedPut;
+    }
+    for (const x of read) await ws[x]!.leave();
     await fast(rest, clock, 70_000);
     expect(await kept(rest[0]!)).toMatchObject({ version: 3, data: { s: { open: true } } });
     await leave(rest);

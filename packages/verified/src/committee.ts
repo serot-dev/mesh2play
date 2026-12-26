@@ -154,6 +154,10 @@ const WAKE_WAIT_MS = 1500;
 const READ_AGAIN_MS = 1000;
 const READ_AGAIN_MAX_MS = 30_000;
 const READ_LOST_MS = 10_000;
+/** Another committee's leader of the same term is told who leads here this often at most. */
+const MEET_EVERY_MS = 500;
+/** What a leader that gave way signed is shown this long with the mandate of the one that goes on (whoever followed it moved by then). */
+const WORDS_MS = 60_000;
 /** Actions a thing that goes on as spawned remembers, to run again on what it slept with. */
 const MAX_SINCE = 1024;
 /** Kept this long before the thing started: whoever read it since saw that (their clocks may differ a little). */
@@ -185,8 +189,8 @@ export interface Mandate {
   readonly v: readonly (readonly [string, string])[];
   readonly p?: Roster;
   readonly r?: Roster;
-  /** Shown by a leader that gave way to this one (two committees that met): what it signed, so those following it follow this one. */
-  readonly g?: Handover;
+  /** What the leaders that gave way to this one signed (committees that met), one way or through others: so those following them follow this one. */
+  readonly g?: readonly Handover[];
 }
 
 /** A leader giving way to another committee's (they met): signed by it, for its term, naming the one it follows. */
@@ -200,16 +204,34 @@ export interface Handover {
 
 const handoverOf = (i: string, h: Pick<Handover, 'from' | 'term' | 'to' | 'l'>) => ({ t: 'm2p.cm.g', i, from: h.from, term: h.term, to: h.to, l: h.l });
 
+/** Handovers a mandate shows, at most (the newest). */
+const MAX_HANDOVERS = 8;
+
+/** Handovers of several mandates as one list: each once, the newest last. */
+export function joinHandovers(...lists: (readonly Handover[] | undefined)[]): readonly Handover[] {
+  const out = new Map<string, Handover>();
+  for (const list of lists) if (Array.isArray(list)) for (const h of (list as readonly Handover[]).slice(-MAX_HANDOVERS)) if (isObj(h)) out.set(`${h.from}|${h.term}|${h.l}|${h.to}`, h);
+  return [...out.values()].slice(-MAX_HANDOVERS);
+}
+
 /**
  * Whether `next` may be followed by one that follows `prev` because `prev`'s leader gave way to it
- * (`next.g`, signed by that leader): the one way to follow a mandate that does not come from the one
- * before it. `next` must still hold together on its own.
+ * (`next.g`, signed by that leader), or to another that gave way to it in turn (three committees
+ * that met at once): the one way to follow a mandate that does not come from the one before it.
+ * `next` must still hold together on its own.
  */
 export function handedOver(prev: Mandate, next: Mandate, verify?: (player: string, value: unknown, signature: string) => boolean): boolean {
-  const g = next.g;
-  if (!g || !isObj(g) || g.from !== prev.l || g.term < prev.term || g.to !== next.term || g.l !== next.l || typeof g.s !== 'string') return false;
-  if (verify && !verify(g.from, handoverOf(next.i, g), g.s)) return false;
-  return checkMandate(undefined, next, verify);
+  const left = new Set(joinHandovers(next.g));
+  const goes = (l: string, term: number): boolean => {
+    for (const h of left) {
+      if (h.from !== l || !idOf(h.l) || termOf(h.term) === null || termOf(h.to) === null || h.term < term || typeof h.s !== 'string') continue;
+      left.delete(h);
+      if (verify && !verify(h.from, handoverOf(next.i, h), h.s)) continue;
+      if ((h.l === next.l && h.to <= next.term) || goes(h.l, h.to)) return true;
+    }
+    return false;
+  };
+  return goes(prev.l, prev.term) && checkMandate(undefined, next, verify);
 }
 
 /**
@@ -227,6 +249,8 @@ export interface Roster {
   readonly o?: number;
   /** Those left of a committee (most of it gone, or cut from it), since when: if they meet the rest, the rest goes on. */
   readonly f?: number;
+  /** 0: what the thing slept with is not read yet (it goes on as spawned): if they meet one that has it, that one goes on. */
+  readonly w?: 0;
   readonly s: string;
 }
 
@@ -466,7 +490,7 @@ const part = (id: string, v: number) => (v > 0 ? fnv1a(`${id}|${v}`) : 0);
 /** A committee's votes needed: most of it (of two or one: one). */
 const neededOf = (k: number) => (k <= 2 ? 1 : Math.floor(k / 2) + 1);
 const voteOf = (i: string, term: number, l: string) => ({ t: 'm2p.cm.y', i, term, l });
-const rosterOf = (i: string, r: Pick<Roster, 'term' | 'l' | 'm' | 'n' | 'x' | 'o' | 'f'>) => ({ t: 'm2p.cm.m', i, term: r.term, l: r.l, m: r.m, n: r.n, x: r.x ?? 0, o: r.o ?? 0, f: r.f ?? 0 });
+const rosterOf = (i: string, r: Pick<Roster, 'term' | 'l' | 'm' | 'n' | 'x' | 'o' | 'f' | 'w'>) => ({ t: 'm2p.cm.m', i, term: r.term, l: r.l, m: r.m, n: r.n, x: r.x ?? 0, o: r.o ?? 0, f: r.f ?? 0, w: r.w ?? 1 });
 
 /**
  * Whether a mandate may be followed by one that knew `prev` (none: the first it sees): its votes
@@ -500,7 +524,7 @@ export function checkMandate(prev: Mandate | undefined, next: Mandate, verify?: 
 function shapeOf(m: unknown): m is Mandate {
   if (!isObj(m) || !idOf(m.i) || termOf(m.term) === null || !idOf(m.l)) return false;
   const list = (v: unknown) => Array.isArray(v) && v.length > 0 && v.length <= 16 && v.every((x) => !!idOf(x));
-  const roster = (r: unknown) => r === undefined || (isObj(r) && termOf(r.term) !== null && !!idOf(r.l) && list(r.m) && intOf(r.n) !== null && (r.x === undefined || r.x === 0 || r.x === 1) && [r.o, r.f].every((v) => v === undefined || (typeof v === 'number' && Number.isFinite(v))) && typeof r.s === 'string' && r.s.length <= 256);
+  const roster = (r: unknown) => r === undefined || (isObj(r) && termOf(r.term) !== null && !!idOf(r.l) && list(r.m) && intOf(r.n) !== null && (r.x === undefined || r.x === 0 || r.x === 1) && (r.w === undefined || r.w === 0) && [r.o, r.f].every((v) => v === undefined || (typeof v === 'number' && Number.isFinite(v))) && typeof r.s === 'string' && r.s.length <= 256);
   return list(m.m) && Array.isArray(m.v) && m.v.length <= 16 && m.v.every((x) => Array.isArray(x) && x.length === 2 && !!idOf(x[0]) && typeof x[1] === 'string' && x[1].length <= 256) && roster(m.p) && roster(m.r);
 }
 
@@ -569,6 +593,10 @@ export class Committee<S, A> {
   private readonly mandateFns = new Set<(m: Mandate) => void>();
   /** Given when this leader gave way to another committee's (see `giveWay`), until that one's mandate comes. */
   private handover: Handover | undefined;
+  /** What its leaders that gave way lately signed (this one too, if it led): shown with the mandate of whom they gave way to. */
+  private words: { h: Handover; at: number }[] = [];
+  /** Whom this leader gave way to, until that one's state comes. */
+  private gaveTo: string | undefined;
   private readonly wayFns = new Set<(h: Handover) => void>();
   /** The highest term it stood or was asked to vote in, and a vote held back while it still heard its leader. */
   private standTerm = 0;
@@ -623,6 +651,8 @@ export class Committee<S, A> {
   private sleptIs: { v: number; at: number; s: unknown; tot: Map<string, number>; runs: Map<string, Ran32> } | null | undefined;
   private sleptAt = -Infinity;
   private reading: { at: number } | undefined;
+  /** Read again on purpose: answers of the reads before it no longer count. */
+  private readFrom = 0;
   private reads = 0;
   private readAt = -Infinity;
   private decided = false;
@@ -685,6 +715,8 @@ export class Committee<S, A> {
   private rivalAt = -Infinity;
   private adopting = false;
   private mAskAt = -Infinity;
+  /** When this one last told another committee's leader of the same term who leads here (`meets`). */
+  private readonly metAt = new Map<string, number>();
   /** At the leader: members seen unable to keep it, how many ticks in a row. */
   private readonly away = new Map<string, number>();
   private readonly now: () => number;
@@ -777,6 +809,11 @@ export class Committee<S, A> {
    */
   get keeping(): boolean {
     return this.holds && this.list.includes(this.o.me);
+  }
+
+  /** Milliseconds since this member heard its leader (0 at the leader); outside the committee, Infinity. */
+  get silent(): number {
+    return !this.keeping ? Infinity : this.isLeader ? 0 : this.now() - this.heardAt;
   }
 
   /** The member after the leader: it predicts first, passes the state down the other tree, and stands first if the leader goes. */
@@ -1153,15 +1190,11 @@ export class Committee<S, A> {
         if (t < this.term) return this.send(from, { k: 'x', term: this.term, l: this.leaderId, m: this.list, ...this.shown() }), true;
         // A higher term is followed with its mandate only (it comes with the whole state): asked for.
         if (t > this.term && this.o.verify && !this.chain.some((m) => m.term === t && m.l === from)) return this.ask(from, now), true;
-        // Two that started the same term at once (a committee of two, each alone, or a newcomer's
-        // before it saw the one there is): the one far further along goes on, else the lower id.
-        if (t === this.term && this.isLeader && !this.aheadOf(n, from, this.o.me)) return this.send(from, { k: 'x', term: this.term, l: this.o.me, m: this.list, ...this.shown() }), true;
-        // Two leaders of the same term that met in this member (two committees started apart): the
-        // same rule, and the other one is told (it gives way), not followed in turns.
-        if (t === this.term && !this.isLeader && this.leaderId !== null && this.leaderId !== from) {
-          if (!this.aheadOf(n, from, this.leaderId)) return this.send(from, { k: 'x', term: this.term, l: this.leaderId, m: this.list, n: this.n, ...(this.mandate?.l === this.leaderId ? { md: this.chain } : {}) }), true;
-          // (With that one's mandate, as this member knows it: the other follows it with what it signs.)
-          this.send(this.leaderId, { k: 'x', term: t, l: from, m: list, n, ...(this.mandate?.l === from ? { md: this.chain } : {}) });
+        // Two of the same term (two committees that started apart, or a newcomer alone before it saw
+        // the one there is): their leaders settle it, and nobody follows them in turns.
+        if (t === this.term && this.leaderId !== from) {
+          if (this.led(now)) return this.meets(from, t, undefined, now), true;
+          if (this.o.verify && !this.chain.some((m) => m.term === t && m.l === from)) return this.ask(from, now), true;
         }
         if (t > this.term || this.leaderId !== from) this.follow(from, t, list);
         this.listIs(list);
@@ -1192,6 +1225,8 @@ export class Committee<S, A> {
             // Not read yet, or the leader read something else (kept or gone meanwhile?): read, once more at most.
             if (k !== undefined) {
               this.reread = true;
+              this.reading = undefined;
+              this.readFrom++;
               this.sleptIs = undefined;
               this.readAt = -Infinity;
             }
@@ -1303,6 +1338,8 @@ export class Committee<S, A> {
           if (this.askedBy.size > 64) this.askedBy.delete(this.askedBy.keys().next().value!);
           this.send(from, { k: 'x', term: this.term, l: this.o.me, m: this.list, n: this.n, md: this.chain });
         }
+        // (It gave way to the one that asks, which gave way to it: said, so that one of the two goes on.)
+        else if (this.leaderId === from && this.gaveTo === from) this.send(from, { k: 'x', term: this.term, l: from, m: [from], g: this.words[this.words.length - 1]?.h });
         return true;
       case 'r':
         // Another committee's mandate, met by a member (through the crowd): this leader judges it.
@@ -1327,10 +1364,9 @@ export class Committee<S, A> {
         for (const [id, v] of counted) th = (th + part(id, v)) >>> 0;
         for (const [id, r] of runs) rh = (rh + ranPart(id, r)) >>> 0;
         if (typeof raw.h !== 'number' || this.mix(hashState(raw.s), (th + rh) >>> 0) !== raw.h) return true;
-        // Two that took the same term at once (a committee of two, each alone): as with ticks.
-        if (t === this.term && this.isLeader && !this.aheadOf(n, from, this.o.me)) return this.send(from, { k: 'x', term: this.term, l: this.o.me, m: this.list, ...this.shown() }), true;
-        if (t === this.term && !this.isLeader && this.leaderId !== null && this.leaderId !== from && !this.aheadOf(n, from, this.leaderId)) return this.send(from, { k: 'x', term: this.term, l: this.leaderId, m: this.list, n: this.n, ...(this.mandate?.l === this.leaderId ? { md: this.chain } : {}) }), true;
-        if (t > this.term || this.leaderId !== from) this.follow(from, t, list);
+        // Two of the same term: as with ticks.
+        if (t === this.term && this.leaderId !== from && !this.meets(from, t, raw.md, now)) return true;
+        if (t > this.term || this.leaderId !== from) this.follow(from, t, list, raw.md);
         this.listIs(list);
         this.heardAt = now;
         // (Its leader's state as of now: what is late is counted from here.)
@@ -1359,6 +1395,14 @@ export class Committee<S, A> {
         // Whether it woke was decided before: nothing more to read. If not, this member reads what it
         // slept with too, and has what players did meanwhile.
         if (raw.wd === 1) this.decided = true;
+        else if (this.decided) {
+          // (It had it awake, and goes on to a committee that has not read it yet: it is read again, as it is kept now.)
+          this.decided = false;
+          this.sleptIs = undefined;
+          this.reading = undefined;
+          this.readFrom++;
+          this.readAt = -Infinity;
+        }
         this.baseTill = intOf(raw.bt) ?? -1;
         this.orphan = undefined;
         this.since = [];
@@ -1384,6 +1428,7 @@ export class Committee<S, A> {
         this.confirm(Math.min(n, c ?? n));
         this.agreedN = this.confirmedN;
         this.holds = true;
+        this.gaveTo = undefined;
         this.payBack(from);
         // What still waits here goes to the leader (it may never have had it).
         for (const a of this.pool.values()) this.send(from, this.passOn(a));
@@ -1482,25 +1527,64 @@ export class Committee<S, A> {
         const list = this.listOf(raw.m);
         if (t === null || t < this.term || (t === this.term && !list)) return true;
         const l = idOf(raw.l);
-        const xn = intOf(raw.n);
+        // Each gave way to the other at the same moment: the one with the lower id goes on, a term above.
+        if (t === this.term && l === this.o.me && from === this.leaderId && this.gaveTo === from) {
+          if (this.o.me > from) return true;
+          this.handover = this.gaveTo = undefined;
+          if (this.gaveWayTo(raw.g, from, t, l)) this.word(raw.g as Handover);
+          // (The other is there: it is no leader that went, to be left out a while.)
+          this.leaderId = null;
+          this.listIs([this.o.me]);
+          this.standTerm = Math.max(this.standTerm, this.term) + 1;
+          this.election = { term: this.standTerm, votes: new Map([[this.o.me, this.o.sign ? this.o.sign(voteOf(this.o.id, this.standTerm, this.o.me)) : '']]), at: now };
+          this.voted.set(this.standTerm, this.o.me);
+          this.lead(this.standTerm, now);
+          return true;
+        }
         // The leader found lying, of that term: not followed.
         if (this.deposed && (l === this.deposed.leader || from === this.deposed.leader) && t <= this.deposed.term) return true;
         // A higher term with a mandate this member can check (or its own leader's signed word that it
         // gave way to that one); without, the one named as leader is asked for its mandate.
-        if (t > this.term && !this.gaveWayTo(raw.g, from, t, l) && this.proven(raw.md, t, l) && this.keeps(raw.md, now)) return true;
-        if (t > this.term && !this.proven(raw.md, t, l) && !this.gaveWayTo(raw.g, from, t, l)) {
+        const led = this.leaderId;
+        const gave = this.gaveWayTo(raw.g, from, t, l);
+        if (t > this.term && !gave && this.proven(raw.md, t, l) && this.keeps(raw.md, now)) return true;
+        if (t > this.term && !gave && !this.proven(raw.md, t, l)) {
           if (l && l !== this.o.me && now - this.mAskAt >= 1000) {
             this.mAskAt = now;
             this.send(l, { k: 'm' });
           }
           return true;
         }
-        // (Or its own leader, of the same term, says it gave way to that one.)
-        if (t > this.term || this.leaderId === null || (t === this.term && this.isLeader && l !== null && l !== this.o.me && (xn !== null ? this.aheadOf(xn, l, this.o.me) : l < this.o.me)) || (t === this.term && from === this.leaderId && l !== null && l !== from && !this.isLeader)) this.yieldTo(t, l, list, now, t === this.term && this.isLeader);
-        if (list) this.listIs(list);
+        // Of the same term: its own leader's word that it gave way to that one; or another committee's, which its leader settles.
+        const same = t === this.term && l !== null && l !== this.leaderId && l !== this.o.me;
+        if (t > this.term || (same && (gave || this.meets(l, t, raw.md, now)))) this.yieldTo(t, l, list, now, t === this.term && this.isLeader, raw.md);
+        // (Outside the committee, this is how it hears that its leader is there.)
+        else if (l !== null && l === from && l === this.leaderId && !this.keeping) this.heardAt = now;
+        // (Of the leader it follows: another's committee, of the same term, is not this one's, and a leader that goes on keeps its own.)
+        // (Told by another, it may be a moment old: only when it goes to that leader now, and never that this one is a member, which its leader's state will say.)
+        if (list && l === this.leaderId && !this.isLeader) {
+          if (l === from) this.listIs(list);
+          else if (l !== led) this.listIs(list.filter((m) => m !== this.o.me));
+        }
         // From the leader itself: its mandate (a leader that was deposed, a candidate, learn who leads now).
         // (Or, to a leader that just gave way to that one, from a member of both that knows it.)
-        if (l !== null && t === this.term && (l === from || this.handover?.l === l)) this.chainIn(raw.md, l);
+        // (Of the leader it follows only: another committee's mandate is not this one's.)
+        if (gave) this.word(raw.g as Handover);
+        // Another leader's word that it gave way: this one may be about to go to it, and goes on from there.
+        else if (isObj(raw.g) && this.heardWord(raw.g, from, now)) this.word(raw.g as unknown as Handover);
+        if (l !== null && l === this.leaderId && t === this.term) {
+          const md = Array.isArray(raw.md) ? (raw.md[raw.md.length - 1] as Mandate) : undefined;
+          if (l === from || this.handover?.l === l || (gave && md && checkMandate(undefined, md, this.o.verify))) this.chainIn(raw.md, l);
+          // Told by the one that gave way, without that one's mandate: asked for, for those that follow this player.
+          else if (gave && l !== this.o.me) this.send(l, { k: 'm' });
+          // The one it went to had given way to another by then (three committees that met at once).
+          const on = gave ? this.words.find((x) => x.h.from === l && x.h.term >= t && x.h.l !== this.o.me)?.h : undefined;
+          if (on) {
+            this.yieldTo(on.to, on.l, null, now);
+            this.listIs([on.l]);
+            this.send(on.l, { k: 'm' });
+          }
+        }
         return true;
       }
     }
@@ -1514,12 +1598,27 @@ export class Committee<S, A> {
   observe(term: number, members: readonly string[]): void {
     if (term < this.term || !members.length) return;
     if (this.term > 0 && this.list.includes(this.o.me)) {
+      const now = this.now(), same = term === this.term && (members[0] === this.leaderId || this.leaderId === null);
       // Just chosen, its leader's state not here yet (their link opens): it hears that its leader goes on.
-      if (!this.holds && term === this.term && members[0] === this.leaderId) this.heardAt = this.now();
+      if (!this.holds) {
+        if (same) this.heardAt = now;
+        if (same || term === this.term) return;
+      } else if (this.isLeader || now - this.heardAt <= this.lease() || (same ? members.includes(this.o.me) : term === this.term)) return;
+      // Nothing came to it straight for a while, and the committee goes on, without it or under
+      // another leader: it missed being told. Were it to take itself for a member still, it would
+      // show what it predicts until it can predict no more, and stop.
+      this.holds = false;
+      this.election = null;
+      this.pv = undefined;
+      this.term = term;
+      this.leaderId = members[0]!;
+      this.list = [...members].slice(0, 16);
+      this.heardAt = now;
       return;
     }
     // The same term: the committee as it is now (one went, another came), seen from outside it.
     if (term === this.term) {
+      this.heardAt = this.now();
       this.leaderId = members[0] ?? null;
       this.listIs([...members].slice(0, 16));
       return;
@@ -1929,18 +2028,18 @@ export class Committee<S, A> {
     }
     if (head.term < this.term) return false;
     const members = [head.l, ...(head.r?.m ?? head.m).filter((m) => m !== head.l)].slice(0, 16);
-    this.yieldTo(head.term, head.l, members, this.now(), true);
+    this.yieldTo(head.term, head.l, members, this.now(), true, [head]);
     this.list = members;
     this.chainIn(mandates, head.l);
     return true;
   }
 
   /** Follows a better leader (a higher term, or the same with a lower id); a leader gives way to it. */
-  private yieldTo(t: number, l: string | null, list: string[] | null, now: number, apart = false): void {
+  private yieldTo(t: number, l: string | null, list: string[] | null, now: number, apart = false, md?: unknown): void {
     const was = this.isLeader || this.agreedN < this.n;
     // A leader that meets a better one gives way: it signs that it follows it, and tells its own
     // members, so none of them stands again.
-    if (this.isLeader && l && l !== this.o.me) this.giveWay(l, t, list);
+    if (this.isLeader && l && l !== this.o.me) this.giveWay(l, t, list, md);
     this.term = t;
     this.leaderId = l;
     this.heardAt = now;
@@ -1964,11 +2063,23 @@ export class Committee<S, A> {
     for (let i = 0; i < all.length; i += MAX_TICK_ACTS) this.send(l, { k: 'a', as: all.slice(i, i + MAX_TICK_ACTS).map((a) => [a, this.evidence.signatureOf(a)]) });
   }
 
-  private giveWay(l: string, t: number, list: string[] | null): void {
+  private giveWay(l: string, t: number, list: string[] | null, md?: unknown): void {
+    this.gaveTo = l;
     const h = { from: this.o.me, term: this.term, to: t, l };
     const handover = (this.handover = { ...h, s: this.o.sign ? this.o.sign(handoverOf(this.o.id, h)) : '' });
-    for (const m of this.list) if (m !== this.o.me && m !== l) this.send(m, { k: 'x', term: t, l, ...(list ? { m: list } : {}), g: handover });
+    this.word(handover);
+    const head = Array.isArray(md) ? (md[md.length - 1] as unknown) : undefined;
+    // (Its members, and the players here that follow it: a member until a moment ago is one of them.)
+    const told = new Set(this.list);
+    for (const c of this.o.candidates()) if (!c.far) told.add(c.id);
+    for (const m of told) if (m !== this.o.me && m !== l) this.send(m, { k: 'x', term: t, l, ...(list ? { m: list } : {}), g: handover, ...(shapeOf(head) && head.l === l && head.term === t ? { md: [head] } : {}) });
     for (const fn of [...this.wayFns]) fn(handover);
+  }
+
+  /** A leader's word that it gave way, kept a while: shown with the mandate of whom it gave way to. */
+  private word(h: Handover): void {
+    const now = this.now();
+    this.words = [...this.words.filter((x) => now - x.at < WORDS_MS && !(x.h.from === h.from && x.h.term === h.term && x.h.l === h.l && x.h.to === h.to)), { h, at: now }].slice(-MAX_HANDOVERS);
   }
 
   /** Each time this leader gives way to another committee's (they met): what it signed, for those following it to follow that one. */
@@ -1984,11 +2095,13 @@ export class Committee<S, A> {
 
   /**
    * Whether another committee's leader, as its mandate shows, goes on rather than this one's (two
-   * started apart, or cut from each other): the one of the older thing; else the one most of the
-   * committee stayed in; else the larger, else the higher term, else the lower id. A higher term
-   * alone says only how many elections it had.
+   * started apart, or cut from each other): the one that read what the thing slept with, if the
+   * other did not yet; else the one of the older thing; else the one most of the committee stayed
+   * in; else the larger, else the higher term, else the lower id. A higher term alone says only how
+   * many elections it had.
    */
   private better(h: Mandate): boolean {
+    if ((h.r?.w !== 0) !== this.awake) return h.r?.w !== 0;
     const o = h.r?.o;
     if (o !== undefined && Math.abs(o - this.t0) > 1000) return o < this.t0;
     if ((h.r?.f === undefined) !== (this.leftAt === undefined)) return h.r?.f === undefined;
@@ -2029,16 +2142,38 @@ export class Committee<S, A> {
     for (const m of this.list) if (m !== this.o.me) this.send(m, { k: 'v', term, n: this.n });
   }
 
+  /** Whether the leader this player knows is there: itself, one its member still hears, or, from outside, one heard of lately. */
+  private led(now: number): boolean {
+    if (this.leaderId === null) return false;
+    if (this.isLeader) return true;
+    return this.keeping ? !this.leaderGone(now) : now - this.heardAt <= 2 * this.lease();
+  }
+
   /**
-   * Of two leaders of the same term (`l` at tick `n`, and `mine`, this one's or itself, at this
-   * one's tick): whether `l` goes on. The one far further along (a committee that was there before
-   * the other started), else the lower id: two committees started apart keep the older one's state.
+   * Another committee of this same term, led by `l` (two that started apart, each before it saw the
+   * other): whether this player follows it now. Only the two leaders settle it, by the same rule on
+   * what each signed (`better`: were each to judge by what it sees of the other's ticks, both could
+   * give way, or neither), so the one that goes on is told to the other, with its mandate. Whoever
+   * follows one of them stays with it, tells both, and goes on to the other with its leader's word
+   * (`giveWay`); with no leader, it follows the other once its mandate holds.
    */
-  private aheadOf(n: number, l: string, mine: string): boolean {
-    const far = Math.max(10, Math.round(1000 / this.tickMs()));
-    if (n > this.n + far) return true;
-    if (this.n > n + far) return false;
-    return l < mine;
+  private meets(l: string, t: number, md: unknown, now: number): boolean {
+    const led = this.led(now);
+    const proven = (md !== undefined || !this.o.verify) && this.proven(md, t, l);
+    if (proven && !led) return true;
+    const head = Array.isArray(md) ? (md[md.length - 1] as Mandate) : undefined;
+    if (proven && this.isLeader && head && shapeOf(head) && this.better(head)) return true;
+    const key = `${l}|${proven}`;
+    if (now - (this.metAt.get(key) ?? -Infinity) < MEET_EVERY_MS) return false;
+    if (this.metAt.size > 64) this.metAt.clear();
+    this.metAt.set(key, now);
+    // Its mandate is not known, or not right as shown: asked for.
+    if (!proven) this.send(l, { k: 'm' });
+    if (!led) return false;
+    const mine = this.mandate;
+    this.send(l, { k: 'x', term: this.term, l: this.leaderId, m: this.list, ...(mine && mine.l === this.leaderId ? { md: [mine] } : {}) });
+    if (!this.isLeader && proven && head) this.send(this.leaderId!, { k: 'x', term: t, l, m: head.r?.m ?? head.m, md: [head] });
+    return false;
   }
 
   /** The hash of a state with the totals' hash. */
@@ -2124,6 +2259,17 @@ export class Committee<S, A> {
     return !this.o.verify || this.o.verify(from, handoverOf(this.o.id, h), h.s);
   }
 
+  /** Whether `g` is what `from` signed when it gave way (a player here, not every time it says so: it is checked). */
+  private heardWord(g: Record<string, unknown>, from: string, now: number): boolean {
+    const h = g as unknown as Handover;
+    if (h.from !== from || !idOf(h.l) || intOf(h.term) === null || intOf(h.to) === null || typeof h.s !== 'string') return false;
+    const key = `g|${from}`;
+    if (now - (this.metAt.get(key) ?? -Infinity) < MEET_EVERY_MS || !(this.list.includes(from) || [...this.o.candidates()].some((c) => c.id === from))) return false;
+    if (this.metAt.size > 64) this.metAt.clear();
+    this.metAt.set(key, now);
+    return !this.o.verify || this.o.verify(from, handoverOf(this.o.id, h), h.s);
+  }
+
   /** The mandates its leader sent: kept (the newest it shows), told to the game if new. */
   private chainIn(v: unknown, from: string): void {
     if (!Array.isArray(v) || !v.length || v.length > CHAIN) return;
@@ -2132,11 +2278,11 @@ export class Committee<S, A> {
     const mine = this.mandate;
     const gave = this.handover && this.handover.to === head.term && this.handover.l === head.l;
     if (mine && !gave && (head.term < mine.term || (head.term === mine.term && head.l === mine.l && (head.r?.n ?? -1) <= (mine.r?.n ?? -1)))) return;
-    // The one it gave way to: with what it signed (those following this one follow that one).
-    if (gave) {
-      head = { ...head, g: this.handover! };
-      this.handover = undefined;
-    }
+    if (gave) this.handover = undefined;
+    // With what those that gave way signed (those following them follow that one).
+    const at = this.now(), g = joinHandovers(head.g, this.words.filter((x) => at - x.at < WORDS_MS).map((x) => x.h));
+    head = { ...head, g };
+    if (!g.length) delete (head as { g?: unknown }).g;
     this.chain = [...(v as unknown[]).slice(0, -1).filter(shapeOf), head] as Mandate[];
     for (const fn of [...this.mandateFns]) fn(head);
   }
@@ -2145,9 +2291,9 @@ export class Committee<S, A> {
   private rosterIn(v: unknown, from: string, term: number): void {
     if (!isObj(v)) return;
     const r = v as unknown as Roster;
-    if (intOf(r.term) !== term || r.l !== from || !this.listOf(r.m) || intOf(r.n) === null || typeof r.s !== 'string' || (r.x !== undefined && r.x !== 0 && r.x !== 1) || [r.o, r.f].some((v) => v !== undefined && !(typeof v === 'number' && Number.isFinite(v)))) return;
+    if (intOf(r.term) !== term || r.l !== from || !this.listOf(r.m) || intOf(r.n) === null || typeof r.s !== 'string' || (r.x !== undefined && r.x !== 0 && r.x !== 1) || (r.w !== undefined && r.w !== 0) || [r.o, r.f].some((v) => v !== undefined && !(typeof v === 'number' && Number.isFinite(v)))) return;
     if (this.roster && this.roster.term === term && this.roster.n >= r.n) return;
-    this.roster = { term, l: from, m: [...r.m], n: r.n, ...(r.x === 1 ? { x: 1 as const } : {}), ...(r.o !== undefined ? { o: r.o } : {}), ...(r.f !== undefined ? { f: r.f } : {}), s: r.s };
+    this.roster = { term, l: from, m: [...r.m], n: r.n, ...(r.x === 1 ? { x: 1 as const } : {}), ...(r.o !== undefined ? { o: r.o } : {}), ...(r.f !== undefined ? { f: r.f } : {}), ...(r.w === 0 ? { w: 0 as const } : {}), s: r.s };
     this.leftAt = r.f;
     const head = this.mandate;
     if (head && head.term === term && head.l === from) {
@@ -2159,7 +2305,7 @@ export class Committee<S, A> {
   /** As leader: the committee now, signed, in its mandate (sent with the next tick). */
   private signRoster(): void {
     // Its number only grows within a term (two changes in one tick are two).
-    const r = { term: this.term, l: this.o.me, m: [...this.list], n: Math.max(this.n, this.roster && this.roster.term === this.term ? this.roster.n + 1 : 0), ...(this.treeX === 1 ? { x: 1 as const } : {}), o: this.t0, ...(this.leftAt !== undefined ? { f: this.leftAt } : {}) };
+    const r = { term: this.term, l: this.o.me, m: [...this.list], n: Math.max(this.n, this.roster && this.roster.term === this.term ? this.roster.n + 1 : 0), ...(this.treeX === 1 ? { x: 1 as const } : {}), o: this.t0, ...(this.leftAt !== undefined ? { f: this.leftAt } : {}), ...(this.awake ? {} : { w: 0 as const }) };
     this.roster = { ...r, s: this.o.sign ? this.o.sign(rosterOf(this.o.id, r)) : '' };
     const head = this.mandate;
     if (head && head.term === this.term && head.l === this.o.me) {
@@ -2208,9 +2354,9 @@ export class Committee<S, A> {
     return this.list.length ? this.list : this.choose();
   }
 
-  private follow(leader: string, term: number, list: string[]): void {
+  private follow(leader: string, term: number, list: string[], md?: unknown): void {
     // A leader that meets another committee's gives way (signed); one that handed the lead within its own does not need to.
-    if (this.isLeader && leader !== this.o.me && this.handing?.to !== leader) this.giveWay(leader, term, list);
+    if (this.isLeader && leader !== this.o.me && this.handing?.to !== leader) this.giveWay(leader, term, list, md);
     this.handing = undefined;
     this.behindSince = -Infinity;
     if (term !== this.term) {
@@ -2230,6 +2376,7 @@ export class Committee<S, A> {
    * further confirmed, or would not have elected it, so those who watched it see nothing jump back.
    */
   private lead(term: number, now: number): void {
+    this.gaveTo = undefined;
     this.ledAt = now;
     this.goneAt = -Infinity;
     this.nearer = { of: '', rounds: 0 };
@@ -2323,10 +2470,11 @@ export class Committee<S, A> {
   private readSlept(): void {
     const now = this.now();
     if (!this.o.slept || this.awake || this.sleptIs !== undefined || now < this.readAt || (this.reading && now - this.reading.at < READ_LOST_MS)) return;
-    const mine = (this.reading = { at: now });
+    const mine = (this.reading = { at: now }), from = this.readFrom;
     this.readAt = now + Math.min(READ_AGAIN_MAX_MS, READ_AGAIN_MS * 2 ** Math.min(10, this.reads++));
     const done = (x: { v: number; at: number; s: unknown; c?: unknown } | undefined) => {
-      if (this.reading !== mine || this.awake) return;
+      // (The first that comes counts, though it was asked again meanwhile: a hub that always takes long would never be heard.)
+      if (this.readFrom !== from || this.sleptIs !== undefined || this.awake) return;
       this.reading = undefined;
       const c = isObj(x?.c) ? x.c : {};
       this.sleptIs = x && intOf(x.v) !== null && typeof x.at === 'number' && Number.isFinite(x.at) ? { v: x.v, at: x.at, s: x.s, tot: this.countedIn(c.q) ?? new Map(), runs: this.runsIn(c.w) ?? new Map() } : null;
@@ -2479,7 +2627,8 @@ export class Committee<S, A> {
       const want = this.o.lead(this.st);
       if (want && want !== this.o.me && !gone.has(want) && this.o.may?.(want) !== false && [...this.o.candidates()].some((c) => c.id === want && !c.far)) this.handTo(want);
     }
-    if (this.orderSub(this.now(), gone)) this.signRoster();
+    // (Awake from this tick on: signed too, for another committee that meets this one.)
+    if (this.orderSub(this.now(), gone) || partial.wk !== undefined) this.signRoster();
     const r = this.roster && this.roster.n !== this.rosterSent ? this.roster : undefined;
     if (r) this.rosterSent = r.n;
     // A tick that changed nothing (no action, no total, the same state): after a few, the members
@@ -2546,6 +2695,8 @@ export class Committee<S, A> {
       this.nearerLead(now);
       if (this.list.join() !== was.join()) {
         const leaving = was.filter((m) => !this.list.includes(m));
+        // (Alone until now, nobody could have answered it: their time to answer starts here.)
+        if (was.length <= 1) this.ackedAt = now;
         // Signed, and sent to every member with the next tick (those staying must know it: one of them may lead next).
         this.signRoster();
         for (const m of joining) this.send(m, this.snapshot(this.term));

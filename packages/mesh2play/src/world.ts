@@ -10,7 +10,7 @@ import { HubClock, HubError, type HubClient, type Revocation } from '@mesh2play/
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Lie, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Lie, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -1154,7 +1154,23 @@ class WorldImpl implements World, RoomHost {
     const gifts = this.sharedThings.get(wire)?.gifts ?? new Map<string, GiftReceipt>();
     const entry: SharedEntry = { id, c: c as unknown as Committee<unknown, unknown>, follow, sentAt: -Infinity, tickMs, fns: fns as unknown as SharedEntry['fns'], gifts, ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
     // Outside its committee (without a crowd, whose trees check them): followed by the leader's mandates.
-    if (!crowd) entry.roots = new MandateRoots(wire, common.verify, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
+    // (A member hears its leader in its committee.)
+    if (!crowd) entry.roots = new MandateRoots(wire, common.verify, () => Math.min(this.clock() - (entry.rootAt ?? -Infinity), c.silent), this.clock, ROOTS_QUIET_MS);
+    const roots = entry.roots;
+    if (roots) {
+      let passed = '';
+      // Its own committee's while it is in it (out of it, it goes on from there).
+      c.onMandate((m) => {
+        if (!c.members.includes(this.me) && !m.g) return;
+        const r = roots.take(c.mandates), cur = roots.current;
+        if (r !== 'root' && r !== 'kept' && (cur?.root !== m.l || cur.run !== m.term)) roots.reset(c.mandates);
+        // It led, and gave way to another committee's leader: those following it are shown that one, with what this one signed.
+        if (m.l === passed || !m.g?.some((h) => h.from === this.me)) return;
+        passed = m.l;
+        for (const p of this.players) if (!c.members.includes(p)) this.links.send(p, { t: SHARED_MD, i: wire, md: [m] }, { reliable: true });
+      });
+      c.onGiveWay((h) => roots.gaveWay(h));
+    }
     if (sleep) entry.sleep = { space: sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), sv: sleep.version ?? 1, at: -Infinity, acted: 0 };
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
     if (o.gives) c.onGift((g) => this.gave(wire, entry, g));
@@ -1482,6 +1498,8 @@ class WorldImpl implements World, RoomHost {
     const now = this.clock();
     const was = e.shown, same = was?.d === d;
     if (!same) e.seenAt = now;
+    // (Another committee's, which goes on instead of the one it followed: its ticks are counted apart.)
+    if (was && was.d.z !== d.z) e.lag = undefined;
     let top = d.n;
     if (d.z !== undefined) {
       // How far behind the clock the leader's states come here, as usual: down at once, up slowly.
@@ -1489,7 +1507,7 @@ class WorldImpl implements World, RoomHost {
       if (!same && d.b === undefined) e.lag = e.lag === undefined || clock - d.n < e.lag ? clock - d.n : e.lag + (clock - d.n - e.lag) / 16;
       if (e.lag !== undefined) top = Math.min(Math.floor(clock - e.lag - 0.5), Math.floor(clock));
     } else if (now - (e.seenAt ?? now) >= 2 * e.tickMs) top = d.n + Math.floor((now - e.seenAt!) / e.tickMs);
-    if (was && was.d.term === d.term) top = Math.max(top, was.n);
+    if (was && was.d.term === d.term && was.d.m[0] === d.m[0]) top = Math.max(top, was.n);
     top = Math.max(d.n, Math.min(top, d.n + Math.max(2, Math.round(1000 / e.tickMs))));
     if (same && top <= was!.n) return;
     if (top <= d.n) {
@@ -1874,7 +1892,12 @@ class WorldImpl implements World, RoomHost {
     }
     if (isMsg(msg) && msg.t === SHARED) return this.sharedIn(from, msg);
     // Asked for its mandates: shown with its next states.
-    if (isMsg(msg) && msg.t === SHARED_MD) return void this.sharedThings.get(msg.i as string)?.mdTo?.delete(from);
+    if (isMsg(msg) && msg.t === SHARED_MD) {
+      const e = this.sharedThings.get(msg.i as string);
+      // The leader it followed gave way to another committee's: that one's mandate; else, a player that asks for this one's.
+      if (Array.isArray(msg.md)) return void (msg.md.length === 1 && Array.isArray((msg.md[0] as Mandate | null)?.g) && (msg.md[0] as Mandate).g!.some((h) => h?.from === from) && e?.roots?.take(msg.md));
+      return void e?.mdTo?.delete(from);
+    }
     if (isMsg(msg) && msg.t === GIFT) return this.giftIn(from, msg);
     if (isMsg(msg) && msg.t === SLEEP) return this.sleepIn(from, msg);
     if (this.areas.receive(from, msg)) return;

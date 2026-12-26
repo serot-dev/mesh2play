@@ -352,7 +352,7 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
     }
   });
 
-  /** Loot from two players without standing: on hold for a day. */
+  /** Loot from two players without standing: on hold for a minute. */
   const loot = async (to: Awaited<ReturnType<typeof user>>, by: Awaited<ReturnType<typeof user>>[], data: Record<string, unknown>) => {
     const r: Receipt = { kind: 'grant', player: to.id, data, sector: -1, tick: 0, checkpoint: `storm-${run}-${n++}`, value: 0 };
     const out = await to.c.submitReceipts([{ receipt: r, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) }]);
@@ -387,9 +387,9 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
       const did = one.undone.length ? one : two;
       const [vp, vf, vb] = await Promise.all([p, friend, buyer].map((x) => x.c.assets()));
       const items = [vp, vf, vb].flatMap((v) => v!.items).filter((i) => i.uid.startsWith(id));
-      // Gone, but the ring if the buyer had paid for it by then.
+      // Gone, but the ring if the buyer had paid for it by then and the seller had spent that already.
       expect(items.map((i) => i.uid), `round ${round}`).toEqual(did.kept.length ? [`${id}:1`] : []);
-      if (did.kept.length) expect([vb!.items[0]!.uid, vb!.balances.gold ?? 0]).toEqual([`${id}:1`, 0]);
+      expect([vb!.items.length, vb!.balances.gold ?? 0], `round ${round}`).toEqual(did.kept.length ? [1, 0] : [0, 40]);
       const chairs = vp!.items.filter((i) => i.kind === 'furniture.chair').length;
       const all = [vp, vf, vb].reduce((x, v) => x + (v!.balances.gold ?? 0) - (v!.owed?.gold ?? 0), 0);
       // 40 of the buyer's, less the chairs, less what the seller was paid for what stays (and the market's fee).

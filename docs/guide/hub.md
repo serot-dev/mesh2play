@@ -252,23 +252,34 @@ A cheat found today may have earned things days ago, and passed them on. `POST /
 
 ```ts
 const seen = await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000, preview: true });
-// { undone, items, kept, money, boards, lost, skipped, more }
+// { undone, items, refunds, kept, money, boards, lost, skipped, more }
 await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000 });
 await hub.adminUndo(adminToken, { receipts: [receiptId] });   // or only some receipts
 ```
 
 | What the receipt did | Undone |
 |---|---|
-| Gave an item, still with that player or given to a friend | Taken, out of whatever holds it (a trade, the market, a house) |
-| Gave an item somebody else **paid for** | It stays with whoever paid, who did nothing wrong; the seller loses what it was paid. With `take: true` it is taken too, and the buyer gets back what the seller still has of the price |
+| Gave an item, given since to a friend, or dropped and picked up by another | Taken from whoever has it, out of whatever holds it (a trade, the market, a house) |
+| Gave an item **sold** since, once or many times | Every sale is undone, the last first: each buyer has all its money back (the market's fee too), and the item goes |
+| The same, but one of the sellers no longer has the money | The last buyer keeps the item, so nobody innocent loses both; the first seller loses what it was paid. With `take: true` the item goes all the same, and the buyers get back what there is |
 | Gave an item used up to make another | What was made with it is undone too, and the other ingredients come back |
 | Gave money | Taken. What was already spent the account **owes** (`owed` in `GET /v1/assets`), paid from the next it earns |
 | Took money or items, changed an item | Given back, and as it was (only what nobody changed again since) |
 | Memberships, scores | Its days less; the leaderboard as if that score had never been |
 
+Look at `kept` in the preview: an item sold to a friend for almost nothing, by somebody who then spent it, is one to `take`. An item dropped by one player and picked up by another is followed if it keeps its `uid` (the receipt that uses it up, then the one that gives it again).
+
 **Nothing is ever made from nothing.** The hub never pays a refund it does not take from somebody: otherwise a cheat could sell to a friend, pass the money to another and, once undone, both would be richer. The ledger keeps every line, and adds one that says it was undone (`kind` `undo`, `data.receipt`), which only the hub can write.
 
-**On hold.** What players without standing give each other (a shared thing's loot, `committeeValuePerHour`) is used at once, but cannot go to another player for a day (`committeeHoldHours`): not traded, not sold, nor what is bought or made with it (`until` on the item, `held` in the balances; `409 on_hold`). So almost always a cheat is undone before it reached anybody. What judges with standing sign has no such wait.
+**On hold.** What players without standing give each other (a shared thing's loot, `committeeValuePerHour`) is used at once, but cannot go to another player for a minute (`committeeHoldSeconds`): not traded, not sold, nor what is bought or made with it (`until` on the item, `held` in the balances; `409 on_hold`). What judges with standing sign has no such wait.
+
+It is optional, and each game's choice:
+
+| `committeeHoldSeconds` | For | Against |
+|---|---|---|
+| `0` | Loot can be sold or given the moment it is picked up | A cheat found a few seconds later has to be followed through whoever has it by then |
+| `60` (default) | A little more than it takes the game to find a cheat by itself, so it is undone before it reached anybody; players hardly notice | A minute before a trade |
+| Hours or days | Time for your staff to look at what was reported | Honest players wait too: worth it for few things of much value |
 
 ## Privacy (GDPR)
 
@@ -292,7 +303,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
 | `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
-| `committeeHoldHours` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_hours` | `24` (`0`: not at all) |
+| `committeeHoldSeconds` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_seconds` | `60` (`0`: not at all) |
 | `undoDays` (days what a receipt changed is kept, so it can be undone) | `undo_days` | `30` (`0`: never) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
 | `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |

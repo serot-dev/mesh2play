@@ -42,10 +42,26 @@ interface Item {
   locked: string | null;
   /** On hold until then (ms): used as any other, but it goes to no other player yet. */
   until?: number;
-  /** The receipt that made it, and, once somebody paid for it, who was paid, by whom and what: what undoing that receipt needs. */
-  src?: string;
-  sold?: { by: string; to: string; currency: Record<string, number>; items: string[] };
+  /**
+   * The receipts it is there thanks to: the one that made it, and any that brought it back after it
+   * was used up (dropped by one player, picked up by another), so undoing the first follows it.
+   */
+  src?: string[];
+  /** Each time somebody paid for it since, in order. */
+  sold?: Sale[];
 }
+
+/** An item paid for: by whom, to whom (`by` is paid), what the seller got, the market's fee, and what was bartered. `part`: of a deal with more in it. */
+interface Sale {
+  by: string;
+  to: string;
+  currency: Record<string, number>;
+  fee?: Record<string, number>;
+  items: string[];
+  part?: true;
+}
+/** Receipts and sales an item remembers: past this many sales, it is whoever has it's for good. */
+const MAX_SRC = 16, MAX_SALES = 32;
 
 /** What a receipt changed, kept to undo it (`undoDays`). `was`: 0, it had none; null, for good. */
 export interface Applied {
@@ -455,7 +471,7 @@ export class Economy {
    * Applies a validated grant; fails (returns the duplicate uid) without changes if an item uid
    * exists. `src`: the receipt it comes from (what the account owes is taken first), on hold `until`.
    */
-  private applyGrant(account: string, g: NonNullable<ReturnType<Economy['parseGrant']>>, from?: { src: string; until: number }): string | null {
+  private applyGrant(account: string, g: NonNullable<ReturnType<Economy['parseGrant']>>, from?: { src: string; until: number; gone?: Item[] }): string | null {
     if (!this.fits(account, g.add)) return 'overflow';
     const seen = new Set<string>();
     for (const it of g.items) {
@@ -464,7 +480,12 @@ export class Economy {
     }
     for (const [c, n] of g.add) if (from) this.earn(account, c, n, from.until);
     else this.add(account, c, n);
-    for (const it of g.items) this.create(account, it.uid, it.kind, it.attrs, from);
+    for (const it of g.items) {
+      // Used up before, and here again (dropped, and picked up): the same item, with all that happened to it.
+      const was = from && (from.gone?.find((x) => x.uid === it.uid) ?? this.applied.get(this.used.get(it.uid) ?? '')?.gone?.find((x) => x.uid === it.uid));
+      const src = from && (this.o.undoMs ?? 0) > 0 ? [...(was?.src ?? []), from.src] : undefined;
+      this.create(account, it.uid, it.kind, it.attrs, { ...(from ? { until: from.until } : {}), ...(src ? { src: src.length > MAX_SRC ? [src[0]!, ...src.slice(1 - MAX_SRC)] : src } : {}), ...(was?.sold ? { sold: was.sold } : {}) });
+    }
     for (const [id, days] of g.entitle) this.entitle(account, id, days);
     return null;
   }
@@ -599,7 +620,7 @@ export class Economy {
     }
     const had = this.entitlements.get(player);
     const ent = g.entitle.map(([e, days]): [string, number, number | null] => [e, days, had?.get(e) === undefined ? 0 : had.get(e)!]);
-    this.applyGrant(player, g, { src: id, until });
+    this.applyGrant(player, g, { src: id, until, gone });
     const some = <T>(k: string, list: T[]) => (list.length ? { [k]: list } : {});
     this.note(id, player, { ...some('add', g.add.filter(([, n]) => n)), ...some('paid', remove.filter(([, n]) => n)), ...some('made', g.items.map((x) => x.uid)), ...some('gone', gone), ...some('mod', mod), ...some('ent', ent) });
     if ((this.o.undoMs ?? 0) > 0) for (const it of gone) if (it.src !== undefined) this.used.set(it.uid, id);
@@ -616,12 +637,13 @@ export class Economy {
   // --------------------------------------------------------------- undoing
 
   /**
-   * Undoes what a receipt changed. What it gave is taken back: an item from whoever has it if it
-   * only changed hands as a gift; one somebody paid for stays with whoever paid (`take`: is taken
-   * too, and the seller gives back what it still has of the price), and the seller loses what it
-   * was paid. Money it no longer has it owes, taken from what it earns next: nothing is ever
-   * made from nothing. What it took is given back, and what was made with it is undone too.
-   * False when it was undone already.
+   * Undoes what a receipt changed. What it gave is taken back, wherever it went since: given away,
+   * dropped and picked up, or sold. A sale is undone too, each one since, the last first: the buyer
+   * has its money back, from whoever was paid (and the market's fee). If any of them no longer has
+   * it, whoever paid keeps the item and the first seller loses what it was paid (`take`: the item is
+   * taken all the same, and the buyers get back what there is). Money that is no longer there is
+   * owed, and taken from what the account earns next: nothing is ever made from nothing. What it
+   * took is given back, and what was made with it is undone too. False when it was undone already.
    */
   undoReceipt(id: string, account: string, take: boolean, out: UndoReport): boolean {
     const u = this.applied.get(id);
@@ -682,16 +704,16 @@ export class Economy {
   private takeBack(id: string, uid: string, take: boolean, out: UndoReport): void {
     let it = this.items.get(uid);
     if (!it) {
-      // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it.
+      // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it and cannot be paid back.
       const by = this.used.get(uid), g = by === undefined ? undefined : this.applied.get(by)?.gone?.find((x) => x.uid === uid);
-      if (!g) return void out.lost.push(uid);
-      if (g.sold && !take) return this.keepSold(g, g.owner, out);
+      if (!g?.src?.includes(id)) return void out.lost.push(uid);
+      if (g.sold && !take && !this.canUnsell(g.sold)) return this.keepSold(g, g.owner, out);
       this.undoReceipt(by!, g.owner, take, out);
       it = this.items.get(uid);
-      if (!it) return void out.lost.push(uid);
     }
-    if (it.src !== id) return void out.lost.push(uid); // another of the same name, made since
-    if (it.sold && !take) {
+    // (Gone, or another of the same name, made since.)
+    if (!it?.src?.includes(id)) return void out.lost.push(uid);
+    if (it.sold && !take && !this.canUnsell(it.sold)) {
       this.journal?.touch(this.items, uid);
       this.keepSold(it, it.owner, out);
       delete it.src;
@@ -701,15 +723,41 @@ export class Economy {
     out.items.push({ uid, kind: it.kind, owner: it.owner });
     this.detach(it);
     this.destroy(it);
-    if (!it.sold) return;
-    // What was paid for it goes back to whoever paid, as far as the seller still has it.
-    const { by, to, currency, items } = it.sold;
+    for (const sale of [...(it.sold ?? [])].reverse()) this.unsell(sale, out);
+  }
+
+  /** Whether every one of these sales can be undone whole, the last first: whoever was paid still has it all. */
+  private canUnsell(sales: readonly Sale[]): boolean {
+    const now = new Map<string, number>(), moved = new Set<string>();
+    const has = (a: string, c: string) => now.get(`${a}|${c}`) ?? this.balance(a, c);
+    for (const { by, to, currency, fee, items, part } of [...sales].reverse()) {
+      if (part) return false;
+      for (const [c, n] of Object.entries(currency)) {
+        const left = has(by, c) - n;
+        if (left < 0) return false;
+        now.set(`${by}|${c}`, left);
+        const back = has(to, c) + n + (fee?.[c] ?? 0);
+        if (back > ECONOMY_RULES.maxBalance) return false;
+        now.set(`${to}|${c}`, back);
+      }
+      for (const x of items) {
+        const j = this.items.get(x);
+        if (!j || j.owner !== by || j.sold || moved.has(x)) return false;
+        moved.add(x);
+      }
+    }
+    return true;
+  }
+
+  /** What was paid goes back to whoever paid, as far as whoever got it still has it; the market's fee too, if all of it does. */
+  private unsell({ by, to, currency, fee, items }: Sale, out: UndoReport): void {
     for (const [c, n] of Object.entries(currency)) {
-      const back = Math.min(n, this.balance(by, c), ECONOMY_RULES.maxBalance - this.balance(to, c));
-      this.unhold(by, c, back);
-      this.add(by, c, -back);
-      this.add(to, c, back);
-      this.took(out, by, c, back, 0);
+      const amount = Math.min(n, this.balance(by, c)), back = amount === n ? (fee?.[c] ?? 0) : 0;
+      if (this.balance(to, c) + amount + back > ECONOMY_RULES.maxBalance) continue;
+      this.unhold(by, c, amount);
+      this.add(by, c, -amount);
+      this.add(to, c, amount + back);
+      if (amount + back) out.refunds.push({ from: by, to, currency: c, amount, fee: back });
     }
     for (const x of items) {
       const j = this.items.get(x);
@@ -722,9 +770,9 @@ export class Economy {
     }
   }
 
-  /** An item somebody paid for stays with whoever has it: its seller loses what it got for it instead. */
+  /** An item somebody paid for stays with whoever has it: its first seller loses what it got for it instead. */
   private keepSold(it: Item, owner: string, out: UndoReport): void {
-    const { by, currency, items } = it.sold!;
+    const { by, currency, items } = it.sold![0]!;
     out.kept.push({ uid: it.uid, kind: it.kind, owner, seller: by, paid: { currency, items } });
     for (const [c, n] of Object.entries(currency)) this.charge(by, c, n, out);
     for (const x of items) {
@@ -809,12 +857,17 @@ export class Economy {
     }
   }
 
-  /** Remembers that something made by a receipt was paid for (the first time: whoever has it after that is no accomplice). */
-  private markSold(it: Item, by: string, to: string, paid: Bundle, share: number): void {
+  /** Remembers that something made by a receipt was paid for. `given`: how many things went for that price (each its part of it). */
+  private markSold(it: Item, by: string, to: string, paid: Bundle, given: number, fee?: Record<string, number>): void {
     const items = paid.items ?? [], currency = Object.entries(paid.currency ?? {});
-    if (it.src === undefined || it.sold || (!items.length && !currency.length)) return;
-    // Of several things given at once, each its part of the money.
-    it.sold = { by, to, currency: Object.fromEntries(currency.map(([c, n]): [string, number] => [c, Math.floor(n / share)]).filter(([, n]) => n)), items: share === 1 ? [...items] : [] };
+    if (it.src === undefined || (!items.length && !currency.length)) return;
+    if ((it.sold?.length ?? 0) >= MAX_SALES) {
+      delete it.src;
+      delete it.sold;
+      return;
+    }
+    const share = Object.fromEntries(currency.map(([c, n]): [string, number] => [c, Math.floor(n / given)]).filter(([, n]) => n));
+    it.sold = [...(it.sold ?? []), { by, to, currency: share, items: given === 1 ? [...items] : [], ...(fee ? { fee } : {}), ...(given > 1 ? { part: true as const } : {}) }];
   }
 
   /** Admin compensation / support grant (logged as a flag for traceability). */
@@ -933,12 +986,12 @@ export class Economy {
     for (const u of tr.give.items ?? []) {
       const it = this.items.get(u)!;
       it.locked = null;
-      this.markSold(it, tr.from, tr.to, tr.get, gives);
+      this.markSold(it, tr.from, tr.to, tr.get, gives + Object.keys(tr.give.currency ?? {}).length);
       this.setOwner(it, tr.to);
     }
     // to → from
     for (const it of theirs) {
-      this.markSold(it, tr.to, tr.from, tr.give, gets);
+      this.markSold(it, tr.to, tr.from, tr.give, gets + Object.keys(tr.get.currency ?? {}).length);
       this.setOwner(it, tr.from);
     }
     for (const [c, n] of Object.entries(tr.get.currency ?? {})) {
@@ -1052,7 +1105,7 @@ export class Economy {
     this.earn(l.seller, l.price.currency, got);
     const it = this.items.get(l.uid)!;
     it.locked = null;
-    this.markSold(it, l.seller, buyer, { currency: { [l.price.currency]: got } }, 1);
+    this.markSold(it, l.seller, buyer, { currency: { [l.price.currency]: got } }, 1, amount > got ? { [l.price.currency]: amount - got } : undefined);
     this.setOwner(it, buyer);
     l.status = 'sold';
     l.buyer = buyer;

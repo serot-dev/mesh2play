@@ -134,6 +134,7 @@ A thing that belongs to nobody would stop when its owner left. A shared thing is
 - **How many.** `importance` sets it: `normal` two, `high` three, `critical` five (`committeeSize`). With fewer players there it plays with those it has and says it is `provisional`.
 - **Not all on one Wi-Fi.** The other members are players on other networks than the leader's while there are enough, so the leader's network going takes only the leader.
 - **The first leader.** In the open world a new committee waits up to 4 s to see who is near. Then its members stand in turn, a lease apart, in the order of the list; two that stood in the same term anyway each try again after their own share of half a lease, so one is elected (they never keep telling each other so).
+- **Two that meet.** Two groups far apart can each start a committee for the same thing. When they meet, only the two leaders settle which goes on, on what each signed: the one that read what the thing [slept with](#sleep-and-wake), if the other has not yet; else the one of the older thing; else the one most of the committee stayed in, the larger, the higher term, the lower id. The other gives way: it passes on what was done with it (each action once), and its members and followers go on to the one that stays with its signed word.
 - **Who leads.** The member nearest the others on the Netmap: the lead goes to another member once it is nearer by 20 ms and a fifth, for 3 s running, past the leader's first 10 s, so it does not change back and forth. With `lead` (the ball), the player the state says, so what it does waits for nobody.
 
 ### What each one does
@@ -224,8 +225,9 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | The leader is slow (its messages 700 ms late) | Its late ticks predicted meanwhile | Replaced within 3.5 s |
 | The substitute goes | Nothing | Another member is the substitute within half a second |
 | A member goes without a word | Nothing | Taken out after two leases of silence and replaced |
+| A member's links with the others go, and it is taken out without knowing | Nothing: once nothing comes from its leader for a lease, it goes on with what the crowd (or the room) shows it | Its screen never stopped for 700 ms |
 | The network splits | The side with most of the committee goes on; after 10 s the other too, on its own | Never two leaders of one term; back together, the larger side goes on, with everything done on either, once |
-| Two committees formed apart meet | One gives way (the one of the newer thing) and its players follow the other | One committee, followed by everyone, about 2 s later |
+| Two committees formed apart meet (two groups that walk towards each other) | One gives way, by the same rule on both sides (above), and tells its players, signed, whom to follow | One committee, followed by everyone, about 2 s later; no screen stopped 700 ms |
 | Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
 | Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
 | Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
@@ -393,6 +395,7 @@ Every game works with the home hub alone. Add servers only for what they buy:
 ## What it does not do yet
 
 - Where the players near a shared thing are, as its step sees it (`near`), is the leader's word: one could say nobody is near, so a boss attacks no one.
+- When two committees meet, how old each one's thing is and whether it read what it slept with are its leader's word: a cheat near it can say its own is older and take it over (the outside audit will check it).
 - Two accounts that agree can write what a thing slept with, without being near it (30 writes a minute at most each).
 - Two of three lying together (the leader and a member) are not caught by their committee; an outside audit decides what they win ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).

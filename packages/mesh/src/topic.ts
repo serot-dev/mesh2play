@@ -69,7 +69,8 @@ export interface TopicOptions {
    * With `roots` and `near`: every this many ms (default 3000), one neighbour at random is told
    * which root this one follows. One that follows another (two committees that started apart, or
    * one that missed a change) is shown this one's proofs and shows its own back, so `roots` sees
-   * it. 0: never.
+   * it. In its first ten seconds, when players that arrive together may have started several, every
+   * second at least. 0: never.
    */
   probeMs?: number;
   links: TopicLinks;
@@ -180,6 +181,9 @@ const QUERY_MS = 300;
 const UNREACHED_MS = 5000;
 /** A root that can change and has sent nothing for this long: the neighbours are asked whether there is a newer one. */
 const QUIET_MS = 3000;
+/** A player just in tells its neighbours which root it follows this often, for this long (`probeMs`). */
+const PROBE_NEW_MS = 1000;
+const NEW_MS = 10_000;
 /**
  * A message to the root (`tell`) at most this big (its JSON); those from one player each relay
  * passes on a second (in bursts of twice that); those a player without a place keeps, and for how
@@ -291,6 +295,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private rerootAt = -Infinity;
   private quietAt = -Infinity;
   private probeAt = -Infinity;
+  /** When it first told a neighbour which root it follows. */
+  private probedFrom: number | undefined;
   private wantAt = -Infinity;
   private leafSince = -Infinity;
   private shedAt = -Infinity;
@@ -976,9 +982,10 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     // Now and then, one neighbour at random is told which root this one follows (see `probeMs`).
     const probe = this.o.probeMs ?? 3000;
     if (this.o.roots && this.o.near && probe > 0 && now >= this.probeAt) {
-      this.probeAt = now + probe * (0.75 + 0.5 * this.rng.float());
-      const near = [...this.o.near()];
-      if (near.length && this.o.roots.current) this.send(near[Math.floor(this.rng.float() * near.length)]!, { k: 'p', e: this.epoch, r: this.rootNow });
+      const near = [...this.o.near()], tells = near.length > 0 && !!this.o.roots.current;
+      if (tells) this.probedFrom ??= now;
+      this.probeAt = now + (now - (this.probedFrom ?? now) < NEW_MS ? Math.min(probe, PROBE_NEW_MS) : probe) * (0.75 + 0.5 * this.rng.float());
+      if (tells) this.send(near[Math.floor(this.rng.float() * near.length)]!, { k: 'p', e: this.epoch, r: this.rootNow });
     }
     // Messages to the root kept while it had no place: up now (or dropped, once too old).
     if (this.tellWait.length && (this.parentId || this.isRoot)) {

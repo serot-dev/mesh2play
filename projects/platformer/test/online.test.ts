@@ -153,12 +153,13 @@ describe('the race online: nobody waits for anybody', () => {
       seconds: 120,
       each: (_t, rs) =>
         rs.forEach((r, i) => {
-          // A fireball reaches each runner a few steps before the line, on its own screen only: the
-          // others learn of it a quarter of a second later.
+          // A fireball reaches each runner a few steps before the line (more than the fastest runs in
+          // a frame of two ticks), on its own screen only: the others learn of it a quarter of a
+          // second later.
           const w = players[i]!.world;
           const mine = w.view<RaceState>('runner').get(w.me)?.state;
           const me = mine?.runners[w.me];
-          if (me && !hit.has(i) && me.finish < 0 && me.x + BODIES[me.body].w / 2 >= line - 40) {
+          if (me && !hit.has(i) && me.finish < 0 && me.x + BODIES[me.body].w / 2 >= line - 80) {
             hit.add(i);
             w.affect(w.me, 'hit', { kind: 'fireball', vx: -6 }, 'runner');
           }

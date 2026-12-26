@@ -29,6 +29,9 @@ final class Economy
     public const AUCTION_MAX_MS = 14 * 86400000;
     public const BID_STEP_BP = 500;
     public const MAX_ENTITLEMENT_DAYS = 36500;
+    /** Receipts and sales an item remembers, to undo them (as in the Node hub): past this many sales, it is whoever has it's for good. */
+    private const MAX_SRC = 16;
+    private const MAX_SALES = 32;
     public const ENTITLEMENT = '/^[\w.-]{1,64}$/D';
 
     /** @var \Closure(): int */
@@ -399,7 +402,7 @@ final class Economy
         }
         $fee = intdiv($amount * $this->feeBp($l), 10000); // exact in 64-bit (amount ≤ 10^12)
         $this->earn($l['seller'], $l['currency'], $amount - $fee);
-        $this->markSold($l['uid'], $l['seller'], $buyer, ['currency' => [$l['currency'] => $amount - $fee]], 1);
+        $this->markSold($l['uid'], $l['seller'], $buyer, ['currency' => [$l['currency'] => $amount - $fee]], 1, $fee);
         $this->db->run('UPDATE m2p_items SET owner = ?, locked = NULL WHERE uid = ? AND locked = ?', [$buyer, $l['uid'], "market:$id"]);
     }
 
@@ -468,9 +471,10 @@ final class Economy
 
     /**
      * Applies a validated grant. Returns the duplicate uid (and changes nothing) if an item already
-     * exists. `$src`: the receipt it comes from (what the account owes is taken first), on hold `$until`.
+     * exists. `$src`: the receipt it comes from (what the account owes is taken first), on hold `$until`;
+     * `$gone`: what the same receipt used up, by uid.
      */
-    private function applyGrant(string $account, array $g, ?string $src = null, int $until = 0): ?string
+    private function applyGrant(string $account, array $g, ?string $src = null, int $until = 0, array $gone = []): ?string
     {
         $seen = [];
         foreach ($g['items'] as [$uid]) {
@@ -487,7 +491,14 @@ final class Economy
             }
         }
         foreach ($g['items'] as [$uid, $kind, $attrs]) {
-            $this->db->upsert('m2p_items', ['uid' => $uid, 'owner' => $account, 'kind' => $kind, 'attrs' => Canonical::encode($attrs), 'locked' => null, 'created' => $this->now(), 'held' => $until, 'src' => $src, 'sold' => null], ['uid'], []);
+            // Used up before, and here again (dropped, and picked up): the same item, with all that happened to it.
+            $was = $src !== null ? ($gone[$uid] ?? $this->usedUp($uid)) : null;
+            $by = $src !== null && $this->undoMs() > 0 ? [...($was->src ?? []), $src] : null;
+            if ($by !== null && count($by) > self::MAX_SRC) {
+                $by = [$by[0], ...array_slice($by, 1 - self::MAX_SRC)];
+            }
+            $this->db->upsert('m2p_items', ['uid' => $uid, 'owner' => $account, 'kind' => $kind, 'attrs' => Canonical::encode($attrs), 'locked' => null, 'created' => $this->now(), 'held' => $until,
+                'src' => $by === null ? null : json_encode($by), 'sold' => ($was->sold ?? null) === null ? null : json_encode($was->sold)], ['uid'], []);
         }
         foreach ($g['entitle'] as [$id, $days]) {
             $cur = $this->db->one('SELECT expires FROM m2p_entitlements WHERE account = ? AND id = ?', [$account, $id]);
@@ -609,7 +620,7 @@ final class Economy
         foreach ($destroy as $u) {
             $it = $this->item($u);
             $until = max($until, (int) $it['held']);
-            $gone[] = ['uid' => $u, 'owner' => $it['owner'], 'kind' => $it['kind'], 'attrs' => json_decode($it['attrs'], false), 'until' => (int) $it['held'], 'src' => $it['src'], 'sold' => $it['sold'] === null ? null : json_decode($it['sold'], false)];
+            $gone[] = ['uid' => $u, 'owner' => $it['owner'], 'kind' => $it['kind'], 'attrs' => json_decode($it['attrs'], false), 'until' => (int) $it['held'], 'src' => $it['src'] === null ? null : json_decode($it['src'], false), 'sold' => $it['sold'] === null ? null : json_decode($it['sold'], false)];
             $this->remove($u);
             if ($it['src'] !== null && $this->undoMs() > 0) {
                 $this->db->upsert('m2p_used', ['uid' => $u, 'receipt' => $id, 'at' => $this->now()], ['uid']);
@@ -638,7 +649,7 @@ final class Economy
             $had = $this->db->one('SELECT expires FROM m2p_entitlements WHERE account = ? AND id = ?', [$player, $e]);
             $ent[] = [$e, $days, $had ? ($had['expires'] === null ? null : (int) $had['expires']) : 0];
         }
-        $this->applyGrant($player, $g, $id, $until);
+        $this->applyGrant($player, $g, $id, $until, array_map(static fn ($x) => (object) $x, array_column($gone, null, 'uid')));
         $some = static fn (array $l) => array_values(array_filter($l, static fn ($x) => $x[1] > 0));
         $this->note($id, $player, array_filter(['add' => $some($g['add']), 'paid' => $some($remove), 'made' => array_column($g['items'], 0), 'gone' => $gone, 'mod' => $mod, 'ent' => $ent]));
         return null;
@@ -724,7 +735,7 @@ final class Economy
                 $out['lost'][] = $g->uid;
             } else {
                 $this->db->upsert('m2p_items', ['uid' => $g->uid, 'owner' => $who, 'kind' => $g->kind, 'attrs' => Canonical::encode($g->attrs), 'locked' => null, 'created' => $this->now(),
-                    'held' => $g->until, 'src' => $g->src, 'sold' => $g->sold === null ? null : Canonical::encode($g->sold)], ['uid'], []);
+                    'held' => $g->until, 'src' => $g->src === null ? null : json_encode($g->src), 'sold' => $g->sold === null ? null : json_encode($g->sold)], ['uid'], []);
             }
             $this->db->run('DELETE FROM m2p_used WHERE uid = ? AND receipt = ?', [$g->uid, $id]);
         }
@@ -741,34 +752,43 @@ final class Economy
         return true;
     }
 
+    /** An item another receipt used up (a craft, a drop), as it was then, with that receipt (`by`). */
+    private function usedUp(string $uid): ?\stdClass
+    {
+        $by = $this->db->one('SELECT receipt FROM m2p_used WHERE uid = ?', [$uid])['receipt'] ?? null;
+        $row = $by === null ? null : $this->db->one('SELECT data FROM m2p_undo WHERE receipt = ?', [$by]);
+        foreach ($row ? (json_decode($row['data'], false)->gone ?? []) : [] as $x) {
+            if ($x->uid === $uid) {
+                $x->by = $by;
+                return $x;
+            }
+        }
+        return null;
+    }
+
     private function takeBack(string $id, string $uid, bool $take, array &$out): void
     {
         $it = $this->item($uid);
         if (!$it) {
-            // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it.
-            $by = $this->db->one('SELECT receipt FROM m2p_used WHERE uid = ?', [$uid])['receipt'] ?? null;
-            $row = $by === null ? null : $this->db->one('SELECT data FROM m2p_undo WHERE receipt = ?', [$by]);
-            $g = null;
-            foreach ($row ? (json_decode($row['data'], false)->gone ?? []) : [] as $x) {
-                $g = $x->uid === $uid ? $x : $g;
-            }
-            if (!$g) {
+            // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it and cannot be paid back.
+            $g = $this->usedUp($uid);
+            if (!$g || !in_array($id, $g->src ?? [], true)) {
                 $out['lost'][] = $uid;
                 return;
             }
-            if ($g->sold !== null && !$take) {
+            if ($g->sold !== null && !$take && !$this->canUnsell($g->sold)) {
                 $this->keepSold($uid, $g->kind, $g->owner, $g->sold, $out);
                 return;
             }
-            $this->undoReceipt($by, $g->owner, $take, $out);
+            $this->undoReceipt($g->by, $g->owner, $take, $out);
             $it = $this->item($uid);
         }
-        if (!$it || $it['src'] !== $id) {
+        if (!$it || $it['src'] === null || !in_array($id, json_decode($it['src'], true), true)) {
             $out['lost'][] = $uid; // gone, or another of the same name made since
             return;
         }
-        $sold = $it['sold'] === null ? null : json_decode($it['sold'], false);
-        if ($sold && !$take) {
+        $sold = $it['sold'] === null ? [] : json_decode($it['sold'], false);
+        if ($sold && !$take && !$this->canUnsell($sold)) {
             $this->keepSold($uid, $it['kind'], $it['owner'], $sold, $out);
             $this->db->run('UPDATE m2p_items SET src = NULL, sold = NULL WHERE uid = ?', [$uid]);
             return;
@@ -776,32 +796,78 @@ final class Economy
         $out['items'][] = ['uid' => $uid, 'kind' => $it['kind'], 'owner' => $it['owner']];
         $this->detach($it);
         $this->remove($uid);
-        if (!$sold) {
-            return;
+        foreach (array_reverse($sold) as $sale) {
+            $this->unsell($sale, $out);
         }
-        // What was paid for it goes back to whoever paid, as far as the seller still has it.
-        foreach (get_object_vars($sold->currency) as $c => $n) {
+    }
+
+    /** Whether every one of these sales can be undone whole, the last first: whoever was paid still has it all. */
+    private function canUnsell(array $sales): bool
+    {
+        $now = $moved = [];
+        $has = function (string $a, string $c) use (&$now): int {
+            return $now["$a|$c"] ??= $this->balanceNow($a, $c);
+        };
+        foreach (array_reverse($sales) as $s) {
+            if ($s->part ?? false) {
+                return false;
+            }
+            foreach (get_object_vars($s->currency) as $c => $n) {
+                $c = (string) $c;
+                $left = $has($s->by, $c) - $n;
+                if ($left < 0) {
+                    return false;
+                }
+                $now["{$s->by}|$c"] = $left;
+                $back = $has($s->to, $c) + $n + ($s->fee->{$c} ?? 0);
+                if ($back > Db::MAX_BALANCE) {
+                    return false;
+                }
+                $now["{$s->to}|$c"] = $back;
+            }
+            foreach ($s->items as $x) {
+                $j = $this->item($x);
+                if (!$j || $j['owner'] !== $s->by || $j['sold'] !== null || isset($moved[$x])) {
+                    return false;
+                }
+                $moved[$x] = true;
+            }
+        }
+        return true;
+    }
+
+    /** What was paid goes back to whoever paid, as far as whoever got it still has it; the market's fee too, if all of it does. */
+    private function unsell(\stdClass $s, array &$out): void
+    {
+        foreach (get_object_vars($s->currency) as $c => $n) {
             $c = (string) $c;
-            $back = min($n, $this->balanceNow($sold->by, $c), Db::MAX_BALANCE - $this->balanceNow($sold->to, $c));
-            $this->unhold($sold->by, $c, $back);
-            if (!$this->db->debit($sold->by, $c, $back)) {
+            $amount = min($n, $this->balanceNow($s->by, $c));
+            $back = $amount === $n ? ($s->fee->{$c} ?? 0) : 0;
+            if ($this->balanceNow($s->to, $c) + $amount + $back > Db::MAX_BALANCE) {
+                continue;
+            }
+            $this->unhold($s->by, $c, $amount);
+            if (!$this->db->debit($s->by, $c, $amount)) {
                 throw new Retry('balance changed');
             }
-            $this->db->credit($sold->to, $c, $back);
-            $this->took($out, $sold->by, $c, $back, 0);
+            $this->db->credit($s->to, $c, $amount + $back);
+            if ($amount + $back > 0) {
+                $out['refunds'][] = ['from' => $s->by, 'to' => $s->to, 'currency' => $c, 'amount' => $amount, 'fee' => $back];
+            }
         }
-        foreach ($sold->items as $x) {
+        foreach ($s->items as $x) {
             $j = $this->item($x);
-            if ($j && $j['owner'] === $sold->by && $j['sold'] === null) {
+            if ($j && $j['owner'] === $s->by && $j['sold'] === null) {
                 $this->detach($j);
-                $this->db->run('UPDATE m2p_items SET owner = ? WHERE uid = ?', [$sold->to, $x]);
+                $this->db->run('UPDATE m2p_items SET owner = ? WHERE uid = ?', [$s->to, $x]);
             }
         }
     }
 
-    /** An item somebody paid for stays with whoever has it: its seller loses what it got for it instead. */
-    private function keepSold(string $uid, string $kind, string $owner, \stdClass $sold, array &$out): void
+    /** An item somebody paid for stays with whoever has it: its first seller loses what it got for it instead. */
+    private function keepSold(string $uid, string $kind, string $owner, array $sales, array &$out): void
     {
+        $sold = $sales[0];
         $out['kept'][] = ['uid' => $uid, 'kind' => $kind, 'owner' => $owner, 'seller' => $sold->by, 'paid' => ['currency' => $sold->currency, 'items' => $sold->items]];
         foreach (get_object_vars($sold->currency) as $c => $n) {
             $this->charge($sold->by, (string) $c, $n, $out);
@@ -882,17 +948,23 @@ final class Economy
         $this->db->run('UPDATE m2p_items SET locked = NULL WHERE locked = ?', ['in:' . $it['uid']]);
     }
 
-    /** Remembers that something made by a receipt was paid for (the first time: whoever has it after that is no accomplice). */
-    private function markSold(string $uid, string $by, string $to, array $paid, int $share): void
+    /** Remembers that something made by a receipt was paid for. `$given`: how many things went for that price (each its part of it). */
+    private function markSold(string $uid, string $by, string $to, array $paid, int $given, int $fee = 0): void
     {
         [$items, $currency] = [$paid['items'] ?? [], $paid['currency'] ?? []];
         $it = $this->item($uid);
-        if (!$it || $it['src'] === null || $it['sold'] !== null || (!$items && !$currency)) {
+        if (!$it || $it['src'] === null || (!$items && !$currency)) {
             return;
         }
-        // Of several things given at once, each its part of the money.
-        $part = array_filter(array_map(static fn ($n) => intdiv((int) $n, $share), $currency));
-        $this->db->run('UPDATE m2p_items SET sold = ? WHERE uid = ?', [json_encode(['by' => $by, 'to' => $to, 'currency' => (object) $part, 'items' => $share === 1 ? array_values($items) : []]), $uid]);
+        $sales = $it['sold'] === null ? [] : json_decode($it['sold'], false);
+        if (count($sales) >= self::MAX_SALES) {
+            $this->db->run('UPDATE m2p_items SET src = NULL, sold = NULL WHERE uid = ?', [$uid]);
+            return;
+        }
+        $share = array_filter(array_map(static fn ($n) => intdiv((int) $n, $given), $currency));
+        $sales[] = ['by' => $by, 'to' => $to, 'currency' => (object) $share, 'items' => $given === 1 ? array_values($items) : []]
+            + ($fee > 0 ? ['fee' => (object) [array_key_first($currency) => $fee]] : []) + ($given > 1 ? ['part' => true] : []);
+        $this->db->run('UPDATE m2p_items SET sold = ? WHERE uid = ?', [json_encode($sales), $uid]);
     }
 
     /** Admin compensation / support grant (logged as a flag). */
@@ -1176,9 +1248,9 @@ final class Economy
             if ($this->db->run("UPDATE m2p_trades SET status = 'done' WHERE id = ? AND status = 'open'", [$id])->rowCount() !== 1) {
                 self::fail(409, 'conflict');
             }
-            [$gives, $gets] = [count($give['items'] ?? []), count($get['items'] ?? [])];
+            $all = static fn (array $b) => count($b['items'] ?? []) + count($b['currency'] ?? []);
             foreach ($get['items'] ?? [] as $u) {
-                $this->markSold($u, $account, $t['from_acc'], $give, $gets);
+                $this->markSold($u, $account, $t['from_acc'], $give, $all($get));
                 if ($this->db->run('UPDATE m2p_items SET owner = ? WHERE uid = ? AND owner = ? AND locked IS NULL', [$t['from_acc'], $u, $account])->rowCount() !== 1) {
                     self::fail(409, 'item_locked');
                 }
@@ -1190,7 +1262,7 @@ final class Economy
                 $this->earn($t['from_acc'], (string) $c, $n);
             }
             foreach ($give['items'] ?? [] as $u) {
-                $this->markSold($u, $t['from_acc'], $account, $get, $gives);
+                $this->markSold($u, $t['from_acc'], $account, $get, $all($give));
                 $this->db->run('UPDATE m2p_items SET owner = ?, locked = NULL WHERE uid = ? AND locked = ?', [$account, $u, "trade:$id"]);
             }
             foreach ($give['currency'] ?? [] as $c => $n) {

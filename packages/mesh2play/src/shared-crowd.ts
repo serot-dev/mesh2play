@@ -58,8 +58,9 @@ export class Following {
   take(d: SharedDown, from: string, leader: string | null, substitute: string | null, now: number): boolean {
     const r = this.real;
     if (d.b === undefined) {
-      // The leader's: newer than the last only.
-      if (from !== leader || (r && (d.term < r.term || (d.term === r.term && d.n <= r.n)))) return false;
+      // The leader's: newer than the last only (or another leader's of the same term: two committees that started apart, now one).
+      if (from !== leader || (r && (d.term < r.term || (d.term === r.term && d.m[0] === r.m[0] && d.n <= r.n)))) return false;
+      if (r && d.term === r.term && d.m[0] !== r.m[0]) this.pred = undefined;
       this.real = d;
       this.realAt = now;
       if (this.pred && (this.pred.term < d.term || this.pred.n <= d.n)) this.pred = undefined;
@@ -136,7 +137,8 @@ export class SharedCrowd<S, A> {
       actsAs: `${this.name}/o`,
     }));
     // Whoever its mandates say leads is the root of one tree, its substitute of the other.
-    const roots = (this.roots = new MandateRoots(o.id, o.verify, () => o.now() - this.heard, o.now));
+    // (A member hears its leader in its committee.)
+    const roots = (this.roots = new MandateRoots(o.id, o.verify, () => Math.min(o.now() - this.heard, c.silent), o.now));
     const links: TopicLinks = { send: (p, m, x) => o.links.send(p, m, x), connect: (p) => o.links.connect(p), release: () => {} };
     const t = (this.trees = new DualTopic<Down, number>({
       me: o.me, name: this.name, root: '', roots, treeRoots: [roots.tree(0), roots.tree(1)], links,

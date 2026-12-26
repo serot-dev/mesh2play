@@ -210,11 +210,12 @@ export interface HubOptions {
    */
   committeeValuePerHour?: number;
   /**
-   * What such receipts give is on hold this long, in hours (default 24; 0: not at all): its player
-   * has it and uses it at once, but it goes to no other player yet (trades, the market), nor does
-   * what is bought or made with it. A cheat found meanwhile is undone before it reaches anybody.
+   * What such receipts give is on hold this long, in seconds (default 60; 0: not at all): its
+   * player has it and uses it at once, but it goes to no other player yet (trades, the market), nor
+   * does what is bought or made with it. A little more than it takes to find a cheat, so it is
+   * undone before it reaches anybody; how long is each game's choice.
    */
-  committeeHoldHours?: number;
+  committeeHoldSeconds?: number;
   /** How many days what a receipt changed is kept, so it can be undone (`POST /v1/admin/undo`; default 30; 0: never). */
   undoDays?: number;
   /** Only trusted keys (operator-run auditors) may audit. Recommended in production. */
@@ -626,12 +627,12 @@ export function createHub(o: HubOptions) {
   const staffLog: { at: number; actor: string; action: string; target: string; detail: string }[] = [];
   const buckets = new Map<string, { tokens: number; at: number }>();
 
-  const days = (v: number | undefined, def: number, unit: number, name: string) => {
-    if (v !== undefined && !(Number.isFinite(v) && v >= 0 && v <= 36_500)) throw new Error(`Invalid ${name}`);
+  const span = (v: number | undefined, def: number, unit: number, name: string) => {
+    if (v !== undefined && !(Number.isFinite(v) && v >= 0 && v * unit <= 36_500 * 86_400_000)) throw new Error(`Invalid ${name}`);
     return (v ?? def) * unit;
   };
-  const undoMs = days(o.undoDays, 30, 86_400_000, 'undoDays');
-  const holdMs = days(o.committeeHoldHours, 24, 3_600_000, 'committeeHoldHours');
+  const undoMs = span(o.undoDays, 30, 86_400_000, 'undoDays');
+  const holdMs = span(o.committeeHoldSeconds, 60, 1000, 'committeeHoldSeconds');
   const economy = new Economy({
     catalog: o.catalog,
     marketFeeBp: o.marketFeeBp,
@@ -2842,7 +2843,7 @@ export function createHub(o: HubOptions) {
       take: z.boolean().optional(), preview: z.boolean().optional(),
     }));
     if ((b.receipts === undefined) === (b.account === undefined) || (b.account === undefined) !== (b.since === undefined)) fail(400, 'bad_request');
-    const out: UndoReport = { undone: [], items: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
+    const out: UndoReport = { undone: [], items: [], refunds: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
     const oldest = now() - undoMs;
     const wanted: { id: string; account: string; seq: number }[] = [];
     if (b.account !== undefined) {

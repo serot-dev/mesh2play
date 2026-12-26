@@ -252,23 +252,34 @@ Una trampa que se descubre hoy pudo ganar cosas hace días, y pasarlas a otros. 
 
 ```ts
 const seen = await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000, preview: true });
-// { undone, items, kept, money, boards, lost, skipped, more }
+// { undone, items, refunds, kept, money, boards, lost, skipped, more }
 await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000 });
 await hub.adminUndo(adminToken, { receipts: [receiptId] });   // o solo algunos recibos
 ```
 
 | Lo que hizo el recibo | Al deshacerlo |
 |---|---|
-| Dio un objeto, que sigue teniendo ese jugador o un amigo a quien se lo regaló | Se quita, de donde esté (un intercambio, el mercado, una casa) |
-| Dio un objeto que otro **pagó** | Se queda con quien lo pagó, que no hizo nada malo; el vendedor pierde lo que cobró. Con `take: true` también se quita, y el comprador recupera lo que el vendedor aún tenga del precio |
+| Dio un objeto, regalado después a un amigo, o soltado y recogido por otro | Se quita a quien lo tenga, de donde esté (un intercambio, el mercado, una casa) |
+| Dio un objeto que después se **vendió**, una vez o muchas | Se deshace cada venta, empezando por la última: cada comprador recupera todo su dinero (también la comisión del mercado), y el objeto desaparece |
+| Lo mismo, pero uno de los vendedores ya no tiene el dinero | El último comprador se queda el objeto, así ningún inocente pierde las dos cosas; el primer vendedor pierde lo que cobró. Con `take: true` el objeto se quita igual, y los compradores recuperan lo que haya |
 | Dio un objeto que se gastó para hacer otro | También se deshace lo que se hizo con él, y vuelven los demás ingredientes |
 | Dio dinero | Se quita. Lo que ya se gastó, la cuenta lo **debe** (`owed` en `GET /v1/assets`), y lo paga con lo siguiente que gane |
 | Quitó dinero u objetos, cambió un objeto | Vuelven, y como era (solo lo que nadie cambió otra vez después) |
 | Suscripciones, puntuaciones | Sus días menos; la clasificación como si esa puntuación no hubiera existido |
 
+Mira `kept` en la vista previa: un objeto vendido a un amigo por casi nada, por alguien que luego se lo gastó, es de los que quitar con `take`. Un objeto que suelta un jugador y recoge otro se sigue si conserva su `uid` (el recibo que lo gasta, y después el que lo vuelve a dar).
+
 **Nunca se crea nada de la nada.** El hub nunca paga una devolución que no le quite a alguien: si no, un tramposo podría vender a un amigo, pasar el dinero a otro y, al deshacerse, los dos saldrían ganando. El libro de cuentas conserva cada línea, y añade una que dice que se deshizo (`kind` `undo`, `data.receipt`), que solo puede escribir el hub.
 
-**En espera.** Lo que se dan entre sí jugadores sin reputación (el botín de una cosa compartida, `committeeValuePerHour`) se usa al momento, pero no puede pasar a otro jugador en un día (`committeeHoldHours`): ni se intercambia, ni se vende, ni tampoco lo que se compre o se haga con ello (`until` en el objeto, `held` en los saldos; `409 on_hold`). Así, casi siempre una trampa se deshace antes de que llegue a nadie. Lo que firman jueces con reputación no espera.
+**En espera.** Lo que se dan entre sí jugadores sin reputación (el botín de una cosa compartida, `committeeValuePerHour`) se usa al momento, pero no puede pasar a otro jugador en un minuto (`committeeHoldSeconds`): ni se intercambia, ni se vende, ni tampoco lo que se compre o se haga con ello (`until` en el objeto, `held` en los saldos; `409 on_hold`). Lo que firman jueces con reputación no espera.
+
+Es opcional, y lo decide cada juego:
+
+| `committeeHoldSeconds` | A favor | En contra |
+|---|---|---|
+| `0` | El botín se puede vender o regalar en cuanto se coge | A una trampa que se descubre unos segundos después hay que seguirla por quien lo tenga ya |
+| `60` (por defecto) | Algo más de lo que tarda el juego en descubrir él solo una trampa, así se deshace antes de que llegue a nadie; los jugadores apenas lo notan | Un minuto antes de un intercambio |
+| Horas o días | Tiempo para que tu equipo mire lo que se denunció | También esperan los jugadores honrados: compensa para pocas cosas de mucho valor |
 
 ## Privacidad (RGPD)
 
@@ -292,7 +303,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · igual que para alojar · `false` |
 | `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede mover con ellos cada firmante y cada beneficiario por hora; dos cuentas firmantes como mínimo (la firma de un invitado o de un dispositivo retirado no cuenta, y un comité con un baneado no da nada); cada regalo una vez, a un solo jugador, lo firme quien lo firme; solo `grant` y notas como un paso de una misión, nunca lo que quita o mueve lo de un jugador, ni un `score`) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
-| `committeeHoldHours` (cuánto está en espera lo que dan esos recibos: se usa al momento, pero aún no pasa a otro jugador) | `committee_hold_hours` | `24` (`0`: nada) |
+| `committeeHoldSeconds` (cuánto está en espera lo que dan esos recibos: se usa al momento, pero aún no pasa a otro jugador) | `committee_hold_seconds` | `60` (`0`: nada) |
 | `undoDays` (días que se guarda lo que cambió un recibo, para poder deshacerlo) | `undo_days` | `30` (`0`: nunca) |
 | `ratePerMinute` | `rate_per_minute` | `120`: por dirección para las peticiones sin sesión (registro, inicio de sesión, health; cada inicio de sesión cuesta un hash de contraseña). Con sesión iniciada, cada cuenta tiene el triple (un jugador en una sala consulta cada 2 s, más los puentes y los saludos), y una dirección IPv4 o bloque IPv6 /64, 128 veces (los jugadores detrás de una misma dirección compartida tienen cada uno el suyo, también cinco en una de sus 8 partes) |
 | `trustProxyHeaders` (`cf-connecting-ip` y después `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (la lista que indiques) | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |

@@ -334,7 +334,7 @@ final class Db
             // What each account moved this hour with receipts signed by players without standing (committee_value_per_hour).
             // Gifts of committees given (`k` = SHA-256 of kind|checkpoint), and the receipt that did: each once, for good.
             "m2p_given (k CHAR(64) PRIMARY KEY, receipt CHAR(64) NOT NULL)",
-            // Money on hold (`committee_hold_hours`), what an account owes, what each receipt changed
+            // Money on hold (`committee_hold_seconds`), what an account owes, what each receipt changed
             // (`undo_days`, in order: `n`), and which receipt used up an item another one made.
             "m2p_holds (account VARCHAR(36) NOT NULL, name VARCHAR(32) NOT NULL, until_ms BIGINT NOT NULL, amount BIGINT NOT NULL, PRIMARY KEY (account, name, until_ms))",
             "m2p_owed (account VARCHAR(36) NOT NULL, name VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, PRIMARY KEY (account, name))",
@@ -392,9 +392,9 @@ final class Db
             ['m2p_listings', 'bid', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_listings', 'bidder', 'VARCHAR(36) NULL'],
             ['m2p_listings', 'buyout', 'BIGINT NOT NULL DEFAULT 0'],
-            // On hold until then (ms), the receipt that made it, and who was paid for it first (JSON).
+            // On hold until then (ms); and, as JSON, the receipts it is there thanks to and each time somebody paid for it.
             ['m2p_items', 'held', 'BIGINT NOT NULL DEFAULT 0'],
-            ['m2p_items', 'src', 'CHAR(64) NULL'],
+            ['m2p_items', 'src', "$text NULL"],
             ['m2p_items', 'sold', "$text NULL"],
             // What each player says about its device and connections (GET /v1/admin/online).
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],

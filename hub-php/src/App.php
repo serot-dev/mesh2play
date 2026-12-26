@@ -65,7 +65,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_hold_hours' => 24, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -2291,10 +2291,10 @@ final class App
         return (string) ($this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player])['id'] ?? $r->player);
     }
 
-    /** When what a receipt vouched for by players without standing gives is free (`committee_hold_hours`): in steps, so an account has few of them. */
+    /** When what a receipt vouched for by players without standing gives is free (`committee_hold_seconds`): in steps, so an account has few of them. */
     private function heldUntil(): int
     {
-        $ms = (int) round((float) $this->cfg['committee_hold_hours'] * 3600000);
+        $ms = (int) round((float) $this->cfg['committee_hold_seconds'] * 1000);
         $step = max(1, intdiv($ms, 24));
         return $ms > 0 ? intdiv($this->now() + $ms + $step - 1, $step) * $step : 0;
     }
@@ -2365,7 +2365,7 @@ final class App
             throw new Fail(400, 'bad_request');
         }
         $oldest = $this->now() - $this->economy()->undoMs();
-        $out = ['undone' => [], 'items' => [], 'kept' => [], 'money' => [], 'boards' => [], 'lost' => [], 'skipped' => [], 'more' => false];
+        $out = ['undone' => [], 'items' => [], 'refunds' => [], 'kept' => [], 'money' => [], 'boards' => [], 'lost' => [], 'skipped' => [], 'more' => false];
         $wanted = [];
         if ($account !== null) {
             $this->staffTarget($who, $account);

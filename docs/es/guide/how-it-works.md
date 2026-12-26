@@ -134,6 +134,7 @@ Una cosa que no es de nadie se pararía al irse su dueño. Una cosa compartida l
 - **Cuántos.** Lo dice `importance`: `normal` dos, `high` tres, `critical` cinco (`committeeSize`). Si hay menos jugadores, juega con los que hay y dice que es `provisional`.
 - **No todos en un mismo Wi-Fi.** Los demás miembros son jugadores de otras redes que la del líder mientras haya suficientes, así que si se va la red del líder solo cae el líder.
 - **El primer líder.** En el mundo abierto un comité nuevo espera hasta 4 s para ver quién está cerca. Después sus miembros se presentan por turnos, a un lease de distancia, en el orden de la lista; dos que se presentaron en el mismo término igualmente vuelven a intentarlo cada uno tras su propia parte de medio lease, así sale elegido uno (nunca se quedan diciéndoselo el uno al otro).
+- **Dos que se encuentran.** Dos grupos lejos el uno del otro pueden empezar cada uno un comité para la misma cosa. Cuando se encuentran, solo los dos líderes deciden cuál sigue, con lo que firmó cada uno: el que leyó con qué [se durmió](#dormir-y-despertar) la cosa, si el otro aún no; si no, el de la cosa más antigua; si no, aquel en el que se quedó la mayoría del comité, el más grande, el del término más alto, el del id más bajo. El otro cede: pasa lo que se hizo con ella (cada acción una vez), y sus miembros y seguidores siguen al que se queda, con su palabra firmada.
 - **Quién dirige.** El miembro más cercano a los demás en el Netmap: la dirección pasa a otro miembro cuando está más cerca por 20 ms y una quinta parte, 3 s seguidos, pasados los primeros 10 s del líder, así no cambia de un lado a otro. Con `lead` (la pelota), el jugador que dice el estado, así lo que hace no espera a nadie.
 
 ### Qué hace cada uno
@@ -224,8 +225,9 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | El líder va lento (sus mensajes, 700 ms tarde) | Sus ticks tardíos se predicen mientras tanto | Sustituido en menos de 3,5 s |
 | Se va el suplente | Nada | Otro miembro es el suplente en menos de medio segundo |
 | Se va un miembro sin decir nada | Nada | Sale tras dos leases de silencio y se sustituye |
+| Se cortan los enlaces de un miembro con los demás, y lo sacan sin que lo sepa | Nada: cuando no le llega nada de su líder durante un lease, sigue con lo que le muestra la multitud (o la sala) | Su pantalla nunca se paró 700 ms |
 | La red se parte | Sigue el lado con la mayoría del comité; a los 10 s el otro también, por su cuenta | Nunca dos líderes de un mandato; al juntarse sigue el lado mayor, con todo lo que se hizo en cualquiera de los dos, una vez |
-| Se encuentran dos comités formados por separado | Uno cede (el de la cosa más nueva) y sus jugadores siguen al otro | Un comité, seguido por todos, unos 2 s después |
+| Se encuentran dos comités formados por separado (dos grupos que caminan el uno hacia el otro) | Uno cede, con la misma regla en los dos lados (arriba), y dice a sus jugadores, firmado, a quién seguir | Un comité, seguido por todos, unos 2 s después; ninguna pantalla se paró 700 ms |
 | De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
 | De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
 | Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
@@ -393,6 +395,7 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 ## Lo que todavía no hace
 
 - Dónde están los jugadores cerca de una cosa compartida, como los ve su `step` (`near`), es la palabra del líder: uno podría decir que no hay nadie cerca, y un boss no atacaría a nadie.
+- Cuando se encuentran dos comités, lo antigua que es la cosa de cada uno y si leyó con qué se durmió es la palabra de su líder: un tramposo cerca puede decir que la suya es más antigua y quedarse con ella (la auditoría externa lo comprobará).
 - Dos cuentas que se ponen de acuerdo pueden escribir lo que guardó al dormirse una cosa, sin estar cerca (30 escrituras por minuto cada una como mucho).
 - A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité; lo que ganan lo decide una auditoría de fuera ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
