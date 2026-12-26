@@ -134,6 +134,8 @@ export class PeerLinks {
   private readonly links = new Map<string, ClientChannel>();
   /** Links opened because someone else knocked. */
   private readonly inbound = new Set<string>();
+  /** The connections of each player whose links ended here: a signal of theirs is an old one that comes late. */
+  private readonly past = new Map<string, string[]>();
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
   private readonly statusFns = new Set<(peer: string, s: ClientStatus, reason?: string) => void>();
   /** Per player whose link failed to open: how many times in a row, and when to try again. */
@@ -170,6 +172,7 @@ export class PeerLinks {
       const cur = this.links.get(from);
       if (cur) return this.startedOver(from, cur, m as RtcSignal);
       if (o.accept && !o.accept(from)) return;
+      if (this.past.get(from)?.includes((m as RtcSignal).sid ?? '')) return;
       const max = o.maxPeers ?? 16;
       if (this.links.size >= max || this.inbound.size >= max - Math.min(max, o.reserveOutbound ?? Math.floor(max / 4))) return;
       this.inbound.add(from);
@@ -178,17 +181,17 @@ export class PeerLinks {
   }
 
   /**
-   * A signal for a link that is open here: if it starts a connection (a knock from the higher id,
-   * an offer from the lower one) from another connection of that player than the one this link
+   * A signal for a link there is, open or opening: if it starts a connection (a knock from the higher
+   * id, an offer from the lower one) from another connection of that player than the one this link
    * talks to (`RtcSignal.sid`), the other side gave its link up (a network change, a phone that
-   * slept) and started over. Ours goes, and a new one answers. It used to be ignored: this side
-   * kept an "open" link nobody read and the other never got through again. A late signal of the
-   * same connection (a knock that arrived after the link opened) changes nothing.
+   * slept, a page loaded again) and started over. Ours goes, and a new one answers. It used to be
+   * ignored: this side kept an "open" link nobody read and the other never got through again; or, on
+   * a page just loaded, a link that answered what the hub had kept for the page before. A late
+   * signal of the same connection, or of one that went before, changes nothing.
    */
   private startedOver(from: string, cur: ClientChannel, m: RtcSignal): void {
-    if (cur.status !== 'open') return; // still connecting: the signal is for this link
     const theirs = (cur as { remoteSid?: string | null }).remoteSid;
-    if (typeof m.sid !== 'string' || !theirs || m.sid === theirs) return;
+    if (typeof m.sid !== 'string' || !theirs || m.sid === theirs || this.past.get(from)?.includes(m.sid)) return;
     const initiator = this.o.me < from;
     const knock = !m.description && !m.candidate && m.data === undefined && !m.hello;
     const offer = m.description?.type === 'offer';
@@ -196,8 +199,18 @@ export class PeerLinks {
     const inbound = this.inbound.has(from);
     cur.close();
     this.links.delete(from);
+    this.over(from, cur);
     if (inbound) this.inbound.add(from);
     this.connect(from, offer ? m : undefined);
+  }
+
+  /** A link ended: nothing of that connection starts another. */
+  private over(remote: string, ch: ClientChannel): void {
+    const sid = (ch as { remoteSid?: string | null }).remoteSid, of = this.past.get(remote) ?? [];
+    if (!sid || of.includes(sid)) return;
+    this.past.delete(remote); // (the last to change goes last)
+    this.past.set(remote, [...of.slice(-7), sid]);
+    if (this.past.size > 256) this.past.delete(this.past.keys().next().value!);
   }
 
   /** Opens (or reuses) the link with `remote`. */
@@ -248,6 +261,7 @@ export class PeerLinks {
       if (s === 'closed' && this.links.get(remote) === ch) {
         this.links.delete(remote);
         this.inbound.delete(remote);
+        this.over(remote, ch);
         if (!opened) this.failed(remote);
       }
       this.statusFns.forEach((fn) => fn(remote, s, reason));
@@ -300,6 +314,7 @@ export class PeerLinks {
     this.flush(peer); // what was sent before goes first
     this.links.delete(peer); // first: its 'closed' then counts as nothing
     this.inbound.delete(peer);
+    this.over(peer, ch);
     ch.close();
   }
 

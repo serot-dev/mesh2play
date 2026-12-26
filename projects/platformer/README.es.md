@@ -2,7 +2,7 @@
 
 Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh2Play](https://serot-dev.github.io/mesh2play/es/). Desarrollado por Serot.Dev · Licencia MIT · [English](README.md)
 
-Nadie espera a nadie: tu corredor va en tu pantalla al instante, y los demás se predicen exactamente a partir de los botones que envían, de jugador a jugador por WebRTC (la carrera es determinista: enteros a 60 ticks por segundo). Quien pierde la señal sigue corriendo como un Eco; quien se va desaparece de todas las pantallas al instante. El hub guarda las cuentas y las salas con sus plazas, y presenta a los jugadores; nunca ejecuta la carrera.
+Nadie espera a nadie: tu corredor va en tu pantalla al instante, y los demás se predicen exactamente a partir de los botones que envían, de jugador a jugador por WebRTC (la carrera es determinista: enteros a 60 ticks por segundo). El corredor de quien no está (el móvil bloqueado, sin señal) se queda quieto en todas las pantallas y sigue desde ahí; quien cierra o recarga la página vuelve a su carrera; quien se va desaparece de todas las pantallas al instante. El hub guarda las cuentas y las salas con sus plazas, y presenta a los jugadores; nunca ejecuta la carrera.
 
 **Juega online:** [Carrera de plataformas en la documentación](https://serot-dev.github.io/mesh2play/es/games/platform-race#jugar) (carreras online cuando el hub de la demo esté en marcha; la contrarreloj siempre). **En tu ordenador:** [Jugar en tu ordenador](#jugar-en-tu-ordenador).
 

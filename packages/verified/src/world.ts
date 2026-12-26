@@ -50,7 +50,7 @@ export interface VerifiedWorldOptions {
   sign?(value: unknown): string;
   /** Checks a carried action's signature against its author's key (its player id). */
   verify?(by: string, value: unknown, signature: string): boolean;
-  /** Ticks one frame may run to catch up (default 8). */
+  /** Ticks one frame may run to catch up (default 8; in the background, where frames are rare, all that are due). */
   maxCatchUp?: number;
   /**
    * When tick 0 is, in `now()` time (default: when the world is made). Give every player the same
@@ -78,6 +78,10 @@ export interface ThingView<S> {
   readonly exact: S;
   /** Moved by an Echo: its player has gone silent. */
   readonly echo: boolean;
+  /** Its player is not at its screen (`setAway`): the page is in the background, the phone locked. */
+  readonly away: boolean;
+  /** What it runs with now: what its owner presses, as far as this screen knows. */
+  readonly input: unknown;
   /** The owner's tick of `state`. */
   readonly tick: number;
   /**
@@ -141,6 +145,8 @@ interface Remote {
 
 interface Peer {
   heard: number;
+  /** Not at its screen, as it said with its state of tick `n`. */
+  away?: { n: number; on: boolean };
   /** (their tick − my tick) at each arrival, with its time: the highest is the least delayed. */
   lags: { at: number; lag: number }[];
   /** (arrival ms − their tick × dt): their spread is the network's jitter. */
@@ -151,8 +157,11 @@ interface Peer {
   leadAt: number;
   things: Map<string, Remote>;
   values: Map<string, unknown>;
-  /** Things its owner hid from this player, with the last tick sent before: older states that come late are dropped. */
-  hidden: Map<string, number>;
+  /**
+   * Things its owner hid from this player (until it shows them) or took out (for a moment), with the
+   * last tick sent before: older states that come late are dropped.
+   */
+  hidden: Map<string, { n: number; until: number }>;
 }
 
 type Msg = Record<string, unknown>;
@@ -167,6 +176,13 @@ const EVERY = 3;
 /** What a player sent before leaving can still arrive for this long; and one that says goodbye may be back after this. */
 const STRAY_MS = 1000;
 const BYE_MS = 3000;
+/** In the background: the ticks one frame runs at most (4 s at 60 a second). Beyond, the device slept. */
+const AWAY_TICKS = 240;
+/** And the silence of a player in the background that is no news: a page there runs once a second. */
+const AWAY_SILENCE = 2000;
+/** What a device that slept runs of its extra things (bots) to bring them up to date, at most: ticks, and ms. */
+const REPLAY_TICKS = 7200;
+const REPLAY_MS = 100;
 
 /** A thing of this player's as it was at `tick`: the newest kept at or before it (the latest for a later tick). */
 function pastOf(m: Mine, tick: number): unknown {
@@ -212,6 +228,12 @@ export class VerifiedWorld {
   } = { join: [], leave: [], affected: [], tick: [] };
   private readonly off: () => void;
   private closed = false;
+  private away = false;
+  /** Away when its last tick ran, which is what the others know. */
+  private wasAway = false;
+  /** Running the tick it goes away with: nothing may come after it, so it is sent as what cannot be lost. */
+  private leaving = false;
+  private framedAt: number;
 
   constructor(options: VerifiedWorldOptions) {
     this.o = options;
@@ -219,6 +241,9 @@ export class VerifiedWorld {
     this.dt = 1000 / (options.hz ?? 60);
     this.now = options.now ?? (() => performance.now());
     this.epoch = options.start ?? this.now();
+    this.framedAt = this.now();
+    // Back in a match after a reload, its actions are not taken for those it sent before.
+    this.seq = Math.max(0, Math.floor(this.framedAt - this.epoch));
     if (options.spawn !== false) for (const [kind, k] of Object.entries(options.things)) if (k.kind === 'own') this.spawn(kind);
     this.off = options.links.onMessage((from, msg) => this.receive(from, msg));
   }
@@ -241,7 +266,7 @@ export class VerifiedWorld {
 
   /** Stops running a thing this player spawned; it disappears from every screen. */
   despawn(kind: string, name = ''): void {
-    if (this.owned.delete(keyOf(kind, name))) this.send({ o: 'rm', k: kind, ...(name ? { x: name } : {}) }, true, true);
+    if (this.owned.delete(keyOf(kind, name))) this.send({ o: 'rm', k: kind, n: this.ticks, ...(name ? { x: name } : {}) }, true, true);
   }
 
   /** This player's current tick. */
@@ -251,7 +276,27 @@ export class VerifiedWorld {
 
   /** The input of this player's thing of `kind` (the only `own` kind when there is one), from the next tick. */
   move(input: unknown, kind?: string, name = ''): void {
-    this.own(kind, name).input = input;
+    const m = this.own(kind, name);
+    if (name || !this.away) m.input = input;
+  }
+
+  /**
+   * This player left its screen (the page went to the background, the phone was locked), or is back.
+   * Away, its own thing has the `idle` input whatever `move` says, so it does not go on with a button
+   * that was held, and the others are told at once (`ThingView.away`). What it runs for everybody
+   * (bots) goes on.
+   */
+  setAway(away: boolean): void {
+    if (this.closed || away === this.away) return;
+    this.away = away;
+    for (const m of this.owned.values()) {
+      if (away && !m.name) m.input = this.spec(m.kind)!.idle;
+      m.force = true;
+    }
+    if (!away) return void this.frame();
+    this.wasAway = this.leaving = true;
+    this.runTick(); // now: the next frame may be a second away, or never come
+    this.leaving = false;
   }
 
   /** What this player is aiming at (where it heads, whom it chases): Echoes use it if it drops. */
@@ -361,15 +406,17 @@ export class VerifiedWorld {
   /** Runs the ticks due by `now` (a few a frame at most) and brings the others up to date. Never waits. */
   frame(now: number = this.now()): { ran: number; alpha: number } {
     if (this.closed) return { ran: 0, alpha: 0 };
-    const due = Math.floor((now - this.epoch) / this.dt);
-    const most = this.o.maxCatchUp ?? 8;
-    if (due - this.ticks > most * 8) this.ticks = due - most; // the tab slept: no rush to replay it all
+    const due = Math.floor((now - this.epoch) / this.dt), few = this.o.maxCatchUp ?? 8;
+    const most = this.away ? Math.max(few, Math.min(AWAY_TICKS, Math.ceil((now - this.framedAt) / this.dt) + few)) : few;
+    this.framedAt = now;
+    if (due - this.ticks > (this.away ? AWAY_TICKS : most * 8)) this.wake(due - few);
+    this.wasAway = this.away;
     let ran = 0;
     while (this.ticks < due && ran < most) {
       this.runTick();
       ran++;
     }
-    for (const [id, p] of this.peers) this.advance(id, p, now);
+    for (const [id, p] of this.peers) this.advance(id, p, now, most);
     this.housekeeping(now);
     return { ran, alpha: Math.min(1, Math.max(0, (now - this.epoch) / this.dt - this.ticks)) };
   }
@@ -382,16 +429,16 @@ export class VerifiedWorld {
     for (const m of this.owned.values()) {
       if (m.kind !== kind) continue;
       const id = m.name ? `${this.me}/${m.name}` : this.me;
-      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, exact: m.state as S, echo: false, tick: this.ticks, last: m.state as S, lastTick: this.ticks });
+      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, exact: m.state as S, echo: false, away: this.away, input: m.input, tick: this.ticks, last: m.state as S, lastTick: this.ticks });
     }
     for (const [owner, p] of this.peers) {
-      const silent = now - p.heard > (this.o.silence ?? 600);
+      const silent = this.silent(p, now);
       for (const r of p.things.values()) {
         if (r.kind !== kind) continue;
         const shown = spec.display === 'interpolate' ? this.between(spec, owner, p, r, now) : this.smoothed(spec, r, now);
         r.shown = shown.tick;
         const id = r.name ? `${owner}/${r.name}` : owner;
-        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, exact: r.cur as S, echo: silent, tick: shown.tick, last: r.base.s as S, lastTick: r.base.n });
+        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, exact: r.cur as S, echo: silent, away: p.away?.on ?? false, input: r.base.i, tick: shown.tick, last: r.base.s as S, lastTick: r.base.n });
       }
     }
     return out;
@@ -461,6 +508,41 @@ export class VerifiedWorld {
 
   // ------------------------------------------------------------------ this player's things
 
+  /** How long a player may be quiet before its Echo takes over. */
+  private patience(away: boolean): number {
+    const ms = this.o.silence ?? 600;
+    return away ? Math.max(ms, AWAY_SILENCE) : ms;
+  }
+
+  private silent(p: Peer, now: number): boolean {
+    return now - p.heard > this.patience(p.away?.on ?? false);
+  }
+
+  /** What an Echo presses. */
+  private echoes(spec: Spec, state: unknown, last: unknown, guide: unknown, ctx: StepContext): unknown {
+    return spec.echo ? spec.echo(state, last, guide, ctx) : spec.idle;
+  }
+
+  /**
+   * The device slept until tick `to`. This player's own thing stood still meanwhile, as nobody was
+   * there to move it; what it runs for everybody (a bot) went on as an Echo on the other screens, and
+   * does the same here.
+   */
+  private wake(to: number): void {
+    const from = this.ticks, until = performance.now() + REPLAY_MS, still = from + Math.floor(this.patience(this.wasAway) / this.dt);
+    for (const m of this.owned.values()) {
+      if (!m.name) continue;
+      const spec = this.spec(m.kind)!, key = `${m.kind}/${this.me}/${m.name}`;
+      for (let t = Math.max(from, to - REPLAY_TICKS) + 1; t <= to && (t % 64 !== 0 || performance.now() < until); t++) {
+        const ctx = this.ctx(t, key, this.me);
+        m.state = spec.step(m.state, t <= still ? m.input : this.echoes(spec, m.state, m.input, m.guide, ctx), ctx);
+      }
+      m.past = [];
+    }
+    for (const m of this.owned.values()) m.force = true;
+    this.ticks = to;
+  }
+
   private runTick(): void {
     const t = ++this.ticks;
     for (const m of this.owned.values()) {
@@ -481,8 +563,8 @@ export class VerifiedWorld {
       const every = spec.display === 'interpolate' ? EVERY : (this.o.keepalive ?? 15);
       const changed = input !== m.sentInput;
       if (changed || m.force || t - m.sentTick >= every || t === m.repeatAt) {
-        const body = { o: 's', k: m.kind, ...(m.name ? { x: m.name } : {}), n: t, s: m.state, i: m.input, ...(m.guide !== undefined ? { g: m.guide } : {}) };
-        this.send(body, false, m.force, keyOf(m.kind, m.name));
+        const body = { o: 's', k: m.kind, ...(m.name ? { x: m.name } : {}), n: t, s: m.state, i: m.input, ...(m.guide !== undefined ? { g: m.guide } : {}), ...(this.away ? { z: 1 } : {}) };
+        this.send(body, this.leaving, m.force, keyOf(m.kind, m.name));
         // A change goes twice (a few ticks apart) so one lost packet costs nothing.
         if (changed || m.force) m.repeatAt = t + 3;
         m.sentInput = input;
@@ -547,9 +629,10 @@ export class VerifiedWorld {
         const key = keyOf(raw.k, name);
         const last = p.things.get(key)?.base.n ?? -1;
         p.things.delete(key);
-        // A state sent before it hid, arriving late, does not bring it back.
-        if (raw.o === 'h' && (p.hidden.has(key) || p.hidden.size < 64))
-          p.hidden.set(key, Math.max(last, typeof raw.n === 'number' && Number.isSafeInteger(raw.n) ? raw.n : -1));
+        // A state sent before, arriving late, does not bring it back.
+        for (const [k, h] of p.hidden) if (now > h.until) p.hidden.delete(k);
+        if (p.hidden.has(key) || p.hidden.size < 64)
+          p.hidden.set(key, { n: Math.max(last, typeof raw.n === 'number' && Number.isSafeInteger(raw.n) ? raw.n : -1), until: raw.o === 'h' ? Infinity : now + STRAY_MS });
         return;
       }
       case 'a': {
@@ -590,13 +673,14 @@ export class VerifiedWorld {
     if (name && !p.things.has(keyOf(kind, name)) && p.things.size >= 64) return; // a player runs a few things, not thousands
     if (spec.isState && !spec.isState(raw.s)) return;
     if (spec.isInput && !spec.isInput(raw.i)) return;
+    if (n > (p.away?.n ?? -1)) p.away = { n, on: raw.z === 1 };
     const mineNow = (now - this.epoch) / this.dt;
     p.lags = [...p.lags.filter((l) => now - l.at < 3000), { at: now, lag: n - mineNow }];
     p.transit = [...p.transit.slice(-31), now - n * this.dt];
     const key = keyOf(kind, name);
     const hidden = p.hidden.get(key);
     if (hidden !== undefined) {
-      if (n <= hidden) return; // sent before it hid
+      if (n <= hidden.n) return; // sent before it hid, or was taken out
       p.hidden.delete(key);
     }
     let r = p.things.get(key);
@@ -645,22 +729,22 @@ export class VerifiedWorld {
     return mine + p.lead;
   }
 
-  private advance(id: string, p: Peer, now: number): void {
+  private advance(id: string, p: Peer, now: number, most: number): void {
     for (const r of p.things.values()) {
       const spec = this.spec(r.kind);
-      if (spec) this.catchUp(id, p, spec, r, now, this.o.maxCatchUp ?? 8);
+      if (spec) this.catchUp(id, p, spec, r, now, most);
     }
   }
 
   private catchUp(owner: string, p: Peer, spec: Spec, r: Remote, now: number, most: number, upTo?: number): void {
     const target = upTo ?? Math.floor(this.theirTick(p, now));
-    const silent = now - p.heard > (this.o.silence ?? 600);
+    const silent = this.silent(p, now);
     const hold = this.o.hold ?? 30;
     let steps = 0;
     while (r.curTick < target && steps++ < most) {
       const t = r.curTick + 1;
       const ctx = this.ctx(t, `${r.kind}/${r.name ? `${owner}/${r.name}` : owner}`, owner);
-      const input = !silent || t - r.base.n <= hold ? r.base.i : spec.echo ? spec.echo(r.cur, r.base.i, r.base.g, ctx) : spec.idle;
+      const input = !silent || t - r.base.n <= hold ? r.base.i : this.echoes(spec, r.cur, r.base.i, r.base.g, ctx);
       r.cur = spec.step(r.cur, input, ctx);
       r.curTick = t;
     }
@@ -696,7 +780,7 @@ export class VerifiedWorld {
     const last = s.at(-1);
     if (!last || d <= last.n) return { state: last?.s ?? r.cur, tick: last?.n ?? r.curTick };
     let state = last.s;
-    const silent = now - p.heard > (this.o.silence ?? 600);
+    const silent = this.silent(p, now);
     for (let t = last.n + 1; t <= Math.floor(d) && t - last.n <= 240; t++) {
       const ctx = this.ctx(t, `${r.kind}/${r.name ? `${owner}/${r.name}` : owner}`, owner);
       const input = !silent || t - last.n <= (this.o.hold ?? 30) ? last.i : spec.idle;

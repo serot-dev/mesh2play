@@ -239,16 +239,24 @@ tr.group td { background: var(--chip); font-weight: 600; }
       after = page.next;
       if (!after) break;
     }
-    var dev = { m: 0, t: 0, p: 0 }, by = {}, rooms = {}, carrying = 0, hard = 0, blocked = 0, last = null, rows = [];
+    var dev = { m: 0, t: 0, p: 0 }, by = {}, rooms = {}, carrying = 0, hard = 0, blocked = 0, last = null, rows = [], notes = {}, people = {};
     ROUTES.forEach(function (r) { by[r] = 0; });
+    // A player is in several rooms (its game's mesh, its race): counted once, and what one room knows of it holds in the others.
     all.forEach(function (p) {
-      var o = parse(p.info);
-      rooms[p.room] = 1;
+      people[p.account || p.peer] = 1;
+      notes[p.peer] = p.info || notes[p.peer] || '';
+    });
+    Object.keys(notes).forEach(function (k) {
+      var o = parse(notes[k]);
       if (dev[o.d] !== undefined) dev[o.d]++;
       ROUTES.forEach(function (r) { if (Number(o[r]) > 0) by[r]++; });
       if (Number(o.c) > 0) carrying++;
       if (o.m === 'h') hard++;
       if (o.u === '0') blocked++;
+    });
+    all.forEach(function (p) {
+      var note = p.info || notes[p.peer], o = parse(note);
+      rooms[p.room] = 1;
       if (p.room !== last) {
         last = p.room;
         rows.push({ group: p.room + (p.room.indexOf('m:') === 0 ? L('gameMesh') : p.room.indexOf('w:') === 0 ? L('openWorld') : '') });
@@ -262,10 +270,10 @@ tr.group td { background: var(--chip); font-weight: 600; }
       if (Number(o.c) > 0) carries.push(o.c + ' ' + L('pairs'));
       if (Number(o.e) > 0) carries.push(o.e + ' ' + L('neighbours'));
       if (o.v === '1') carries.push(L('v'));
-      rows.push([el('span', {}, p.account ? player(p.account) : p.peer.slice(0, 8), p.guest ? ' (' + L('guest') + ')' : ''), net.join(' · '), o.r || '—', p.info ? links.join(' · ') || '—' : L('noInfo'), carries.join(' · ') || '—']);
+      rows.push([el('span', {}, p.account ? player(p.account) : p.peer.slice(0, 8), p.guest ? ' (' + L('guest') + ')' : ''), net.join(' · '), o.r || '—', note ? links.join(' · ') || '—' : L('noInfo'), carries.join(' · ') || '—']);
     });
     var box = function (n, text) { return el('div', {}, el('b', {}, String(n)), text); };
-    return [top(L('online')), el('div', { className: 'sum' }, box(total, L('players')), box(Object.keys(rooms).length, L('roomsN')), ['m', 't', 'p'].map(function (d) { return box(dev[d], L(d)); }),
+    return [top(L('online')), el('div', { className: 'sum' }, box(Object.keys(people).length, L('players')), box(Object.keys(rooms).length, L('roomsN')), ['m', 't', 'p'].map(function (d) { return box(dev[d], L(d)); }),
       ROUTES.map(function (r) { return by[r] ? box(by[r], route(r)) : null; }), carrying ? box(carrying, L('carries')) : null, hard ? box(hard, L('nh')) : null, blocked ? box(blocked, L('u0')) : null, all.length < total ? box(all.length, L('shown')) : null),
     table([L('find'), L('device'), L('role'), L('links'), L('carries')], rows)];
   }

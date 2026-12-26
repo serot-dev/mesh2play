@@ -80,7 +80,7 @@ export interface OwnSpec<S, I> {
   spawn(owner: ThingId, ctx: StepContext): S;
   /** One tick. Pure and deterministic: the other screens run it to predict this player exactly. */
   step(state: S, input: I, ctx: StepContext): S;
-  /** The input for "nothing pressed": an Echo ends on it. */
+  /** The input for "nothing pressed": an Echo ends on it, and a player who leaves its screen has it at once. */
   idle: I;
   /** A smarter Echo (optional): the next input from the last one and the player's guide. */
   echo?(state: S, last: I, guide: unknown, ctx: StepContext): I;

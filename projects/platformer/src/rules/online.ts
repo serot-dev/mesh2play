@@ -8,10 +8,8 @@
 // The bots are runners too, run by the screen that added them; anyone else predicts them alike,
 // since a bot's buttons come from its own state.
 import { own, type OwnKind } from 'mesh2play';
-import { autopilot } from './autopilot';
 import { BODIES } from './bodies';
 import {
-  BUTTONS,
   COMET_DELAY,
   HZ,
   LAST_CALL,
@@ -21,6 +19,7 @@ import {
   PODIUM,
   RaceSim,
   SEEKER_FLIGHT,
+  inRace,
   isInput,
   soloStart,
   standings,
@@ -39,7 +38,7 @@ const overlap = (ax: number, ay: number, aw: number, ah: number, bx: number, by:
   ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 
 /** Shape check of a runner's race from the network (anything else is ignored). */
-function isRace(v: unknown): v is RaceState {
+export function isRace(v: unknown): v is RaceState {
   const s = v as RaceState;
   if (!s || typeof s !== 'object' || !Array.isArray(s.order) || s.order.length !== 1 || typeof s.order[0] !== 'string') return false;
   const r = s.runners?.[s.order[0]];
@@ -81,13 +80,8 @@ export function runnerKind(race: () => RaceSetup | null): OwnKind<RaceState, num
       s.apply(action.name, action.data, action.by, action.by === ctx.owner);
       return s.state;
     },
-    // Someone who drops keeps racing on the others' screens, driven like a bot without items, until it
-    // is back or the race ends.
-    echo: (state, last) => {
-      const s = sim();
-      s.restore(state);
-      return (autopilot(s, state.order[0]!, { items: false }) & BUTTONS) | (last & ~BUTTONS);
-    },
+    // (No `echo` of its own: a runner whose signal drops brakes and stands where it is on the others'
+    // screens, as its player's does if its phone was locked. A bot runs on: its buttons come from its state.)
     isInput,
     isState: isRace,
     smooth: 120,
@@ -111,6 +105,8 @@ export interface Contact {
 
 /** What a screen has already handled for one of its runners: blasts, coins asked for and given, aimed items. */
 export class ContactMemo {
+  /** `since`: the tick its runner began to run on this screen (a bot taken over, a player who is back): what came before was handled then. */
+  constructor(readonly since = 0) {}
   readonly done = new Set<string>();
   /** Since which tick it has been pressed against each other runner, and the last tick it was. */
   readonly pressed = new Map<string, { from: number; last: number }>();
@@ -130,7 +126,7 @@ export interface Seen {
   owner: string;
   name: string;
   state: RaceState;
-  /** Its signal dropped: a stand-in that each screen shows in a place of its own. */
+  /** Its signal dropped, or its player is not looking: it stands about where it was. */
   echo?: boolean;
 }
 
@@ -162,7 +158,7 @@ export function contacts(
   let swapped = false;
   for (const c of s.casts ?? []) {
     const key = `c${c.n}`;
-    if (memo.done.has(key)) continue;
+    if (c.tick < memo.since || memo.done.has(key)) continue;
     memo.done.add(key);
     const just = byRunner.get(ahead.at(-1) ?? '');
     if (c.item === 'bolt') for (const p of ahead) {
@@ -196,7 +192,7 @@ export function contacts(
   for (const o of others) {
     for (const g of o.state.gave ?? []) {
       const key = `g${o.thing}:${g.n}`;
-      if (g.to === me.thing && !memo.done.has(key)) {
+      if (g.to === me.thing && g.tick >= memo.since && !memo.done.has(key)) {
         memo.done.add(key);
         self('coin', {});
       }
@@ -371,26 +367,87 @@ export interface Ending {
  */
 export function ending(known: RaceState, bots: ReadonlySet<string>, stopped: ReadonlySet<string>, silent: ReadonlySet<string>, tick: number): Ending {
   const r = known.runners;
-  const inRace = known.order.filter((id) => !r[id]!.gone);
-  const finishes = inRace.map((id) => r[id]!.finish).filter((f) => f >= 0).sort((a, b) => a - b);
+  const all = inRace(known);
+  const finishes = all.map((id) => r[id]!.finish).filter((f) => f >= 0).sort((a, b) => a - b);
   const firstFinish = finishes[0] ?? -1;
-  const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
+  const podium = Math.max(1, Math.min(PODIUM, all.length - 1));
   const closeAt = firstFinish < 0 ? -1 : Math.min(finishes.length >= podium ? finishes[podium - 1]! : Infinity, firstFinish + LAST_CALL_AT) + LAST_CALL;
-  const people = inRace.filter((id) => !bots.has(id));
+  const people = all.filter((id) => !bots.has(id));
   let end = closeAt;
   if (people.length && people.every((id) => r[id]!.finish >= 0)) {
     const last = Math.max(...people.map((id) => r[id]!.finish));
     end = end < 0 ? last : Math.min(end, last);
   }
-  const over = end >= 0 && inRace.every((id) => r[id]!.finish >= 0 || stopped.has(id) || (silent.has(id) && tick > end + 3 * HZ));
+  const over = end >= 0 && all.every((id) => r[id]!.finish >= 0 || stopped.has(id) || (silent.has(id) && tick > end + 3 * HZ));
   return { firstFinish, closeAt, end, over };
 }
 
 /** This runner's place and how many race, as this screen sees them (it goes with the input). */
 export function placeOf(state: RaceState | null, id: string): { place: number; racers: number } {
   if (!state) return { place: 1, racers: 1 };
-  const order = standings(state).filter((p) => !state.runners[p]!.gone);
-  return { place: Math.max(1, order.indexOf(id) + 1), racers: order.length };
+  return { place: Math.max(1, standings(state).indexOf(id) + 1), racers: inRace(state).length };
+}
+
+/** A runner as a screen shows it, for `onePerRunner`. */
+interface Shown {
+  owner: string;
+  echo: boolean;
+  away: boolean;
+  state: RaceState;
+}
+
+/**
+ * One view of each runner. A bot whose screen goes silent is taken over by another, so for a moment
+ * two screens may run it: the one that is there counts, then the first of the race's `people`.
+ */
+export function onePerRunner<V extends Shown>(views: Iterable<V>, people: readonly string[]): V[] {
+  const best = new Map<string, V>();
+  const rank = (v: V) => (v.echo || v.away ? people.length : 0) + people.indexOf(v.owner);
+  for (const v of views) {
+    const id = v.state.order[0]!, was = best.get(id);
+    if (!was || rank(v) < rank(was)) best.set(id, v);
+  }
+  return [...best.values()];
+}
+
+// ---- What a player who was away missed
+
+/** A runner in brief: what the places and the results need. */
+export type Brief = Pick<Runner, 'x' | 'y' | 'gate' | 'finish' | 'over' | 'coins'> & { id: string; gone: boolean };
+
+/** How a race goes, or how it ended, as a screen that did not miss any of it knows it. */
+export interface Report {
+  /** The race's last tick, once it is over (-1: still on). */
+  end: number;
+  runners: Brief[];
+}
+
+/** The report of a race that this screen has seen (`end`: its last tick if it is over here, else -1). */
+export function reportOf(known: RaceState, end: number): Report {
+  return {
+    end,
+    runners: known.order.map((id) => {
+      const { x, y, gate, finish, over, coins, gone } = known.runners[id]!;
+      return { id, x, y, gate, finish, over, coins, gone: !!gone };
+    }),
+  };
+}
+
+/** Checks a report from the network: a copy of it, or null if it is not one of this race (`tick`: now). */
+export function readReport(v: unknown, setup: RaceSetup, tick: number): Report | null {
+  const r = v as Report;
+  if (!r || typeof r !== 'object' || !Array.isArray(r.runners) || r.runners.length !== setup.players.length) return null;
+  const at = (t: unknown) => Number.isInteger(t) && (t as number) >= -1 && (t as number) <= tick + 5 * HZ;
+  if (!at(r.end)) return null;
+  const ids = new Set(setup.players.map((p) => p.id));
+  const runners: Brief[] = [];
+  for (const b of r.runners) {
+    if (!b || typeof b !== 'object' || !ids.delete(b.id) || !at(b.finish) || typeof b.gone !== 'boolean') return null;
+    for (const k of ['x', 'y', 'gate', 'over', 'coins'] as const) if (!Number.isFinite(b[k])) return null;
+    if (!Number.isSafeInteger(b.coins) || b.coins < 0) return null;
+    runners.push({ id: b.id, x: b.x, y: b.y, gate: b.gate, finish: b.finish, over: b.over, coins: b.coins, gone: b.gone });
+  }
+  return { end: r.end, runners };
 }
 
 /** Ticks per second of the race (the world runs at this rate). */

@@ -8,7 +8,7 @@
 import { Rng, engineMark, fnv1a, hashState } from '@mesh2play/core';
 import { HubClock, HubError, Published, type AnchorInfo, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type SendOptions, type TopicValue } from '@mesh2play/weave';
-import { Mesh2Play, type StoreLike } from './session/game';
+import { Mesh2Play, type LastRoom, type StoreLike } from './session/game';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/proof';
 import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Fault, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
@@ -814,6 +814,8 @@ class WorldImpl implements World, RoomHost {
   private moves = 0;
   private stopped = false;
   private unhide: () => void = () => {};
+  /** The page is in the background. */
+  private hidden = false;
 
   constructor(
     readonly session: Mesh2Play,
@@ -930,6 +932,7 @@ class WorldImpl implements World, RoomHost {
       this.stopSharedThings();
       this.watches.close();
       if (this.room) {
+        this.keepRoom(); // to come back to it (`rooms.resume`)
         this.verified.leave(); // the others drop this player from the match at once
         this.seated?.bye();
         if (this.big) this.areas.leave();
@@ -937,11 +940,15 @@ class WorldImpl implements World, RoomHost {
       } else this.leaveWorld();
     };
     g.addEventListener?.('pagehide', hide);
-    // Sent to the background (another tab, a phone locked): the browser slows it down, so each
-    // shared thing it leads goes to its substitute first, before the others find it slow.
+    // Sent to the background (another tab, a phone locked): nobody is at the buttons, so this player's
+    // thing stops (`setAway`); and the browser slows the page down, so each shared thing it leads goes
+    // to its substitute first, before the others find it slow.
     const doc = (globalThis as { document?: { visibilityState?: string; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void } }).document;
     const away = () => {
-      if (doc?.visibilityState === 'hidden') for (const e of this.sharedThings.values()) if (e.c.isLeader && e.c.substitute) e.c.handTo(e.c.substitute);
+      this.hidden = doc?.visibilityState === 'hidden';
+      this.verified.setAway(this.hidden);
+      if (this.hidden) for (const e of this.sharedThings.values()) if (e.c.isLeader && e.c.substitute) e.c.handTo(e.c.substitute);
+      if (!this.hidden) void this.room?.renew(); // back: its seat, and who is in the room, now and not in a while
     };
     doc?.addEventListener?.('visibilitychange', away);
     this.unhide = () => {
@@ -993,6 +1000,7 @@ class WorldImpl implements World, RoomHost {
         }
       },
     });
+    this.verified.setAway(this.hidden); // (a match that starts while the page is in the background)
     this.matchOffs = [
       this.verified.on('affected', (a, kind, name) => {
         this.areas.touch(a.by); // whoever hits this player is looked at for a while
@@ -2441,6 +2449,9 @@ class WorldImpl implements World, RoomHost {
     this.match('room', { spawn: this.o.spawn });
     this.startSharedThings();
     if (big) this.placeHere();
+    this.keepRoom();
+    this.unlockRoom();
+    void this.roomLock({}, () => new Promise<void>((done) => (this.room === room ? (this.unlockRoom = done) : done())));
     this.emit('room', room);
   }
 
@@ -2457,6 +2468,8 @@ class WorldImpl implements World, RoomHost {
     this.stopSharedThings();
     this.dropSeats();
     this.room = null;
+    this.forgetRoom();
+    this.unlockRoom();
     this.scene = 'alone';
     this.match('solo', { spawn: this.o.spawn });
     this.startSharedThings();
@@ -2480,7 +2493,39 @@ class WorldImpl implements World, RoomHost {
 
   renewed(): void {
     this.seated?.renewed();
+    this.keepRoom();
   }
+
+  /** Notes the room this device is in, for `rooms.resume`: if the page goes away without a word, this is what is left. */
+  private keepRoom(): void {
+    const room = this.room;
+    if (room) void this.session.remember(`room.${this.o.game.id}`, { code: room.code, as: room.seat.as, at: this.clock() } satisfies LastRoom).catch(() => {});
+  }
+
+  forgetRoom(): void {
+    void this.session.remember(`room.${this.o.game.id}`, null).catch(() => {});
+  }
+
+  async lastRoom(): Promise<LastRoom | null> {
+    const last = await this.session.lastRoom(this.o.game.id);
+    if (!last) return null;
+    // (A page being reloaded frees its lock a moment after the new one starts.)
+    const free = await this.roomLock({ signal: AbortSignal.timeout(1000) }, () => true);
+    return free === false ? null : last;
+  }
+
+  /**
+   * A tab in a room holds a lock, which the browser frees when the tab goes, however it goes: so another
+   * tab of the same player does not take its room from it. False if it is held; undefined without locks.
+   */
+  private async roomLock(options: object, run: (held: unknown) => unknown): Promise<unknown> {
+    const { document, navigator } = globalThis as { document?: unknown; navigator?: { locks?: { request(name: string, o: object, fn: (l: unknown) => unknown): Promise<unknown> } } };
+    if (!document || !navigator?.locks) return undefined;
+    return navigator.locks.request(`mesh2play.room.${this.o.game.id}.${this.me}`, options, run).catch(() => false);
+  }
+
+  /** Frees the lock of the room this player is in. */
+  private unlockRoom: () => void = () => {};
 
   private dropSeats(): void {
     this.beacons.clear();

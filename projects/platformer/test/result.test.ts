@@ -33,6 +33,20 @@ describe('the rankings', () => {
     expect(await board(players[0]!, WINS_BOARD)).toEqual(first ? [{ player: first.game.account!.id, score: 1 }] : []);
   }, 240_000);
 
+  it('a phone locked for a while, with the bots on it, and a page in the background: their runs and the others\' are confirmed all the same', async () => {
+    const net = new Net({ delay: 60, jitter: 20, loss: 0.02 });
+    const players = await room(net, 5, { accounts: true });
+    const { races } = await race(net, players, {
+      track, bots: 2, seconds: 400, after: 12_000,
+      gaze: (i, t) => (i === 0 && t > 20_000 && t < 28_000 ? 'asleep' : i === 1 && t > 30_000 && t < 38_000 ? 'background' : 'here'),
+    });
+    const known = races[2]!.known!, ids = finishers(races[2]!);
+    expect(ids.length).toBeGreaterThan(2);
+    // (Those two did not see all of it, so they may not vouch for the others.)
+    for (const r of races.slice(2)) for (const id of ids) if (id !== r.me) expect(checksOf(r).get(id), id.slice(0, 4)).toEqual({ time: known.runners[id]!.finish - known.start });
+    for (const r of races) expect(r.ranked).toBe(ids.includes(r.me) || null);
+  }, 240_000);
+
   it('one only waits in the room and one leaves the race but not the room: the three who finish are in the rankings', async () => {
     const net = new Net({ delay: 60, jitter: 20, loss: 0.02 });
     const players = await room(net, 5, { accounts: true });

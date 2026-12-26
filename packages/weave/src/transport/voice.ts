@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { Negotiator, type RtcPeerConnectionCtor, type Signaler } from './webrtc';
+import { Negotiator, type RtcPeerConnectionCtor, type RtcSignal, type Signaler } from './webrtc';
 
 /** Options for `VoiceChat`. */
 export interface VoiceChatOptions {
@@ -43,13 +43,22 @@ export class VoiceChat {
     // The side that answers says hello when it joins: the caller (re)sends its offer then, so it
     // does not matter who joins first.
     this.off = o.signaler.onMessage((m) => {
-      const s = m as { t?: string; ch?: string; from?: string; hello?: boolean };
-      if (s?.t !== 'rtc' || s.ch !== 'voice' || s.hello !== true || typeof s.from !== 'string' || this.o.me >= s.from) return;
+      const s = m as Partial<RtcSignal> | null;
+      if (s?.t !== 'rtc' || s.ch !== 'voice' || typeof s.from !== 'string') return;
+      const caller = this.o.me < s.from, n = this.peers.get(s.from);
+      if (!n || !(caller ? s.hello === true : s.description?.type === 'offer')) return;
+      // From another connection than the one this talks to: that player loaded its page again.
+      const again = !!n.remoteSid && typeof s.sid === 'string' && s.sid !== n.remoteSid;
+      if (!caller) {
+        if (again) void this.reopen(s.from).onSignal(s as RtcSignal);
+        return;
+      }
       // At most one new offer per player every 2 s: a hello flood cannot keep us renegotiating.
       const now = Date.now();
       if (now - (this.offeredAt.get(s.from) ?? 0) < 2000) return;
       this.offeredAt.set(s.from, now);
-      void this.peers.get(s.from)?.offer();
+      if (again) this.reopen(s.from);
+      else void n.offer();
     });
   }
 
@@ -90,7 +99,13 @@ export class VoiceChat {
     this.off();
   }
 
-  private open(peer: string): void {
+  /** Another connection with a player this one is talking to. */
+  private reopen(peer: string): Negotiator {
+    this.peers.get(peer)?.close();
+    return this.open(peer);
+  }
+
+  private open(peer: string): Negotiator {
     const n = new Negotiator({ signaler: this.o.signaler, remote: peer, iceServers: this.o.iceServers, privacy: this.o.privacy, RTCPeerConnectionImpl: this.o.RTCPeerConnectionImpl, ch: 'voice' });
     this.peers.set(peer, n);
     for (const t of this.o.stream.getTracks()) n.pc.addTrack(t, this.o.stream);
@@ -99,11 +114,12 @@ export class VoiceChat {
       if (s) this.o.onStream?.(peer, s);
     };
     n.pc.onconnectionstatechange = () => {
-      if (['failed', 'closed'].includes(n.pc.connectionState)) this.leave(peer);
+      if (['failed', 'closed'].includes(n.pc.connectionState) && this.peers.get(peer) === n) this.leave(peer);
     };
     // The lower id calls, so two calls never cross; the other side says it is ready.
     if (this.o.me < peer) void n.offer();
-    else this.o.signaler.send({ t: 'rtc', to: peer, ch: 'voice', hello: true });
+    else n.hello();
+    return n;
   }
 }
 

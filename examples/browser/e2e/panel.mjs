@@ -34,6 +34,7 @@ const receipt = { kind: 'grant', player: ben.id, data: { add: { gold: 300 } }, s
 await judge1.c.submitReceipts([{ receipt, members: judges.map((j) => j.k.publicKey), signatures: judges.map((j) => signReceipt(j.k.secretKey, j.k.publicKey, receipt)) }]);
 await ana.c.report(ben.k.publicKey, 'cheating', 'Goes through the walls');
 await ben.c.announce(`m:race-${run}`, ben.k.publicKey, 'd=m;l=0;s=1;t=0;b=1;h=0;k=0;x=0;c=0;e=2;m=h');
+await ben.c.announce(`lobby-${run}`, ben.k.publicKey); // in two rooms: one player, and what one room knows of it holds in the other
 const { room } = await ana.c.createRoom(ana.k.publicKey, { type: 'duel', visibility: 'public' });
 const gold = async () => (await admin.adminAccount(TOKEN, ben.id)).balances.gold ?? 0;
 
@@ -85,6 +86,11 @@ await p.signIn(gm.email, 'not-the-password');
 steps.wrongPassword = await p.says('Wrong email');
 await p.signIn(gm.email, PASSWORD);
 steps.online = await p.shows('hard NAT');
+const here = (await admin.call('GET', '/admin/online?limit=1000', undefined, { 'x-admin-token': TOKEN })).players;
+steps.once = await p.page.evaluate((n, room) => {
+  const rows = [...document.querySelectorAll('#view tr')], at = rows.findIndex((r) => r.textContent.startsWith(room));
+  return document.querySelector('#view .sum b').textContent === String(n) && at >= 0 && rows[at + 1].textContent.includes('hard NAT');
+}, new Set(here.map((x) => x.account ?? x.peer)).size, `lobby-${run}`) && here.filter((x) => x.peer === ben.k.publicKey).length === 2;
 await p.shot('1-online');
 await p.press('Reports');
 steps.report = await p.shows('Goes through the walls');

@@ -527,6 +527,126 @@ describe('VerifiedWorld: actions carried by others, and areas', () => {
     run(net, [a, b, c], 816, 1000);
     expect(b.mine<Spot>('spot')!.hp).toBe(75);
   });
+  it('a thing taken out stays out: a state of it that comes late does not bring it back; one spawned again does', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const held: { to: string; msg: unknown }[] = [];
+    const links = net.links('a'), late: Links = { ...links, broadcast: (msg, o) => ((msg as { o: string; n?: number }).o === 's' && (msg as { n: number }).n === 60 ? void held.push({ to: 'b', msg: structuredClone(msg) }) : links.broadcast(msg, o)) };
+    const a = new VerifiedWorld({ me: 'a', links: late, things: { runner }, now: () => net.t, keepalive: 1 });
+    const b = new VerifiedWorld({ me: 'b', links: net.links('b'), things: { runner }, now: () => net.t });
+    a.spawn('runner', 'bot');
+    const run = (from: number, to: number) => {
+      for (let t = from; t <= to; t += 16) {
+        net.deliver(t);
+        a.frame(t);
+        b.frame(t);
+        if (a.tick === 60 && a.mine('runner', 'bot')) a.despawn('runner', 'bot');
+      }
+    };
+    run(0, 1104);
+    expect(held.length).toBeGreaterThan(0);
+    expect([...b.view('runner').keys()]).toEqual(['b', 'a']);
+    for (const h of held) links.broadcast(h.msg, { reliable: true });
+    run(1120, 1200);
+    expect([...b.view('runner').keys()]).toEqual(['b', 'a']);
+    a.spawn('runner', 'bot');
+    run(1216, 1300);
+    expect(b.view('runner').has('a/bot')).toBe(true);
+  });
+});
+
+describe('VerifiedWorld: a player who leaves its screen (a locked phone, a page in the background)', () => {
+  const two = (o: { delay?: number } = {}) => {
+    const net = new Net({ delay: o.delay ?? 40, jitter: 0, loss: 0 });
+    const w = (me: string) => new VerifiedWorld({ me, links: net.links(me), things: { runner }, now: () => net.t });
+    return { net, a: w('a'), b: w('b') };
+  };
+  /** Frames from `from` to `to`; `a` every `every` ms (0: never, its device sleeps and hears nothing). */
+  const play = (net: Net, a: VerifiedWorld, b: VerifiedWorld, from: number, to: number, every = 16, look?: (t: number) => void) => {
+    let last = -Infinity;
+    for (let t = from; t <= to; t += 16) {
+      if (!every && t > from + 100) net.cut.add('a'); // (what it sent as it left has arrived)
+      else net.cut.delete('a');
+      net.deliver(t);
+      if (every && t - last >= every) {
+        a.frame(t);
+        last = t;
+      }
+      b.frame(t);
+      look?.(t);
+    }
+  };
+  const seen = (w: VerifiedWorld, t: number, id = 'a') => w.view<Runner>('runner', t).get(id)!;
+
+  it('a button that was held is let go at once, on every screen, and the others are told it is away', () => {
+    const { net, a, b } = two();
+    a.move(1);
+    play(net, a, b, 0, 1600);
+    a.setAway(true);
+    const left = a.mine<Runner>('runner')!.x;
+    expect(seen(a, 1600)).toMatchObject({ away: true, input: 0 });
+    a.move(1); // (a game's loop may go on for a moment)
+    a.frame(1616);
+    expect(seen(a, 1616)).toMatchObject({ away: true, input: 0 });
+    // Its device sleeps: not one frame more. What it sent as it left is enough.
+    play(net, a, b, 1616, 4000, 0);
+    const there = seen(b, 4000);
+    expect(there).toMatchObject({ away: true, echo: true, input: 0 });
+    expect(there.state.v).toBe(0);
+    expect(there.state.x - left).toBeLessThan(50); // it braked: 8 + 7 + 6…
+    // Back: where the others saw it, and nobody sees it jump.
+    a.setAway(false);
+    let far = 0;
+    play(net, a, b, 4016, 5000, 16, (t) => (far = Math.max(far, Math.abs(seen(b, t).state.x - there.state.x))));
+    expect(far).toBeLessThan(10);
+    expect(seen(b, 5000)).toMatchObject({ away: false, echo: false });
+    expect(seen(b, 5000).state.x).toBe(a.mine<Runner>('runner')!.x);
+  });
+
+  it('in the background, with a frame a second, its clock and its bots keep up with everyone', () => {
+    const { net, a, b } = two();
+    a.spawn('runner', 'bot');
+    a.move(1, 'runner', 'bot');
+    play(net, a, b, 0, 800);
+    a.setAway(true);
+    let dropped = false, late = 0;
+    play(net, a, b, 816, 12_000, 1000, (t) => {
+      dropped ||= seen(b, t).echo;
+      late = Math.max(late, b.tick - a.tick);
+    });
+    expect(dropped).toBe(false); // a page there runs once a second: that silence is no news
+    expect(late).toBeLessThanOrEqual(64); // (a second at most since its last frame)
+    const bot = seen(b, 12_000, 'a/bot');
+    expect(bot.exact.v).toBe(8); // still running: nobody was at its buttons before either
+    expect(Math.abs(bot.exact.x - (a.mine<Runner>('runner', 'bot')!.x + 8 * (b.tick - a.tick)))).toBeLessThan(80);
+  });
+
+  it('back from a sleep, its bots are where the others had them, and its own thing where it left it', () => {
+    const { net, a, b } = two();
+    a.spawn('runner', 'bot');
+    a.move(1, 'runner', 'bot');
+    a.move(1);
+    play(net, a, b, 0, 800);
+    a.setAway(true);
+    play(net, a, b, 816, 8000, 0);
+    const bot = seen(b, 8000, 'a/bot').exact.x, own = seen(b, 8000).exact.x;
+    a.setAway(false);
+    play(net, a, b, 8016, 8064);
+    expect(Math.abs(a.mine<Runner>('runner', 'bot')!.x - bot)).toBeLessThan(80); // (a few ticks at 8 each)
+    expect(Math.abs(a.mine<Runner>('runner')!.x - own)).toBeLessThan(50);
+  });
+
+  it('back in a match after a reload, its actions are new ones: none is taken for one it did before', () => {
+    const { net, a, b } = two();
+    play(net, a, b, 0, 400);
+    for (let i = 0; i < 3; i++) a.affect('b', 'push', 100);
+    play(net, a, b, 416, 1000);
+    expect(b.mine<Runner>('runner')!.x).toBe(300);
+    const again = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t, start: 0 });
+    play(net, again, b, 1016, 1400);
+    again.affect('b', 'push', 100);
+    play(net, again, b, 1416, 2000);
+    expect(b.mine<Runner>('runner')!.x).toBe(400);
+  });
 });
 
 describe('committeeSize', () => {

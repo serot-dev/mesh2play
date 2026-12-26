@@ -28,7 +28,7 @@ import {
 import { toast } from './app/ui';
 import { installCorner, openSettings } from './app/settings';
 import { bodyName, selectScreen } from './app/select';
-import { ROOM_TYPE, findHub, isCode, openWorld, pageHub } from './app/net';
+import { GAME, ROOM_TYPE, findHub, isCode, openWorld, pageHub } from './app/net';
 import { RoomView } from './app/room';
 import type { RaceHolder } from './app/online-race';
 import { TrialView } from './app/trial';
@@ -70,7 +70,7 @@ function forgetRoom(): void {
 }
 
 /** How to get into a room. */
-type Way = { quick: true } | { join: string } | { create: 'public' | 'private' };
+type Way = { quick: true } | { back: true } | { join: string } | { create: 'public' | 'private' };
 
 /** The normal game: one player on this device. */
 async function play(): Promise<void> {
@@ -273,11 +273,13 @@ async function play(): Promise<void> {
   const enter = async (way: Way, chosen = false): Promise<void> => {
     const wait = (text: string) =>
       (app.innerHTML = `<div class="screen"><div class="spinner"></div><p class="hint">${text}</p></div>`);
-    wait('quick' in way ? t('Looking for a room…', 'Buscando sala…') : t('Joining the room…', 'Entrando en la sala…'));
+    wait('quick' in way ? t('Looking for a room…', 'Buscando sala…') : 'back' in way ? t('Back to your room…', 'Volviendo a tu sala…') : t('Joining the room…', 'Entrando en la sala…'));
     try {
       const w = await theWorld();
       // The room becomes the world's room (world.room) as soon as this player has its seat.
-      if ('quick' in way) await w.rooms.quick({ type: ROOM_TYPE });
+      if ('back' in way) {
+        if (!(await w.rooms.resume())) return title(); // gone, full, or open in another tab
+      } else if ('quick' in way) await w.rooms.quick({ type: ROOM_TYPE });
       else if ('create' in way) await w.rooms.create({ type: ROOM_TYPE, visibility: way.create });
       else {
         const r = await w.rooms.join(way.join);
@@ -361,7 +363,9 @@ async function play(): Promise<void> {
     live.add(view);
   };
 
-  title();
+  // The page was closed or reloaded in a room: straight back into it, and into its race if it goes on.
+  if (account?.signedIn && account.runnerName && !invited && (await account.game.lastRoom(GAME.id))) await enter({ back: true }, true);
+  else title();
 }
 
 /** The hidden test page: N players side by side on a hub inside the page, each with its own account. */

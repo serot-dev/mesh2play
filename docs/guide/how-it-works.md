@@ -64,7 +64,7 @@ A Mesh2Play game runs on the players' devices, linked with each other. The hub k
 - **Introductions.** The first links are signalled through the hub. After that, a new link is signalled through a player already linked to both, sealed so that player sees nothing (87 % of the links in the arena, 98 % in a crowd): a few round trips instead of the hub's polls.
 - **Carried by others.** When two players cannot link (a router that blocks it, a phone behind its operator's shared address), a player linked to both carries their messages, sealed ([Weave](/guide/weave)). TURN goes last, for what no player can carry; room messages always get through, by the hub if nothing else.
 - **The Netmap.** Each player has a place on a map of the internet, worked out from a few round trips, so the distance between two places is about the round trip between them. It picks the nearest neighbours, the nearest way in, and the committee member nearest the others, without measuring every pair.
-- **Who links with whom.** In a small room, everyone. In the open world, and in rooms of more than 16 seats, each player links only with the players near it: those whose cells touch its own and those in sight ([the open world](/guide/open-world#how-players-find-each-other)). In a crowd it sees its nearest 16 one by one (10 on a phone) and the rest through its neighbours, twice a second. A player's work depends on what it sees, not on how many play.
+- **Who links with whom.** It is one system everywhere: a room and the open world are layers over the same links, and only whom each player links with changes. In a small room, everyone, because one hop is the shortest way there is and eight players can hold eight links. In the open world, and in rooms of more than 16 seats, each player links only with the players near it: those whose cells touch its own and those in sight ([the open world](/guide/open-world#how-players-find-each-other)). In a crowd it sees its nearest 16 one by one (10 on a phone) and the rest through its neighbours, twice a second. A player's work depends on what it sees, not on how many play.
 
 ## 2. Three kinds of things
 
@@ -82,7 +82,9 @@ And for something many follow from one player (a scoreboard, a document), a **to
 
 - **Mine at once.** Each player runs its own things with its input, every tick, and sees the result at once: nothing waits for anyone.
 - **The others, exact.** A player sends its input when it changes, and the others run the same `step` with it, so between changes they see it where it is, not a guess. A late change is smoothed in over 120 ms instead of jumping.
-- **A player that goes quiet** keeps moving as an Echo (its last input, then idle) and nobody else stops; after 10 s it is gone.
+- **A player that goes quiet** moves on as an Echo for half a second (its last input), then stands, and nobody else stops; after 10 s it is gone.
+- **A player that leaves its screen** (a locked phone, a page in the background) stops at once on every screen, whatever was pressed, and its view says `away`. Back, its thing is where the others saw it. What it runs for everybody (a bot) goes on meanwhile.
+- **A player whose page was closed or reloaded** goes back into its room with `world.rooms.resume()`, linked with the others again in a second or two.
 - **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
 - **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
 

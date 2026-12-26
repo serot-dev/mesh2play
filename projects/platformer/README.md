@@ -2,7 +2,7 @@
 
 A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https://serot-dev.github.io/mesh2play/). Developed by Serot.Dev · MIT License · [Español](README.es.md)
 
-Nobody waits for anybody: your runner runs on your screen at once, and the others are predicted exactly from the buttons they send, player to player over WebRTC (the race is deterministic: integers at 60 ticks a second). A runner whose signal drops keeps racing as an Echo; one who leaves is gone from every screen at once. The hub keeps the accounts and the rooms with their seats and introduces the players; it never runs the race.
+Nobody waits for anybody: your runner runs on your screen at once, and the others are predicted exactly from the buttons they send, player to player over WebRTC (the race is deterministic: integers at 60 ticks a second). The runner of a player who is not there (a locked phone, no signal) stands still on every screen and goes on from there; one who closes or reloads the page is taken back to its race; one who leaves is gone from every screen at once. The hub keeps the accounts and the rooms with their seats and introduces the players; it never runs the race.
 
 **Play it online:** [Platform Race in the documentation](https://serot-dev.github.io/mesh2play/games/platform-race#play) (online races once the demo's hub is up; the time trial always). **On your computer:** [Play it on your computer](#play-it-on-your-computer).
 

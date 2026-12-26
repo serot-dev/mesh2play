@@ -16,6 +16,8 @@ import { OnlineRace, type RaceHolder } from '../src/app/online-race';
 export class Net {
   t = Date.now();
   readonly cut = new Set<string>();
+  /** Players whose device sleeps: what is sent to them waits until they wake. */
+  readonly asleep = new Set<string>();
   private q: { at: number; from: string; to: string; msg: unknown }[] = [];
   private readonly members = new Map<string, { msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> }>();
   private readonly rng = new Rng(3);
@@ -48,9 +50,14 @@ export class Net {
     };
     return links;
   };
+  /** A player whose page is gone: what it said last still arrives. */
+  drop(id: string): void {
+    this.members.delete(id);
+  }
   deliver(): void {
-    const due = this.q.filter((m) => m.at <= this.t).sort((a, b) => a.at - b.at);
-    this.q = this.q.filter((m) => m.at > this.t);
+    const now = (m: { at: number; to: string }) => m.at <= this.t && !this.asleep.has(m.to);
+    const due = this.q.filter(now).sort((a, b) => a.at - b.at);
+    this.q = this.q.filter((m) => !now(m));
     for (const m of due) if (!this.cut.has(m.to)) for (const fn of this.members.get(m.to)?.msg ?? []) fn(m.from, m.msg);
   }
 }
@@ -62,6 +69,33 @@ export interface Player {
   world: World;
   holder: RaceHolder;
   game: Mesh2Play;
+  /** Its page goes to the background, or comes back (`document.visibilityState`). */
+  look(at: boolean): void;
+  /** Its page is closed. */
+  close(): void;
+  /** The game opened again on the same device (after `close`), in the same room. */
+  open(): Promise<Player>;
+}
+
+/** Joins with a page of its own: what the world listens to on it. */
+async function onPage(open: () => Promise<World>): Promise<Pick<Player, 'world' | 'look' | 'close'>> {
+  const page = { visibilityState: 'visible', change: new Set<() => void>(), addEventListener: (_: string, f: () => void) => void page.change.add(f), removeEventListener: (_: string, f: () => void) => void page.change.delete(f) };
+  const hide = new Set<() => void>();
+  const g = globalThis as { document?: unknown; addEventListener?: unknown };
+  const was = g.addEventListener;
+  g.document = page;
+  g.addEventListener = (t: string, f: () => void) => void (t === 'pagehide' && hide.add(f));
+  try {
+    const world = await open();
+    const look = (at: boolean) => {
+      page.visibilityState = at ? 'visible' : 'hidden';
+      for (const f of page.change) f();
+    };
+    return { world, look, close: () => hide.forEach((f) => f()) };
+  } finally {
+    delete g.document;
+    g.addEventListener = was;
+  }
 }
 
 /**
@@ -77,10 +111,9 @@ export async function room(net: Net, n: number, o: { accounts?: boolean; things?
   const players: Player[] = [];
   let code = '';
   for (let i = 0; i < n; i++) {
-    const holder: RaceHolder = { setup: null };
     const game = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch });
     if (o.accounts) await game.register(`p${i}@test.dev`, 'a-good-password');
-    const world = await joinWorld({
+    const join = (holder: RaceHolder) => onPage(() => joinWorld({
       hub: game,
       game: { id: 'platform-race', version: 'test' },
       things: { runner: o.things?.(i, holder) ?? runnerKind(() => holder.setup), result: resultKind((p) => holder.raced?.(p) ?? false) },
@@ -89,10 +122,15 @@ export async function room(net: Net, n: number, o: { accounts?: boolean; things?
       run: false,
       now: () => net.t,
       dropAfter: 120_000,
-    });
-    if (!code) code = (await world.rooms.create({ type: 'race', visibility: 'private' })).code;
-    else await world.rooms.join(code);
-    players.push({ world, holder, game });
+    }));
+    const open = async (): Promise<Player> => {
+      const holder: RaceHolder = { setup: null }, page = await join(holder);
+      if (!code) code = (await page.world.rooms.create({ type: 'race', visibility: 'private' })).code;
+      else await page.world.rooms.join(code);
+      const close = () => (page.close(), net.drop(page.world.me));
+      return { ...page, close, holder, game, open };
+    };
+    players.push(await open());
   }
   // Everyone shows its seat to everyone.
   for (let k = 0; k < 40 || (k < 400 && players.some((p) => p.world.players.length < n - 1)); k++) {
@@ -105,10 +143,28 @@ export async function room(net: Net, n: number, o: { accounts?: boolean; things?
 }
 
 /**
- * A race on every screen at once, the automatic runner pressing the buttons; until all screens see it
- * end, and `after` ms more (the results). `racers`: the first of them; the others wait in the room.
+ * What a player of a race does with its device: looks at the game, has the page in the background, the
+ * device sleeps (what is sent to it waits), or it sleeps with no signal (what is sent to it is lost).
  */
-export async function race(net: Net, players: readonly Player[], o: { bots?: number; racers?: number; seconds: number; track?: TrackData; seed?: number; match?: string; after?: number; asleep?: (i: number, t: number) => boolean; each?: (t: number, races: OnlineRace[]) => void }) {
+export type Gaze = 'here' | 'background' | 'asleep' | 'off';
+
+export interface RaceOptions {
+  bots?: number;
+  /** The first of the players race; the others wait in the room. */
+  racers?: number;
+  seconds: number;
+  track?: TrackData;
+  seed?: number;
+  match?: string;
+  /** Ms more after all screens have seen it end (the results). */
+  after?: number;
+  gaze?: (i: number, t: number) => Gaze;
+  /** Every frame. It may change `races` and the players (someone who closes the game and comes back). */
+  each?: (t: number, races: OnlineRace[], of: { setup: RaceSetup; start: number }) => void | Promise<void>;
+}
+
+/** A race on every screen at once, the automatic runner pressing the buttons, until all screens see it end. */
+export async function race(net: Net, players: Player[], o: RaceOptions) {
   const ids = players.slice(0, o.racers).map((p) => p.world.me);
   const bots = Array.from({ length: o.bots ?? 0 }, (_, i) => ({ id: `bot-${i + 1}`, level: 'hard' as const }));
   const setup: RaceSetup = {
@@ -121,17 +177,31 @@ export async function race(net: Net, players: readonly Player[], o: { bots?: num
   const races = players.slice(0, o.racers).map((p, i) => new OnlineRace({ world: p.world, holder: p.holder, match: o.match ?? 'm1', setup, start, runs: true, bots: i === 0 ? bots.map((b) => b.id) : [] }));
   const t0 = net.t;
   const ticks: number[][] = races.map(() => []);
+  const gazes: Gaze[] = races.map(() => 'here');
   let doneAt = Infinity;
   for (let f = 0; net.t - t0 < o.seconds * 1000; f++) {
     net.t += 16;
+    const t = net.t - t0;
+    races.forEach((_, i) => {
+      const { world, look } = players[i]!, now = o.gaze?.(i, t) ?? 'here', was = gazes[i]!;
+      if (now === was) return;
+      gazes[i] = now;
+      if ((now === 'here') !== (was === 'here')) look(now === 'here');
+      for (const [of, set] of [['asleep', net.asleep], ['off', net.cut]] as const) {
+        if (now === of) set.add(world.me);
+        else set.delete(world.me);
+      }
+    });
     net.deliver();
     races.forEach((r, i) => {
-      if (o.asleep?.(i, net.t - t0)) return; // a tab left for a while
+      // (In the background only the world's own timer goes on, once a second.)
+      if (gazes[i] === 'background' && f % 62 === 0) players[i]!.world.frame();
+      if (gazes[i] !== 'here') return;
       if (!r.state || r.state.phase !== 'done') r.input(r.auto());
       r.frame();
       ticks[i]!.push(players[i]!.world.tick);
     });
-    o.each?.(net.t - t0, races);
+    await o.each?.(t, races, { setup, start });
     for (const p of players.slice(races.length)) p.world.frame(); // in the room, not in the race
     if (f % (doneAt < Infinity ? 1 : 30) === 0) await turn();
     if (races.every((r) => r.state?.phase === 'done')) doneAt = Math.min(doneAt, net.t);

@@ -21,9 +21,11 @@ export interface RtcSignal {
   data?: string;
   /**
    * Which connection of the sender it comes from (random, one per connection): a signal with
-   * another one, for a link that is open, means the other side started over.
+   * another one, for a link that already took a description, means the other side started over.
    */
   sid?: string;
+  /** The connection of the receiver it answers (its `sid`): one that is gone, and nobody takes it. */
+  for?: string;
 }
 
 /** Anything that can carry signalling messages (e.g. a WebSocketClient). */
@@ -67,13 +69,17 @@ export interface RtcPeerOptions {
  */
 export class Negotiator {
   readonly pc: RTCPeerConnection;
-  private pendingCandidates: RtcSignal['candidate'][] = [];
+  /** Candidates that came before the description, with the connection they are of. */
+  private pendingCandidates: { c: RtcSignal['candidate']; sid?: string }[] = [];
   private readonly off: () => void;
   /** The remote description being applied now (the same one arriving twice meanwhile is skipped). */
   private applying: string | null = null;
   /** This connection's id, sent with every signal (see `RtcSignal.sid`). */
   readonly sid = toHex(crypto.getRandomValues(new Uint8Array(6)));
-  /** The other side's connection id, from the first of its signals that had one. */
+  /**
+   * The other side's connection id, once its description was taken: from then on this connection is
+   * with that one alone. What the hub kept for the page that was here before (a reload) is of others.
+   */
   remoteSid: string | null = null;
   /** What it sent: its offer or answer (when), and its candidates, to send again if they were lost. */
   private sentDesc: { d: NonNullable<RtcSignal['description']>; at: number } | null = null;
@@ -114,7 +120,12 @@ export class Negotiator {
 
   private send(m: Pick<RtcSignal, 'description' | 'candidate'>) {
     if (m.description) this.sentDesc = { d: m.description, at: Date.now() };
-    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
+    this.signal(m);
+  }
+
+  /** One signal of this connection (none of its parts: a knock). */
+  private signal(m: Pick<RtcSignal, 'description' | 'candidate' | 'hello'>) {
+    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...m, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid, ...(this.remoteSid ? { for: this.remoteSid } : {}) });
   }
 
   /**
@@ -123,12 +134,17 @@ export class Negotiator {
    */
   resend(candidatesOnly = false): void {
     if (!candidatesOnly && this.sentDesc) this.send({ description: this.sentDesc.d });
-    for (const candidate of this.sentCandidates) this.o.signaler.send({ t: 'rtc', to: this.o.remote, candidate, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
+    for (const candidate of this.sentCandidates) this.signal({ candidate });
   }
 
   /** "I am here": the side that offers starts (again) when it gets this. */
   knock(): void {
-    this.o.signaler.send({ t: 'rtc', to: this.o.remote, ...(this.o.ch ? { ch: this.o.ch } : {}), sid: this.sid });
+    this.signal({});
+  }
+
+  /** "I am ready for your offer": the side that answers says it. */
+  hello(): void {
+    this.signal({ hello: true });
   }
 
   async offer(): Promise<void> {
@@ -152,9 +168,11 @@ export class Negotiator {
   /** Handles one signal for this connection (it also listens to the signaller itself). */
   async onSignal(m: RtcSignal) {
     if (m?.t !== 'rtc' || m.from !== this.o.remote || (m.ch ?? undefined) !== this.o.ch) return;
-    if (typeof m.sid === 'string' && this.remoteSid === null) this.remoteSid = m.sid;
+    const sid = typeof m.sid === 'string' ? m.sid : undefined;
     try {
       if (m.description) {
+        // An answer to another connection of this player, or a description of another of theirs.
+        if ((typeof m.for === 'string' && m.for !== this.sid) || (sid && this.remoteSid && sid !== this.remoteSid)) return;
         // The same description again (a signal delivered twice) changes nothing: applying it again
         // made the browser answer again, or refuse the second answer, and the connection broke. The
         // same offer again does get the answer again (sent as before): the first may have been lost.
@@ -165,10 +183,11 @@ export class Negotiator {
         if (m.description.sdp === this.applying) return;
         if (m.description.type === 'answer' && this.pc.signalingState === 'stable') return; // already answered: no offer of ours waits
         this.applying = m.description.sdp ?? null;
+        this.remoteSid ??= sid ?? null;
         if (this.o.privacy !== 'relay') for (const l of (m.description.sdp ?? '').split(/\r?\n/).slice(0, 512)) if (l.startsWith('a=candidate:')) this.seen(this.theirAt, l);
         await this.pc.setRemoteDescription(m.description as RTCSessionDescriptionInit).finally(() => (this.applying = null));
         // One bad candidate used to stop the loop and the answer below: the connection never opened.
-        for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});
+        for (const { c, sid: of } of this.pendingCandidates.splice(0)) if (!of || of === this.remoteSid) await this.pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {});
         if (m.description.type === 'offer') {
           await this.pc.setLocalDescription(await this.pc.createAnswer());
           const d = this.pc.localDescription!;
@@ -179,9 +198,10 @@ export class Negotiator {
         if (this.pc.signalingState === 'have-local-offer' && this.sentDesc && Date.now() - this.sentDesc.at > 1000) this.resend();
       } else if (m.candidate) {
         if (this.o.privacy === 'relay' && !isRelay(String(m.candidate.candidate ?? ''))) return;
+        if ((typeof m.for === 'string' && m.for !== this.sid) || (sid && this.remoteSid && sid !== this.remoteSid)) return;
         this.seen(this.theirAt, String(m.candidate.candidate ?? ''));
         if (this.pc.remoteDescription) await this.pc.addIceCandidate(m.candidate as RTCIceCandidateInit);
-        else if (this.pendingCandidates.length < 64) this.pendingCandidates.push(m.candidate); // a flood before the offer is not kept
+        else if (this.pendingCandidates.length < 64) this.pendingCandidates.push({ c: m.candidate, ...(sid ? { sid } : {}) }); // a flood before the offer is not kept
       }
     } catch {
       /* malformed signal: ignore */
@@ -245,7 +265,7 @@ export class RtcPeer implements ClientChannel {
   get sid(): string {
     return this.neg.sid;
   }
-  /** The other side's connection id, once one of its signals said it. */
+  /** The other side's connection id, once this one took its description. */
   get remoteSid(): string | null {
     return this.neg.remoteSid;
   }

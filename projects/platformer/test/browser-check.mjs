@@ -13,6 +13,9 @@
 //      sound settings (kept on the device);
 //   1c. on a phone (touch) held upright and then sideways: the race picture whole, the on-screen
 //      buttons under it and then beside it, and menus that fit the screen;
+//   1d. in the middle of a race: a phone locked (its page hidden and stopped by Chrome): its runner
+//      stands still on the other screen, and is there when it wakes; and its page loaded again: back
+//      in the room and in the race by itself, linked directly again, where its runner was;
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
 //      two quick races meeting in the same public room, and the room list counting down at once
 //      when one of them closes the tab;
@@ -812,6 +815,88 @@ async function pressReady(page) {
   await context.close();
 }
 
+// 1d. Away in the middle of a race: a phone locked, and a page loaded again.
+{
+  const players = [];
+  for (const name of ['Lea', 'Max']) {
+    const context = await browser.createBrowserContext();
+    const { page, errors } = await newPage(`${online.base}?lang=en&net`, context);
+    await page.waitForSelector('[data-play]');
+    await click(page, '[data-play]');
+    await page.waitForSelector('[data-choice=guest]');
+    await click(page, '[data-choice=guest]');
+    await page.waitForSelector('form [name=runner]');
+    await page.type('form [name=runner]', name);
+    await click(page, 'form button[type=submit]');
+    await page.waitForSelector('[data-go=private]', { timeout: 10000 });
+    await click(page, '[data-go=private]');
+    if (players.length) {
+      await page.waitForSelector('[name=code]');
+      await page.type('[name=code]', await text(players[0].page, '.lobby .code'));
+      await click(page, 'form button[type=submit]');
+    } else {
+      await page.waitForSelector('[data-create]');
+      await click(page, '[data-create]');
+    }
+    await chooseRunner(page);
+    await page.waitForSelector('.lobby', { timeout: 15000 });
+    players.push({ name, context, page, errors });
+  }
+  const [lea, max] = players;
+  /** What a screen shows of a runner: where it is, and why it stands still ('' if it does not); null, not there. */
+  const seen = (p, name) => p.page.evaluate((n) => JSON.parse(document.querySelector('.player')?.dataset.seen ?? '{}')[n] ?? null, name);
+  const linked = (p) => until(p.page, () => /: direct/.test(document.querySelector('.netstats')?.textContent ?? ''), 30000);
+  const racing = (p) => until(p.page, () => document.querySelector('.player')?.dataset.phase === 'race', 40000);
+  if (!(await linked(lea)) || !(await linked(max))) failures.push('away: the two players did not link directly');
+  for (const p of players) await pressReady(p.page);
+  if (!(await racing(lea)) || !(await racing(max))) failures.push('away: the race did not start');
+  else {
+    await max.page.keyboard.down('ArrowRight');
+    await sleep(1500);
+    // Locked with the button held: another tab on top (its page is hidden), and Chrome stops the page.
+    const cover = await max.context.newPage();
+    await cover.bringToFront();
+    const cdp = await max.page.createCDPSession();
+    await sleep(100);
+    await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+    await sleep(1500);
+    const [stood] = (await seen(lea, 'Max')) ?? [NaN];
+    await sleep(3000);
+    const locked = await seen(lea, 'Max');
+    if (locked?.[0] !== stood || locked?.[1] !== 'away')
+      failures.push(`away: the runner of a locked phone does not stand still as away (${stood}, then ${JSON.stringify(locked)})`);
+    await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+    await max.page.keyboard.up('ArrowRight');
+    await max.page.bringToFront();
+    await cover.close();
+    if (!(await until(lea.page, () => JSON.parse(document.querySelector('.player').dataset.seen ?? '{}').Max?.[1] === '', 15000)))
+      failures.push('away: a phone that wakes is still away on the other screen');
+    const awake = [(await seen(max, 'Max'))?.[0], (await seen(lea, 'Max'))?.[0]];
+    if (!awake.every((x) => Math.abs(x - stood) < 120)) failures.push(`away: a phone that wakes is not where its runner stood (${stood}: ${awake})`);
+    // Its page loaded again: straight back, with no menu.
+    await max.page.reload();
+    const back = await miss(max.page, () => document.querySelector('.player')?.dataset.phase === 'race', 15000, 30000);
+    if (back) failures.push(`away: a page loaded again is not back in its race${back}`);
+    else {
+      const [x] = (await seen(max, 'Max')) ?? [NaN];
+      if (!(Math.abs(x - stood) < 120)) failures.push(`away: back in the race, its runner is not where it was (${stood}, now ${x})`);
+      if (!(await linked(max))) failures.push('away: a page loaded again does not link directly with the others');
+      if (!(await until(lea.page, () => 'Max' in JSON.parse(document.querySelector('.player').dataset.seen ?? '{}'), 10000)))
+        failures.push('away: the other screen does not show the player who came back');
+      await max.page.keyboard.down('ArrowRight');
+      await sleep(1500);
+      await max.page.keyboard.up('ArrowRight');
+      const [ran] = (await seen(lea, 'Max')) ?? [NaN];
+      if (!(ran > x + 100)) failures.push(`away: the player who came back does not run on the other screen (${x}, then ${ran})`);
+    }
+  }
+  for (const { name, page, errors, context } of players) {
+    if (errors.length) failures.push(`away (${name}): page errors: ${errors.join(' | ')}`);
+    await page.close();
+    await context.close();
+  }
+}
+
 // 3. No hub: the time trial and its pause menu, and the settings, where a key can be changed and
 //    "help others connect" switched off.
 {
@@ -1028,5 +1113,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a player of another room linked to them on the game mesh, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, another who saves it with Google and finds itself in the rankings, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a phone locked in the middle of a race and a page loaded again that goes on with it, a quick race meeting in a public room, a player of another room linked to them on the game mesh, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, another who saves it with Google and finds itself in the rankings, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

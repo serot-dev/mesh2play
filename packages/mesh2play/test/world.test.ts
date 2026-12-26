@@ -418,6 +418,124 @@ const ghost = own<Ghost, { at?: [number, number] }>({
   visibleTo: (g, v) => !!v.place && Math.hypot(g.x - v.place.x, g.y - v.place.y) <= 60 + v.spread,
 });
 
+describe('joinWorld: the page in the background', () => {
+  it('a player who locks its phone stops at once on every screen, also in a match that starts then, and is back when it looks again', async () => {
+    const { bus, join } = setup();
+    const page = { visibilityState: 'visible', fns: new Set<() => void>(), addEventListener: (_: string, f: () => void) => void page.fns.add(f), removeEventListener: (_: string, f: () => void) => void page.fns.delete(f) };
+    const look = (state: 'visible' | 'hidden') => {
+      page.visibilityState = state;
+      for (const f of page.fns) f();
+    };
+    const g = globalThis as { document?: unknown };
+    g.document = page;
+    const a = await join({ room: { create: { type: 'party', visibility: 'private' } } });
+    delete g.document;
+    const b = await join({ room: { join: a.room!.code } });
+    a.move(1);
+    await play([a, b], 300);
+    const seen = () => b.view<{ x: number }>('runner').get(a.me)!;
+    expect(seen()).toMatchObject({ away: false, input: 1 });
+    look('hidden');
+    await play([b], 200); // (a sleeps: no frame of its own)
+    expect(seen()).toMatchObject({ away: true, input: 0 });
+    for (const w of [a, b]) w.match('second');
+    await play([a, b], 300);
+    expect(seen()).toMatchObject({ away: true });
+    look('visible');
+    a.move(1);
+    await play([a, b], 300);
+    expect(seen()).toMatchObject({ away: false, input: 1, echo: false });
+    // b leaves while a sleeps, and nothing of it reaches a: the room says so as soon as a is back.
+    look('hidden');
+    bus.members.delete(b.me);
+    await b.leave();
+    expect(a.players).toEqual([b.me]);
+    look('visible');
+    for (let i = 0; i < 50 && a.players.length; i++) await wait(10);
+    expect(a.players).toEqual([]);
+    await a.leave();
+    expect(page.fns.size).toBe(0);
+  });
+});
+
+describe('Rooms.resume: back into the room after the page was closed or reloaded', () => {
+  /** A device: what it stores outlives its pages. `open()` is a page on it; `gone()`, that page going away without leaving. */
+  const device = () => {
+    const kept = new Map<string, string>(), { bus, join, fetch } = setup();
+    const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    const open = async () => {
+      const hides = new Set<() => void>();
+      const g = globalThis as { addEventListener?: unknown; removeEventListener?: unknown };
+      const was = [g.addEventListener, g.removeEventListener];
+      g.addEventListener = (t: string, f: () => void) => t === 'pagehide' && hides.add(f);
+      g.removeEventListener = () => {};
+      const world = await join({ hub: await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch, store }) });
+      [g.addEventListener, g.removeEventListener] = was;
+      return { world, gone: () => hides.forEach((f) => f()) };
+    };
+    return { bus, join, open };
+  };
+
+  it('the same player, in the same room, seen by the others again; and once it leaves on purpose there is nothing to go back to', async () => {
+    const { join, open } = device();
+    const first = await open();
+    expect(await first.world.rooms.resume()).toBeNull();
+    const room = await first.world.rooms.create({ type: 'party', visibility: 'private' });
+    const b = await join({ room: { join: room.code } });
+    await play([first.world, b], 300);
+    first.gone();
+    await play([b], 300);
+    expect(b.view('runner').has(first.world.me)).toBe(false);
+
+    const second = await open();
+    expect(second.world.me).toBe(first.world.me);
+    expect((await second.world.rooms.resume())?.id).toBe(room.id);
+    await play([second.world, b], 1500);
+    expect(second.world.players).toEqual([b.me]);
+    expect(b.view('runner').has(second.world.me)).toBe(true);
+    await second.world.room!.leave();
+    second.gone();
+
+    const third = await open();
+    expect(await third.world.rooms.resume()).toBeNull();
+    for (const w of [third.world, b]) await w.leave();
+  });
+
+  it('not after a long time, nor while another tab is in it, nor into a room that is full or gone', async () => {
+    const { join, open } = device();
+    const first = await open();
+    await first.world.rooms.create({ type: 'duel', visibility: 'private' });
+    const code = first.world.room!.code;
+    const b = await join({ room: { join: code } });
+    first.gone();
+    await wait(20);
+
+    const second = await open();
+    expect(await second.world.rooms.resume(0)).toBeNull(); // too long ago
+    const g = globalThis as { document?: unknown }, had = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+    g.document = {};
+    Object.defineProperty(globalThis, 'navigator', { value: { locks: { request: () => Promise.reject(new Error('held by another tab')) } }, configurable: true });
+    const busy = await second.world.rooms.resume();
+    delete g.document;
+    Object.defineProperty(globalThis, 'navigator', had);
+    expect(busy).toBeNull();
+
+    const c = await join({ room: { join: code } }); // takes its place
+    expect(await second.world.rooms.resume()).toBeNull();
+    expect((await second.world.rooms.join(code)) as { position?: number }).toMatchObject({ position: 1 }); // (it was not left waiting: this is a new wait)
+    expect(await second.world.rooms.resume()).toBeNull();
+    for (const w of [b, c]) await w.leave();
+
+    await second.world.rooms.create({ type: 'duel', visibility: 'private' });
+    second.gone(); // alone in it: the room goes with it
+    await wait(20);
+    const third = await open();
+    expect(await third.world.rooms.resume()).toBeNull();
+    expect(third.world.room).toBeNull();
+    await third.world.leave();
+  });
+});
+
 describe('joinWorld: what each player may see', () => {
   it('in a room, a player behind a wall is not sent; through a thermal scope only a warm shape at a rough place; it comes and goes at once', async () => {
     const { join } = setup();

@@ -1,6 +1,6 @@
 # @mesh2play/verified
 
-Verified P2P: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, and a player who drops keeps moving as an Echo. [`joinWorld`](/packages/mesh2play) uses it for you; here are its pieces: things of one owner (`own`), values that only show (`presence`), things kept by a few (`Committee`), and [rollback](#rollback) for one-on-one games.
+Verified P2P: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, a player who drops moves on as an Echo for a moment, and one who leaves its screen stops on every screen at once. [`joinWorld`](/packages/mesh2play) uses it for you; here are its pieces: things of one owner (`own`), values that only show (`presence`), things kept by a few (`Committee`), and [rollback](#rollback) for one-on-one games.
 
 ```bash
 npm i @mesh2play/verified
@@ -30,6 +30,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 - **Mine at once.** Each tick runs this player's `step` with its input; nothing waits for anyone.
 - **The others, exact.** A player sends its state and input when the input changes (twice, a few ticks apart) and a full state every `keepalive` ticks. The others run the same `step` with that input, so between changes they see it exactly where it is, not a guess. Each screen estimates the others' clocks from what arrives, so devices need no shared clock.
 - **Smoothed corrections.** When an input change arrives late, the difference between what was drawn and the new prediction fades out over `smooth` milliseconds (120 by default, on every number of the state) instead of jumping. `snap(from, to)` marks a jump to draw at once, such as a respawn.
+- **Away.** `setAway(true)` when the player leaves its screen (`mesh2play` calls it when the page goes to the background or the phone is locked): its own thing has the `idle` input until it is back, whatever `move` says, and the others are told at once with a message that is not lost. Its view says `away: true`, and its silence counts as such only after 2 s, because a page in the background runs once a second. Its extra things (a bot) go on; after a sleep they are brought up to where the others had them.
 - **Echoes.** A player not heard from for `silence` ms (600) keeps its last input for `hold` ticks, then `idle` (or what `echo()` decides from its `guide`). Its view says `echo: true`. Nobody else stops. After `dropAfter` (10 s) it is gone; `leave()` removes a player at once.
 - **Actions on others.** `affect(player, name, data)` sends an action to another player's thing, to that player alone; its owner applies it with `affect` in its spec, and everyone sees the result in its next state. An action whose id was not made by its sender is ignored.
 - **Shots fair to both.** The action carries the target's tick as the actor's screen showed it (`action.seen`), and its owner keeps the last `rewind` ms of its states (250): `ctx.at(action.seen)` is where it was when the shooter saw it, `undefined` if older than that. A hit is checked against that place, not against where the target is when the shot arrives.
@@ -59,7 +60,8 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `forget(player)` | Stops showing a player out of sight: its things go, and come back with its next state |
 | `mine(kind, name?)` | This player's own thing as it is now |
 | `frame(now?)` | Runs the ticks due (at most `maxCatchUp`) and returns `{ ran, alpha }` |
-| `view(kind)` | What to draw, by owner: `state`, `echo`, `tick`; `exact`: the same without the smoothing (while a correction fades, any number of `state` may be between two values), for the rules between things, such as who touches whom; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
+| `setAway(away)` | This player left its screen, or is back |
+| `view(kind)` | What to draw, by owner: `state`, `echo`, `away`, `input` (what it presses, as far as this screen knows), `tick`; `exact`: the same without the smoothing (while a correction fades, any number of `state` may be between two values), for the rules between things, such as who touches whom; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
 | `presence(kind)` | `set(value)` and `others` (latest value wins, `rate` per second at most) |
 | `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Players arriving and leaving; actions applied to this player's things; each tick it ran (to look at the others and react) |
 | `stats()` | Players, Echoes, corrections, messages, round trips, and `waits: 0` |

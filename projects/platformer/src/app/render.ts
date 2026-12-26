@@ -14,6 +14,7 @@ import {
   type RaceSim,
   type RaceState,
   type Runner,
+  inRace,
   standings,
 } from '../rules/race';
 import { ENEMY_H, ENEMY_W, MOVER_H, TILE } from '../rules/track';
@@ -288,7 +289,7 @@ export class Painter {
     this.loose(s, cam);
     for (const id of s.order) {
       const r = s.runners[id]!;
-      if (r.pipe > 0) continue; // inside a pipe
+      if (r.pipe > 0 || r.gone) continue; // inside a pipe, or it left
       const p = at.get(id)!;
       this.runner(
         r,
@@ -1211,6 +1212,7 @@ export class Painter {
     }
     for (const id of f.sim.state.order) {
       const r = f.sim.state.runners[id]!;
+      if (r.gone) continue;
       const p = at.get(id)!;
       ctx.fillStyle = f.looks.get(id)?.color ?? '#aaa';
       ctx.beginPath();
@@ -1246,7 +1248,7 @@ export class Painter {
     if (place > 0) ctx.fillText(ordinal(place), 24, 73);
     ctx.font = '600 14px system-ui, sans-serif';
     ctx.fillStyle = '#cfd8e6';
-    ctx.fillText(`/ ${s.order.length}`, 86, 73);
+    ctx.fillText(`/ ${inRace(s).length}`, 86, 73);
     ctx.fillText(seconds(Math.max(0, time), HZ), 124, 73);
     ctx.fillStyle = '#ffd84d';
     ctx.beginPath();

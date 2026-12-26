@@ -222,7 +222,7 @@ export interface Runner {
   pipeTo: [number, number];
   /** The moving platform it stands on (-1 = none). */
   on: number;
-  /** A person who left the race (dropped: its connection was lost): nobody waits for it any more. */
+  /** It left the race, or its connection was lost for good: nobody waits for it, and it is not drawn. */
   gone?: boolean;
 }
 
@@ -534,16 +534,16 @@ export class RaceSim {
     if (s.solo) return; // online, when the race ends is worked out from every runner (see online.ts)
     // The last call: once the podium is complete, or a minute after the first finisher at the latest.
     // Runners who left count as out: a race of three where one left has a podium of two.
-    const inRace = s.order.filter((id) => !s.runners[id]!.gone);
+    const racing = inRace(s);
     if (s.closeAt < 0 && s.firstFinish >= 0) {
-      const finished = inRace.filter((id) => s.runners[id]!.finish >= 0).length;
-      const podium = Math.max(1, Math.min(PODIUM, inRace.length - 1));
+      const finished = racing.filter((id) => s.runners[id]!.finish >= 0).length;
+      const podium = Math.max(1, Math.min(PODIUM, racing.length - 1));
       if (finished >= podium || s.tick - s.firstFinish >= LAST_CALL_AT) s.closeAt = s.tick + LAST_CALL;
     }
     // Over when every person still in it has finished (nobody waits for a bot, nor for someone who
     // left: the race used to wait two minutes for them), or when the last call runs out.
-    const people = inRace.filter((id) => !this.isBot(id));
-    const all = (people.length ? people : inRace).every((id) => s.runners[id]!.finish >= 0);
+    const people = racing.filter((id) => !this.isBot(id));
+    const all = (people.length ? people : racing).every((id) => s.runners[id]!.finish >= 0);
     if (all || (s.closeAt >= 0 && s.tick >= s.closeAt)) {
       s.phase = 'done';
       s.end = s.tick;
@@ -1495,10 +1495,12 @@ export class RaceSim {
 
 /**
  * Race order: finishers by finishing tick (two in the same tick: the one further past the line,
- * then the sorted id), then everyone else by gates passed and distance along the track.
+ * then the sorted id), then everyone else by gates passed and distance along the track; last, those
+ * who left without finishing.
  */
 export function standings(state: RaceState): string[] {
   const r = state.runners;
+  const left = (x: Runner) => (x.gone ? 1 : 0);
   return [...state.order].sort((a, b) => {
     const A = r[a]!;
     const B = r[b]!;
@@ -1507,9 +1509,12 @@ export function standings(state: RaceState): string[] {
       if (B.finish < 0) return -1;
       return A.finish - B.finish || B.over - A.over || (a < b ? -1 : 1);
     }
-    return B.gate - A.gate || B.x + BODIES[B.body].w / 2 - (A.x + BODIES[A.body].w / 2) || (a < b ? -1 : 1);
+    return left(A) - left(B) || B.gate - A.gate || B.x + BODIES[B.body].w / 2 - (A.x + BODIES[A.body].w / 2) || (a < b ? -1 : 1);
   });
 }
+
+/** The runners whose place counts: all but those who left without finishing. */
+export const inRace = (state: RaceState): string[] => state.order.filter((id) => !state.runners[id]!.gone || state.runners[id]!.finish >= 0);
 
 /** A runner's race time in ticks (or -1 if it has not finished). */
 export const raceTime = (state: RaceState, id: string): number => {

@@ -5,6 +5,7 @@
  * the owner kicks, locks, hands it over and edits its settings.
  */
 import { HubError, type HubClient, type MatchView, type Revocation, type RoomEntry, type RoomJoin, type RoomMember, type RoomSummary, type RoomView, type RoomVisibility, type Seat } from '@mesh2play/hub';
+import type { LastRoom } from './session/game';
 
 /** What a room is made with. `type` is one of the hub's room types. */
 export interface RoomOptions {
@@ -95,6 +96,12 @@ export interface Rooms {
   quick(options: { type: string; mode?: string }): Promise<Room>;
   /** Looks for players close in skill (or a party, a dungeon group…) and enters a room with them, theirs alone. */
   match(options: MatchOptions): Promise<Matching>;
+  /**
+   * Back into the room this player was in when its page went away without leaving it: closed,
+   * reloaded, or dropped by a phone short of memory. Null if there is none, it was more than
+   * `within` ms ago (default 5 minutes), another tab has it open, or the room is gone or full.
+   */
+  resume(within?: number): Promise<Room | null>;
   /** Public rooms with someone in them, fullest first. */
   list(options: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]>;
 }
@@ -115,6 +122,9 @@ export interface RoomHost {
   revoked(r: Revocation): void;
   /** The seat was renewed. */
   renewed(): void;
+  /** The room this device was last in and did not leave, and when; null if none, or another tab is in it now. */
+  lastRoom(): Promise<LastRoom | null>;
+  forgetRoom(): void;
 }
 
 /** Why this player is no longer in a room. */
@@ -365,6 +375,20 @@ export class RoomsImpl implements Rooms {
       },
       on: (_e, fn) => (fns.add(fn), () => fns.delete(fn)),
     };
+  }
+
+  async resume(within = 300_000): Promise<Room | null> {
+    const last = await this.host.lastRoom();
+    if (!last || this.host.now() - last.at > within) return null;
+    try {
+      const r = await this.join(last.code, last.as);
+      if (!('ready' in r)) return r;
+      r.cancel(); // full: someone took its place
+    } catch (e) {
+      if (!(e instanceof HubError) || e.status >= 500 || e.status === 0) throw e; // the hub is away: try again later
+    }
+    this.host.forgetRoom();
+    return null;
   }
 
   async list(o: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]> {

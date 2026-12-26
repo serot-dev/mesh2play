@@ -33,6 +33,14 @@ const asStore = (s: StoreLike, failed: () => void): KeyValueStore =>
     ...(s.remove ? { remove: (k: string) => s.remove!(k) } : {}),
   };
 
+/** A room to come back to, as it is kept on the device. */
+export interface LastRoom {
+  readonly code: string;
+  readonly as: 'player' | 'spectator';
+  /** The hub's time (ms) this player was last known to be in it. */
+  readonly at: number;
+}
+
 /** Entries per stored piece of the offline log: a new entry rewrites only the last piece. */
 const LOG_PIECE = 64;
 
@@ -325,6 +333,31 @@ export class Mesh2Play {
       await this.store.set(this.keyName(this.account?.id ?? null), JSON.stringify(this.key));
     }
     return this.key;
+  }
+
+  /** Keeps something small on this device for this account (null: forgets it). For the library's own use. */
+  async remember(name: string, value: unknown): Promise<void> {
+    const key = this.k(`${name}.${this.account?.id ?? 'anon'}`);
+    if (value === null) await (this.store.remove ? this.store.remove(key) : this.store.set(key, 'null'));
+    else await this.store.set(key, JSON.stringify(value));
+  }
+
+  /** What `remember` kept, or null. */
+  async recall(name: string): Promise<unknown> {
+    try {
+      return JSON.parse((await this.store.get(this.k(`${name}.${this.account?.id ?? 'anon'}`))) ?? 'null') as unknown;
+    } catch {
+      return null; // not ours
+    }
+  }
+
+  /**
+   * The room of a game that this account was last in on this device and did not leave (its page was
+   * closed or reloaded), and when, on the hub's clock; or null. `World.rooms.resume` goes back into it.
+   */
+  async lastRoom(game: string): Promise<LastRoom | null> {
+    const l = (await this.recall(`room.${game}`)) as LastRoom | null;
+    return l && typeof l === 'object' && typeof l.code === 'string' && (l.as === 'player' || l.as === 'spectator') && Number.isFinite(l.at) ? l : null;
   }
 
   private async signIn(ask: Promise<{ token: string; account: AccountView }>): Promise<AccountView> {

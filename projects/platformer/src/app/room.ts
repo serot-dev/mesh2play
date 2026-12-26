@@ -7,12 +7,13 @@
 // everywhere else.
 //
 // Online, nobody waits for anybody: each runner runs on its own screen, the others are predicted
-// from what they send (OnlineRace), and a runner whose signal drops keeps racing as an Echo.
+// from what they send (OnlineRace), and a runner whose player is not there stands still. A player who
+// closes the game and comes back during the race goes on with it where its runner was.
 import { canCarry } from '@mesh2play/weave';
 import type { World } from 'mesh2play';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
-import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings } from '../rules/race';
-import { START_MARGIN_MS } from '../rules/online';
+import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings, type RaceState } from '../rules/race';
+import { START_MARGIN_MS, isRace } from '../rules/online';
 import { WITNESSES } from '../rules/result';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../rules/bots';
 import {
@@ -77,6 +78,10 @@ const trackName = (id: string): string =>
 type Msg =
   /** `pc`: a computer (it hosts before phones and tablets, which sleep and change networks). `guest`: not for the rankings. */
   | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean; pc: boolean; guest: boolean }
+  /** Just in the room: is there a race that this player was in? (It closed the game, or reloaded the page.) */
+  | { t: 'pf.back' }
+  /** The answer: that race, and its runner as it was. */
+  | { t: 'pf.yours'; start: Start; state: RaceState }
   | { t: 'pf.ping'; n: number }
   | { t: 'pf.pong'; n: number }
   | { t: 'pf.vote'; round: string; ends: number }
@@ -84,18 +89,26 @@ type Msg =
   | { t: 'pf.pick'; round: string; track: string }
   /** The room's bots, every change to them (sent on each change and to whoever arrives). */
   | { t: 'pf.bots'; bots: BotEntry[] }
-  | {
-      t: 'pf.start';
-      match: string;
-      track: string;
-      players: { id: string; body: BodyId }[];
-      /** The hub's time of tick 0: the countdown starts then on every screen. */
-      at: number;
-      /** The starting order the host chose (how the last race finished), front first. */
-      grid: string[];
-      /** Which of `players` are bots, and how well each runs. */
-      bots: { id: string; level: BotLevel }[];
-    };
+  | Start;
+
+/** How a race starts, the same on every screen. */
+interface Start {
+  t: 'pf.start';
+  match: string;
+  track: string;
+  players: { id: string; body: BodyId }[];
+  /** The hub's time of tick 0: the countdown starts then on every screen. */
+  at: number;
+  /** The starting order the host chose (how the last race finished), front first. */
+  grid: string[];
+  /** Which of `players` are bots, and how well each runs. */
+  bots: { id: string; level: BotLevel }[];
+}
+
+/** A player who comes back asks for its race during this time in the room. */
+const BACK_MS = 20_000;
+/** Asking the others what it missed is said only if it takes this long. */
+const ASKING_MS = 1500;
 
 const isId = (v: unknown, max = 128): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
@@ -117,6 +130,12 @@ function parse(m: unknown, now: number): Msg | null {
             guest: v.guest !== false,
           }
         : null;
+    }
+    case 'pf.back':
+      return { t: 'pf.back' };
+    case 'pf.yours': {
+      const start = parse(v.start, now);
+      return start?.t === 'pf.start' && isRace(v.state) ? { t: 'pf.yours', start, state: v.state } : null;
     }
     case 'pf.ping':
     case 'pf.pong':
@@ -217,6 +236,7 @@ export interface RoomOptions {
 
 interface Race {
   online: OnlineRace;
+  start: Start;
   /** People in it with an account: the rankings take the word of two besides the runner. */
   accounts: number;
   track: string;
@@ -226,6 +246,8 @@ interface Race {
   tick: number;
   tickAt: number;
   recorded: boolean;
+  /** Since when it has been asking the others what this player missed (0: it is not; Infinity: it is, and said so). */
+  asking: number;
 }
 
 /** Another player as this screen knows it. */
@@ -262,6 +284,8 @@ export class RoomView {
   private allReadySince: number | null = null;
   private starting = false;
   private gone = false;
+  /** Until when this player, just in, asks whether a race it was in goes on. */
+  private asksUntil = performance.now() + BACK_MS;
   private preview: { key: string; sim: RaceSim } | null = null;
   private pings = new Map<string, number[]>();
   /** The sounds of the race on this screen. */
@@ -275,7 +299,7 @@ export class RoomView {
   private netPrev = { corrections: 0 };
   /** Players reachable for racing (directly or through a bridge), checked twice a second. */
   private live: { at: number; ids: string[] } = { at: -Infinity, ids: [] };
-  /** Players told "cannot connect" already (said once). */
+  /** Players told "cannot connect" already (said once), or who could: one that drops later is only away. */
   private readonly told = new Set<string>();
   private readonly offs: (() => void)[] = [];
 
@@ -332,6 +356,7 @@ export class RoomView {
     this.offs.push(
       world.on('join', (peer) => {
         this.hello(peer);
+        if (!this.race && performance.now() < this.asksUntil) world.send({ t: 'pf.back' } satisfies Msg, peer);
         // Everyone tells whoever arrives what it knows of the bots (the same answer twice changes nothing).
         if (this.book.length) world.send({ t: 'pf.bots', bots: this.book } satisfies Msg, peer);
         // Someone arriving during the vote gets to vote too.
@@ -365,7 +390,7 @@ export class RoomView {
 
   /**
    * Players reachable for racing: directly or through a bridge. One reachable only through the hub
-   * is in the room but cannot race with this one: said once (and again if it was reachable in between).
+   * is in the room but cannot race with this one: said once.
    */
   private reachable(): string[] {
     const now = performance.now();
@@ -376,7 +401,7 @@ export class RoomView {
     for (const l of net.links) {
       if (l.route === 'direct' || l.route === 'bridge') {
         ids.push(l.peer);
-        this.told.delete(l.peer);
+        this.told.add(l.peer);
       } else if ((l.route === 'hub' || l.route === 'none') && this.peers.has(l.peer) && !this.told.has(l.peer)) {
         this.told.add(l.peer);
         this.note(
@@ -400,6 +425,17 @@ export class RoomView {
         this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
         this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready, pc: m.pc, guest: m.guest });
         this.refresh();
+        break;
+      case 'pf.back': {
+        // (It may be here again without having left: a page that closed with no goodbye.)
+        this.hello(from);
+        const state = this.race?.online.runnerFor(from);
+        if (state) world.send({ t: 'pf.yours', start: this.race!.start, state } satisfies Msg, from);
+        break;
+      }
+      case 'pf.yours':
+        if (!this.race && performance.now() < this.asksUntil && m.state.order[0] === this.me && m.start.players.some((p) => p.id === this.me) && (m.start.track !== SPRINT.id || this.o.test))
+          this.begin(m.start, { back: m.state });
         break;
       case 'pf.ping':
         world.send({ t: 'pf.pong', n: m.n } satisfies Msg, from);
@@ -604,7 +640,7 @@ export class RoomView {
     this.stage.layer.innerHTML = `<div class="screen lobby">
       <header class="top">
         <h2>${code ? `${t('Private room', 'Sala privada')} <span class="code">${code}</span>` : t('Public room', 'Sala pública')}</h2>
-        <span class="row">${this.race?.online.state?.phase === 'done' ? `<button data-results>${t('Results', 'Resultados')}</button>` : ''}<button data-invite>${t('Copy invite link', 'Copiar enlace')}</button></span>
+        <span class="row">${this.race?.online.state?.phase === 'done' && !this.race.online.lost ? `<button data-results>${t('Results', 'Resultados')}</button>` : ''}<button data-invite>${t('Copy invite link', 'Copiar enlace')}</button></span>
       </header>
       <div class="slots">${Array.from({ length: MAX_PLAYERS }, () => '<div class="slot"><canvas width="90" height="80"></canvas><b></b><small></small><span class="bot-tools"></span></div>').join('')}</div>
       <div class="row bots" data-bots>
@@ -893,7 +929,7 @@ export class RoomView {
         bots: this.bots.filter((b) => players.includes(b.id)).map((b) => ({ id: b.id, level: b.level })),
       };
       world.send(msg);
-      this.begin(msg, true);
+      this.begin(msg, { host: true });
     } finally {
       this.starting = false;
     }
@@ -901,9 +937,10 @@ export class RoomView {
 
   /**
    * Starts a race on this screen, the same setup as on every other screen. This runner runs here at
-   * once; the others are predicted from what they send, and nobody ever waits for anybody.
+   * once; the others are predicted from what they send, and nobody ever waits for anybody. `host`: it
+   * runs the bots; `back`: this player was in it, and goes on where its runner is.
    */
-  private begin(m: Extract<Msg, { t: 'pf.start' }>, host = false): void {
+  private begin(m: Start, o: { host?: boolean; back?: RaceState } = {}): void {
     const { me } = this;
     this.vote = null;
     // The race's bots, named and coloured by number (even one this screen has not heard of yet).
@@ -930,10 +967,11 @@ export class RoomView {
       setup: { track, players: m.players, seed: seedOf(m.match), grid: m.grid, bots: m.bots },
       start: m.at,
       runs: true,
-      bots: host ? m.bots.map((b) => b.id) : [], // the host runs the bots
+      bots: o.host ? m.bots.map((b) => b.id) : [],
+      back: o.back,
     });
     const accounts = m.players.filter((p) => (p.id === me ? !this.o.guest : this.peers.get(p.id)?.guest === false)).length;
-    this.race = { online, accounts, track: m.track, prev: new Map(), cur: new Map(), tick: -1, tickAt: performance.now(), recorded: false };
+    this.race = { online, start: m, accounts, track: m.track, prev: new Map(), cur: new Map(), tick: -1, tickAt: performance.now(), recorded: false, asking: 0 };
     this.stage.sheet('');
     this.hello();
     this.stage.el.focus();
@@ -946,6 +984,7 @@ export class RoomView {
   private quitRace(): void {
     this.race?.online.leave();
     this.race = null;
+    this.asksUntil = 0; // (it left on purpose)
     this.ready = !!this.o.test;
     this.stage.sheet('');
     this.hello();
@@ -1008,11 +1047,18 @@ export class RoomView {
       race.tickAt = now;
     }
     for (const e of this.sounds.update(online.display, this.me)) audio.play(e.id, e.gain);
-    // A runner whose signal dropped races on as a stand-in (an Echo): said next to its name.
-    const echoes = online.echoes();
-    const looks = echoes.size
-      ? new Map([...this.looks].map(([id, l]) => [id, echoes.has(id) ? { ...l, name: `${l.name} · ${t('no signal', 'sin señal')}` } : l]))
+    // A runner that stands still because its player is not there: said next to its name.
+    const absent = online.absent();
+    const why = { away: t('away', 'ausente'), silent: t('no signal', 'sin señal') };
+    const looks = absent.size
+      ? new Map([...this.looks].map(([id, l]) => [id, absent.has(id) ? { ...l, name: `${l.name} · ${why[absent.get(id)!]}` } : l]))
       : this.looks;
+    // Back after a while: it asks the others how the race goes before it says how it ended.
+    if (!online.asking) race.asking = 0;
+    else if (now - (race.asking ||= now) > ASKING_MS) {
+      race.asking = Infinity;
+      this.note(t('You were away: asking the others how the race goes…', 'Has estado fuera: preguntando a los demás cómo va la carrera…'));
+    }
     this.stage.painter.draw({
       sim: online.display,
       me: this.me,
@@ -1031,6 +1077,9 @@ export class RoomView {
         phase: state.phase,
         runners: String(state.order.length),
       });
+    // (With `?net`, everyone's too: name, place on the track, and why it stands still.)
+    if (this.netStats)
+      this.el.dataset.seen = JSON.stringify(Object.fromEntries(state.order.filter((id) => !state.runners[id]!.gone).map((id) => [this.looks.get(id)?.name ?? id, [Math.round(state.runners[id]!.x), absent.get(id) ?? '']])));
     if (this.info) {
       const net = this.o.world.net();
       this.info.textContent = `tick ${state.tick} · ${t('waits', 'esperas')} 0 · ${t('fixes', 'correcciones')} ${net.corrections} · echoes ${net.links.filter((l) => l.echo).length}`;
@@ -1050,6 +1099,7 @@ export class RoomView {
    */
   private finished(race: Race): void {
     race.recorded = true;
+    if (race.online.lost) return this.lost();
     const s = race.online.known!;
     const me = this.me;
     this.lastFinish = standings(s);
@@ -1068,6 +1118,21 @@ export class RoomView {
     // where players arrive and leave, anyone adds or takes out bots, anyone changes runner or colour, and
     // everyone presses Ready for the next race.
     this.showResults(race);
+  }
+
+  /** The race ended while this player was away, and nobody is left to say how: no places, no coins. */
+  private lost(): void {
+    this.lastFinish = [];
+    this.ready = !!this.o.test;
+    this.hello();
+    this.stage.layer.innerHTML = '';
+    const box = this.stage.sheet(
+      `<h3>${t('The race ended without you', 'La carrera terminó sin ti')}</h3>
+       <p>${t('You were away and the others have left, so its result is not known. It does not count.', 'Estuviste fuera y los demás ya se han ido, así que no se sabe cómo quedó. No cuenta.')}</p>
+       <div class="row center"><button data-close class="main" autofocus>${t('Continue to the room', 'Continuar a la sala')}</button></div>`,
+      { back: () => this.closeResults() },
+    );
+    box.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => this.closeResults();
   }
 
   /** The results of a race on their own (the room's "Results" opens them again); closing goes to the room. */
@@ -1113,6 +1178,7 @@ export class RoomView {
     const { online } = race, s = online.known!, me = this.me;
     if (s.runners[me]!.finish < 0) return '';
     if (this.o.guest) return t('As a guest, your time is not in the rankings.', 'Como invitado, tu tiempo no entra en las clasificaciones.');
+    if (online.partly) return t('You left the race for a while: your time is not in the rankings.', 'Saliste un rato de la carrera: tu tiempo no entra en las clasificaciones.');
     if (online.ranked === null || race.accounts <= WITNESSES)
       return t('Times count for the rankings with three players with an account or more.', 'Los tiempos cuentan para las clasificaciones con tres jugadores con cuenta o más.');
     return online.ranked
@@ -1129,7 +1195,7 @@ export class RoomView {
         const time = raceTime(s, id);
         // Coins: those for the place, then those picked up on the way ("5 +12").
         const c = coinsOf(s, id);
-        return `<tr${id === this.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
+        return `<tr${id === this.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : s.runners[id]!.gone ? t('left', 'se fue') : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
       })
       .join('');
     return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table class="results"><thead><tr><th></th><th>${t('Runner', 'Corredor')}</th><th></th><th>${t('Time', 'Tiempo')}</th><th class="coins">${t('Coins: place +picked up', 'Monedas: puesto +recogidas')}</th></tr></thead><tbody>${rows}</tbody></table><p class="hint${race.online.ranked ? ' ok' : ''}" data-ranked>${this.rankedText(race)}</p>`;

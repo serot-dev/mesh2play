@@ -255,25 +255,23 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges, 
     }),
   ];
   let info = '';
-  // Every 15 s: how this player is connected (for the staff view and, in part, the others), and the
-  // scene's players asked again.
-  const timer = setInterval(
-    () =>
-      void describeConnections({ weave, links, netmap, neighbours: mesh.neighbours.length })
-        .then((text) => {
-          info = text;
-          meshSignals.setInfo(text);
-          sceneSignals?.setInfo(text);
-        }, () => {})
-        .then(() => {
-          // (Not in a big open world: the hub lists 50 players at most, and polls keep this one present.)
-          const ss = sceneSignals;
-          if (scene === 'world' && (ss?.size ?? 0) > 50) return;
-          return ss?.start().then((peers) => admit(ss, peers));
-        })
-        .catch(() => {}),
-    15_000,
-  );
+  // Soon after the start and every 15 s: how this player is connected (for the staff view and, in
+  // part, the others), and the scene's players asked again.
+  const tell = () =>
+    void describeConnections({ weave, links, netmap, neighbours: mesh.neighbours.length })
+      .then((text) => {
+        info = text;
+        meshSignals.setInfo(text);
+        sceneSignals?.setInfo(text);
+      }, () => {})
+      .then(() => {
+        // (Not in a big open world: the hub lists 50 players at most, and polls keep this one present.)
+        const ss = sceneSignals;
+        if (scene === 'world' && (ss?.size ?? 0) > 50) return;
+        return ss?.start().then((peers) => admit(ss, peers));
+      })
+      .catch(() => {});
+  const soon = setTimeout(tell, 3000), timer = setInterval(tell, 15_000);
   const hide = () => {
     sceneSignals?.stop();
     meshSignals.stop();
@@ -392,6 +390,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges, 
     },
     draw: async (thing) => (await hubFor(meshRoom)).drawWitnesses(meshRoom, thing),
     close: () => {
+      clearTimeout(soon);
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);
       mesh.close();

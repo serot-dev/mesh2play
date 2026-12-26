@@ -1,6 +1,6 @@
 # mesh2play
 
-La única entrada. Un juego declara qué es cada cosa y llama a `joinWorld`: el jugador inicia sesión (o juega como invitado), se conecta con los jugadores del juego, juega en salas con plazas firmadas por el hub o en el mundo abierto con los jugadores cercanos, y se encarga de lo que controla, así que nadie espera a nadie. Quien pierde la señal sigue moviéndose como un Eco; quien sale o es expulsado desaparece de todas las pantallas al instante. [Cómo funciona](/es/guide/how-it-works) cuenta lo que pasa por debajo.
+La única entrada. Un juego declara qué es cada cosa y llama a `joinWorld`: el jugador inicia sesión (o juega como invitado), se conecta con los jugadores del juego, juega en salas con plazas firmadas por el hub o en el mundo abierto con los jugadores cercanos, y se encarga de lo que controla, así que nadie espera a nadie. Quien pierde la señal, bloquea el móvil o cambia de pestaña se queda donde estaba hasta que vuelve, y quien recarga la página vuelve a su sala; quien sale o es expulsado desaparece de todas las pantallas al instante. [Cómo funciona](/es/guide/how-it-works) cuenta lo que pasa por debajo.
 
 ```bash
 npm i mesh2play
@@ -32,11 +32,23 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `join(codeOrLink, as?)` | Con el código, el enlace de invitación o su token; una sala llena da un `Waiting` (`position`, `ready`, `cancel()`) |
 | `quick({ type, mode })` | La sala pública más llena con sitio, o una nueva |
 | `match({ type, size, skill, queue, party })` | Jugadores de nivel parecido: un `Matching` (`waiting`, `ready`, `cancel()`) que acaba en una sala solo para ellos ([Emparejamiento](/es/recipes/matchmaking)) |
+| `resume(within?)` | De vuelta a la sala en la que estaba este jugador cuando su página se cerró o se recargó, o la descartó un móvil con poca memoria; `null` si no hay ninguna, fue hace más de 5 minutos, la tiene abierta otra pestaña, o la sala ya no existe o está llena |
 | `list({ type, filter })` | Salas públicas, de más llena a menos |
 
 Una `Room` tiene su `code`, `owner`, `players`, `spectators`, `members` (con `away` mientras se reconecta), `settings` y la `seat` de este jugador. Su dueño puede `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` e `invite(accounts)`; cualquiera crea un `link()` (firmado, con caducidad y usos). `leave()` libera el sitio al instante. `on('change')` la sigue.
 
 Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Si la misma cuenta entra en otro dispositivo, o en otra pestaña, su plaza pasa allí y el primero lo sabe: `elsewhere`. Cerrar la página sale de la sala al instante.
+
+Para que un jugador vuelva tras recargar, llama a `resume` antes de enseñar el menú. `session.lastRoom(game)` dice, sin conectarse a nada, si hay una sala a la que volver:
+
+```ts
+if (await session.lastRoom('my-game')) {
+  const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things });
+  if (await world.rooms.resume()) startPlaying(world);
+}
+```
+
+Vuelve la sala, no la partida: pide a los demás lo que tu juego guarde del jugador (su corredor, su mano de cartas) y haz `spawn` de su cosa con ello, como hace [Platform Race](/es/games/platform-race).
 
 ## El mundo abierto
 
@@ -70,7 +82,7 @@ Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al mom
 | `World` | |
 |---|---|
 | `move(input, kind?, name?)`, `guide(value)` | La entrada de este jugador, y su rumbo para su Eco |
-| `view(kind)` | Lo que hay que dibujar: `state`, `echo`, `owner`, `name`; `exact`, el estado sin suavizar, para las reglas (quién toca a quién); `last`, el último que envió su dueño |
+| `view(kind)` | Lo que hay que dibujar: `state`, `echo` (hace un momento que no se sabe nada de él), `away` (su jugador no está mirando: página en segundo plano, móvil bloqueado), `input`, `owner`, `name`; `exact`, el estado sin suavizar, para las reglas (quién toca a quién); `last`, el último que envió su dueño |
 | `affect(player, action, data, kind?, thing?)` | Algo que se hace a una cosa de un jugador; lo aplica su dueño |
 | `spawn(kind, name, state?)`, `despawn` | Otra cosa que este jugador lleva para todos (un bot) |
 | `presence(kind)` | `set(value)` y `others` |

@@ -1,6 +1,6 @@
 # mesh2play
 
-The one entry point. A game declares what each thing is and calls `joinWorld`: the player signs in (or plays as a guest), links with the game's players, plays in rooms with seats signed by the hub or in the open world with the players near it, and is in charge of what it controls, so nobody waits for anybody. A player who drops keeps moving as an Echo; one who leaves or is kicked is gone from every screen at once. [How it works](/guide/how-it-works) tells what happens underneath.
+The one entry point. A game declares what each thing is and calls `joinWorld`: the player signs in (or plays as a guest), links with the game's players, plays in rooms with seats signed by the hub or in the open world with the players near it, and is in charge of what it controls, so nobody waits for anybody. A player who drops, locks its phone or switches tabs stands where it was until it is back, and one who reloads the page goes back into its room; one who leaves or is kicked is gone from every screen at once. [How it works](/guide/how-it-works) tells what happens underneath.
 
 ```bash
 npm i mesh2play
@@ -32,11 +32,23 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `join(codeOrLink, as?)` | By code, invite link or its token; a full room gives a `Waiting` (`position`, `ready`, `cancel()`) |
 | `quick({ type, mode })` | The fullest public room with a place, or a new one |
 | `match({ type, size, skill, queue, party })` | Players close in skill: a `Matching` (`waiting`, `ready`, `cancel()`) that ends in a room for them alone ([Matchmaking](/recipes/matchmaking)) |
+| `resume(within?)` | Back into the room this player was in when its page was closed or reloaded, or dropped by a phone short of memory; `null` if there is none, it was more than 5 minutes ago, another tab has it open, or the room is gone or full |
 | `list({ type, filter })` | Public rooms, fullest first |
 
 A `Room` has its `code`, `owner`, `players`, `spectators`, `members` (with `away` while reconnecting), `settings` and this player's `seat`. Its owner can `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` and `invite(accounts)`; anyone makes a `link()` (signed, with an expiry and uses). `leave()` frees the place at once. `on('change')` follows it.
 
 Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. The same account entering on another device, or in another tab, takes its place there, and the first is told: `elsewhere`. Closing the page leaves the room at once.
+
+To bring a player back after a reload, call `resume` before showing the menu. `session.lastRoom(game)` says, without connecting to anything, whether there is a room to go back to:
+
+```ts
+if (await session.lastRoom('my-game')) {
+  const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things });
+  if (await world.rooms.resume()) startPlaying(world);
+}
+```
+
+It is the room that comes back, not the match: ask the others for what your game keeps of the player (its runner, its hand of cards) and `spawn` its thing with it, as [Platform Race](/games/platform-race) does.
 
 ## The open world
 
@@ -70,7 +82,7 @@ Entering a room leaves the open world (the others see the player go at once); le
 | `World` | |
 |---|---|
 | `move(input, kind?, name?)`, `guide(value)` | This player's input, and its aim for its Echo |
-| `view(kind)` | What to draw: `state`, `echo`, `owner`, `name`; `exact`, the state without the smoothing, for the rules (who touches whom); `last`, the last its owner sent |
+| `view(kind)` | What to draw: `state`, `echo` (no news from it lately), `away` (its player is not looking: a page in the background, a locked phone), `input`, `owner`, `name`; `exact`, the state without the smoothing, for the rules (who touches whom); `last`, the last its owner sent |
 | `affect(player, action, data, kind?, thing?)` | Something done to a player's thing, applied by its owner |
 | `spawn(kind, name, state?)`, `despawn` | Another thing this player runs for everybody (a bot) |
 | `presence(kind)` | `set(value)` and `others` |
