@@ -1,6 +1,8 @@
-# Architecture & scaling
+# A game with a server of its own
 
-## Recommended model: authoritative server
+Most games need none: with [`joinWorld`](/guide/how-it-works) the players run the game, and [it scales](/guide/scaling) without one. This page is for those that want their own server all the same: one that decides everything, for a world that must go on by itself or whose rules no player may see.
+
+## An authoritative server
 
 ```
  Browser / phone                      Game server                             Data

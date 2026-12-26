@@ -70,6 +70,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 
 ## Decidido, y por qué
 
+- **Los paquetes se quedan como están.** Un juego instala `mesh2play`, y lo nuevo va dentro del paquete al que pertenece. Solo hay uno nuevo para algo opcional que la mayoría de los juegos no querría llevar, como `game` y `anchor`.
 - **El TURN es opcional, nunca necesario**, y también los hubs del borde, las anclas y los testigos: un juego funciona solo con el hub principal, en cualquier hosting PHP.
 - **Nadie pierde nada porque lo diga alguien**: solo quita algo un veredicto, con una prueba que se puede repetir.
 - **Sin celdas de juego en servidores del borde**: resuelven la conexión, pero piden un servidor aparte del hosting y devuelven el juego a él.

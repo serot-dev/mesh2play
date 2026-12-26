@@ -3,7 +3,7 @@
 Requirements: **Node.js 20+** (22+ recommended). Packages are ESM and ship TypeScript types.
 
 ::: tip New here?
-Start with the [Quick start](/guide/quick-start): hub + SDK + two players connected in about 15 minutes.
+Start with the [Quick start](/guide/quick-start): the hub, the library and two players connected in about 15 minutes.
 :::
 
 Install only what you use:

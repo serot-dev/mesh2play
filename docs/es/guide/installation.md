@@ -3,7 +3,7 @@
 Requisitos: **Node.js 20+** (22+ recomendado). Los paquetes son ESM e incluyen tipos de TypeScript.
 
 ::: tip ¿Empiezas?
-Ve al [Inicio rápido](/es/guide/quick-start): hub + SDK + dos jugadores conectados en unos 15 minutos.
+Ve al [Inicio rápido](/es/guide/quick-start): el hub, la librería y dos jugadores conectados en unos 15 minutos.
 :::
 
 Instala solo lo que uses:

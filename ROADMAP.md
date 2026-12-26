@@ -70,6 +70,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 
 ## Decided, and why
 
+- **The packages stay as they are.** A game installs `mesh2play`, and what is new goes inside the package it belongs to. There is a new one only for something optional that most games would not want to carry, as `game` and `anchor` are.
 - **TURN is optional, never needed**, and so are edge hubs, anchors and witnesses: a game works with the home hub alone, on any PHP hosting.
 - **Nobody loses anything because somebody says so**: only a verdict takes, with a proof that can be run again.
 - **No game cells on edge servers**: they solve connectivity, but need a server apart from the hosting and bring play back to it.

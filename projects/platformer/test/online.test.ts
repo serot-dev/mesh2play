@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { BODIES } from '../src/rules/bodies';
 import { ContactMemo, contacts, ending, placeOf, readReport, reportOf } from '../src/rules/online';
 import { RaceSim, soloStart, standings, type RaceSetup, type RaceState } from '../src/rules/race';
+import { CASTLE } from '../src/tracks/castle';
+import { MOUNTAIN } from '../src/tracks/mountain';
 import { SPRINT } from '../src/tracks/sprint';
 import { Track } from '../src/rules/track';
 import { OnlineRace } from '../src/app/online-race';
@@ -156,6 +158,30 @@ describe('a player who is not there for a while', () => {
     expect(Math.abs(back - stood[0]!)).toBeLessThan(60); // where it was here is where it is
     expect(same(races)).toContain(id);
     expect(races[1]!.known!.runners[id]!.finish).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('locked while it slides on ice, or where the enemies of a circuit go by: what the others saw is what happened to it', async () => {
+    for (const [track, from] of [[MOUNTAIN, 3300], [CASTLE, 1950]] as const) {
+      const net = new Net({ delay: 60, jitter: 20, loss: 0 });
+      const players = await room(net, 2), id = players[1]!.world.me;
+      let locked = Infinity, left = 0, there = 0, back = NaN;
+      await race(net, players, {
+        track,
+        seconds: 25,
+        gaze: (i, t) => (i === 1 && t > locked && t < locked + 8000 ? 'asleep' : 'here'),
+        each: (t) => {
+          const own = at(players[1]!, id);
+          if (!own || !Number.isNaN(back)) return;
+          if (locked === Infinity) {
+            left = own.x;
+            if (left > from) locked = t;
+          } else if (t < locked + 8000) there = at(players[0]!, id)!.x;
+          else back = own.x;
+        },
+      });
+      if (track === MOUNTAIN) expect(there - left).toBeGreaterThan(200); // it went on a good way
+      expect(Math.abs(back - there), track.id).toBeLessThan(60);
+    }
   }, 120_000);
 
   it('a page in the background keeps the race: the bots it runs go on, and its runner waits with no buttons', async () => {

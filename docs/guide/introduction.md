@@ -11,17 +11,23 @@ Mesh2Play is **not a rendering engine**. It handles the hard, invisible parts â€
 
 ## Packages
 
+**What you install.** Most games need only `mesh2play`, the hub, and `game` if they want its rules and items.
+
 | Package | What it does |
 |---|---|
 | [`mesh2play`](/packages/mesh2play) | The one way in: `joinWorld`, rooms and the open world, things kept by a few, trees many follow; the player's session, saves and controls |
+| [`@mesh2play/hub`](/packages/hub) | The minimal server: HTTP API, typed client, reference hub and conformance suite; accounts, economy, moderation, the staff page. On shared hosting, upload its PHP edition (`hub-php/`) instead |
+| [`@mesh2play/game`](/packages/game) | Optional, with no network inside: rules (items, inventory, combat, loot, skills, quests), maps, paths, voxels, fixed-point physics, entities and systems |
+| [`@mesh2play/anchor`](/packages/anchor) | Optional: a server of yours that is always there on the players' mesh, to introduce them sooner and to carry for those that cannot link |
+
+**What is inside.** `mesh2play` is the library whole: it brings these four and puts them to work, so there is no need to know them to use it. Each one can also be used on its own, to build something else with it, and a game carries only what it imports.
+
+| Package | What it does |
+|---|---|
 | [`@mesh2play/verified`](/packages/verified) | Verified P2P: each player runs what it controls (`own`, `presence`), committees for shared things, totals counted once; rollback for one-on-one games |
 | [`@mesh2play/weave`](/packages/weave) | The network of the players: links and ways through others, who is near, trees, signalling, chat, voice, a simulated network; WebRTC, WebSocket and WebTransport |
 | [`@mesh2play/proof`](/packages/proof) | Proof-of-Play: signatures, receipts, private draws, votes, audits, Merkle proofs, reputation |
-| [`@mesh2play/hub`](/packages/hub) | The minimal server: HTTP API, typed client, reference hub and conformance suite (and the PHP edition in `hub-php/`); accounts, economy, moderation, the staff page |
 | [`@mesh2play/core`](/packages/core) | Seeded random, deterministic math, fixed-step loop, typed events, state hashes |
-| [`@mesh2play/game`](/packages/game) | Optional, with no network inside: rules (items, inventory, combat, loot, skills, quests), maps, paths, voxels, fixed-point physics, entities and systems |
-
-`npm i mesh2play` brings all of them but `game`; each one can also be used on its own, and a game carries only what it imports.
 
 ## Principles
 

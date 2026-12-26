@@ -20,8 +20,6 @@ export interface RunLog {
   /** The buttons (with the place), each time they change: tick, input, tick, input… */
   inputs: number[];
   acts: Act[];
-  /** Ticks that never ran there (a device that slept): the last before and the first after, in pairs. */
-  gaps: number[];
 }
 
 /** Ticks a race can last (the last call comes long before), and actions a log may hold. */
@@ -30,7 +28,7 @@ const MOST_ACTS = 20_000;
 
 /** Writes this screen's own log, as each tick runs. */
 export class RunRecorder {
-  readonly log: RunLog = { inputs: [], acts: [], gaps: [] };
+  readonly log: RunLog = { inputs: [], acts: [] };
   private last = 0;
   private acted = 0;
   private input = -1;
@@ -43,10 +41,14 @@ export class RunRecorder {
     this.log.acts.push(name !== 'push' || !self ? [after, name, data ?? null, self] : p.y === undefined ? [after, p.dx ?? 0, p.dvx ?? 0] : [after, p.y]);
   }
 
-  /** Tick `t` ran with this input. */
+  /** Tick `t` ran with this input; the ticks since the last one (its device slept), with none. */
   tick(t: number, input: number): void {
-    if (t !== this.last + 1) this.log.gaps.push(this.last, t);
+    if (t !== this.last + 1) this.press(this.last + 1, 0);
     this.last = t;
+    this.press(t, input);
+  }
+
+  private press(t: number, input: number): void {
     if (input === this.input) return;
     this.input = input;
     this.log.inputs.push(t, input);
@@ -56,18 +58,17 @@ export class RunRecorder {
 /** Checks a log from the network: a copy of it, or null if it is not one. */
 export function readLog(v: unknown): RunLog | null {
   const l = v as RunLog;
-  if (!l || typeof l !== 'object' || !Array.isArray(l.inputs) || !Array.isArray(l.acts) || !Array.isArray(l.gaps)) return null;
-  if (l.inputs.length % 2 || l.gaps.length % 2 || l.inputs.length > 2 * LONGEST || l.gaps.length > LONGEST || l.acts.length > MOST_ACTS) return null;
+  if (!l || typeof l !== 'object' || !Array.isArray(l.inputs) || !Array.isArray(l.acts)) return null;
+  if (l.inputs.length % 2 || l.inputs.length > 2 * LONGEST || l.acts.length > MOST_ACTS) return null;
   const tick = (t: unknown, from: number) => Number.isInteger(t) && (t as number) >= from && (t as number) <= LONGEST;
   for (let i = 0; i < l.inputs.length; i += 2) if (!tick(l.inputs[i], i ? l.inputs[i - 2]! + 1 : 1) || !isInput(l.inputs[i + 1])) return null;
-  for (let i = 0; i < l.gaps.length; i += 2) if (!tick(l.gaps[i], i ? l.gaps[i - 1]! : 0) || !tick(l.gaps[i + 1], l.gaps[i]! + 1)) return null;
   let at = 0;
   for (const a of l.acts as unknown[]) {
     if (!Array.isArray(a) || !Number.isInteger(a[0]) || a[0] < 0 || (at += a[0] as number) > LONGEST || at < 1) return null;
     const push = (a.length === 2 || a.length === 3) && a.every((n) => Number.isSafeInteger(n));
     if (!push && !(a.length === 4 && typeof a[1] === 'string' && typeof a[3] === 'boolean')) return null;
   }
-  return { inputs: [...l.inputs], acts: [...l.acts], gaps: [...l.gaps] };
+  return { inputs: [...l.inputs], acts: [...l.acts] };
 }
 
 /** Where a runner was at a tick, as its own screen said (`finish`: the tick it finished, or -1). */
@@ -152,7 +153,6 @@ export class RunCheck {
   private input = 0;
   private i = 0;
   private a = 0;
-  private g = 0;
   private s = 0;
   /** The tick of the action read last. */
   private acted = 0;
@@ -178,18 +178,12 @@ export class RunCheck {
 
   private tick(): void {
     const { log, sim, id } = this;
-    // The next tick that ran there (a device that slept skipped some: the race's clock went on).
-    if (log.gaps[this.g] === this.t && this.g < log.gaps.length) {
-      this.t = log.gaps[this.g + 1]!;
-      this.g += 2;
-    } else this.t++;
-    const t = this.t;
+    const t = ++this.t;
     if (t > LONGEST) return this.no('it never finishes');
     sim.state.tick = t - 1;
     for (; this.a < log.acts.length && this.acted + log.acts[this.a]![0] <= t; this.a++) {
       const act = log.acts[this.a]!;
       this.acted += act[0];
-      if (this.acted !== t) return this.no('an action in a tick that never ran');
       const [name, data, self] = act.length === 4 ? [act[1], act[2], act[3]] : ['push', act.length === 3 ? { dx: act[1], dvx: act[2] } : { y: act[1] }, true];
       if (!this.fair(name, data, t)) return this.no(`${name} from nobody at tick ${t}`);
       sim.apply(name, data, '', self);
@@ -208,8 +202,8 @@ export class RunCheck {
     this.boxes = boxes;
     const r = sim.state.runners[id]!;
     // What came from its screen at this tick, while they raced, is what its log gives.
-    while (this.s < this.seen.length && this.seen[this.s]!.t < t) return this.no(`seen at tick ${this.seen[this.s]!.t}, which never ran`);
     const s = this.seen[this.s];
+    if (s && s.t < t) return this.no(`seen at tick ${s.t}, before the race`);
     if (s?.t === t) {
       this.s++;
       if (s.x !== r.x || s.y !== r.y || s.gate !== r.gate || s.finish !== r.finish) return this.no(`elsewhere at tick ${t}`);

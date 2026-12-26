@@ -11,17 +11,23 @@ Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e inv
 
 ## Paquetes
 
+**Lo que instalas.** A la mayoría de los juegos les basta con `mesh2play`, el hub, y `game` si quieren sus reglas y objetos.
+
 | Paquete | Qué hace |
 |---|---|
 | [`mesh2play`](/es/packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
+| [`@mesh2play/hub`](/es/packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad; cuentas, economía, moderación, la página del staff. En un hosting compartido, sube en su lugar su edición PHP (`hub-php/`) |
+| [`@mesh2play/game`](/es/packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
+| [`@mesh2play/anchor`](/es/packages/anchor) | Opcional: un servidor tuyo que siempre está en la malla de los jugadores, para presentarlos antes y hacer de puente entre los que no pueden conectarse |
+
+**Lo que lleva dentro.** `mesh2play` es la librería completa: trae estos cuatro y los pone a trabajar, así que no hace falta conocerlos para usarla. Cada uno se puede usar también por separado, para construir otra cosa con él, y un juego solo lleva lo que importa.
+
+| Paquete | Qué hace |
+|---|---|
 | [`@mesh2play/verified`](/es/packages/verified) | Verified P2P: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez; rollback para juegos de uno contra uno |
 | [`@mesh2play/weave`](/es/packages/weave) | La red de los jugadores: enlaces y caminos a través de otros, quién está cerca, árboles, señalización, chat, voz, una red simulada; WebRTC, WebSocket y WebTransport |
 | [`@mesh2play/proof`](/es/packages/proof) | Proof-of-Play: firmas, recibos, sorteos privados, votos, auditorías, pruebas de Merkle, reputación |
-| [`@mesh2play/hub`](/es/packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad (y la edición PHP en `hub-php/`); cuentas, economía, moderación, la página del staff |
 | [`@mesh2play/core`](/es/packages/core) | Azar con semilla, matemáticas deterministas, bucle de paso fijo, eventos tipados, hash de estado |
-| [`@mesh2play/game`](/es/packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
-
-`npm i mesh2play` los trae todos menos `game`; cada uno se puede usar también por separado, y un juego solo lleva lo que importa.
 
 ## Principios
 

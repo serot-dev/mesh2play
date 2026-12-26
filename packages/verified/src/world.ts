@@ -180,7 +180,7 @@ const BYE_MS = 3000;
 const AWAY_TICKS = 240;
 /** And the silence of a player in the background that is no news: a page there runs once a second. */
 const AWAY_SILENCE = 2000;
-/** What a device that slept runs of its extra things (bots) to bring them up to date, at most: ticks, and ms. */
+/** What a device that slept runs of its things to bring them up to date, at most: ticks, and ms. */
 const REPLAY_TICKS = 7200;
 const REPLAY_MS = 100;
 
@@ -524,18 +524,17 @@ export class VerifiedWorld {
   }
 
   /**
-   * The device slept until tick `to`. This player's own thing stood still meanwhile, as nobody was
-   * there to move it; what it runs for everybody (a bot) went on as an Echo on the other screens, and
-   * does the same here.
+   * The device slept until tick `to`. The game went on for the others, and what they saw is what
+   * happened: this player's own thing had nothing pressed (it braked, it fell, a lift took it up),
+   * and what it runs for everybody (a bot) went on as an Echo.
    */
   private wake(to: number): void {
     const from = this.ticks, until = performance.now() + REPLAY_MS, still = from + Math.floor(this.patience(this.wasAway) / this.dt);
     for (const m of this.owned.values()) {
-      if (!m.name) continue;
-      const spec = this.spec(m.kind)!, key = `${m.kind}/${this.me}/${m.name}`;
+      const spec = this.spec(m.kind)!, key = this.keyOwn(m);
       for (let t = Math.max(from, to - REPLAY_TICKS) + 1; t <= to && (t % 64 !== 0 || performance.now() < until); t++) {
         const ctx = this.ctx(t, key, this.me);
-        m.state = spec.step(m.state, t <= still ? m.input : this.echoes(spec, m.state, m.input, m.guide, ctx), ctx);
+        m.state = spec.step(m.state, !m.name ? spec.idle : t <= still ? m.input : this.echoes(spec, m.state, m.input, m.guide, ctx), ctx);
       }
       m.past = [];
     }
@@ -543,11 +542,15 @@ export class VerifiedWorld {
     this.ticks = to;
   }
 
+  /** The key of one of this player's things, the same on every screen (its random numbers come from it). */
+  private keyOwn(m: { kind: string; name: string }): string {
+    return `${m.kind}/${m.name ? `${this.me}/${m.name}` : this.me}`;
+  }
+
   private runTick(): void {
     const t = ++this.ticks;
     for (const m of this.owned.values()) {
-      const spec = this.spec(m.kind)!;
-      const key = `${m.kind}/${m.name ? `${this.me}/${m.name}` : this.me}`;
+      const spec = this.spec(m.kind)!, key = this.keyOwn(m);
       for (const a of m.affects.splice(0)) {
         if (!spec.affect) continue;
         const ctx: AffectContext<unknown> = { ...this.ctx(t, key, this.me), at: (tick) => pastOf(m, tick) };
@@ -744,7 +747,8 @@ export class VerifiedWorld {
     while (r.curTick < target && steps++ < most) {
       const t = r.curTick + 1;
       const ctx = this.ctx(t, `${r.kind}/${r.name ? `${owner}/${r.name}` : owner}`, owner);
-      const input = !silent || t - r.base.n <= hold ? r.base.i : this.echoes(spec, r.cur, r.base.i, r.base.g, ctx);
+      // (Nobody plays for one that left its screen: it has nothing pressed, however long it is away.)
+      const input = !silent || t - r.base.n <= hold || (p.away?.on && !r.name) ? r.base.i : this.echoes(spec, r.cur, r.base.i, r.base.g, ctx);
       r.cur = spec.step(r.cur, input, ctx);
       r.curTick = t;
     }

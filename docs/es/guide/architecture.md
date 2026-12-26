@@ -1,6 +1,8 @@
-# Arquitectura y escalado
+# Un juego con servidor propio
 
-## Modelo recomendado: servidor autoritativo
+La mayoría de los juegos no lo necesita: con [`joinWorld`](/es/guide/how-it-works) los jugadores ejecutan el juego, y [escala](/es/guide/scaling) sin él. Esta página es para quien quiere aun así un servidor propio: uno que lo decide todo, para un mundo que tiene que seguir solo o cuyas reglas no puede ver ningún jugador.
+
+## Un servidor autoritativo
 
 ```
  Navegador / móvil                    Servidor de juego                       Datos

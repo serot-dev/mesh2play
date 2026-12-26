@@ -849,6 +849,11 @@ async function pressReady(page) {
   const racing = (p) => until(p.page, () => document.querySelector('.player')?.dataset.phase === 'race', 40000);
   if (!(await linked(lea)) || !(await linked(max))) failures.push('away: the two players did not link directly');
   for (const p of players) await pressReady(p.page);
+  // The circuit with nothing that moves a runner nobody plays (no ice, no enemies on its first stretch).
+  for (const p of players) {
+    await p.page.waitForSelector('[data-track=athletics]', { timeout: 20000 });
+    await click(p.page, '[data-track=athletics]');
+  }
   if (!(await racing(lea)) || !(await racing(max))) failures.push('away: the race did not start');
   else {
     await max.page.keyboard.down('ArrowRight');
@@ -859,8 +864,14 @@ async function pressReady(page) {
     const cdp = await max.page.createCDPSession();
     await sleep(100);
     await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
-    await sleep(1500);
-    const [stood] = (await seen(lea, 'Max')) ?? [NaN];
+    // (It brakes first; a slow machine takes a while to show it.)
+    let stood = NaN;
+    for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      const [x] = (await seen(lea, 'Max')) ?? [NaN];
+      if (x === stood) break;
+      stood = x;
+    }
     await sleep(3000);
     const locked = await seen(lea, 'Max');
     if (locked?.[0] !== stood || locked?.[1] !== 'away')

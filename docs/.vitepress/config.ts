@@ -54,7 +54,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
       items: [
         { text: t('How it works', 'Cómo funciona'), link: `${p}/guide/how-it-works` },
         { text: t('Determinism', 'Determinismo'), link: `${p}/guide/determinism` },
-        { text: t('Architecture & scaling', 'Arquitectura y escalado'), link: `${p}/guide/architecture` },
+        { text: t('With a server of your own', 'Con servidor propio'), link: `${p}/guide/architecture` },
         { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },
         { text: t('Weave', 'Weave'), link: `${p}/guide/weave` },
         { text: t('The open world', 'El mundo abierto'), link: `${p}/guide/open-world` },

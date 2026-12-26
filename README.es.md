@@ -10,19 +10,27 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 **Por qué Mesh2Play, en 30 segundos:** un juego online en cualquier hosting web de bajo coste (los jugadores ejecutan el juego, un hub ancla pequeño en PHP o Node guarda lo importante) · trampas con el valor detectadas sin servidores propios · cuentas, personajes, gremios, chat, voz, emparejamiento, inventario, intercambios, casa de subastas y tienda con dinero real incluidos · cualquier género, desde concursos tipo Kahoot, carreras y shooters hasta construcción, crafteo y MMO con salas y miles alrededor de un jefe · modular: tú escribes las reglas, ella pone el online · MIT, tu hosting, nadie te lo puede apagar. [Comparado con el cliente-servidor clásico, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB y Trystero →](docs/es/guide/why.md)
 
+**Lo que instalas.** A la mayoría de los juegos les basta con `mesh2play`, el hub, y `game` si quieren sus reglas y objetos.
+
 | Paquete | Qué hace |
 |---|---|
 | [`mesh2play`](packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
+| [`@mesh2play/hub`](packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad; cuentas, economía, moderación, la página del staff. En un hosting compartido, sube en su lugar su edición PHP (`hub-php/`) |
+| [`@mesh2play/game`](packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
+| [`@mesh2play/anchor`](packages/anchor) | Opcional: un servidor tuyo que siempre está en la malla de los jugadores, para presentarlos antes y hacer de puente entre los que no pueden conectarse |
+
+**Lo que lleva dentro.** `mesh2play` es la librería completa: trae estos cuatro y los pone a trabajar, así que no hace falta conocerlos para usarla. Cada uno se puede usar también por separado, para construir otra cosa con él, y un juego solo lleva lo que importa.
+
+| Paquete | Qué hace |
+|---|---|
 | [`@mesh2play/verified`](packages/verified) | Verified P2P: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez; rollback para juegos de uno contra uno |
 | [`@mesh2play/weave`](packages/weave) | La red de los jugadores: enlaces y caminos a través de otros, quién está cerca, árboles, señalización, chat, voz, una red simulada; WebRTC, WebSocket y WebTransport |
 | [`@mesh2play/proof`](packages/proof) | Proof-of-Play: firmas, recibos, sorteos privados, votos, auditorías, pruebas de Merkle, reputación |
-| [`@mesh2play/hub`](packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad (y la edición PHP en `hub-php/`); cuentas, economía, moderación, la página del staff |
 | [`@mesh2play/core`](packages/core) | Azar con semilla, matemáticas deterministas, bucle de paso fijo, eventos tipados, hash de estado |
-| [`@mesh2play/game`](packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
 
 ## Empezar
 
-**¿Vas a usar la librería?** Sigue el [Inicio rápido](docs/es/guide/quick-start.md) (hub + SDK + dos jugadores conectados por WebRTC, unos 15 minutos), y después las [Recetas](docs/es/recipes/index.md), [Buenas prácticas](docs/es/guide/best-practices.md) y [Seguridad y DDoS](docs/es/guide/security.md). Los paquetes de npm solo llevan código compilado (6–40 KB cada uno, comprimido); los ejemplos y la documentación se quedan en este repositorio.
+**¿Vas a usar la librería?** Sigue el [Inicio rápido](docs/es/guide/quick-start.md) (el hub, la librería y dos jugadores conectados por WebRTC, unos 15 minutos), y después las [Recetas](docs/es/recipes/index.md), [Buenas prácticas](docs/es/guide/best-practices.md) y [Seguridad y DDoS](docs/es/guide/security.md). Los paquetes de npm solo llevan código compilado (6–40 KB cada uno, comprimido); los ejemplos y la documentación se quedan en este repositorio.
 
 **¿Vas a trabajar en la propia librería?**
 

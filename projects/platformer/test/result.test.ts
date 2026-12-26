@@ -130,8 +130,10 @@ describe('a run, run again', () => {
     /** Something that its game does to it before a tick. */
     act?: (s: RaceState) => [string, unknown] | undefined;
     place?: number;
-    /** Ticks its device sleeps. */
+    /** Ticks its device sleeps: run with nothing pressed when it wakes. */
     asleep?: [number, number];
+    /** …or it says that they never ran, to stop where it is while a danger passes. */
+    stopped?: boolean;
     /** How much later than it finished the others hear of it. */
     late?: number;
     from?: number;
@@ -141,8 +143,11 @@ describe('a run, run again', () => {
     const sim = new RaceSim({ ...setup, bots: [] }), rec = new RunRecorder(), seen = new Sightings();
     sim.state = soloStart(setup, 'a');
     for (let t = 1; t < 20_000; t++) {
-      if (o.asleep && t > o.asleep[0] && t <= o.asleep[1]) continue;
       sim.state.tick = t - 1;
+      if (o.asleep && t > o.asleep[0] && t <= o.asleep[1]) {
+        if (!o.stopped) sim.step({ a: 0 });
+        continue;
+      }
       const a = o.act?.(sim.state);
       if (a) {
         sim.apply(a[0], a[1], 'a', true);
@@ -175,9 +180,10 @@ describe('a run, run again', () => {
     expect(c.result).toEqual({ time: r.time });
     expect(turns).toBeGreaterThan(50);
     const slept = run({ asleep: [900, 1500] });
-    expect(slept.log.gaps).toEqual([900, 1501]);
+    expect(slept.log.inputs).toEqual(expect.arrayContaining([901, 0, 1501]));
     expect(check(slept)).toEqual({ time: slept.time });
     expect(slept.time).toBeGreaterThan(r.time + 400);
+    expect(check(run({ asleep: [900, 1500], stopped: true }))).toEqual({ no: expect.stringContaining('elsewhere') });
   });
 
   it('anything a modified game could say is not confirmed', () => {
@@ -197,7 +203,7 @@ describe('a run, run again', () => {
     const r = run(), other = run({ asleep: [900, 960] });
     expect(check(r, other.log)).toEqual(no('at tick 9'));
     expect(check(r, { ...r.log, inputs: r.log.inputs.slice(0, 20) })).toEqual({ no: expect.any(String) });
-    expect(check(r, { inputs: [], acts: [], gaps: [] })).toEqual({ no: expect.any(String) });
+    expect(check(r, { inputs: [], acts: [] })).toEqual({ no: expect.any(String) });
   });
 
   it('a swap with one that falls down a pit, much lower than where it was seen, could be; with one much higher, not', () => {
@@ -237,7 +243,7 @@ describe('a run, run again', () => {
     expect(readLog(log)).toEqual(log);
     for (const bad of [
       null, 3, 'x', {}, { ...log, inputs: [1] }, { ...log, inputs: [5, 1, 4, 1] }, { ...log, inputs: [1, 0xf0] }, { ...log, inputs: [0, 1] }, { ...log, inputs: [1, 1.5] },
-      { ...log, gaps: [5, 5] }, { ...log, gaps: [5, 9, 7, 12] }, { ...log, gaps: [5, 1e9] }, { ...log, acts: [[-1, 2, 3]] }, { ...log, acts: [[0, 2, 3]] }, { ...log, acts: [[1, 'push', {}]] },
+      { ...log, inputs: [1e9, 1] }, { ...log, acts: [[-1, 2, 3]] }, { ...log, acts: [[0, 2, 3]] }, { ...log, acts: [[1, 'push', {}]] },
       { ...log, acts: [[1, 2, NaN]] }, { ...log, acts: [[1, 2, 3, 4]] }, { ...log, acts: [[1e9, 2, 3]] }, { ...log, acts: Array.from({ length: 20_001 }, () => [1, 0, 0]) },
     ]) expect(readLog(bad), JSON.stringify(bad)?.slice(0, 80)).toBe(null);
   });

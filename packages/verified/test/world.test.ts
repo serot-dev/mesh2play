@@ -620,7 +620,7 @@ describe('VerifiedWorld: a player who leaves its screen (a locked phone, a page 
     expect(Math.abs(bot.exact.x - (a.mine<Runner>('runner', 'bot')!.x + 8 * (b.tick - a.tick)))).toBeLessThan(80);
   });
 
-  it('back from a sleep, its bots are where the others had them, and its own thing where it left it', () => {
+  it('back from a sleep, its bots and its own thing are where the others had them', () => {
     const { net, a, b } = two();
     a.spawn('runner', 'bot');
     a.move(1, 'runner', 'bot');
@@ -633,6 +633,30 @@ describe('VerifiedWorld: a player who leaves its screen (a locked phone, a page 
     play(net, a, b, 8016, 8064);
     expect(Math.abs(a.mine<Runner>('runner', 'bot')!.x - bot)).toBeLessThan(80); // (a few ticks at 8 each)
     expect(Math.abs(a.mine<Runner>('runner')!.x - own)).toBeLessThan(50);
+  });
+
+  it('whatever the game does to a thing nobody moves (a belt it stands on), it did to one that slept; and nobody plays for it, though its kind has an Echo of its own', () => {
+    const net = new Net({ delay: 40, jitter: 0, loss: 0 });
+    // It stands on a belt; its Echo would run, for a player whose signal drops.
+    const belt = own<Runner, number>({ spawn: () => ({ x: 100, v: 0 }), step: (s, i) => ({ x: s.x + 3 + 5 * i, v: 0 }), idle: 0, echo: () => 1 });
+    const w = (me: string) => new VerifiedWorld({ me, links: net.links(me), things: { runner: belt }, now: () => net.t });
+    const a = w('a'), b = w('b');
+    a.move(1);
+    play(net, a, b, 0, 800);
+    const { x } = a.mine<Runner>('runner')!, from = a.tick;
+    a.setAway(true);
+    play(net, a, b, 816, 8000, 0);
+    const there = seen(b, 8000).exact.x;
+    expect(Math.abs(there - (x + 3 * (b.tick - from)))).toBeLessThan(30);
+    a.setAway(false);
+    play(net, a, b, 8016, 8064);
+    expect(Math.abs(a.mine<Runner>('runner')!.x - there)).toBeLessThan(40);
+    // One whose signal drops is played by its Echo.
+    a.move(0);
+    play(net, a, b, 8080, 9000);
+    const last = seen(b, 9000).exact.x;
+    play(net, a, b, 9016, 12_000, 0);
+    expect(seen(b, 12_000).exact.x - last).toBeGreaterThan(3 * 180 + 5 * 100);
   });
 
   it('back in a match after a reload, its actions are new ones: none is taken for one it did before', () => {
