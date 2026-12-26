@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson } from '@mesh2play/core';
 import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/trust';
-import { HubError, verifyRevocation, verifySeat, type HubClient } from './client';
+import { HubError, verifyBans, verifyRevocation, verifySeat, type HubClient } from './client';
+import { bannedBy } from './justice';
 import { hmacHex } from './payments';
 import type { RoomEntry, RoomJoin, ShopEntry } from './types';
 
@@ -130,11 +131,11 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
   // Unique test identities (not game logic, so OS randomness is fine).
   const uniq = () => `${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36)}`;
   const user = async () => {
-    const c = o.client();
-    const r = await c.register(`u${uniq()}@test.dev`, 'a-good-password');
+    const c = o.client(), email = `u${uniq()}@test.dev`, password = 'a-good-password';
+    const r = await c.register(email, password);
     const k = generateKeyPair();
     await c.registerKey(k.secretKey, k.publicKey);
-    return { c, id: r.account.id, k };
+    return { c, id: r.account.id, k, email, password };
   };
   /** A judge/auditor: an account whose key the operator marked trusted (fresh accounts cannot judge). */
   const judge = async () => {
@@ -541,6 +542,17 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const mine = flags.filter((f) => f.kind === 'ddos_suspect');
     assert(mine.some((f) => f.account === attacker.id), 'attacker flagged');
     assert(!mine.some((f) => f.account === bystander.id), 'bystander (one contact) not flagged');
+    // Many signalled the same three (a provider's network down, a popular room): nobody is pointed at.
+    const crowd = `${room}-crowd`, down = [await judge(), await judge(), await judge()];
+    for (const h of down) await h.c.announce(crowd, h.k.publicKey);
+    const guests = await Promise.all(Array.from({ length: 6 }, () => user()));
+    for (const g of guests) {
+      await g.c.announce(crowd, g.k.publicKey);
+      for (const h of down) await g.c.signal(crowd, g.k.publicKey, h.k.publicKey, 'offer');
+    }
+    for (const h of down) await h.c.reportAttacked(h.k.publicKey);
+    const after = (await o.client().adminFlags(o.adminToken)).flags.filter((f) => f.kind === 'ddos_suspect');
+    assert(!after.some((f) => guests.some((g) => g.id === f.account)), 'nobody pointed at when many did the same');
   });
 
   await check('shared data: your player space, authority spaces, versions, listing in byte order', async () => {
@@ -717,8 +729,8 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
 
   await check('reputation: reports, no self-rating', async () => {
     const a = await judge(), b = await user();
-    const v = await a.c.report(b.k.publicKey, 'agree', 'checkpoint ok');
-    assert(v.reputation === 1, 'agree +1');
+    assert((await a.c.report(b.k.publicKey, 'agree', 'checkpoint ok')).recorded, 'recorded');
+    assert((await a.c.node(b.k.publicKey)).reputation === 1, 'agree +1');
     await expectError(b.c.report(b.k.publicKey, 'agree', 'me'), 'forbidden');
   });
 
@@ -1162,17 +1174,104 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
 
   await check('security: reputation cannot be farmed by repeating reports', async () => {
     const node = await user(), fan = await judge(), crowd = [await user(), await user(), await user()];
-    for (const c of crowd) await c.c.report(node.k.publicKey, 'dissent', 'sybil');
+    for (const c of crowd) assert((await c.c.report(node.k.publicKey, 'agree', 'sybil')).recorded === false, 'not recorded');
     assert((await fan.c.node(node.k.publicKey)).reputation === 0, 'accounts without standing move nothing');
     for (let i = 0; i < 5; i++) await fan.c.report(node.k.publicKey, 'agree', 'ok');
     assert((await fan.c.node(node.k.publicKey)).reputation === 1, 'one opinion per account');
-    await fan.c.report(node.k.publicKey, 'dissent', 'cheated');
-    assert((await fan.c.node(node.k.publicKey)).reputation === -20, 'a new report replaces the old one');
-    if (o.adminToken) {
-      await fan.c.report(node.k.publicKey, 'dissent', 'cheated');
-      const mine = (await o.client().adminFlags(o.adminToken)).flags.filter((f) => f.kind === 'dissent' && f.account === node.id);
-      assert(mine.length === 1, `one flag: not for the crowd without standing, not for a repeat (${mine.length})`);
+    await fan.c.report(node.k.publicKey, 'fault', 'another hash');
+    for (const c of crowd) await c.c.report(node.id, 'cheating', 'he cheats');
+    assert((await fan.c.node(node.k.publicKey)).reputation === 1, 'what anybody says takes nothing from anybody');
+  });
+
+  if (o.adminToken) await check('justice: reports are hints for the staff; a verdict says why, may be appealed once (banned too), and gives everything back if it was wrong', async () => {
+    const T = o.adminToken, admin = o.client();
+    const good = await user(), witness = await judge(), others = [await user(), await user()];
+    const about = async () => (await admin.adminReports(T)).accounts.find((x) => x.account === good.id);
+    // Said again, a report replaces itself; by key or by account it is the same player's.
+    for (let i = 0; i < 3; i++) await witness.c.report(good.k.publicKey, 'fault', `shared boss: tick ${i}`);
+    for (const x of others) await x.c.report(good.id, 'cheating', 'too fast');
+    await expectError(good.c.report(good.id, 'other', 'me'), 'forbidden');
+    assert((await witness.c.report('f'.repeat(64), 'abuse', 'nobody')).recorded === false, 'nobody there');
+    await expectError(witness.c.report(good.id, 'dissent' as never, 'x'), 'bad_request');
+    await expectError(witness.c.report(good.id, 'other', 'é'.repeat(501)), 'bad_request');
+    await witness.c.report(others[0]!.id, 'other', 'é'.repeat(500));
+    const said = (await about())!;
+    assert(said.total === 3 && said.standing === 1 && canonicalJson(said.kinds) === '{"cheating":2,"fault":1}' && said.verdicts === 0 && said.latest.length === 3, `three reports (${JSON.stringify(said)})`);
+    assert(said.latest.find((x) => x.kind === 'fault')?.detail === 'shared boss: tick 2' && said.latest.find((x) => x.kind === 'fault')?.standing === true, 'the last it said');
+    await expectError(good.c.adminReports(), 'forbidden');
+    const sent = await witness.c.exportMe();
+    assert((sent.reports as { account: string; detail: string }[]).some((x) => x.account === good.id && x.detail === 'shared boss: tick 2'), 'in the export of who said it');
+    // Nothing there: the reports go, and nothing happened to the player.
+    assert((await admin.adminVerdict(T, { account: good.id, kind: 'clean' })).closed === 3 && !(await about()), 'closed');
+    assert(!(await good.c.me()).banned && (await good.c.verdicts(good.k)).verdicts.length === 0, 'and nothing else');
+
+    // Found cheating: banned, its reputation gone, what it won undone; an axe a friend had paid for stays with the friend.
+    await grant(good.id, { add: { gold: 7 } });
+    const won = await grant(good.id, { add: { gold: 100 }, items: [{ kind: 'weapon.sword' }, { kind: 'armor.shield', attrs: { block: 5 } }, { kind: 'weapon.axe' }] });
+    const buyer = await user();
+    await grant(buyer.id, { add: { gold: 50 } });
+    await buyer.c.buyListing((await good.c.sell(`${won}:2`, { currency: 'gold', amount: 30 })).id);
+    const paid = (await good.c.assets()).balances.gold! - 107;
+    await grant(good.id, { remove: { gold: 107 + paid } }, 'consume'); // it spent it all: the sale cannot be undone
+    await admin.adminTrust(T, witness.k.publicKey, true);
+    await witness.c.report(good.k.publicKey, 'agree', 'before');
+    await witness.c.report(good.k.publicKey, 'cheating', 'and now');
+    await expectError(admin.adminVerdict(T, { account: good.id, kind: 'cheating' } as never), 'bad_request'); // it must say why
+    await expectError(admin.adminVerdict(T, { account: good.id, kind: 'cheating', reason: 'x', until: 5 }), 'bad_request');
+    const { verdict, closed, undo } = await admin.adminVerdict(T, { account: good.id, kind: 'cheating', reason: 'Signed loot it never won', until: 0, undo: { receipts: [won] } });
+    assert(closed === 1 && verdict!.status === 'stands' && verdict!.until === 0 && verdict!.undone === 1 && !('points' in verdict!) && undo?.undone[0]?.id === won && undo.kept.length === 1, `judged (${JSON.stringify({ verdict, undo })})`);
+    for (const on of [() => good.c.me(), () => o.client().login(good.email, good.password)]) await on().then(() => assert(false, 'let in'), (e) => assert(e instanceof HubError && e.code === 'banned' && e.more.account === good.id, 'told it is banned, and which account'));
+    assert((await witness.c.node(good.k.publicKey)).reputation === -999, 'its reputation');
+    assert((await buyer.c.assets()).items.some((x) => x.uid === `${won}:2`), 'what a friend paid for stays');
+    // Who may not play, signed: anybody may check it, whoever brings it.
+    const key = await admin.hubKey(), list = await admin.bans(), t = (await admin.health()).time;
+    assert(verifyBans(key, list) && bannedBy(list, good.k.publicKey, t) && !bannedBy(list, buyer.k.publicKey, t), 'on the signed list');
+    assert(!verifyBans(key, { ...list, bans: list.bans.slice(1) }) && !JSON.stringify(list).includes(good.k.publicKey.slice(0, 32)), 'not with a name taken out; and it does not tell the keys');
+    const same = await admin.bans(list), raw = await admin.call<Record<string, unknown>>('GET', `/bans?have=${list.at}`);
+    assert(verifyBans(key, same) && same.bans.length === list.bans.length && !('bans' in raw), 'not sent again while it is the same');
+    // It cannot sign in, and reads why and appeals with its device key; once, and nobody in its name.
+    const at = (await admin.health()).time;
+    const mine = (await good.c.verdicts(good.k, undefined, at)).verdicts;
+    assert(mine.length === 1 && mine[0]!.reason === 'Signed loot it never won' && mine[0]!.by === '', 'it reads why, not who');
+    await expectError(good.c.verdicts({ ...others[0]!.k, publicKey: good.k.publicKey }, undefined, at), 'unauthorized');
+    await expectError(good.c.verdicts(good.k, undefined, at - 600_000), 'unauthorized');
+    await expectError(others[0]!.c.verdicts(others[0]!.k, { verdict: mine[0]!.id, text: 'let him in' }, at), 'not_found');
+    await expectError(admin.adminAppeal(T, mine[0]!.id, true), 'conflict'); // nothing to answer yet
+    // Something else it had won goes with the same verdict; nothing of another account does.
+    const more = await grant(good.id, { items: [{ kind: 'pet.fox' }] }), other = await grant(buyer.id, { add: { gold: 1 } });
+    await expectError(admin.adminUndo(T, { receipts: [other], verdict: mine[0]!.id }), 'bad_request');
+    await expectError(admin.adminUndo(T, { receipts: [more], verdict: 'nope' }), 'not_found');
+    await admin.adminUndo(T, { receipts: [more], verdict: mine[0]!.id, preview: true });
+    await admin.adminUndo(T, { receipts: [more], verdict: mine[0]!.id });
+    const asked = await good.c.verdicts(good.k, { verdict: mine[0]!.id, text: 'It was the lag.' }, at);
+    assert(asked.verdicts[0]!.appeal?.text === 'It was the lag.', 'appealed');
+    await expectError(good.c.verdicts(good.k, { verdict: mine[0]!.id, text: 'Please' }, at), 'conflict');
+    assert((await admin.adminVerdicts(T, { appealed: true })).verdicts.some((v) => v.id === mine[0]!.id), 'waiting for an answer');
+
+    // It was wrong: everything back, once.
+    const back = await admin.adminAppeal(T, mine[0]!.id, false, 'You are right, sorry.');
+    assert(back.verdict.status === 'overturned' && canonicalJson(back.restored.map((x) => x.id)) === canonicalJson([won, more]) && back.skipped.length === 0 && !back.more && back.verdict.undone === 0, `overturned (${JSON.stringify(back)})`);
+    await expectError(admin.adminAppeal(T, mine[0]!.id, false), 'conflict');
+    assert((await witness.c.node(good.k.publicKey)).reputation === 1, 'its reputation back');
+    const again = o.client();
+    await again.login(good.email, good.password);
+    const has = await again.assets();
+    // (The hundred it had won, and what its sale had brought, which it had spent and owed.)
+    assert((has.balances.gold ?? 0) === 0 && has.owed === undefined, `nothing owed (${JSON.stringify(has)})`);
+    assert(canonicalJson(has.items.map((x) => [x.uid, x.kind, x.attrs]).sort()) === canonicalJson([[`${won}:0`, 'weapon.sword', {}], [`${won}:1`, 'armor.shield', { block: 5 }], [`${more}:0`, 'pet.fox', {}]].sort()), 'its items, as they were');
+    assert((await again.receipt(won)).status === 'final' && (await again.ledger()).entries.some((x) => x.receipt.kind === 'restore' && x.receipt.data.receipt === won), 'in the ledger');
+    assert(((await again.exportMe()).verdicts as { id: string; by: string }[]).some((v) => v.id === mine[0]!.id && v.by === ''), 'in its export');
+    assert((await again.verdicts(good.k, undefined, at)).verdicts[0]!.answer?.text === 'You are right, sorry.' && (await admin.adminVerdicts(T, { account: good.id })).verdicts.length === 1, 'it reads the answer');
+    const now = await admin.bans(same);
+    assert(now.at > list.at && verifyBans(key, now) && !bannedBy(now, good.k.publicKey, t), 'off the list');
+    // Undone and given back by hand, as often as need be; never what was not undone.
+    for (let i = 0; i < 2; i++) {
+      assert((await admin.adminUndo(T, { receipts: [won] })).undone.length === 1, 'undone again');
+      assert((await admin.adminRestore(T, [won, won, 'f'.repeat(64)])).restored.length === 1, 'and given back');
     }
+    const no = await admin.adminRestore(T, [won, 'f'.repeat(64)]);
+    assert(canonicalJson(no) === canonicalJson({ restored: [], skipped: [{ id: won, reason: 'not_undone' }, { id: 'f'.repeat(64), reason: 'not_found' }] }), `nothing given twice (${JSON.stringify(no)})`);
+    assert(canonicalJson((await again.assets()).items.map((x) => x.uid).sort()) === canonicalJson([`${won}:0`, `${won}:1`, `${more}:0`].sort()), 'the same three');
   });
 
   await check('economy: atomic transactions, reserved uids, no stranded contents', async () => {
@@ -1408,6 +1507,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(o.client().login(email, 'a-good-password'), 'invalid_credentials');
     const again = await o.client().register(email, 'a-good-password');
     assert(again.account.id !== acc.id, 'the email is free again (personal data erased)');
+    if (o.adminToken) await expectError(o.client().adminBan(o.adminToken, acc.id, false), 'not_found'); // there is no such account
     const other = o.client();
     await other.register(`gdpr-reader${uniq()}@test.dev`, 'a-good-password');
     assert((await other.sharedGet(`player:${acc.id}`, 'house')).version === 0 && (await other.sharedList(`player:${acc.id}:garden`)).entries.length === 0, 'own spaces erased');
@@ -1496,6 +1596,15 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(player.c.sendChannelMessage('global', 'hello'), 'muted');
     await mod.c.adminMute(undefined, player.id, 0);
     await player.c.sendChannelMessage('global', 'hello again');
+    // It judges players, not staff, nor what was decided about itself; and does with it only what it may do without it.
+    await expectError(mod.c.adminVerdict(undefined, { account: player.id, kind: 'cheating', reason: 'x', undo: { since: 0 } }), 'forbidden');
+    await expectError(mod.c.adminVerdict(undefined, { account: gm.id, kind: 'other', reason: 'x' }), 'forbidden');
+    await expectError(player.c.adminReports(), 'forbidden');
+    const warned = (await mod.c.adminVerdict(undefined, { account: player.id, kind: 'abuse', reason: 'Rude in chat' })).verdict!;
+    assert(warned.by === mod.id && warned.until === undefined && !(await player.c.me()).banned, 'a warning');
+    await mod.c.adminAppeal(undefined, warned.id, false, 'Not rude');
+    const itself = (await o.client().adminVerdict(T, { account: mod.id, kind: 'other', reason: 'Careless' })).verdict!;
+    await expectError(mod.c.adminAppeal(undefined, itself.id, false), 'forbidden');
     await mod.c.adminKick(undefined, player.id);
     await expectError(player.c.me(), 'unauthorized');
     await player.relogin();
@@ -2019,7 +2128,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(put(1, state, signed(0, state, [a, b])), 'forbidden');
     assert((await put(1, { ...state, at: 2 }, signed(1, { ...state, at: 2 }, [a, b]))).version === 2, 'the next one');
     // A guest's signature counts for nothing, nor a retired device's.
-    if (o.guests) await expectError(put(2, state, signed(2, state, [a, await guest()])), 'forbidden');
+    if (o.guests) await expectError(put(2, state, signed(2, state, [a, { ...a, ...(await guest()) }])), 'forbidden');
     const old = await user();
     await retire(old.c);
     await expectError(put(2, state, signed(2, state, [a, old])), 'forbidden');

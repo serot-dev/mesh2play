@@ -62,7 +62,7 @@ function normaliser() {
     if (['id', 'cursor', 'seq'].includes(key) && typeof v === 'number') return 'N'; // message ids, ledger lines: each hub counts its own
     if (['seed', 'token', 'url', 'root'].includes(key)) return key.toUpperCase();
     if (parent === 'entitlements' && typeof v === 'number') return 'T'; // expiry times
-    if (typeof v === 'string' && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) || /^[0-9a-f]{64}$/.test(v) || /^(iap|order|shop)[-:]/.test(v) || /^((match|party):)?[0-9a-f]{16}$/.test(v))) {
+    if (typeof v === 'string' && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) || /^([0-9a-f]{32}){1,2}$/.test(v) || /^(iap|order|shop)[-:]/.test(v) || /^((match|party):)?[0-9a-f]{16}$/.test(v))) {
       if (!ids.has(v)) ids.set(v, `#${ids.size}`);
       return ids.get(v);
     }
@@ -132,7 +132,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
       const ops: { name: string; run: (s: Side) => Promise<Res> }[] = [];
       for (let i = 0; i < OPS; i++) {
         const who = rng.int(0, 2), other = (who + rng.int(1, 2)) % 3;
-        const kind = rng.int(0, 25);
+        const kind = rng.int(0, 28);
         if (kind <= 2) {
           const k = pick(['grant', 'grant', 'consume', 'modify', 'transact']);
           const data = k === 'grant' ? grantData()
@@ -321,12 +321,39 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
             const what = all ? { account: s.users[who]!.id, since: 0 } : { receipts: ids };
             return call(s.users[who]!.c, 'POST', '/admin/undo', { ...what, preview, ...(take === undefined ? {} : { take }) }, { 'x-admin-token': ADMIN });
           } });
+        } else if (kind === 26) {
+          // Given back, whether undone or not.
+          const at = Array.from({ length: rng.int(1, 6) }, () => rng.int(0, 200));
+          ops.push({ name: `restore ${at.join()}`, run: async (s) => {
+            const ids = [...new Set(at.filter(() => s.receipts.length > 0).map((x) => s.receipts[x % s.receipts.length]!))];
+            return call(s.users[who]!.c, 'POST', '/admin/restore', { receipts: ids }, { 'x-admin-token': ADMIN });
+          } });
+        } else if (kind === 27) {
+          // Said of another, by a player or by an account with standing; and now and then judged.
+          const by = rng.chance(5000), what = pick(['agree', 'fault', 'cheating', 'cheating', 'abuse', 'dissent']), detail = pick([undefined, '', ' \u200b ', 'too  fast\n', 'ñ'.repeat(501)]), key = what === 'agree' || rng.chance(5000), judged = rng.chance(5000);
+          const undo = pick([undefined, { since: 0 }, 'some']), verdict = pick(['cheating', 'cheating', 'abuse', 'clean']);
+          ops.push({ name: `report ${what} of ${other} by ${by ? 'a judge' : who}${judged ? `, judged: ${verdict} ${JSON.stringify(undo)}` : ''}`, run: async (s) => {
+            const u = s.users[other]!, admin = { 'x-admin-token': ADMIN };
+            const said = await call((by ? s.judges[0]! : s.users[who]!).c, 'POST', '/reports', { player: key ? u.k.publicKey : u.id, kind: what, ...(detail === undefined ? {} : { detail }) });
+            const open = ((await call(u.c, 'GET', '/admin/reports', undefined, admin)).b as { accounts: { account: string }[] }).accounts.filter((x) => x.account === u.id);
+            const v = judged ? await call(u.c, 'POST', '/admin/verdict', { account: u.id, kind: verdict, reason: ' seen ', ...(undo && verdict !== 'clean' ? { undo: undo === 'some' ? { receipts: s.receipts.slice(-3) } : undo } : {}) }, admin) : null;
+            return { s: 200, b: { said, open, v } };
+          } });
+        } else if (kind === 28) {
+          // The last verdict about a player, appealed or not, answered.
+          const appeal = rng.chance(6000), upheld = rng.chance(3000);
+          ops.push({ name: `verdict on ${who} ${appeal ? 'appealed, ' : ''}${upheld ? 'upheld' : 'overturned'}`, run: async (s) => {
+            const u = s.users[who]!, admin = { 'x-admin-token': ADMIN }, last = ((await call(u.c, 'GET', `/admin/verdicts?account=${u.id}`, undefined, admin)).b as { verdicts: { id: string }[] }).verdicts[0];
+            if (!last) return { s: 0 };
+            const asked = appeal ? await u.c.verdicts(u.k, { verdict: last.id, text: ' I did not ' }).catch((e: HubError) => e.code) : null;
+            return { s: 200, b: { asked, answer: await call(u.c, 'POST', '/admin/appeal', { verdict: last.id, upheld }, admin) } };
+          } });
         } else {
           ops.push({ name: `transact via receipt by ${who}`, run: async (s) => call(s.users[who]!.c, 'GET', '/assets') });
         }
       }
       // Snapshot calls for comparing whole state.
-      const state = async (s: Side) => Promise.all(s.users.map(async (u) => [await call(u.c, 'GET', '/assets'), await call(u.c, 'GET', '/trades'), await call(u.c, 'GET', '/friends'), await call(u.c, 'GET', '/save'), await call(u.c, 'GET', '/party'), await call(u.c, 'GET', '/match'), await call(u.c, 'GET', '/messages'), await call(u.c, 'GET', '/characters'), await call(u.c, 'GET', '/ledger?limit=500'), await call(u.c, 'GET', `/leaderboards/diff-${run}-${seed}`)]));
+      const state = async (s: Side) => Promise.all(s.users.map(async (u) => [await call(u.c, 'GET', '/assets'), await call(u.c, 'GET', '/trades'), await call(u.c, 'GET', '/friends'), await call(u.c, 'GET', '/save'), await call(u.c, 'GET', '/party'), await call(u.c, 'GET', '/match'), await call(u.c, 'GET', '/messages'), await call(u.c, 'GET', '/characters'), await call(u.c, 'GET', '/ledger?limit=500'), await call(u.c, 'GET', `/leaderboards/diff-${run}-${seed}`), await call(u.c, 'GET', `/nodes/${u.k.publicKey}`), await u.c.verdicts(u.k)]));
       for (const op of ops) {
         const out = [] as unknown[];
         for (const [i, s] of sides.entries()) out.push(norm[i]!(await op.run(s)));

@@ -41,7 +41,9 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 | Forged or replayed inputs | Ed25519 signed inputs, sequence numbers, tick windows | `trust`, `sync` tests |
 | Minting value with fresh accounts | Judges need standing or operator trust; never the beneficiary; distinct accounts | `attacks.test.ts` |
 | Lazy or copied audits | Blind tasks, commit-reveal, votes (dissent must be outvoted), canaries | `trust.test.ts`, `attacks2.test.ts` |
-| Reputation farming or tanking | Only accounts with standing move reputation; one report per account and node | `attacks2.test.ts` |
+| Reputation farming or tanking | Only accounts with standing give it, one opinion for each account and node; nothing said against a player takes any | `attacks2.test.ts` |
+| An honest player taken for a cheat | What others say is a hint, never a sentence; a committee replaces a leader without a blame; only a verdict of the staff has effects, the player reads why, may appeal, and gets everything back if it was wrong | `fair.test.ts`, `justice.test.ts`, conformance |
+| A banned player still in the game | A list signed by the hub, passed from player to player: nobody listens to it any more, in seconds | `bans.test.ts` |
 | Double spending, overflow | Atomic `transact`, escrow, exact integer arithmetic, caps, conditional updates in SQL | conformance (all databases) |
 | Front-running a receipt | Rejected receipts are not remembered; one winner in parallel submissions | conformance |
 | Loot re-rolls | One sealed roll per stable box id until claimed | conformance |

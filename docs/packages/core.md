@@ -82,6 +82,18 @@ hashState(world.snapshot());   // 32-bit FNV-1a fingerprint
 
 For cryptographic fingerprints use `hashValue` from [`@mesh2play/trust`](/packages/trust).
 
+## What several devices run together
+
+`plain(value)` gives a value as every device gets it (as after a trip through JSON), frozen all the way down, and throws saying where for what JSON cannot carry (`NaN`, a `Map`, an object inside itself). `dmath` has `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `pow` and `hypot` with the same digits in every browser, which `Math` does not promise. See [Determinism](/guide/determinism#the-same-digits-in-every-browser).
+
+```ts
+import { dmath, plain } from '@mesh2play/core';
+
+const s = plain({ hp: 100, at: { x: 0, y: -0 }, target: undefined }); // { hp: 100, at: { x: 0, y: 0 } }, frozen
+plain({ hp: 0 / 0 });                                                 // TypeError: state.hp is NaN
+dmath.sin(0.5);                                                       // the same on every device
+```
+
 ## Choosing without asking: rendezvous and two choices
 
 Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys. `twoChoices(candidates, load, rng)` takes the less loaded of two drawn at random, which keeps the busiest one far less busy than picking one at random. `rendezvousScore(key, id)` is the 32-bit score behind them (`pickEdge` in the hub uses it).
@@ -125,6 +137,7 @@ new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
 |---|---|
 | `assertInt(v, name?)` | Throws if a value is not a safe integer; handy in debug builds to catch floats in the simulation. |
 | `fnv1a(text)` | Fast 32-bit hash of a string (not cryptographic): bucketing, cache keys. |
+| `engineMark()` | Eight characters that say how this browser's `Math` rounds where engines differ: two devices with the same mark get the same from the same step, whatever it uses. Committees go by it before they find a leader at fault. |
 | `VERSION` | Library version, e.g. to show it in a debug panel. |
 
 [Full API →](/api/)

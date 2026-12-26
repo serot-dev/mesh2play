@@ -1,14 +1,13 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Reputation of nodes and auditors. Decides lottery weight and who may host.
- * Integer values and simple, tunable rules.
+ * Integer values and simple, tunable rules. Only what was proven takes any: another answer than
+ * most may come from a slow or badly connected node, not from a cheat.
  */
 export interface ReputationRules {
   /** Points for agreeing with the majority / confirming an audit. */
   agree: number;
-  /** Points for dissenting (maybe a network glitch: mild penalty). */
-  dissent: number;
-  /** Points for failing a canary or being caught lying (severe penalty). */
+  /** Points for failing a canary or being proven to lie (an audit run again, a signed contradiction). */
   caught: number;
   /** Minimum to be eligible as a tribunal node. */
   minToHost: number;
@@ -17,10 +16,10 @@ export interface ReputationRules {
 }
 
 /** Default reputation rules. */
-export const DEFAULT_REPUTATION: ReputationRules = { agree: 1, dissent: -20, caught: -1000, minToHost: 100, max: 10_000 };
+export const DEFAULT_REPUTATION: ReputationRules = { agree: 1, caught: -1000, minToHost: 100, max: 10_000 };
 
 /** Things that change a node reputation. */
-export type ReputationEvent = 'agree' | 'dissent' | 'caught';
+export type ReputationEvent = 'agree' | 'caught';
 
 /** In-memory reputation book (persist it in your database). */
 export class ReputationBook {

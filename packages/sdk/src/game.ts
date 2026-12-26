@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { toHex } from '@mesh2play/core';
-import { HubClient, HubError, type AccountView, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type WorldView } from '@mesh2play/hub';
+import { HubClient, HubError, type AccountView, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type Verdict, type WorldView } from '@mesh2play/hub';
 import { AttemptChain, generateKeyPair, sealedRng, type AttemptEntry, type KeyPair } from '@mesh2play/trust';
 import type { Rng } from '@mesh2play/core';
 
@@ -90,6 +90,8 @@ const randomId = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
 export class Mesh2Play {
   readonly hub: HubClient | null;
   account: AccountView | null = null;
+  /** The account this device last signed in to, or tried to, if the hub's staff banned it: `verdicts()` says why, and appeals. */
+  banned: string | null = null;
   private key: KeyPair | null = null;
   private chain: AttemptChain | null = null;
   /** Revealed (or in-flight) loot seeds: one request per box, however many calls. */
@@ -194,6 +196,7 @@ export class Mesh2Play {
     } catch (e) {
       if (e instanceof HubError && (e.status === 401 || e.status === 403)) {
         await this.logout();
+        this.isBanned(e);
         return false;
       }
       return undefined;
@@ -209,6 +212,18 @@ export class Mesh2Play {
       }
     }
     return true;
+  }
+
+  /** Remembers which account the hub said is banned. */
+  private isBanned(e: unknown): void {
+    if (e instanceof HubError && e.code === 'banned' && typeof e.more.account === 'string') this.banned = e.more.account;
+  }
+
+  /** What the hub's staff decided about this account (`Verdict.reason`: why), the newest first; `appeal`: asks for that one to be looked at again, once. Banned too, on a device it has played on. */
+  async verdicts(appeal?: { verdict: string; text: string }): Promise<Verdict[]> {
+    const hub = this.needHub(), id = this.account?.id ?? this.banned, key = id === null ? null : await this.readKey(id);
+    if (!key) return [];
+    return (await hub.verdicts(key, appeal, (await hub.health()).time)).verdicts;
   }
 
   /** When the session was last renewed (ms). */
@@ -310,7 +325,12 @@ export class Mesh2Play {
     return this.key;
   }
 
-  private async afterAuth(r: { token: string; account: AccountView }): Promise<AccountView> {
+  private async signIn(ask: Promise<{ token: string; account: AccountView }>): Promise<AccountView> {
+    const r = await ask.catch((e: unknown) => {
+      this.isBanned(e);
+      throw e;
+    });
+    this.banned = null;
     await this.store.set(this.k('token'), r.token);
     this.renewedAt = Date.now(); // a brand-new session
     await this.store.set(this.k('account'), r.account.id);
@@ -343,11 +363,11 @@ export class Mesh2Play {
   }
 
   register(email: string, password: string) {
-    return this.needHub().register(email, password).then((r) => this.afterAuth(r));
+    return this.signIn(this.needHub().register(email, password));
   }
 
   login(email: string, password: string) {
-    return this.needHub().login(email, password).then((r) => this.afterAuth(r));
+    return this.signIn(this.needHub().login(email, password));
   }
 
   /**
@@ -356,7 +376,7 @@ export class Mesh2Play {
    * receipts, the economy) until `upgrade`. Unused for the hub's `guests.ttlDays`, it is deleted.
    */
   playAsGuest() {
-    return this.needHub().guest().then((r) => this.afterAuth(r));
+    return this.signIn(this.needHub().guest());
   }
 
   /**
@@ -373,7 +393,7 @@ export class Mesh2Play {
 
   /** Google Identity Services credential (the `credential` of the callback). */
   loginWithGoogle(credential: string) {
-    return this.needHub().loginWithGoogle(credential).then((r) => this.afterAuth(r));
+    return this.signIn(this.needHub().loginWithGoogle(credential));
   }
 
   async logout(): Promise<void> {

@@ -12,7 +12,8 @@ final class Previewed extends \Exception
 /** Thrown by handlers: becomes `{ "error": code }` with an HTTP status. */
 final class Fail extends \Exception
 {
-    public function __construct(public readonly int $status, public readonly string $codeName)
+    /** @param array<string, mixed> $more said with the code */
+    public function __construct(public readonly int $status, public readonly string $codeName, public readonly array $more = [])
     {
         parent::__construct($codeName);
     }
@@ -29,6 +30,8 @@ final class App
     private const HEX64 = '/^[0-9a-f]{64}$/D';
     /** Flags kept for the admin (newest); same number as the Node hub. */
     private const MAX_FLAGS = 10000;
+    /** More accounts than this that signalled the same attacked hosts: it points to nobody. */
+    private const ATTACK_SUSPECTS = 5;
     /** Offline branches remembered per checkpoint; more than one is already flagged. */
     private const MAX_BRANCHES = 16;
     /** The staff page's headers: never cached, never framed, and it may only talk to this hub. */
@@ -82,7 +85,7 @@ final class App
             'turn_provider' => null,
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
-            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms']],
+            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms']],
             // Kinds of room players may create (HubOptions.roomTypes); null: one type `default`
             // (8 players, every visibility). ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 60], …]
             'room_types' => null,
@@ -247,7 +250,7 @@ final class App
             }
             return $out(404, ['error' => 'not_found']);
         } catch (Fail $f) {
-            return $out($f->status, ['error' => $f->codeName]);
+            return $out($f->status, ['error' => $f->codeName] + $f->more);
         } catch (Retry) {
             return $out(409, ['error' => 'conflict']); // a race lost outside any transaction
         } catch (\PDOException $e) {
@@ -395,6 +398,11 @@ final class App
             ['POST', '/admin/trust', fn ($c) => $this->adminTrust($c)],
             ['POST', '/admin/resolve', fn ($c) => $this->adminResolve($c)],
             ['POST', '/admin/undo', fn ($c) => $this->adminUndo($c)],
+            ['POST', '/admin/restore', fn ($c) => $this->adminRestore($c)],
+            ['GET', '/admin/reports', fn ($c) => $this->adminReports($c)],
+            ['POST', '/admin/verdict', fn ($c) => $this->adminVerdict($c)],
+            ['GET', '/admin/verdicts', fn ($c) => $this->adminVerdicts($c)],
+            ['POST', '/admin/appeal', fn ($c) => $this->adminAppeal($c)],
             ['POST', '/loot/claim', fn ($c) => $this->lootClaim($c)],
             ['GET', '/me/export', fn ($c) => $this->exportMe($c)],
             ['DELETE', '/me', fn ($c) => $this->deleteMe($c)],
@@ -406,6 +414,8 @@ final class App
             ['POST', '/audits', fn ($c) => $this->audit($c)],
             ['GET', '/nodes/([0-9a-f]{64})', fn ($c, $k) => [$this->authed($c), $this->nodeView($k)][1]],
             ['POST', '/reports', fn ($c) => $this->report($c)],
+            ['POST', '/appeals', fn ($c) => $this->appeal($c)],
+            ['GET', '/bans', fn ($c) => $this->bans($c)],
             ['GET', '/beacon', fn () => $this->beacon()],
             ['POST', '/loot/reveal', fn ($c) => $this->loot($c)],
             ['POST', '/offline/sync', fn ($c) => $this->offline($c)],
@@ -763,6 +773,13 @@ final class App
         return (bool) (int) $a['banned'];
     }
 
+    private function notBanned(array &$a): void
+    {
+        if ($this->isBanned($a)) {
+            throw new Fail(403, 'banned', ['account' => $a['id']]);
+        }
+    }
+
     /** A row with `banned` and `banned_until`: banned now? (read only; the lift happens on sign-in). */
     private function bannedRow(array $r): bool
     {
@@ -841,7 +858,11 @@ final class App
         }
         $claims = json_decode((string) base64_decode(strtr($parts[0], '-_', '+/')), true);
         $a = is_array($claims) ? $this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [(string) ($claims['sub'] ?? '')]) : null;
-        if (!$a || (int) $a['sv'] !== (int) ($claims['v'] ?? -1) || (int) ($claims['exp'] ?? 0) * 1000 < $this->now()) {
+        if (!$a || (int) ($claims['exp'] ?? 0) * 1000 < $this->now()) {
+            throw new Fail(401, 'unauthorized');
+        }
+        $this->notBanned($a); // (a ban ends its sessions: it is told why, not only that this one is over)
+        if ((int) $a['sv'] !== (int) ($claims['v'] ?? -1)) {
             throw new Fail(401, 'unauthorized');
         }
         if ((int) ($a['guest'] ?? 0)) {
@@ -853,9 +874,6 @@ final class App
             if ($this->now() - (int) $a['seen'] > 60000) { // one write a minute at most
                 $this->db->run('UPDATE m2p_accounts SET seen = ? WHERE id = ?', [$this->now(), $a['id']]);
             }
-        }
-        if ($this->isBanned($a)) {
-            throw new Fail(403, 'banned');
         }
         $this->gate($a);
         return $a;
@@ -884,7 +902,6 @@ final class App
         $this->economy()->sweep();
         $this->db->tx(function () use ($id) {
             $this->erase($id);
-            $this->db->run('DELETE FROM m2p_accounts WHERE id = ? AND guest = 1', [$id]);
         });
     }
 
@@ -1215,9 +1232,7 @@ final class App
             throw new Fail(401, 'invalid_credentials');
         }
         $this->db->run('DELETE FROM m2p_throttle WHERE k = ?', [$k]);
-        if ($this->isBanned($a)) {
-            throw new Fail(403, 'banned');
-        }
+        $this->notBanned($a);
         $this->gate($a);
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
@@ -1253,9 +1268,7 @@ final class App
             $a = ['id' => $this->uuid(), 'email' => $email, 'banned' => 0, 'sv' => 0];
             $this->db->run('INSERT INTO m2p_accounts (id, email, google_sub, banned, sv, created) VALUES (?, ?, ?, 0, 0, ?)', [$a['id'], $email, $claims['sub'], $this->now()]);
         }
-        if ($this->isBanned($a)) {
-            throw new Fail(403, 'banned');
-        }
+        $this->notBanned($a);
         $this->gate($a);
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
@@ -1644,10 +1657,19 @@ final class App
         $this->db->upsert('m2p_attacked', ['peer' => $peer, 'account' => $a['id'], 'at' => $t], ['peer']);
         if ($fresh) {
             $rows = $this->db->all('SELECT account FROM m2p_contacts WHERE peer = ? AND account <> ?', [$peer, $a['id']]);
+            $all = [];
             foreach (array_column($rows, 'account') as $acc) {
                 $n = (int) $this->db->one('SELECT COUNT(DISTINCT x.account) AS n FROM m2p_attacked x JOIN m2p_contacts c ON c.peer = x.peer WHERE c.account = ? AND x.account <> ?', [$acc, $acc])['n'];
-                if ($n === 3) {
-                    $this->flag($acc, 'ddos_suspect', 'signalled 3 hosts reported as attacked within 10 min');
+                if ($n >= 3) {
+                    $all[$acc] = $n;
+                }
+            }
+            // When many did (a provider's network down, a popular room), it points to nobody.
+            if (count($all) <= self::ATTACK_SUSPECTS) {
+                foreach ($all as $acc => $n) {
+                    if ($n === 3) {
+                        $this->flag((string) $acc, 'ddos_suspect', 'signalled 3 hosts reported as attacked within 10 min; accounts that did: ' . count($all));
+                    }
                 }
             }
         }
@@ -2160,6 +2182,8 @@ final class App
             'friends' => $this->friendList($a['id'])['friends'],
             'guild' => $guild ? $this->guildView($guild['guild']) : null,
             'messages' => array_map(fn ($m) => $this->mailView($m), $this->db->all('SELECT * FROM m2p_messages WHERE sender = ? OR to_acc = ? ORDER BY id', [$a['id'], $a['id']])),
+            'reports' => $this->justice()->by($a['id']),
+            'verdicts' => array_map(static fn ($v) => Justice::view($v, true), $this->justice()->list($a['id'], false)),
             'shared' => $this->ownShared($a['id']),
             'ledger' => array_map(static fn ($l) => ['seq' => (int) $l['seq'], 'id' => $l['receipt'], 'receipt' => json_decode($l['body'], false)], array_reverse($ledger)),
         ];
@@ -2172,6 +2196,7 @@ final class App
     private function erase(string $id): void
     {
         $this->economy()->eraseAccount($id);
+        $this->justice()->erase($id);
         // Leaderboards are public: scores under the account id or one of its keys go with it.
         $this->db->run('DELETE FROM m2p_boards WHERE player = ? OR player IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id, $id]);
         $this->db->run('DELETE FROM m2p_presence WHERE peer IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id]);
@@ -2201,8 +2226,8 @@ final class App
         $this->db->run('DELETE FROM m2p_loot_counts WHERE account = ?', [$id]);
         $this->db->run('DELETE FROM m2p_vouched WHERE account = ?', [$id]);
         $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
-        // Personal data erased; the pseudonymous id stays only in receipts/orders (fraud and accounting records).
-        $this->db->run('UPDATE m2p_accounts SET email = NULL, hash = NULL, google_sub = NULL, banned = 1, banned_until = 0, roles = \'\', sv = sv + 1 WHERE id = ?', [$id]);
+        // The pseudonymous id stays only in receipts and orders (fraud and accounting records).
+        $this->db->run('DELETE FROM m2p_accounts WHERE id = ?', [$id]);
         $this->revoke($id);
     }
 
@@ -2315,6 +2340,12 @@ final class App
                 $this->flag((string) $r->player, 'hook_error', mb_substr($e->getMessage(), 0, 200));
             }
         }
+        $this->scoreOf($id, $owner, $r);
+    }
+
+    /** A `score` receipt, on its leaderboard. */
+    private function scoreOf(string $id, string $owner, \stdClass $r): void
+    {
         $board = $r->data->board ?? null;
         $score = $r->data->score ?? null;
         if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
@@ -2350,20 +2381,21 @@ final class App
         }
     }
 
-    /**
-     * Undoes final receipts and all they caused: those listed, or every one an account got since a
-     * time (a hundred at a time, the newest first). `preview` says what it would do.
-     */
-    private function adminUndo(array $c): array
+    /** @return list<string> receipt ids: 1 to 100 of them */
+    private static function receiptIds(mixed $ids): array
     {
-        $who = $this->staff($c, 'undo');
-        $b = $this->json($c);
-        [$ids, $account, $since, $take, $preview] = [$b->receipts ?? null, $b->account ?? null, $b->since ?? null, $b->take ?? false, $b->preview ?? false];
-        if (($ids === null) === ($account === null) || ($account === null) !== ($since === null) || !is_bool($take) || !is_bool($preview)
-            || ($ids !== null && (!is_array($ids) || !$ids || count($ids) > 100 || array_filter($ids, static fn ($i) => !is_string($i) || !preg_match(self::HEX64, $i))))
-            || ($since !== null && (!is_int($since) || $since < 0 || $since > 9007199254740991))) {
+        if (!is_array($ids) || !$ids || count($ids) > 100 || array_filter($ids, static fn ($i) => !is_string($i) || !preg_match(self::HEX64, $i))) {
             throw new Fail(400, 'bad_request');
         }
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * The receipts to undo: those listed, or every one an account got since a time (a hundred, the
+     * newest first), and which cannot be. @return array{0: list<array{0: string, 1: string}>, 1: array}
+     */
+    private function toUndo(array $who, ?array $ids, ?string $account, ?int $since): array
+    {
         $oldest = $this->now() - $this->economy()->undoMs();
         $out = ['undone' => [], 'items' => [], 'refunds' => [], 'kept' => [], 'money' => [], 'boards' => [], 'lost' => [], 'skipped' => [], 'more' => false];
         $wanted = [];
@@ -2374,55 +2406,434 @@ final class App
             foreach (array_slice($rows, 0, 100) as $r) {
                 $wanted[] = [$r['receipt'], $account];
             }
-        } else {
-            $seqs = [];
-            foreach (array_values(array_unique($ids)) as $id) {
-                $e = $this->db->one('SELECT r.status, r.audits, r.body, l.player, l.seq, l.at FROM m2p_receipts r LEFT JOIN m2p_ledger l ON l.receipt = r.id WHERE r.id = ?', [$id]);
-                $reason = !$e || (int) $e['audits'] < 0 ? 'not_found' : ($e['body'] === '{"archived":true}' ? 'too_old' : ($e['status'] === 'undone' ? 'undone'
-                    : ($e['status'] !== 'final' || $e['seq'] === null ? 'not_final' : ((int) $e['at'] < $oldest ? 'too_old' : null))));
-                if ($reason !== null) {
-                    $out['skipped'][] = ['id' => $id, 'reason' => $reason];
-                    continue;
-                }
-                if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ?', [$e['player']])) {
-                    $this->staffTarget($who, $e['player']);
-                }
-                $wanted[] = [$id, $e['player']];
-                $seqs[] = -(int) $e['seq'];
+            return [$wanted, $out];
+        }
+        $seqs = [];
+        foreach ($ids as $id) {
+            $e = $this->db->one('SELECT r.status, r.audits, r.body, l.player, l.seq, l.at FROM m2p_receipts r LEFT JOIN m2p_ledger l ON l.receipt = r.id WHERE r.id = ?', [$id]);
+            $reason = !$e || (int) $e['audits'] < 0 ? 'not_found' : ($e['body'] === '{"archived":true}' ? 'too_old' : ($e['status'] === 'undone' ? 'undone'
+                : ($e['status'] !== 'final' || $e['seq'] === null ? 'not_final' : ((int) $e['at'] < $oldest ? 'too_old' : null))));
+            if ($reason !== null) {
+                $out['skipped'][] = ['id' => $id, 'reason' => $reason];
+                continue;
             }
-            array_multisort($seqs, $wanted);
+            if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ?', [$e['player']])) {
+                $this->staffTarget($who, $e['player']);
+            }
+            $wanted[] = [$id, $e['player']];
+            $seqs[] = -(int) $e['seq'];
+        }
+        array_multisort($seqs, $wanted);
+        return [$wanted, $out];
+    }
+
+    /**
+     * Undoes final receipts and all they caused: those listed, or every one an account got since a
+     * time (a hundred at a time, the newest first). `preview` says what it would do; with `verdict`,
+     * they are given back if that verdict is overturned.
+     */
+    private function adminUndo(array $c): array
+    {
+        $who = $this->staff($c, 'undo');
+        $b = $this->json($c);
+        [$ids, $account, $since, $take, $preview, $verdict] = [$b->receipts ?? null, $b->account ?? null, $b->since ?? null, $b->take ?? false, $b->preview ?? false, $b->verdict ?? null];
+        if (($ids === null) === ($account === null) || ($account === null) !== ($since === null) || !is_bool($take) || !is_bool($preview)
+            || ($since !== null && (!is_int($since) || $since < 0 || $since > 9007199254740991))) {
+            throw new Fail(400, 'bad_request');
+        }
+        $ids = $ids === null ? null : self::receiptIds($ids);
+        if ($verdict !== null) {
+            $v = $this->justice()->verdict(self::str($verdict, 32)) ?? throw new Fail(404, 'not_found');
+            if ($v->status !== 'stands') {
+                throw new Fail(409, 'conflict');
+            }
+        }
+        [$wanted, $out] = $this->toUndo($who, $ids, $account, $since);
+        if ($verdict !== null && array_filter($wanted, static fn ($w) => $w[1] !== $v->account)) {
+            throw new Fail(400, 'bad_request');
         }
         try {
-            $this->db->tx(function () use ($wanted, $take, $preview, &$out) {
+            $this->db->tx(function () use ($wanted, $take, $preview, $verdict, &$out) {
                 $done = $this->undoAll($wanted, $take, $out);
                 if ($preview) {
                     $out = $done;
                     throw new Previewed(); // nothing of it stays
+                }
+                if ($verdict !== null) {
+                    $v = $this->justice()->verdict($verdict);
+                    if (!$v || $v->status !== 'stands') {
+                        throw new Fail(409, 'conflict');
+                    }
+                    array_push($v->undone, ...array_column($done['undone'], 'id'));
+                    $this->justice()->put($v);
                 }
                 $out = $done;
             });
         } catch (Previewed) {
             return $out;
         }
-        foreach ($out['undone'] as ['id' => $id, 'account' => $a]) {
-            $hook = $this->cfg['on_receipt_undone'];
-            if (is_callable($hook)) {
-                try {
-                    $hook(json_decode($this->db->one('SELECT body FROM m2p_receipts WHERE id = ?', [$id])['body'], false), $id, $this->db);
-                } catch (\Throwable $e) {
-                    $this->flag($a, 'hook_error', mb_substr($e->getMessage(), 0, 200));
-                }
-            }
-        }
+        $this->receiptHooks('on_receipt_undone', $out['undone']);
         if ($out['undone']) {
             $this->staffLog($who, 'undo', $account ?? $out['undone'][0]['account'], count($out['undone']) . ' receipts' . ($take ? ', sold items too' : ''));
         }
         return $out;
     }
 
+    /** Tells your own mechanics (`on_receipt_final`, `on_receipt_undone`) of these receipts. */
+    private function receiptHooks(string $name, array $list): void
+    {
+        $hook = $this->cfg[$name];
+        foreach (is_callable($hook) ? $list : [] as ['id' => $id, 'account' => $a]) {
+            try {
+                $hook(json_decode($this->db->one('SELECT body FROM m2p_receipts WHERE id = ?', [$id])['body'], false), $id, $this->db);
+            } catch (\Throwable $e) {
+                $this->flag($a, 'hook_error', mb_substr($e->getMessage(), 0, 200));
+            }
+        }
+    }
+
+    /** Gives back what was undone by mistake: each receipt gives again what it gave, as if it came now. */
+    private function adminRestore(array $c): array
+    {
+        $who = $this->staff($c, 'undo');
+        $ids = self::receiptIds($this->json($c)->receipts ?? null);
+        $out = $this->db->tx(fn () => $this->restoreAll($who, $ids));
+        $this->receiptHooks('on_receipt_final', $out['restored']);
+        if ($out['restored']) {
+            $this->staffLog($who, 'restore', $out['restored'][0]['account'], count($out['restored']) . ' receipts');
+        }
+        return $out;
+    }
+
+    /**
+     * Inside a transaction: undone receipts, the oldest first: each gives again what it gave
+     * (`Economy::restoreReceipt`), score too, and says so in the ledger.
+     */
+    private function restoreAll(array $who, array $ids): array
+    {
+        $out = ['restored' => [], 'skipped' => []];
+        $wanted = $seqs = [];
+        $this->db->lockRows('m2p_receipts', 'id', $ids); // (always in the same order: two at once wait in turn)
+        foreach ($ids as $id) {
+            $e = $this->db->one('SELECT r.status, r.audits, r.body, l.player, l.seq FROM m2p_receipts r LEFT JOIN m2p_ledger l ON l.receipt = r.id WHERE r.id = ?' . ($this->db->driver === 'mysql' ? ' FOR UPDATE' : ''), [$id]);
+            $reason = !$e || (int) $e['audits'] < 0 ? 'not_found' : ($e['body'] === '{"archived":true}' ? 'too_old' : ($e['status'] !== 'undone' || $e['seq'] === null ? 'not_undone' : null));
+            if ($reason === null && !$this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ?', [$e['player']])) {
+                $reason = 'not_found'; // its account was erased
+            }
+            if ($reason !== null) {
+                $out['skipped'][] = ['id' => $id, 'reason' => $reason];
+                continue;
+            }
+            $this->staffTarget($who, $e['player']);
+            $wanted[] = [$id, $e['player'], json_decode($e['body'], false)];
+            $seqs[] = (int) $e['seq'];
+        }
+        array_multisort($seqs, SORT_NUMERIC, array_keys($wanted), $wanted);
+        foreach ($wanted as [$id, $account, $r]) {
+            $mine = clone $r;
+            $mine->player = $account;
+            if (!$this->economy()->restoreReceipt($id, $mine)) {
+                $out['skipped'][] = ['id' => $id, 'reason' => 'unavailable'];
+                continue;
+            }
+            $this->scoreOf($id, $account, $r);
+            $this->db->run("UPDATE m2p_receipts SET status = 'final' WHERE id = ?", [$id]);
+            $this->hubLine('restore', $id, $account);
+            $out['restored'][] = ['id' => $id, 'account' => $account];
+        }
+        return $out;
+    }
+
+    /** The hub's own ledger line: a receipt (`data.receipt`) was undone, or given back (`restore`); `tick`, how many times before. */
+    private function hubLine(string $kind, string $receipt, string $player): void
+    {
+        for ($tick = 0; ; $tick++) {
+            $line = (object) ['checkpoint' => '', 'data' => (object) ['receipt' => $receipt], 'kind' => $kind, 'player' => $player, 'sector' => 0, 'tick' => $tick, 'value' => 0];
+            $id = Canonical::sha256($line);
+            if ($this->db->one('SELECT 1 FROM m2p_receipts WHERE id = ?', [$id])) {
+                continue;
+            }
+            // (`audits` -1: a line of the hub's own, no receipt of anybody's.)
+            $this->db->upsert('m2p_receipts', ['id' => $id, 'body' => Canonical::encode($line), 'status' => 'final', 'members' => '[]', 'audits' => -1, 'created' => $this->now()], ['id']);
+            $this->db->upsert('m2p_ledger', ['player' => $player, 'receipt' => $id, 'at' => $this->now()], ['receipt'], []);
+            return;
+        }
+    }
+
+    // ------------------------------------------------------------------ reports, verdicts and appeals
+
+    private function justice(): Justice
+    {
+        return $this->justice ??= new Justice($this->db, fn () => $this->now());
+    }
+
+    private ?Justice $justice = null;
+
+    /** Text that may be left empty. */
+    private static function optionalText(mixed $t, int $max): string
+    {
+        if ($t === null) {
+            return '';
+        }
+        return is_string($t) && strlen($t) <= 16000 && trim((string) preg_replace(self::UNSAFE_TEXT, ' ', $t), ' ') === '' ? '' : self::cleanText($t, $max);
+    }
+
+    /**
+     * What is said of a player: `agree` gives reputation, from accounts with standing (it is
+     * conferred from the operator's trusted nodes outward, one opinion per account and node).
+     * Anything against it takes nothing: it is kept for the staff, who judge.
+     */
+    private function report(array $c): array
+    {
+        $a = $this->member($c);
+        $b = $this->json($c);
+        $player = self::str($b->player ?? null, 64);
+        $kind = $b->kind ?? null;
+        if ($kind !== 'agree' && !in_array($kind, Justice::REPORTS, true)) {
+            throw new Fail(400, 'bad_request');
+        }
+        $detail = self::optionalText($b->detail ?? null, Justice::DETAIL);
+        $about = $this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [$player, $player])['id'] ?? null;
+        if ($about === $a['id']) {
+            throw new Fail(403, 'forbidden'); // nobody rates themselves
+        }
+        $standing = false;
+        foreach (array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk') as $k) {
+            $standing = $standing || $this->eligibleKey($k);
+        }
+        if ($kind === 'agree') {
+            self::match(self::HEX64, $player);
+            $this->db->tx(function () use ($a, $player, $standing) {
+                $value = $standing ? 1 : 0;
+                $this->db->upsert('m2p_reputation', ['node' => $player, 'score' => 0], ['node'], []);
+                $score = (int) $this->db->one('SELECT score FROM m2p_reputation WHERE node = ?' . $this->db->forUpdate(), [$player])['score'];
+                $prev = (int) ($this->db->one('SELECT value FROM m2p_reports WHERE reporter = ? AND node = ?', [$a['id'], $player])['value'] ?? 0);
+                $this->db->upsert('m2p_reports', ['reporter' => $a['id'], 'node' => $player, 'value' => $value], ['reporter', 'node']);
+                $this->db->run('UPDATE m2p_reputation SET score = ? WHERE node = ?', [min(10000, $score - $prev + $value), $player]);
+            });
+            return ['recorded' => $standing];
+        }
+        if ($about === null) {
+            return ['recorded' => false];
+        }
+        $this->justice()->report($a['id'], $about, $kind, $detail, $standing);
+        return ['recorded' => true];
+    }
+
+    /**
+     * Appeals: signed with a device key of the account, as a banned player cannot sign in. It answers
+     * with the verdicts about it and why; with `verdict` and `text`, that one is appealed first (once).
+     */
+    private function appeal(array $c): array
+    {
+        $b = $this->json($c);
+        $key = self::match(self::HEX64, $b->key ?? null);
+        $at = self::int($b->at ?? null);
+        $sig = self::str($b->sig ?? null, 256);
+        $verdict = property_exists($b, 'verdict') ? self::str($b->verdict, 32) : null;
+        $text = property_exists($b, 'text') ? self::cleanText($b->text, Justice::TEXT) : null;
+        if (($verdict === null) !== ($text === null)) {
+            throw new Fail(400, 'bad_request');
+        }
+        $id = $this->db->one('SELECT account FROM m2p_keys WHERE pk = ?', [$key])['account'] ?? null;
+        $signed = (object) ['t' => 'm2p.appeal', 'at' => $at, 'verdict' => $verdict ?? '', 'text' => $verdict === null ? '' : $b->text];
+        if ($id === null || abs($this->now() - $at) > Justice::SIGNED_MS || !Canonical::verify($key, $signed, $sig)) {
+            throw new Fail(401, 'unauthorized');
+        }
+        if ($verdict !== null) {
+            $this->db->tx(function () use ($id, $verdict, $text) {
+                $v = $this->justice()->verdict($verdict);
+                if (!$v || $v->account !== $id) {
+                    throw new Fail(404, 'not_found');
+                }
+                if (isset($v->appeal) || $v->status !== 'stands') {
+                    throw new Fail(409, 'conflict');
+                }
+                $v->appeal = (object) ['text' => $text, 'at' => $this->now()];
+                $this->justice()->put($v);
+            });
+        }
+        return ['verdicts' => array_map(static fn ($v) => Justice::view($v, true), $this->justice()->list($id, false))];
+    }
+
+    /**
+     * Who may not play, signed: players pass it on, so it reaches those who cannot ask the hub.
+     * Marks, not keys: it tells nothing to whoever does not know a key already. `have`: the time
+     * of the list the client has; the names are left out while they are the same.
+     */
+    private function bans(array $c): array
+    {
+        $have = self::qInt($c['query'], 'have', 0);
+        $t = $this->now();
+        $was = json_decode((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'bans'")['v'] ?? ''), false);
+        $changed = (int) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'bans_changed'")['v'] ?? 0);
+        if (!$was || $changed >= $was->at || $t - $was->at >= Justice::BANS_MS) {
+            $rows = $this->db->all('SELECT k.pk, a.banned_until FROM m2p_accounts a JOIN m2p_keys k ON k.account = a.id AND k.retired IS NULL WHERE a.banned = 1 AND (a.banned_until = 0 OR a.banned_until > ?) ORDER BY a.banned_at DESC, a.id, k.pk LIMIT ' . Justice::BANS, [$t]);
+            $list = array_map(static fn ($r) => [Justice::banMark($r['pk']), (int) $r['banned_until']], $rows);
+            sort($list);
+            $at = max($t, ($was->at ?? 0) + 1);
+            $sig = bin2hex(sodium_crypto_sign_detached(Canonical::encode((object) ['t' => 'm2p.bans', 'at' => $at, 'bans' => $list]), sodium_crypto_sign_secretkey($this->hubKeyPair())));
+            $was = (object) ['at' => $at, 'bans' => $list, 'sig' => $sig, 'since' => $was && $was->bans == $list ? $was->since : $at];
+            $this->db->upsert('m2p_kv', ['k' => 'bans', 'v' => json_encode($was)], ['k']);
+        }
+        return $have >= $was->since && $have <= $was->at ? ['at' => $was->at, 'sig' => $was->sig] : ['at' => $was->at, 'bans' => $was->bans, 'sig' => $was->sig];
+    }
+
+    /** Bans an account (until a time, or until lifted) or lifts it. */
+    private function setBan(array $who, string $id, bool $banned, int $until = 0): void
+    {
+        $this->db->run('UPDATE m2p_accounts SET banned = ?, banned_until = ?, banned_at = ? WHERE id = ?', [$banned ? 1 : 0, $banned ? $until : 0, $banned ? $this->now() : 0, $id]);
+        if ($banned) {
+            $this->kickAccount($id); // sessions, edge tickets and seats
+        } else {
+            $this->db->run('UPDATE m2p_accounts SET sv = sv + 1 WHERE id = ?', [$id]);
+        }
+        $this->db->upsert('m2p_kv', ['k' => 'bans_changed', 'v' => (string) $this->now()], ['k']);
+        $this->staffLog($who, $banned ? 'ban' : 'unban', $id, $until ? (string) $until : '');
+    }
+
+    private function adminReports(array $c): array
+    {
+        $this->staff($c, 'judge');
+        return ['accounts' => $this->justice()->open()];
+    }
+
+    /**
+     * What the staff decides about an account: `clean` (its reports go), or what it did, which it
+     * reads (`reason`). Its reports go too; one for cheating takes its keys' reputation. With `until`
+     * it is banned (0: until lifted), with `undo` what it won is undone (`receipts`, or all `since`).
+     */
+    private function adminVerdict(array $c): array
+    {
+        $who = $this->staff($c, 'judge');
+        $b = $this->json($c);
+        $kind = $b->kind ?? null;
+        if ($kind !== 'clean' && !in_array($kind, Justice::KINDS, true)) {
+            throw new Fail(400, 'bad_request');
+        }
+        $until = property_exists($b, 'until') ? self::int($b->until) : null;
+        $undo = property_exists($b, 'undo') ? ($b->undo instanceof \stdClass ? $b->undo : throw new Fail(400, 'bad_request')) : null;
+        $a = $this->staffTarget($who, $b->account ?? null);
+        if ($kind === 'clean') {
+            if ($until !== null || $undo) {
+                throw new Fail(400, 'bad_request');
+            }
+            $closed = $this->justice()->close($a['id']);
+            $this->staffLog($who, 'verdict', $a['id'], 'clean');
+            return ['closed' => $closed];
+        }
+        $reason = self::cleanText($b->reason ?? null, Justice::DETAIL);
+        if (($until !== null && ($until < 0 || ($until && $until <= $this->now()))) || ($undo && property_exists($undo, 'receipts') === property_exists($undo, 'since'))) {
+            throw new Fail(400, 'bad_request');
+        }
+        if ($until !== null) {
+            $this->staff($c, 'ban');
+        }
+        $wanted = $report = null;
+        if ($undo) {
+            $this->staff($c, 'undo');
+            if (property_exists($undo, 'since')) {
+                $since = self::int($undo->since);
+                if ($since < 0) {
+                    throw new Fail(400, 'bad_request');
+                }
+                [$wanted, $report] = $this->toUndo($who, null, $a['id'], $since);
+            } else {
+                [$wanted, $report] = $this->toUndo($who, self::receiptIds($undo->receipts), null, null);
+                if (array_filter($wanted, static fn ($w) => $w[1] !== $a['id'])) {
+                    throw new Fail(400, 'bad_request');
+                }
+            }
+        }
+        [$v, $closed, $report] = $this->db->tx(function () use ($who, $a, $kind, $reason, $until, $wanted, $report) {
+            $done = $report === null ? null : $this->undoAll($wanted, false, $report);
+            $points = [];
+            foreach ($kind === 'cheating' ? $this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL ORDER BY added, pk', [$a['id']]) : [] as ['pk' => $k]) {
+                $this->db->upsert('m2p_reputation', ['node' => $k, 'score' => 0], ['node'], []);
+                $this->db->run('UPDATE m2p_reputation SET score = score - ? WHERE node = ?', [Justice::POINTS, $k]);
+                $points[] = [$k, Justice::POINTS];
+            }
+            if ($until !== null) {
+                $this->setBan($who, $a['id'], true, $until);
+            }
+            $v = (object) (['id' => bin2hex(random_bytes(16)), 'account' => $a['id'], 'kind' => $kind, 'reason' => $reason, 'by' => $who['actor'], 'at' => $this->now()]
+                + ($until !== null ? ['until' => $until] : []) + ['undone' => array_column($done['undone'] ?? [], 'id'), 'status' => 'stands', 'points' => $points]);
+            $this->justice()->put($v);
+            $closed = $this->justice()->close($a['id']);
+            $this->staffLog($who, 'verdict', $a['id'], "$kind: $reason");
+            return [$v, $closed, $done];
+        });
+        $this->receiptHooks('on_receipt_undone', $report['undone'] ?? []);
+        return ['verdict' => Justice::view($v), 'closed' => $closed] + ($report ? ['undo' => $report] : []);
+    }
+
+    private function adminVerdicts(array $c): array
+    {
+        $this->staff($c, 'judge');
+        $account = $c['query']['account'] ?? null;
+        return ['verdicts' => array_map(static fn ($v) => Justice::view($v), $this->justice()->list(is_string($account) && $account !== '' ? $account : null, ($c['query']['appealed'] ?? null) === '1'))];
+    }
+
+    /**
+     * Answers an appeal. Overturned (with no appeal too, if it was wrong): the ban is lifted, and its
+     * reputation and what was undone are given back, a hundred receipts at a time (`more`: ask again).
+     */
+    private function adminAppeal(array $c): array
+    {
+        $who = $this->staff($c, 'judge');
+        $b = $this->json($c);
+        $id = self::str($b->verdict ?? null, 32);
+        $upheld = $b->upheld ?? null;
+        if (!is_bool($upheld)) {
+            throw new Fail(400, 'bad_request');
+        }
+        $text = self::optionalText($b->text ?? null, Justice::TEXT);
+        [$v, $given] = $this->db->tx(function () use ($who, $id, $upheld, $text) {
+            $v = $this->justice()->verdict($id) ?? throw new Fail(404, 'not_found');
+            $a = $this->staffTarget($who, $v->account);
+            $more = $v->status === 'overturned' && !$upheld && $v->undone;
+            if (!$more && (isset($v->answer) || ($upheld && !isset($v->appeal)))) {
+                throw new Fail(409, 'conflict');
+            }
+            $given = ['restored' => [], 'skipped' => []];
+            if (!$upheld) {
+                // (The newest were undone first: they are the last to be given back.)
+                $given = $this->restoreAll($who, array_slice($v->undone, -100));
+                $v->undone = array_slice($v->undone, 0, -100);
+            }
+            if (!$more) {
+                $v->answer = (object) ['upheld' => $upheld, 'text' => $text, 'by' => $who['actor'], 'at' => $this->now()];
+                if (!$upheld) {
+                    $v->status = 'overturned';
+                    foreach ($v->points as [$k, $n]) {
+                        $this->db->run('UPDATE m2p_reputation SET score = CASE WHEN score + ? > 10000 THEN 10000 ELSE score + ? END WHERE node = ?', [$n, $n, $k]);
+                    }
+                }
+                $this->justice()->put($v);
+                if (!$upheld && isset($v->until) && $this->isBanned($a)) {
+                    // The ban goes, or lasts what the other verdicts that stand say.
+                    $others = [];
+                    foreach ($this->justice()->list($a['id'], false) as $x) {
+                        if ($x->status === 'stands' && isset($x->until) && ($x->until === 0 || $x->until > $this->now())) {
+                            $others[] = $x->until;
+                        }
+                    }
+                    $this->setBan($who, $a['id'], (bool) $others, !$others || in_array(0, $others, true) ? 0 : max($others));
+                }
+                $this->staffLog($who, 'appeal', $a['id'], ($upheld ? 'upheld' : 'overturned') . ': ' . $v->id);
+            } else {
+                $this->justice()->put($v);
+            }
+            return [$v, $given];
+        });
+        $this->receiptHooks('on_receipt_final', $given['restored']);
+        return ['verdict' => Justice::view($v)] + $given + ['more' => $v->status === 'overturned' && (bool) $v->undone];
+    }
+
     /** Inside a transaction: each receipt with all it caused, the leaderboards without their scores, and a line in the ledger for each. */
     private function undoAll(array $wanted, bool $take, array $out): array
     {
+        $this->db->lockRows('m2p_undo', 'receipt', array_column($wanted, 0));
         foreach ($wanted as [$id, $account]) {
             if (!in_array($id, array_column($out['undone'], 'id'), true)) {
                 $this->economy()->undoReceipt($id, $account, $take, $out);
@@ -2451,11 +2862,7 @@ final class App
             if ($this->db->run("UPDATE m2p_receipts SET status = 'undone' WHERE id = ? AND status = 'final'", [$id])->rowCount() !== 1) {
                 continue;
             }
-            $line = (object) ['checkpoint' => '', 'data' => (object) ['receipt' => $id], 'kind' => 'undo', 'player' => $account, 'sector' => 0, 'tick' => 0, 'value' => 0];
-            $lineId = Canonical::sha256($line);
-            // (`audits` -1: a line of the hub's own, no receipt of anybody's.)
-            $this->db->upsert('m2p_receipts', ['id' => $lineId, 'body' => Canonical::encode($line), 'status' => 'final', 'members' => '[]', 'audits' => -1, 'created' => $this->now()], ['id']);
-            $this->db->upsert('m2p_ledger', ['player' => $account, 'receipt' => $lineId, 'at' => $this->now()], ['receipt'], []);
+            $this->hubLine('undo', $id, $account);
         }
         return $out;
     }
@@ -2689,8 +3096,8 @@ final class App
      */
     private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = []): array
     {
-        // (Only the hub writes that a receipt was undone.)
-        if (!$quorumOk || $r->kind === 'undo') {
+        // (Only the hub writes that a receipt was undone, or given back.)
+        if (!$quorumOk || in_array($r->kind, ['undo', 'restore'], true)) {
             return ['rejected', false];
         }
         // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
@@ -2935,42 +3342,6 @@ final class App
     {
         $score = (int) ($this->db->one('SELECT score FROM m2p_reputation WHERE node = ?', [$k])['score'] ?? 0);
         return ['key' => $k, 'reputation' => $score, 'canHost' => $score >= (int) $this->cfg['min_reputation_to_host']];
-    }
-
-    private function report(array $c): array
-    {
-        $a = $this->authed($c);
-        $b = $this->json($c);
-        $node = self::match(self::HEX64, $b->node ?? null);
-        $kind = $b->kind ?? null;
-        $evidence = self::str($b->evidence ?? null, 512);
-        if (!in_array($kind, ['agree', 'dissent'], true)) {
-            throw new Fail(400, 'bad_request');
-        }
-        $owner = $this->db->one('SELECT account FROM m2p_keys WHERE pk = ?', [$node]);
-        if ($owner && $owner['account'] === $a['id']) {
-            throw new Fail(403, 'forbidden');
-        }
-        // One opinion per account and node: repeating a report replaces it, it never adds up.
-        $raise = $this->db->tx(function () use ($a, $node, $kind) {
-            // Only accounts with standing move reputation: a crowd of fresh accounts can neither pump nor tank a node.
-            $standing = false;
-            foreach (array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk') as $k) {
-                $standing = $standing || $this->eligibleKey($k);
-            }
-            $value = $standing ? ($kind === 'agree' ? 1 : -20) : 0;
-            $prev = (int) ($this->db->one('SELECT value FROM m2p_reports WHERE reporter = ? AND node = ?', [$a['id'], $node])['value'] ?? 0);
-            $this->db->upsert('m2p_reports', ['reporter' => $a['id'], 'node' => $node, 'value' => $value], ['reporter', 'node']);
-            $cur = $this->nodeView($node)['reputation'];
-            $this->db->upsert('m2p_reputation', ['node' => $node, 'score' => min(10000, $cur - $prev + $value)], ['node']);
-            return $value !== 0 && $prev !== $value;
-        });
-        // A flag only for a dissent that counts and is new (as in the Node hub): fresh accounts, or one
-        // account repeating itself, used to fill the flag list and push the real flags out of it.
-        if ($kind === 'dissent' && $raise) {
-            $this->flag($owner['account'] ?? '?', 'dissent', $evidence);
-        }
-        return $this->nodeView($node);
     }
 
     /** Hash-chain beacon (one value per minute, one week per season), cached on disk. */
@@ -3388,6 +3759,8 @@ final class App
         return $v;
     }
 
+    private const UNSAFE_TEXT = '/[\x{0000}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u';
+
     /** Text people will read: control and direction characters become spaces, outer spaces go, 1–$max characters. */
     private static function cleanText(mixed $t, int $max): string
     {
@@ -3395,7 +3768,7 @@ final class App
             throw new Fail(400, 'bad_request');
         }
         // ZWJ/ZWNJ and the left/right marks stay (Persian, Indic conjuncts, emoji such as 👨‍👩‍👧), as in Node.
-        $c = preg_replace('/[\x{0000}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u', ' ', $t);
+        $c = preg_replace(self::UNSAFE_TEXT, ' ', $t);
         $c = $c === null ? '' : preg_replace('/^ +| +$/D', '', $c);
         if ($c === '' || mb_strlen($c, 'UTF-8') > $max) {
             throw new Fail(400, 'bad_request');
@@ -4001,13 +4374,7 @@ final class App
         }
         $a = $this->staffTarget($who, $b->accountId ?? null);
         $id = $a['id'];
-        $this->db->run('UPDATE m2p_accounts SET banned = ?, banned_until = ? WHERE id = ?', [$b->banned ? 1 : 0, $b->banned ? $until : 0, $id]);
-        if ($b->banned) {
-            $this->kickAccount($id);
-        } else {
-            $this->db->run('UPDATE m2p_accounts SET sv = sv + 1 WHERE id = ?', [$id]);
-        }
-        $this->staffLog($who, $b->banned ? 'ban' : 'unban', $id, $until ? (string) $until : '');
+        $this->setBan($who, $id, $b->banned, $b->banned ? $until : 0);
         return $this->view($this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [$id]));
     }
 

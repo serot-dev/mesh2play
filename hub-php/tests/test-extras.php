@@ -24,7 +24,7 @@ $c['currencies'] = ['crystals' => ['earnable' => false, 'tradeable' => false]];
 $c['exchange'] = [['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1], ['from' => 'gold', 'to' => 'silver', 'give' => 1, 'get' => 100]];
 $c['markets'] = ['global' => [], 'desert' => ['currencies' => ['sand'], 'feeBp' => 1000, 'auctions' => false], 'fast' => ['bidStepBp' => 1000, 'auctionMaxMs' => 60000, 'noteMax' => 0]];
 $c['economy_policy'] = static fn (array $e) => (str_starts_with((string) ($e['kind'] ?? ''), 'cursed') || array_filter($e['kinds'] ?? [], fn ($k) => str_starts_with($k, 'cursed'))) ? 'cursed_item' : null;
-$c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'mute', 'kick', 'flags', 'rooms'], 'lead' => ['roles', 'mute', 'kick']];
+$c['staff_roles'] = ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms'], 'lead' => ['roles', 'mute', 'kick']];
 $c['lower_is_better'] = ['laps.*'];
 $c['sum_boards'] = ['kills.*'];
 $c['guild_max_members'] = 3;

@@ -212,7 +212,10 @@ const hub = createHub({
 | `POST /v1/admin/resolve` | Settle a disputed/pending receipt by hand (admin token or staff with `resolve`) |
 | `POST /v1/admin/undo` | Undo receipts with all they caused: `{ receipts: [ids] }` (100 at most) or `{ account, since }` (100 at a time, `more` says there are more), with `preview` and `take` (admin token or staff with `undo`; see [Undoing what a cheat caused](#undoing-what-a-cheat-caused)) |
 | `GET /v1/me/export` · `DELETE /v1/me` | Data export and account erasure (GDPR) |
-| `GET /v1/nodes/:key` · `POST /v1/reports` | Node reputation |
+| `GET /v1/nodes/:key` · `POST /v1/reports` | Node reputation; what a player says of another ([a hint, never a sentence](#reports-verdicts-and-appeals)) |
+| `POST /v1/appeals` · `GET /v1/bans` | A player's verdicts, and its appeal, signed with its device key (banned too); who may not play, signed by the hub |
+| `POST /v1/admin/restore` | Gives back undone receipts: `{ receipts: [ids] }`, 100 at most (permission `undo`) |
+| `GET /v1/admin/reports` · `/verdicts` · `POST /v1/admin/verdict` · `/appeal` | What is said of whom, what was decided, and the answers to appeals (permission `judge`) |
 | `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Sealed loot seed (same until claimed) |
 | `POST /v1/offline/sync` | Offline session head (replay detection) |
@@ -241,7 +244,7 @@ Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, 
 - **Judges need standing**: receipts are only accepted from judges with reputation (`min_reputation_to_host`, default 100) or keys the operator marked trusted (`POST /v1/admin/trust`). Each judge must be a different account and none may be the beneficiary: three fresh accounts cannot mint gold.
 - **Value floor**: an economy receipt is worth at least what it moves (currencies, items, entitlements, configurable with `economy_values`); declaring a tiny `value` cannot skip the audit.
 - **Auditors need standing too** and count once each; with `trusted_auditors_only` only operator-run auditors can confirm valuable receipts (recommended: the hub cannot know whether an auditor really replayed the checkpoint).
-- One reputation report per account and node (repeating replaces it), and **only accounts with standing move reputation**: it is conferred from the operator's trusted nodes outward, so a crowd of fresh accounts can neither pump nor tank anyone.
+- **Reputation** comes from accounts with standing only (`agree`, one opinion for each account and node, conferred from the operator's trusted nodes outward), so a crowd of fresh accounts cannot pump anyone. **Nothing said against a player takes any**: only a [verdict](#reports-verdicts-and-appeals) of the staff does.
 - **Audits are votes**: every dissent must be outvoted (`confirmations − dissents ≥ requiredAudits` → final; the reverse by one more → disputed, for an admin to resolve with `POST /v1/admin/resolve`). One hostile auditor delays a receipt; it cannot kill or pass it.
 - **Rejected receipts are not remembered**: a copy submitted first with bad signatures cannot block the legitimate submission.
 - **Exact arithmetic**: one operation moves at most 10¹² units, balances stay ≤ 2⁵³−1, fees are computed exactly; anything beyond is refused, never rounded.
@@ -269,7 +272,7 @@ await hub.adminUndo(adminToken, { receipts: [receiptId] });   // or only some re
 
 Look at `kept` in the preview: an item sold to a friend for almost nothing, by somebody who then spent it, is one to `take`. An item dropped by one player and picked up by another is followed if it keeps its `uid` (the receipt that uses it up, then the one that gives it again).
 
-**Nothing is ever made from nothing.** The hub never pays a refund it does not take from somebody: otherwise a cheat could sell to a friend, pass the money to another and, once undone, both would be richer. The ledger keeps every line, and adds one that says it was undone (`kind` `undo`, `data.receipt`), which only the hub can write.
+**Nothing is ever made from nothing.** The hub never pays a refund it does not take from somebody: otherwise a cheat could sell to a friend, pass the money to another and, once undone, both would be richer. The ledger keeps every line, and adds one that says it was undone (`kind` `undo`, `data.receipt`), which only the hub can write. If it was a mistake, `POST /v1/admin/restore` [gives it all back](#reports-verdicts-and-appeals).
 
 **On hold.** What players without standing give each other (a shared thing's loot, `committeeValuePerHour`) is used at once, but cannot go to another player for a minute (`committeeHoldSeconds`): not traded, not sold, nor what is bought or made with it (`until` on the item, `held` in the balances; `409 on_hold`). What judges with standing sign has no such wait.
 
@@ -281,9 +284,48 @@ It is optional, and each game's choice:
 | `60` (default) | A little more than it takes the game to find a cheat by itself, so it is undone before it reached anybody; players hardly notice | A minute before a trade |
 | Hours or days | Time for your staff to look at what was reported | Honest players wait too: worth it for few things of much value |
 
+### Reports, verdicts and appeals
+
+**Nobody loses anything because of what somebody says.** A slow phone, a bad network or two versions of a page can all look like a cheat for a moment, and a player may accuse another out of spite. So the hub tells apart what is *said*, what is *decided* and what is *taken back*:
+
+| | What it is | What it does to the player |
+|---|---|---|
+| **Report** (`POST /v1/reports`) | What a player, or a committee that replaced its leader, says of another: `fault`, `cheating`, `abuse`, `name`, `other` | Nothing. It is a hint for the staff, one for each reporter, player and kind; those of accounts with standing come first |
+| **Verdict** (`POST /v1/admin/verdict`) | What a person of the staff decided after looking, with a reason the player reads | What it says, all optional: a ban (`until`, or `0`: until lifted), what it won undone (`undo`), and, for `cheating`, the reputation of its keys |
+| **Appeal** (`POST /v1/appeals`) | The player asks for the verdict to be looked at again: once, in its own words, banned too | Nothing until it is answered |
+| **Answer** (`POST /v1/admin/appeal`) | Upheld, or not | Not upheld: the ban is lifted, its reputation is back, and what was undone is given back, sold items' money too |
+
+```ts
+// A player, from the game's menu (or `World` for a committee: `fault`).
+await hub.report(playerId, 'cheating', 'Went through the wall at 12:40');
+
+// The staff (permission `judge`; with `ban` and `undo` to do those too).
+const { accounts } = await hub.adminReports(adminToken);         // who, how many, what was said last
+await hub.adminVerdict(adminToken, { account: id, kind: 'clean' });   // nothing there: its reports go
+const { verdict, undo } = await hub.adminVerdict(adminToken, {
+  account: id, kind: 'cheating', reason: 'Speed hack in three races on 12 May',
+  until: 0, undo: { since: Date.now() - 7 * 86_400_000 },
+});
+// (100 receipts at a time: while `undo.more`, go on with the same verdict.)
+if (undo?.more) await hub.adminUndo(adminToken, { account: id, since: Date.now() - 7 * 86_400_000, verdict: verdict!.id });
+
+// The player, on a device it has played on, signed in or banned.
+const mine = await session.verdicts();                           // why
+await session.verdicts({ verdict: mine[0]!.id, text: 'It was my brother' });
+
+// Whoever answers it: better somebody else than who decided.
+const { verdicts } = await hub.adminVerdicts(adminToken, { appealed: true });
+await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'You were right, sorry');   // (`more`: call it again)
+```
+
+- **What was taken by mistake can always be given back**: `POST /v1/admin/restore` does it for any undone receipt, without a verdict too. It gives again what the receipt gave, and says so in the ledger (`kind` `restore`). What cannot be done as it was is left as it is and said in `skipped` (`unavailable`: a craft whose materials, given back when it was undone, were spent since).
+- **A banned player is told so**: signing in, and any call with its old session, answer `403 banned` with its `account`, and `session.verdicts()` says why.
+- **A ban reaches the game in seconds.** `GET /v1/bans` is a list signed by the hub. `World` asks for it now and then (every ten minutes, each player at another moment) and passes it on: the first player to know tells the others, so nobody listens to the banned player any more, wherever it was. The list has a mark of each key, not the key: it tells nothing to whoever does not know the player already. A ban lifted goes round the same way.
+- The player sees its verdicts and what it said of others in its data export; not who decided, nor who reported it.
+
 ## Privacy (GDPR)
 
-- `GET /v1/me/export` returns everything stored about the player: account, save, holdings, orders, trades, friends, guild and ledger.
+- `GET /v1/me/export` returns everything stored about the player: account, save, holdings, orders, trades, friends, guild, ledger, its verdicts and what it reported.
 - `DELETE /v1/me` (body `{ "confirm": "DELETE", "password": "…" }`) erases personal data (email, password hash, Google id, keys, save, friends, guild membership, holdings, open offers, and its scores on leaderboards when the game scores by account id or key) and revokes every session. The pseudonymous account id remains only inside receipts and orders, which are kept as fraud and accounting records — mention this in your privacy policy.
 
 ## Bootstrapping trust
@@ -344,7 +386,7 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 |---|---|---|
 | `bad_request` | 400 | Invalid body or parameters (a query number that is not an integer, a path parameter with invalid percent-encoding or UTF-8) |
 | `unauthorized` | 401 | Missing/invalid/expired token or signature |
-| `forbidden` / `banned` · `muted` | 403 | Not allowed (wrong owner, self-auditing, banned) · muted by a moderator (messages only) |
+| `forbidden` · `banned` · `muted` | 403 | Not allowed (wrong owner, self-auditing) · the account is banned (`account`: which one, `HubError.more`; it may [appeal](#reports-verdicts-and-appeals)) · muted by a moderator (messages only) |
 | `guest` | 403 | A guest cannot do that (saves, economy, shared spaces, guilds, audits): it must add an email and password first |
 | `not_found` | 404 | Unknown account, item, order… |
 | `conflict` | 409 | Version conflict, already done, duplicate |

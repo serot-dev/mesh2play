@@ -231,15 +231,34 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
 | De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
 | Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
-| El líder miente: el hash de un tick, un total o una acción que su jugador nunca firmó, o deja fuera a un jugador | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera diez minutos y se informa al hub | Sustituido en un segundo (un hash), tres (una acción), seis (un total) o nueve (un jugador que deja fuera); nunca se toma por mentiroso a un líder honrado |
+| El líder falla: a la mayoría del comité un tick le da otra cosa, o no puede enseñar de quién es un total o una acción, o deja fuera a un jugador | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera de esa cosa diez minutos. [No le pasa nada más](#nadie-es-un-tramposo-porque-alguien-lo-diga) | Sustituido en un segundo (un hash), tres (una acción), seis (un total) o nueve (un jugador que deja fuera) |
 
 ### Mandatos: por qué nadie puede hacerse pasar por líder
 
 Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba es ese número con los votos firmados de la mayoría del comité anterior; cada jugador lo comprueba antes de seguir a un líder nuevo (un líder enseña sus mandatos con sus primeros estados de un mandato a los de fuera de su comité, y a quien se los pide). Uno falsificado (votos de jugadores de fuera del comité, votos para otro mandato), uno más antiguo o un rival del mismo mandato se rechazan, así un jugador que no fue elegido no se lleva a nadie con él.
 
-### Un líder que miente
+### Un líder que falla
 
-Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le descubre al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo destituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos; el hub se entera). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder las firmas de unos pocos que contó; uno que no puede enseñar es un total que se inventó.
+Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le encuentra al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo sustituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder las firmas de unos pocos que contó; uno del que no tiene firma es un total que se inventó.
+
+### Nadie es un tramposo porque alguien lo diga
+
+Un comité sustituye a su líder por cualquier motivo, porque a un jugador honrado eso no le cuesta nada: el siguiente sigue, y el primero conserva todo lo que tiene. Llamar tramposo a alguien es otra cosa, y mucho de lo que hacen jugadores honrados parece una trampa por un momento. Por eso hay tres pasos, y solo el último quita algo:
+
+1. **Sustituido.** Por su comité, para esta cosa, diez minutos. Sin culpa.
+2. **Una pista.** Lo que un líder honrado casi nunca hace (otro hash con el mismo motor de navegador, un total o una acción sin firma) se le dice al hub, igual que lo que un jugador dice de otro desde el menú del juego. Se guarda para el staff y no le quita nada a nadie, por muchos que lo digan.
+3. **Un veredicto.** Una persona lo mira y decide, con un motivo que el jugador lee. Puede apelar una vez, y se le devuelve todo si fue un error ([Avisos, veredictos y apelaciones](/es/guide/hub#avisos-veredictos-y-apelaciones)).
+
+| Qué podría parecer una trampa y no lo es | Qué pasa en su lugar |
+|---|---|
+| Un móvil lento, una mala red: sus respuestas llegan tarde | Se le da el tiempo que tardan sus respuestas; si es demasiado lento para liderar, lidera otro |
+| Otro navegador, cuyo `Math.sin` redondea distinto el último dígito | Cada miembro dice qué motor tiene: sigue el estado de la mayoría. `dmath` lo evita ([Determinismo](/es/guide/determinism#los-mismos-digitos-en-todos-los-navegadores)) |
+| Una página abierta desde ayer, con las reglas de la versión anterior | Cada versión lleva sus propias cosas compartidas; se avisa al juego (`on('version')`) |
+| Un fallo en el paso del juego: cambia el estado que recibió, o da `NaN` | Los estados están congelados y se comprueban: el tick no cambia nada en ninguna pantalla, y la consola dice dónde |
+| Una acción que hace fallar el paso, a propósito o no | No corre para nadie; las de los demás sí |
+| Un líder que leyó lo que una cosa guardó al dormirse un momento antes que los demás | Lo sustituye uno que tiene la copia más nueva, si la de la mayoría lo es |
+| Un líder que tiene la cosa cerca pero no la ha empezado | Se le pregunta antes; con quien no responde no se cuenta |
+| Un jugador que señaliza a muchos otros en un momento (una sala con mucha gente) | Se marca como posible ataque solo si como mucho cinco cuentas se lo hicieron a las mismas víctimas |
 
 ### Cada acción es de su jugador
 
@@ -379,6 +398,7 @@ Lo que solo depende del tiempo no necesita comité ni mensajes: `world.ambient(i
 - **Qué guarda.** Las cuentas y sus claves de dispositivo, las partidas, los inventarios y saldos, el libro de cuentas de los recibos finales, las clasificaciones, los amigos, los gremios, las salas y sus plazas.
 - **Qué decide.** Si un recibo cuenta: quién lo firmó (jueces con reputación, o un comité dentro de su límite por hora), si ya estaba guardado, si rompe las reglas de la economía. El valor nunca sale de lo que dice una pantalla.
 - **Qué no hace nunca.** Ejecutar el juego. Si se cae, los jugadores ya conectados siguen jugando; lo que dio un comité se vuelve a enviar cada pocos segundos, durante diez minutos, hasta que el hub lo tiene.
+- **Lo que le dice al juego.** Quién no puede jugar: una lista que firma, que cada jugador pide de vez en cuando y pasa a los demás, así que un baneo (o un baneo levantado) se sabe en todas partes en segundos y nadie escucha ya a ese jugador.
 - **Dos hubs, el mismo comportamiento.** El hub PHP (hosting compartido, MySQL, PostgreSQL o SQLite) y el hub Node pasan la misma batería de conformidad.
 
 Detalle: [El hub](/es/guide/hub), [Economía fiable](/es/recipes/economy).

@@ -154,6 +154,76 @@ export interface NodeView {
   canHost: boolean;
 }
 
+/**
+ * What a report says of a player: `agree`, that a node did its work well (reputation, from accounts
+ * with standing); `fault`, that most of a committee found something wrong with its leader (sent by
+ * `World`); the rest, what a player tells the staff of another.
+ */
+export type ReportKind = 'agree' | 'fault' | 'cheating' | 'abuse' | 'name' | 'other';
+
+/** What is said of an account and nobody has judged yet (`GET /v1/admin/reports`). */
+export interface ReportsAbout {
+  account: string;
+  total: number;
+  /** Those by accounts with standing. */
+  standing: number;
+  /** How many of each kind. */
+  kinds: Record<string, number>;
+  /** When the last came. */
+  at: number;
+  /** The last five. */
+  latest: { by: string; kind: ReportKind; detail: string; at: number; standing: boolean }[];
+  /** Verdicts about this account that stand. */
+  verdicts: number;
+}
+
+/** What an account was found doing. */
+export type VerdictKind = 'cheating' | 'abuse' | 'name' | 'other';
+
+/** The staff's answer to an appeal: whether the verdict stays. */
+export interface AppealAnswer {
+  upheld: boolean;
+  text: string;
+  /** Who answered ('' for the player it is about). */
+  by: string;
+  at: number;
+}
+
+/** What the staff decided about an account, and what came of it (`POST /v1/admin/verdict`). */
+export interface Verdict {
+  id: string;
+  account: string;
+  kind: VerdictKind;
+  /** The player reads it. */
+  reason: string;
+  /** Who decided: `token` or an account ('' for the player it is about). */
+  by: string;
+  at: number;
+  /** Banned with it until then (0: until lifted); absent: not banned. */
+  until?: number;
+  /** How many receipts it undid and has not given back (they are, if it is overturned). */
+  undone: number;
+  status: 'stands' | 'overturned';
+  appeal?: { text: string; at: number };
+  answer?: AppealAnswer;
+}
+
+/** Who may not play, signed by the hub, for players to pass on to each other (`GET /v1/bans`). */
+export interface BanList {
+  /** When the hub signed it: of two lists, the later one holds. */
+  at: number;
+  /** The mark of each banned device key (`banMark`), and until when (0: until lifted). */
+  bans: [mark: string, until: number][];
+  sig: string;
+}
+
+/** What giving back what was undone did (`POST /v1/admin/restore`). */
+export interface RestoreReport {
+  restored: { id: string; account: string }[];
+  /** Not undone, already archived (`too_old`), not there, or what it took is no longer there to take (`unavailable`: a craft whose materials were spent since). */
+  skipped: { id: string; reason: 'not_undone' | 'too_old' | 'not_found' | 'unavailable' }[];
+}
+
 /** Seed the hub reveals for a sealed loot box, so every peer rolls the same loot. */
 export interface LootReveal {
   boxId: string;

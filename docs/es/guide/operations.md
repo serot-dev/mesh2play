@@ -85,11 +85,11 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // una ho
 | Rol | Permisos por defecto |
 |---|---|
 | `admin` | todo (`*`) |
-| `gm` | `grant`, `resolve`, `undo`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
-| `moderator` | `ban`, `mute`, `kick`, `flags`, `rooms` |
+| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | cualquier otro (`tester`, `creator`, `vip`…) | ninguno en el hub; útil para el acceso en mantenimiento y para tu juego |
 
-Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/hub#deshacer-lo-que-causo-una-trampa)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
+Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/hub#deshacer-lo-que-causo-una-trampa)), `judge` ([avisos, veredictos y apelaciones](/es/guide/hub#avisos-veredictos-y-apelaciones)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (el aviso), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
 
 Reglas que mantienen honrado al staff:
 
@@ -107,9 +107,12 @@ Reglas que mantienen honrado al staff:
 | Banear una semana | `adminBan(t, id, true, Date.now() + 7 * 86_400_000)` | `ban` |
 | Banear hasta que se levante / levantarlo | `adminBan(t, id, true)` / `adminBan(t, id, false)` | `ban` |
 | Compensar tras un fallo | `adminGrant(t, id, { add: { gold: 500 } })` | `grant` |
+| Ver a quién señalan los jugadores | `adminReports(t)` | `judge` |
+| Decidir, con un motivo que el jugador lee y puede apelar (y banear, o deshacer lo que ganó, con ello) | `adminVerdict(t, { account, kind, reason, until, undo })` | `judge` (y `ban`, `undo`) |
+| Responder a las apelaciones; si no se mantiene, todo vuelve | `adminVerdicts(t, { appealed: true })`, `adminAppeal(t, id, upheld, text)` | `judge` |
 | Ver lo que notó el anticheat | `adminFlags(t)` | `flags` |
 
-`t` es el token de administrador, o `undefined` para usar la cuenta de staff con la sesión iniciada. Un baneo temporal acaba solo. Las marcas son pruebas para que las mire una persona, nunca un baneo por sí mismas.
+`t` es el token de administrador, o `undefined` para usar la cuenta de staff con la sesión iniciada. Un baneo temporal acaba solo. Las marcas y los avisos son para que los mire una persona, nunca un baneo por sí mismos. Un veredicto es mejor que un baneo a secas: el jugador lee por qué y puede apelar.
 
 ## Quién está conectado
 

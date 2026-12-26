@@ -29,7 +29,7 @@ Golden rule: **everything that comes from a client is hostile**.
 | Sybil judges minting value (fresh alt accounts) | Judges need reputation or operator trust, distinct accounts, never the beneficiary | hub `decide` |
 | Declaring a tiny value to skip audits | Value floor computed from what the receipt moves | `economyValues` |
 | Lazy or colluding auditors | Auditors need standing, count once; `trustedAuditorsOnly` for operator-run auditors | hub audits |
-| Reputation farming | One report per account and node | `/v1/reports` |
+| Reputation farming, or taking somebody's with false reports | One opinion for each account and node, of accounts with standing; what is said against a player takes nothing, only a verdict of the staff, which it may appeal | [`/v1/reports`](/guide/hub#reports-verdicts-and-appeals) |
 | Double spending, duplicated items | Atomic conditional updates, escrow, reserved uids | economy |
 | Flooding peers / connection exhaustion | Per-player budgets on what a relay passes on, fair turns at a committee's leader, link caps and filters, bounded input windows | `Topic` (`tell`), `Committee`, `PeerLinks`, `Netplay` |
 | Forged payments | Signed webhooks (Stripe or HMAC), amount check, exactly-once fulfilment | store |

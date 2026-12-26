@@ -75,6 +75,8 @@ export interface Applied {
   ent?: [id: string, days: number, was: number | null][];
   /** On a leaderboard: whose score, and the best (or the sum) before it. */
   board?: { name: string; player: string; score: number; was: number | null };
+  /** Undone, an item of it stayed with whoever had paid for it: what its first seller lost for it (given back if the receipt is, `restoreReceipt`). */
+  kept?: { uid: string; by: string; currency: Record<string, number>; items: Item[] }[];
   done?: true;
 }
 
@@ -514,8 +516,7 @@ export class Economy {
       // What receipts changed, past what can be undone; and what is no longer on hold.
       for (const [id, u] of this.applied) {
         if (u.at >= t - (this.o.undoMs ?? 0)) break;
-        this.applied.delete(id);
-        for (const it of u.gone ?? []) if (this.used.get(it.uid) === id) this.used.delete(it.uid);
+        if (!u.kept) this.forget(id); // (undone: what its seller lost may still be given back)
       }
       for (const [account, m] of this.holds) {
         for (const [c, list] of m) if (list.every(([until]) => until <= t)) m.delete(c);
@@ -556,19 +557,22 @@ export class Economy {
   applyReceipt(id: string, r: Receipt, until = 0): void {
     if (!['grant', 'consume', 'modify', 'transact'].includes(r.kind)) return;
     if (!this.o.accountExists(r.player)) return this.o.flag(r.player, 'economy_unknown_player', id);
+    const problem = this.transact(r.player, id, this.planOf(r), until);
+    if (problem) this.o.flag(r.player, problem, id);
+  }
+
+  private planOf(r: Receipt) {
     const d = (r.data ?? {}) as Record<string, unknown>;
-    const plan = {
+    return {
       remove: r.kind === 'consume' || r.kind === 'transact' ? d.remove : undefined,
       destroy: r.kind === 'consume' ? d.items : r.kind === 'transact' ? d.destroy : undefined,
       modify: r.kind === 'modify' ? d.items : r.kind === 'transact' ? d.modify : undefined,
       grant: r.kind === 'grant' || r.kind === 'transact' ? { add: d.add, items: d.items, entitle: d.entitle } : undefined,
     };
-    const problem = this.transact(r.player, id, plan, until);
-    if (problem) this.o.flag(r.player, problem, id);
   }
 
   /** Validates everything first, then applies; returns a flag name if nothing was applied. */
-  private transact(player: string, id: string, p: { remove?: unknown; destroy?: unknown; modify?: unknown; grant?: { add?: unknown; items?: unknown; entitle?: unknown } }, until = 0): string | null {
+  private transact(player: string, id: string, p: { remove?: unknown; destroy?: unknown; modify?: unknown; grant?: { add?: unknown; items?: unknown; entitle?: unknown } }, until = 0, again = false): string | null {
     const remove = this.amounts(p.remove);
     // A uid listed twice counts once (as in PHP): destroying it the second time threw halfway through,
     // after the currencies were taken and before the grant, leaving the account half-changed.
@@ -576,6 +580,8 @@ export class Economy {
     const mods = p.modify === undefined ? [] : Array.isArray(p.modify) ? p.modify : null;
     const g = p.grant ? this.parseGrant(Object.fromEntries(Object.entries(p.grant).filter(([, v]) => v !== undefined)), id) : { add: [], items: [], entitle: [] };
     if (!remove || !destroy || !mods || !g) return 'economy_bad_receipt';
+    // (Given back after it was undone: an item somebody has by now stays there.)
+    if (again) g.items = g.items.filter((it) => !this.items.has(it.uid) || destroy.includes(it.uid));
     // Feasibility: currencies, items to destroy (owned, free, not holding anything), items to modify.
     if (!remove.every(([c, n]) => this.balance(player, c) >= n)) return 'economy_insufficient';
     for (const u of destroy) {
@@ -684,6 +690,32 @@ export class Economy {
     return true;
   }
 
+  /** Drops what is kept to undo a receipt. */
+  forget(id: string): void {
+    for (const it of this.applied.get(id)?.gone ?? []) if (this.used.get(it.uid) === id) this.used.delete(it.uid);
+    this.applied.delete(id);
+  }
+
+  /**
+   * Gives back what was undone by mistake: the receipt gives again what it gave, as if it came now
+   * (an item of it that somebody has by then stays there), and a seller that lost what it was paid
+   * for an item that stayed with its buyer has it again. What is owed is paid first. False, and
+   * nothing changes, if what it took (which undoing it gave back) is no longer there.
+   */
+  restoreReceipt(id: string, r: Receipt): boolean {
+    const was = this.applied.get(id);
+    this.applied.delete(id);
+    if (['grant', 'consume', 'modify', 'transact'].includes(r.kind) && this.transact(r.player, id, this.planOf(r), 0, true)) {
+      if (was) this.applied.set(id, was);
+      return false;
+    }
+    for (const k of was?.kept ?? []) {
+      for (const [c, n] of Object.entries(k.currency)) this.earn(k.by, c, Math.min(n, ECONOMY_RULES.maxBalance - this.balance(k.by, c)));
+      for (const it of k.items) if (!this.items.has(it.uid)) this.create(k.by, it.uid, it.kind, it.attrs, it);
+    }
+    return true;
+  }
+
   /** Runs `fn` with every change to be put back after it (a preview), or kept. */
   journaled<T>(preview: boolean, fn: (j: Journal | undefined) => T): T {
     if (!preview) return fn(undefined);
@@ -707,7 +739,7 @@ export class Economy {
       // Used up by another receipt (a craft): undone with it, unless whoever used it had paid for it and cannot be paid back.
       const by = this.used.get(uid), g = by === undefined ? undefined : this.applied.get(by)?.gone?.find((x) => x.uid === uid);
       if (!g?.src?.includes(id)) return void out.lost.push(uid);
-      if (g.sold && !take && !this.canUnsell(g.sold)) return this.keepSold(g, g.owner, out);
+      if (g.sold && !take && !this.canUnsell(g.sold)) return this.keepSold(id, g, g.owner, out);
       this.undoReceipt(by!, g.owner, take, out);
       it = this.items.get(uid);
     }
@@ -715,7 +747,7 @@ export class Economy {
     if (!it?.src?.includes(id)) return void out.lost.push(uid);
     if (it.sold && !take && !this.canUnsell(it.sold)) {
       this.journal?.touch(this.items, uid);
-      this.keepSold(it, it.owner, out);
+      this.keepSold(id, it, it.owner, out);
       delete it.src;
       delete it.sold;
       return;
@@ -771,14 +803,17 @@ export class Economy {
   }
 
   /** An item somebody paid for stays with whoever has it: its first seller loses what it got for it instead. */
-  private keepSold(it: Item, owner: string, out: UndoReport): void {
+  private keepSold(id: string, it: Item, owner: string, out: UndoReport): void {
     const { by, currency, items } = it.sold![0]!;
     out.kept.push({ uid: it.uid, kind: it.kind, owner, seller: by, paid: { currency, items } });
     for (const [c, n] of Object.entries(currency)) this.charge(by, c, n, out);
+    const kept = { uid: it.uid, by, currency, items: [] as Item[] }, u = this.applied.get(id);
+    if (u) (u.kept ??= []).push(kept);
     for (const x of items) {
       const j = this.items.get(x);
       if (!j || j.owner !== by || j.sold) continue;
       out.items.push({ uid: x, kind: j.kind, owner: by });
+      kept.items.push({ ...j, locked: null });
       this.detach(j);
       this.destroy(j);
     }

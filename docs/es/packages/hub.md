@@ -72,7 +72,7 @@ import { runConformance } from '@mesh2play/hub';
 const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
 ```
 
-13 comprobaciones: cuentas, prueba de claves, señalización (sin suplantación), guardados optimistas, recibos (quórum, umbral de auditoría, sin autoauditoría, clasificaciones), reputación, faro, loot sellado, ramas offline, amigos, gremios y baneos.
+Unas cien comprobaciones, las mismas para cualquier hub: cuentas y claves, señalización, salas con plazas, guardados, recibos y auditorías, la economía y deshacerla, avisos, veredictos y apelaciones, loot sellado, amigos, gremios, mensajes, invitados, staff y privacidad. Cada parte que tenga tu hub se enciende con su opción (`ConformanceOptions`).
 
 ## Lotes de recibos y hubs edge
 
@@ -118,7 +118,8 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas con amigos](/es/recipes/rooms) |
 | Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/recipes/chat) |
 | Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Un mundo compartido persistente](/es/recipes/shared-world) |
-| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
+| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
+| Avisos, veredictos y apelaciones | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [El hub](/es/guide/hub#avisos-veredictos-y-apelaciones) |
 
 ## Otras utilidades
 
@@ -128,6 +129,8 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | `keyProof(accountId)` | Mensaje que firma un dispositivo para demostrar que posee la clave que registra. |
 | `Receipt`, `ReceiptSignature` | Tipos de un recibo de Proof-of-Play y de las firmas del tribunal (reexportados de `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
+| `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; si una clave está en ella; y cómo se escribe una clave ahí. `World` hace todo esto. |
+| `JUSTICE_RULES` | Límites de avisos, veredictos y apelaciones (cuántos se guardan, caracteres, cuánto vale una apelación firmada), los mismos en el hub PHP. |
 | `ECONOMY_RULES` | Patrones de validación y límites de la economía (ids de moneda y objeto, tamaño de atributos, duración de subastas), compartidos con el hub PHP. |
 | `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Comprueban la firma de un webhook de Stripe (HMAC-SHA256 con ventana de tiempo). |
 | `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuración y resultado de la verificación de compras in-app (App Store, Google Play). |

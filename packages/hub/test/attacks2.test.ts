@@ -47,7 +47,7 @@ describe('second pass', () => {
   it('Sybil accounts cannot tank or pump reputation', async () => {
     const { user } = setup();
     const victim = await user(true);
-    for (let i = 0; i < 5; i++) await (await user()).c.report(victim.k.publicKey, 'dissent', 'x');
+    for (let i = 0; i < 5; i++) await (await user()).c.report(victim.k.publicKey, 'cheating', 'x');
     expect((await victim.c.node(victim.k.publicKey)).reputation).toBe(0);
   });
 

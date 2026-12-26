@@ -22,6 +22,9 @@ export interface SimOptions {
   detectMs?: number;
 }
 
+/** A message as the other player gets it: a copy, after a trip through JSON as on the real links (−0 comes as 0, `undefined` is gone). */
+const asSent = (msg: unknown): unknown => (msg === undefined ? undefined : JSON.parse(JSON.stringify(msg)));
+
 /** A player's links on the simulated network: what `Areas`, `Topic`, `Weave`'s layers above and games use. */
 export interface SimLinks {
   send(peer: string, msg: unknown, options?: { reliable?: boolean }): boolean;
@@ -247,7 +250,7 @@ export class SimNet {
     if (node.down || !node.open.has(peer) || !this.nodes.get(peer)?.open.has(node.id)) return false;
     let out: unknown = msg;
     if (node.tamper) {
-      out = node.tamper(peer, structuredClone(msg));
+      out = node.tamper(peer, asSent(msg));
       if (out === undefined) return true; // dropped by a liar: the sender thinks it went
     }
     this.sent++;
@@ -261,7 +264,7 @@ export class SimNet {
     const way = `${node.id}>${peer}`;
     if (reliable) at = Math.max(at, this.lastAt.get(way) ?? 0); // in order
     this.lastAt.set(way, Math.max(at, this.lastAt.get(way) ?? 0));
-    const copy = structuredClone(out);
+    const copy = asSent(out);
     this.push(at, () => {
       if (!this.reach(node.id, peer) || !other.open.has(node.id)) return; // the link went meanwhile
       for (const fn of [...other.msg]) fn(node.id, copy);

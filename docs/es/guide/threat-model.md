@@ -41,7 +41,9 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 | Entradas falsificadas o repetidas | Entradas firmadas con Ed25519, números de secuencia, ventanas de ticks | pruebas de `trust`, `sync` |
 | Crear valor con cuentas nuevas | Los jueces necesitan reputación o confianza del operador; nunca el beneficiario; cuentas distintas | `attacks.test.ts` |
 | Auditorías vagas o copiadas | Exámenes a ciegas, compromiso y revelación, votos (cada desacuerdo debe ser superado), exámenes trampa | `trust.test.ts`, `attacks2.test.ts` |
-| Inflar o hundir la reputación | Solo las cuentas con reputación la mueven; una denuncia por cuenta y nodo | `attacks2.test.ts` |
+| Inflar o hundir la reputación | Solo la dan las cuentas que ya la tienen, una opinión por cuenta y nodo; nada de lo que se diga contra un jugador se la quita | `attacks2.test.ts` |
+| Un jugador honrado tomado por tramposo | Lo que dicen otros es una pista, nunca una condena; un comité cambia de líder sin culpar a nadie; solo tiene efectos un veredicto del staff, el jugador lee por qué, puede apelar, y se le devuelve todo si fue un error | `fair.test.ts`, `justice.test.ts`, conformidad |
+| Un jugador baneado que sigue en el juego | Una lista firmada por el hub, que pasa de jugador a jugador: en segundos nadie lo escucha | `bans.test.ts` |
 | Gastar dos veces, desbordamientos | `transact` atómico, depósito, aritmética entera exacta, topes, actualizaciones condicionales en SQL | conformidad (todas las bases de datos) |
 | Adelantarse con un recibo | Los recibos rechazados no se recuerdan; un solo ganador en envíos simultáneos | conformidad |
 | Repetir tiradas de botín | Una tirada sellada por id de caja estable hasta reclamarla | conformidad |

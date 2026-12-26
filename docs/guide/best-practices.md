@@ -52,5 +52,5 @@ src/
 
 - Secrets in environment/config files outside the web root; never in the repository.
 - Backups of the hub database (and keep the `secret`: old tokens and loot seeds depend on it).
-- Watch `GET /v1/admin/flags` (disputes, offline replays, dissent reports) and ban with `POST /v1/admin/ban`.
+- Watch `GET /v1/admin/flags` (disputes, offline replays) and `GET /v1/admin/reports` (whom the players point at), look before you decide, and decide with a [verdict](/guide/hub#reports-verdicts-and-appeals): the player reads why and may appeal.
 - Upgrade PHP and the hub regularly; the hub migrates its schema automatically.

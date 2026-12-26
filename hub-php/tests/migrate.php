@@ -21,8 +21,22 @@ try {
 // A column added in a later version (an install from before auctions): re-added by migrate().
 $db->pdo->exec('ALTER TABLE m2p_listings DROP COLUMN buyout');
 $db->pdo->exec('ALTER TABLE m2p_accounts DROP COLUMN muted_until');
+// Before schema 30: what a report took with no proof, and the empty row of an erased account (a banned one stays).
+$db->upsert('m2p_reputation', ['node' => str_repeat('e', 64), 'score' => -13], ['node']);
+$db->upsert('m2p_reports', ['reporter' => 'migrate-test', 'node' => str_repeat('e', 64), 'value' => -20], ['reporter', 'node']);
+foreach (['migrate-erased' => null, 'migrate-banned' => 'm@test.dev'] as $id => $email) {
+    $db->upsert('m2p_accounts', ['id' => $id, 'email' => $email, 'banned' => 1, 'created' => 1], ['id']);
+}
 $db->migrate();
 $db->migrate(); // idempotent
+$score = (int) $db->one('SELECT score FROM m2p_reputation WHERE node = ?', [str_repeat('e', 64)])['score'];
+$left = array_column($db->all("SELECT id FROM m2p_accounts WHERE id LIKE 'migrate-%'"), 'id');
+if ($score !== 7 || $left !== ['migrate-banned']) {
+    fwrite(STDERR, "migrate: reputation $score, accounts " . implode(', ', $left) . "\n");
+    exit(1);
+}
+$db->run('DELETE FROM m2p_reputation WHERE node = ?', [str_repeat('e', 64)]);
+$db->run("DELETE FROM m2p_accounts WHERE id = 'migrate-banned'");
 $db->pdo->query('SELECT buyout FROM m2p_listings WHERE 1 = 0');
 $db->pdo->query('SELECT muted_until FROM m2p_accounts WHERE 1 = 0');
 $db->pdo->query('SELECT account, at FROM m2p_revocations WHERE 1 = 0');

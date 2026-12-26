@@ -5,8 +5,9 @@ import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, 
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
-import type { AccountView, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RoomType, UndoReport, WorldConfig } from './types';
+import type { AccountView, BanList, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WorldConfig } from './types';
 import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
+import { JUSTICE_RULES, Justice, banMark, ownVerdict, verdictView, type StoredVerdict } from './justice';
 import { ECONOMY_RULES, Economy, type Applied, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
 import { GooglePlay, verifyAppleJws, verifyAppleTransaction, type VerifiedPurchase } from './iap';
@@ -24,10 +25,12 @@ export interface HubOptions {
   adminToken?: string;
   /**
    * Staff roles → what they may do on `/v1/admin/*` with their own session. Permissions:
-   * `grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags` (also the staff log), `announce`,
+   * `grant`, `resolve`, `undo` (and give back), `judge` (reports, verdicts and appeals), `trust`,
+   * `ban`, `mute`, `kick`, `flags` (also the staff log), `rooms`, `announce`,
    * `maintenance` (also the client version), `roles`, or `*` for all. Roles without permissions
    * (`tester`, `creator`…) still count for maintenance access and for your game.
-   * Default: `admin: ['*']`, `gm: grant, resolve, kick, announce, maintenance, flags`, `moderator: ban, mute, kick, flags`.
+   * Default: `admin: ['*']`, `gm`: `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`,
+   * `flags`, `rooms`; `moderator`: `ban`, `judge`, `mute`, `kick`, `flags`, `rooms`.
    */
   staffRoles?: Record<string, string[]>;
   /** Most items one account may hold (default 100,000; 0 = no limit); see `EconomyOptions.maxItems`. */
@@ -238,6 +241,7 @@ export interface HubOptions {
   trustProxyHeaders?: boolean;
   /** Extension point: called after a receipt becomes final (custom server-side mechanics). */
   hooks?: {
+    /** (Also when one undone by mistake is given back.) */
     onReceiptFinal?: (receipt: Receipt, id: string) => void;
     /** A final receipt was undone (`POST /v1/admin/undo`): take back what your own mechanics gave for it. */
     onReceiptUndone?: (receipt: Receipt, id: string) => void;
@@ -290,8 +294,8 @@ export interface ExtraRoute {
 const SHARED_KEYS = 100_000, PLAYER_KEYS = 1000, PLAYER_BYTES = 4 * 1024 * 1024;
 /** The `sector` of a receipt for a committee's gift: its `checkpoint` says which, and it is kept once, whoever signs it. */
 const GIFT_SECTOR = -1;
-/** Kind of the ledger line that says a receipt was undone: only the hub writes it. */
-const UNDO_KIND = 'undo';
+/** Kinds of the ledger lines that say a receipt was undone, or given back: only the hub writes them. */
+const HUB_KINDS: ReadonlySet<string> = new Set(['undo', 'restore']);
 /** A value of a shared space, its version, and when it was written (`committeeKeepDays`; none: before 0.5). */
 type SharedValue = { version: number; data: unknown; at?: number };
 /** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
@@ -322,6 +326,8 @@ const cleanText = (t: string, max: number): string | null => {
   const c = t.replace(UNSAFE_TEXT, ' ').replace(/^ +| +$/g, '');
   return c && [...c].length <= max ? c : null;
 };
+/** The same where it may be left empty. */
+const optionalText = (t: string | undefined, max: number): string | null => (t === undefined || !t.replace(UNSAFE_TEXT, ' ').replace(/^ +| +$/g, '') ? '' : cleanText(t, max));
 
 /** A character of an account: its name is unique on the hub, and it has a save of its own. */
 interface Character {
@@ -371,6 +377,8 @@ interface Account {
   roles?: string[];
   /** A temporary ban ends at this time (ms); unset = until lifted. */
   bannedUntil?: number;
+  /** When it was banned (ms): the newest go first in the signed list of who may not play. */
+  bannedAt?: number;
   /** Cannot send messages until this time (ms). */
   mutedUntil?: number;
   /** A guest account (no email or password yet): see `HubOptions.guests`. */
@@ -398,14 +406,15 @@ export interface HubStatus {
 /** Default staff roles and the actions each may perform (`*` = everything). */
 export const DEFAULT_STAFF_ROLES: Record<string, string[]> = {
   admin: ['*'],
-  gm: ['grant', 'resolve', 'undo', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
-  moderator: ['ban', 'mute', 'kick', 'flags', 'rooms'],
+  gm: ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
+  moderator: ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms'],
 };
 /** A role name: lower-case letters, digits, `_` and `-`, up to 24 (same rule in PHP). */
 const ROLE = /^[a-z][a-z0-9_-]{0,23}$/;
 
 class Fail extends Error {
-  constructor(readonly status: number, readonly code: HubErrorCode) {
+  /** `more`: said with the code (`HubError.more`). */
+  constructor(readonly status: number, readonly code: HubErrorCode, readonly more: Record<string, unknown> = {}) {
     super(code);
   }
 }
@@ -426,6 +435,8 @@ export function withClientIp(req: Request, ip: string | null | undefined): Reque
 }
 /** Flags kept for the admin (newest first); same number in the PHP hub. */
 const MAX_FLAGS = 10_000;
+/** More accounts than this that signalled the same attacked hosts: it points to nobody. */
+const ATTACK_SUSPECTS = 5;
 /** Offline branches remembered per checkpoint; more than one is already flagged. */
 const MAX_BRANCHES = 16;
 
@@ -465,8 +476,8 @@ export function rateKey(addr: string): string {
   return `${g.slice(0, 4).map((x) => x.toString(16).padStart(4, '0')).join('')}::/64`;
 }
 
-const fail = (status: number, code: HubErrorCode): never => {
-  throw new Fail(status, code);
+const fail = (status: number, code: HubErrorCode, more?: Record<string, unknown>): never => {
+  throw new Fail(status, code, more);
 };
 
 const enc = new TextEncoder();
@@ -685,6 +696,11 @@ export function createHub(o: HubOptions) {
     return parts.length === 2 ? [parts[0], parts[1]] : [];
   };
 
+  /** Whether the account may be used at all: if not, it is told which one it is (to ask why, and appeal). */
+  const notBanned = (a: Account): void => {
+    if (isBanned(a)) fail(403, 'banned', { account: a.id });
+  };
+
   async function authed(req: Request): Promise<Account> {
     const [payload, sig] = bearer(req);
     if (!payload || !sig || !safeEqual(await hmac(`token|${payload}`), sig)) fail(401, 'unauthorized');
@@ -695,16 +711,17 @@ export function createHub(o: HubOptions) {
       return fail(401, 'unauthorized');
     }
     const a = accounts.get(claims.sub);
-    if (!a || a.sv !== claims.v || claims.exp * 1000 < now()) fail(401, 'unauthorized');
+    if (!a || claims.exp * 1000 < now()) fail(401, 'unauthorized');
+    notBanned(a!); // (a ban ends its sessions: it is told why, not only that this one is over)
+    if (a!.sv !== claims.v) fail(401, 'unauthorized');
     if (a!.guest) {
       // A guest unused for too long is gone, whatever its token says.
       if ((a!.seen ?? 0) + guestTtl < now()) {
-        dropGuest(a!);
+        erase(a!);
         fail(401, 'unauthorized');
       }
       a!.seen = now();
     }
-    if (isBanned(a!)) fail(403, 'banned');
     gate(a!);
     return a!;
   }
@@ -901,7 +918,8 @@ export function createHub(o: HubOptions) {
 
   // ----- judges & auditors -----
   const trusted = new Set<string>();
-  const reports = new Map<string, number>(); // reporter account | node → contribution
+  const opinions = new Map<string, number>(); // account | node → what its `agree` gave
+  const justice = new Justice();
   const minJudge = o.judgeMinReputation ?? o.minReputationToHost ?? 100;
   const eligibleKey = (k: string) => trusted.has(k) || rep(k) >= minJudge;
   /** Why a set of members may not judge (null = fine). Beneficiaries never judge themselves. */
@@ -972,8 +990,8 @@ export function createHub(o: HubOptions) {
   /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it. */
   function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = []): { status: ReceiptStatus; vouched?: true } {
     const rejected = { status: 'rejected' as const };
-    // (Only the hub writes that a receipt was undone.)
-    if (r.kind === UNDO_KIND) return rejected;
+    // (Only the hub writes that a receipt was undone, or given back.)
+    if (HUB_KINDS.has(r.kind)) return rejected;
     // (Its beneficiary's account: one of its device keys is that account too.)
     if (!quorumOk || judgeProblem(members, accounts.has(r.player) ? r.player : (keyOwner.get(r.player) ?? null))) return rejected;
     // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
@@ -1018,7 +1036,10 @@ export function createHub(o: HubOptions) {
     } catch (err) {
       flag({ account: e.r.player, kind: 'hook_error', detail: String(err).slice(0, 200), at: now() });
     }
-    const { kind, data, player } = e.r;
+    scoreOf(id, owner, e.r);
+  }
+  /** A `score` receipt, on its leaderboard. */
+  function scoreOf(id: string, owner: string, { kind, data, player }: Receipt) {
     // Board names up to 64 bytes, as in the PHP hub (a longer one was kept here and dropped there).
     if (kind === 'score' && typeof data.board === 'string' && utf8.encode(data.board).length <= 64 && Number.isSafeInteger(data.score)) {
       const b = boards.get(data.board) ?? new Map<string, number>();
@@ -1035,8 +1056,15 @@ export function createHub(o: HubOptions) {
     return s >= 1 && s <= 1e12 && (was ?? 0) + s <= Number.MAX_SAFE_INTEGER ? (was ?? 0) + s : was;
   };
 
-  /** The ledger line that says a receipt was undone: `kind` `undo`, `data.receipt` its id. */
-  const undoLine = (id: string, player: string): Receipt => ({ kind: UNDO_KIND, player, data: { receipt: id }, sector: 0, tick: 0, checkpoint: '', value: 0 });
+  /** The hub's own ledger line: a receipt (`data.receipt`) was undone, or given back (`restore`); `tick`, how many times before. */
+  const hubLine = (kind: string, id: string, player: string) => {
+    for (let tick = 0; ; tick++) {
+      const line: Receipt = { kind, player, data: { receipt: id }, sector: 0, tick, checkpoint: '', value: 0 }, lineId = receiptId(line);
+      if (receipts.has(lineId)) continue;
+      receipts.set(lineId, { r: line, status: 'final', members: [], audits: 0, auditors: new Set() });
+      return enter(player, lineId);
+    }
+  };
 
   /**
    * Undoes final receipts, the newest first, with all they caused (`Economy.undoReceipt`), and
@@ -1072,15 +1100,46 @@ export function createHub(o: HubOptions) {
       const e = receipts.get(id);
       if (!e) continue;
       e.status = 'undone';
-      const line = undoLine(id, account), lineId = receiptId(line);
-      receipts.set(lineId, { r: line, status: 'final', members: [], audits: 0, auditors: new Set() });
-      enter(account, lineId);
+      hubLine('undo', id, account);
       try {
         o.hooks?.onReceiptUndone?.(e.r, id);
       } catch (err) {
         flag({ account, kind: 'hook_error', detail: String(err).slice(0, 200), at: now() });
       }
     }
+  }
+
+  /** Undone receipts, the oldest first: each gives again what it gave (`Economy.restoreReceipt`), score too, and says so in the ledger. Nothing changes if one of them is not for `who` to touch. */
+  function restore(who: { all: boolean }, ids: readonly string[]): RestoreReport {
+    const out: RestoreReport = { restored: [], skipped: [] };
+    const wanted: { id: string; account: string; seq: number }[] = [];
+    for (const id of new Set(ids)) {
+      const e = receipts.get(id), account = e && beneficiary(e.r);
+      const line = account === undefined ? undefined : ledger.byPlayer.get(account)?.find((l) => l.id === id);
+      const reason = !e ? (archivedIds.has(id) ? 'too_old' : 'not_found') : e.status !== 'undone' || !line ? 'not_undone' : !accounts.has(account!) ? 'not_found' : undefined;
+      if (reason) out.skipped.push({ id, reason });
+      else {
+        target(who, account!);
+        wanted.push({ id, account: account!, seq: line!.seq });
+      }
+    }
+    for (const { id, account } of wanted.sort((x, y) => x.seq - y.seq)) {
+      const e = receipts.get(id)!;
+      if (!economy.restoreReceipt(id, account === e.r.player ? e.r : { ...e.r, player: account })) {
+        out.skipped.push({ id, reason: 'unavailable' });
+        continue;
+      }
+      scoreOf(id, account, e.r);
+      e.status = 'final';
+      hubLine('restore', id, account);
+      out.restored.push({ id, account });
+      try {
+        o.hooks?.onReceiptFinal?.(e.r, id);
+      } catch (err) {
+        flag({ account, kind: 'hook_error', detail: String(err).slice(0, 200), at: now() });
+      }
+    }
+    return out;
   }
 
   /** A board where the lowest score wins (`lowerIsBetter`). */
@@ -1211,7 +1270,7 @@ export function createHub(o: HubOptions) {
       fail(401, 'invalid_credentials');
     }
     throttle.succeed(lockKey);
-    if (isBanned(a!)) fail(403, 'banned');
+    notBanned(a!);
     gate(a!);
     return { token: await issue(a!), account: view(a!) };
   });
@@ -1230,7 +1289,7 @@ export function createHub(o: HubOptions) {
       a = { id: crypto.randomUUID(), email, hash: null, googleSub: id!.sub, keys: [], banned: false, sv: 0 };
       accounts.set(a.id, a);
     }
-    if (isBanned(a)) fail(403, 'banned');
+    notBanned(a);
     gate(a);
     return { token: await issue(a), account: view(a) };
   });
@@ -1328,6 +1387,8 @@ export function createHub(o: HubOptions) {
       friends: [...(friends.get(a.id) ?? new Map())].map(([account, status]) => ({ account, status })),
       guild: g ? guilds.get(g) ?? null : null,
       messages: [...boxes.values()].flat().filter((m) => m.from === a.id || m.to === a.id).sort((x, y) => x.id - y.id),
+      reports: justice.by(a.id),
+      verdicts: justice.list({ account: a.id }).map(ownVerdict),
       shared: ownSpaces(a.id).flatMap(([space, keys]) => [...keys].sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, v]) => ({ space, key, version: v.version, data: v.data }))),
       ledger: (ledger.byPlayer.get(a.id) ?? []).map((l) => ({ seq: l.seq, id: l.id, receipt: receipts.get(l.id)!.r })),
     };
@@ -1345,6 +1406,7 @@ export function createHub(o: HubOptions) {
     for (const [id, b] of boards) for (const p of mine) if (b.delete(p)) boardTop.delete(id);
     for (const k of [...a.keys, ...(a.retired ?? [])]) keyOwner.delete(k);
     saves.delete(a.id);
+    justice.erase(a.id);
     for (const m of [offline, offlineLen]) for (const k of [...m.keys()]) if (k.startsWith(`${a.id}|`)) m.delete(k); // as the PHP hub does
     characters.delete(a.id);
     seats.delete(a.id);
@@ -1370,10 +1432,8 @@ export function createHub(o: HubOptions) {
       } else if (g.owner === a.id) g.owner = g.members[0]!;
       guildOf.delete(a.id);
     }
-    // Personal data erased; the pseudonymous id stays only in receipts/orders (fraud and accounting records).
-    Object.assign(a, { email: null, hash: null, googleSub: null, keys: [], banned: true, sv: a.sv + 1 });
-    delete a.bannedUntil;
-    delete a.roles;
+    // The pseudonymous id stays only in receipts and orders (fraud and accounting records).
+    accounts.delete(a.id);
     revoke(a.id);
   }
 
@@ -1383,17 +1443,12 @@ export function createHub(o: HubOptions) {
   const guestTtl = Math.max(1, o.guests?.ttlDays ?? 7) * 86_400_000;
   /** Guests made per address in the last hour (times, ms). */
   const guestsMadeBy = new Map<string, number[]>();
-  /** Deletes a guest for good: its data, its names, its account. */
-  function dropGuest(a: Account): void {
-    erase(a);
-    accounts.delete(a.id);
-  }
   let guestsSweptAt = 0;
   /** Deletes the guests unused for `ttlDays` (at most once a minute, unless `force`). */
   function sweepGuests(force = false): void {
     if (!o.guests || (!force && now() - guestsSweptAt < 60_000)) return;
     guestsSweptAt = now();
-    for (const a of [...accounts.values()]) if (a.guest && (a.seen ?? 0) + guestTtl < now()) dropGuest(a);
+    for (const a of [...accounts.values()]) if (a.guest && (a.seen ?? 0) + guestTtl < now()) erase(a);
   }
 
   route('DELETE', '/me', async (req) => {
@@ -1747,7 +1802,9 @@ export function createHub(o: HubOptions) {
 
   // A host under a flood (sudden loss from every peer) reports it. Three attacked hosts, reported by
   // three different accounts with standing, that were all signalled by the same account within
-  // 10 minutes flag that account for the operator. The caller learns nothing back.
+  // 10 minutes flag that account for the operator, saying how many others did too: when many had
+  // (a provider's network down, a popular room), it points to nobody and nobody is flagged. The
+  // caller learns nothing back.
   route('POST', '/signal/attacked', async (req) => {
     const a = await signalAuth(req);
     const { peer } = await body(req, z.object({ peer: Peer }));
@@ -1757,12 +1814,14 @@ export function createHub(o: HubOptions) {
     const fresh = (attacked.get(peer)?.at ?? -Infinity) < since;
     attacked.set(peer, { at: t, by: a.id });
     if (fresh) {
+      const all = new Map<string, number>();
       for (const [acc, at] of contacts.get(peer) ?? []) {
         if (acc === a.id || at < since) continue;
         const owners = new Set<string>();
         for (const [p, r] of attacked) if (r.at >= since && (contacts.get(p)?.get(acc) ?? 0) >= since && r.by !== acc) owners.add(r.by);
-        if (owners.size === 3) flag({ account: acc, kind: 'ddos_suspect', detail: 'signalled 3 hosts reported as attacked within 10 min', at: t });
+        if (owners.size >= 3) all.set(acc, owners.size);
       }
+      if (all.size <= ATTACK_SUSPECTS) for (const [acc, n] of all) if (n === 3) flag({ account: acc, kind: 'ddos_suspect', detail: `signalled 3 hosts reported as attacked within 10 min; accounts that did: ${all.size}`, at: t });
     }
     return { recorded: true };
   });
@@ -2257,22 +2316,64 @@ export function createHub(o: HubOptions) {
     return nodeView(k!);
   });
 
+  /** The account a device key or an account id stands for. */
+  const accountOf = (player: string): string | undefined => (accounts.has(player) ? player : keyOwner.get(player));
+
+  // What is said of a player: `agree` gives reputation, from accounts with standing (it is conferred
+  // from the operator's trusted nodes outward, one opinion per account and node). Anything against
+  // it takes nothing: it is kept for the staff, who judge (`POST /v1/admin/verdict`).
   route('POST', '/reports', async (req) => {
-    const a = await authed(req);
-    const { node, kind, evidence } = await body(req, z.object({ node: Peer, kind: z.enum(['agree', 'dissent']), evidence: z.string().max(512) }));
-    if (keyOwner.get(node) === a.id) fail(403, 'forbidden'); // nobody rates themselves
-    // One opinion per account and node: repeating a report replaces it, it never adds up.
-    const k = `${a.id}|${node}`;
-    // Only accounts with standing move reputation (it is conferred from the operator's trusted nodes outward):
-    // a crowd of fresh accounts can neither pump nor tank a node.
-    const next = a.keys.some(eligibleKey) ? (kind === 'agree' ? 1 : -20) : 0;
-    const prev = reports.get(k) ?? 0;
-    reputation.set(node, Math.min(10_000, rep(node) - prev + next));
-    reports.set(k, next);
-    // A flag for the operator only for a dissent that counts and is new: fresh accounts (or one
-    // account repeating itself) used to fill the flag list and push the real flags out of it.
-    if (kind === 'dissent' && next !== 0 && prev !== next) flag({ account: keyOwner.get(node) ?? '?', kind: 'dissent', detail: evidence, at: now() });
-    return nodeView(node);
+    const a = await member(req);
+    const { player, kind, detail } = await body(req, z.object({ player: z.string().max(64), kind: z.enum(['agree', 'fault', 'cheating', 'abuse', 'name', 'other']), detail: z.string().max(4000).optional() }));
+    const said = optionalText(detail, JUSTICE_RULES.detail) ?? fail(400, 'bad_request');
+    const about = accountOf(player);
+    if (about === a.id) fail(403, 'forbidden'); // nobody rates themselves
+    const standing = a.keys.some(eligibleKey);
+    if (kind === 'agree') {
+      if (!/^[0-9a-f]{64}$/.test(player)) fail(400, 'bad_request');
+      const k = `${a.id}|${player}`, next = standing ? 1 : 0;
+      reputation.set(player, Math.min(10_000, rep(player) - (opinions.get(k) ?? 0) + next));
+      opinions.set(k, next);
+      return { recorded: standing };
+    }
+    if (about === undefined) return { recorded: false };
+    justice.report({ by: a.id, account: about, kind, detail: said!, at: now(), standing });
+    return { recorded: true };
+  });
+
+  // Appeals: signed with a device key of the account, as a banned player cannot sign in. It answers
+  // with the verdicts about it and why; with `verdict` and `text`, that one is appealed first (once).
+  route('POST', '/appeals', async (req) => {
+    const b = await body(req, z.object({ key: Peer, at: z.number().int().safe(), sig: z.string().max(256), verdict: z.string().max(32).optional(), text: z.string().max(4000).optional() }));
+    const text = b.text === undefined ? undefined : cleanText(b.text, JUSTICE_RULES.text) ?? fail(400, 'bad_request');
+    if ((b.verdict === undefined) !== (text === undefined)) fail(400, 'bad_request');
+    const signed = { t: 'm2p.appeal', at: b.at, verdict: b.verdict ?? '', text: b.text ?? '' };
+    const id = keyOwner.get(b.key);
+    if (!id || Math.abs(now() - b.at) > JUSTICE_RULES.signedMs || !verifyValue(b.key, signed, b.sig)) fail(401, 'unauthorized');
+    if (b.verdict !== undefined) {
+      const v = justice.verdicts.get(b.verdict);
+      if (!v || v.account !== id) fail(404, 'not_found');
+      if (v!.appeal || v!.status !== 'stands') fail(409, 'conflict');
+      v!.appeal = { text: text!, at: now() };
+    }
+    return { verdicts: justice.list({ account: id! }).map(ownVerdict) };
+  });
+
+  // Who may not play, signed: players pass it on, so it reaches those who cannot ask the hub.
+  // Marks, not keys: it tells nothing to whoever does not know a key already. `have`: the time
+  // of the list the client has; the names are left out while they are the same.
+  let bans: BanList & { since: number } | null = null, bansOld = false;
+  route('GET', '/bans', async (_req, url) => {
+    const have = qInt(url, 'have', 0), seed = await hubSeed, t = now();
+    if (!bans || bansOld || t - bans.at >= JUSTICE_RULES.bansMs) {
+      const list = [...accounts.values()].filter((a) => isBanned(a)).sort((x, y) => (y.bannedAt ?? 0) - (x.bannedAt ?? 0) || (x.id < y.id ? -1 : 1))
+        .flatMap((a) => a.keys.map((k): [string, number] => [banMark(k), a.bannedUntil ?? 0])).slice(0, JUSTICE_RULES.bans).sort(([x], [y]) => (x < y ? -1 : 1));
+      const at = Math.max(t, (bans?.at ?? 0) + 1), same = !!bans && canonicalJson(bans.bans) === canonicalJson(list);
+      bans = { at, bans: list, sig: signValue(seed, { t: 'm2p.bans', at, bans: list }), since: same ? bans!.since : at };
+      bansOld = false;
+    }
+    const { at, sig, since } = bans;
+    return have >= since && have <= at ? { at, sig } : { at, bans: bans.bans, sig };
   });
 
   route('GET', '/beacon', async () => beacon());
@@ -2821,6 +2922,19 @@ export function createHub(o: HubOptions) {
     seats.delete(a.id);
   };
 
+  /** Bans an account (until a time, or until lifted) or lifts it. */
+  const setBan = (who: { actor: string }, a: Account, banned: boolean, until = 0) => {
+    a.banned = banned;
+    if (banned && until) a.bannedUntil = until;
+    else delete a.bannedUntil;
+    if (banned) a.bannedAt = now();
+    else delete a.bannedAt;
+    if (banned) kick(a); // sessions, edge tickets and seats
+    else a.sv++;
+    bansOld = true;
+    log(who, banned ? 'ban' : 'unban', a.id, until ? String(until) : '');
+  };
+
   route('POST', '/admin/resolve', async (req) => {
     const who = await staff(req, 'resolve');
     const b = await body(req, z.object({ receiptId: z.string().max(128), status: z.enum(['final', 'rejected']) }));
@@ -2832,30 +2946,21 @@ export function createHub(o: HubOptions) {
     return { id: b.receiptId, status: e!.status };
   });
 
-  /**
-   * Undoes final receipts and all they caused: those listed, or every one an account got since a
-   * time (a hundred at a time, the newest first). `preview` says what it would do.
-   */
-  route('POST', '/admin/undo', async (req) => {
-    const who = await staff(req, 'undo');
-    const b = await body(req, z.object({
-      receipts: z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1).max(100).optional(), account: z.string().max(36).optional(), since: z.number().int().safe().min(0).optional(),
-      take: z.boolean().optional(), preview: z.boolean().optional(),
-    }));
-    if ((b.receipts === undefined) === (b.account === undefined) || (b.account === undefined) !== (b.since === undefined)) fail(400, 'bad_request');
+  /** The receipts to undo: those listed, or every one an account got since a time (a hundred, the newest first), and which cannot be. */
+  const toUndo = (who: { all: boolean }, b: { receipts?: string[] | undefined; account?: string | undefined; since?: number | undefined }) => {
     const out: UndoReport = { undone: [], items: [], refunds: [], kept: [], money: [], boards: [], lost: [], skipped: [], more: false };
     const oldest = now() - undoMs;
     const wanted: { id: string; account: string; seq: number }[] = [];
     if (b.account !== undefined) {
       target(who, b.account);
-      const list = (ledger.byPlayer.get(b.account) ?? []).filter((l) => l.at >= Math.max(b.since!, oldest) && receipts.get(l.id)!.status === 'final' && receipts.get(l.id)!.r.kind !== UNDO_KIND).reverse();
+      const list = (ledger.byPlayer.get(b.account) ?? []).filter((l) => l.at >= Math.max(b.since!, oldest) && receipts.get(l.id)!.status === 'final' && !HUB_KINDS.has(receipts.get(l.id)!.r.kind)).reverse();
       out.more = list.length > 100;
       wanted.push(...list.slice(0, 100).map((l) => ({ id: l.id, account: b.account!, seq: l.seq })));
     } else {
       for (const id of new Set(b.receipts)) {
         const e = receipts.get(id), account = e && beneficiary(e.r);
         const line = account === undefined ? undefined : ledger.byPlayer.get(account)?.find((l) => l.id === id);
-        const reason = !e || e.r.kind === UNDO_KIND ? (archivedIds.has(id) ? 'too_old' : 'not_found') : e.status === 'undone' ? 'undone' : e.status !== 'final' || !line ? 'not_final' : line.at < oldest ? 'too_old' : undefined;
+        const reason = !e || HUB_KINDS.has(e.r.kind) ? (archivedIds.has(id) ? 'too_old' : 'not_found') : e.status === 'undone' ? 'undone' : e.status !== 'final' || !line ? 'not_final' : line.at < oldest ? 'too_old' : undefined;
         if (reason) {
           out.skipped.push({ id, reason });
           continue;
@@ -2865,9 +2970,121 @@ export function createHub(o: HubOptions) {
       }
       wanted.sort((x, y) => y.seq - x.seq);
     }
+    return { wanted, out };
+  };
+
+  /**
+   * Undoes final receipts and all they caused: those listed, or every one an account got since a
+   * time (a hundred at a time, the newest first). `preview` says what it would do; with `verdict`,
+   * they are given back if that verdict is overturned.
+   */
+  route('POST', '/admin/undo', async (req) => {
+    const who = await staff(req, 'undo');
+    const b = await body(req, z.object({
+      receipts: z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1).max(100).optional(), account: z.string().max(36).optional(), since: z.number().int().safe().min(0).optional(),
+      take: z.boolean().optional(), preview: z.boolean().optional(), verdict: z.string().max(32).optional(),
+    }));
+    if ((b.receipts === undefined) === (b.account === undefined) || (b.account === undefined) !== (b.since === undefined)) fail(400, 'bad_request');
+    const v = b.verdict === undefined ? undefined : justice.verdicts.get(b.verdict) ?? fail(404, 'not_found');
+    if (v && v.status !== 'stands') fail(409, 'conflict');
+    const { wanted, out } = toUndo(who, b);
+    if (v && wanted.some((w) => w.account !== v.account)) fail(400, 'bad_request');
     undo(wanted, out, b.take === true, b.preview === true);
+    if (v && !b.preview) v.undone.push(...out.undone.map((x) => x.id));
     if (!b.preview && out.undone.length) log(who, 'undo', b.account ?? out.undone[0]!.account, `${out.undone.length} receipts${b.take ? ', sold items too' : ''}`);
     return out;
+  });
+
+  /** Gives back what was undone by mistake: each receipt gives again what it gave, as if it came now. */
+  route('POST', '/admin/restore', async (req) => {
+    const who = await staff(req, 'undo');
+    const b = await body(req, z.object({ receipts: z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1).max(100) }));
+    const out = restore(who, b.receipts);
+    if (out.restored.length) log(who, 'restore', out.restored[0]!.account, `${out.restored.length} receipts`);
+    return out;
+  });
+
+  // ----- reports, verdicts and appeals -----
+  route('GET', '/admin/reports', async (req) => {
+    await staff(req, 'judge');
+    return { accounts: justice.open() };
+  });
+
+  /**
+   * What the staff decides about an account: `clean` (its reports go), or what it did, which it
+   * reads (`reason`). Its reports go too; one for cheating takes its keys' reputation. With `until`
+   * it is banned (0: until lifted), with `undo` what it won is undone (`receipts`, or all `since`).
+   */
+  route('POST', '/admin/verdict', async (req) => {
+    const who = await staff(req, 'judge');
+    const b = await body(req, z.object({
+      account: z.string().max(36), kind: z.enum(['clean', 'cheating', 'abuse', 'name', 'other']), reason: z.string().max(4000).optional(),
+      until: z.number().int().safe().min(0).optional(), undo: z.object({ receipts: z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1).max(100).optional(), since: z.number().int().safe().min(0).optional() }).optional(),
+    }));
+    const a = target(who, b.account);
+    if (b.kind === 'clean') {
+      if (b.until !== undefined || b.undo) fail(400, 'bad_request');
+      const closed = justice.close(a.id);
+      log(who, 'verdict', a.id, 'clean');
+      return { closed };
+    }
+    const reason = b.reason === undefined ? null : cleanText(b.reason, JUSTICE_RULES.detail);
+    if (!reason || (b.until && b.until <= now()) || (b.undo && (b.undo.receipts === undefined) === (b.undo.since === undefined))) fail(400, 'bad_request');
+    if (b.until !== undefined) await staff(req, 'ban');
+    let report: UndoReport | undefined;
+    if (b.undo) {
+      await staff(req, 'undo');
+      const { wanted, out } = toUndo(who, b.undo.receipts ? { receipts: b.undo.receipts } : { account: a.id, since: b.undo.since });
+      if (wanted.some((w) => w.account !== a.id)) fail(400, 'bad_request');
+      undo(wanted, out, false, false);
+      report = out;
+    }
+    const points: [string, number][] = [];
+    if (b.kind === 'cheating') for (const k of a.keys) {
+      const was = rep(k);
+      reputation.set(k, was - JUSTICE_RULES.points);
+      points.push([k, JUSTICE_RULES.points]);
+    }
+    if (b.until !== undefined) setBan(who, a, true, b.until);
+    const v: StoredVerdict = { id: randomHex(16), account: a.id, kind: b.kind as VerdictKind, reason: reason!, by: who.actor, at: now(), ...(b.until !== undefined ? { until: b.until } : {}), undone: report?.undone.map((x) => x.id) ?? [], status: 'stands', points };
+    justice.judge(v);
+    const closed = justice.close(a.id);
+    log(who, 'verdict', a.id, `${b.kind}: ${reason}`);
+    return { verdict: verdictView(v), closed, ...(report ? { undo: report } : {}) };
+  });
+
+  route('GET', '/admin/verdicts', async (req, url) => {
+    await staff(req, 'judge');
+    const account = url.searchParams.get('account');
+    return { verdicts: justice.list({ ...(account ? { account } : {}), appealed: url.searchParams.get('appealed') === '1' }).map(verdictView) };
+  });
+
+  /**
+   * Answers an appeal. Overturned (with no appeal too, if it was wrong): the ban is lifted, and its
+   * reputation and what was undone are given back, a hundred receipts at a time (`more`: ask again).
+   */
+  route('POST', '/admin/appeal', async (req) => {
+    const who = await staff(req, 'judge');
+    const b = await body(req, z.object({ verdict: z.string().max(32), upheld: z.boolean(), text: z.string().max(4000).optional() }));
+    const text = optionalText(b.text, JUSTICE_RULES.text) ?? fail(400, 'bad_request');
+    const v = justice.verdicts.get(b.verdict) ?? fail(404, 'not_found');
+    const a = target(who, v!.account), more = v!.status === 'overturned' && !b.upheld && v!.undone.length > 0;
+    if (!more && (v!.answer || (b.upheld && !v!.appeal))) fail(409, 'conflict');
+    // (The newest were undone first: they are the last to be given back.)
+    const given = b.upheld ? { restored: [], skipped: [] } : restore(who, v!.undone.slice(-100));
+    if (!b.upheld) v!.undone.splice(-100);
+    if (!more) {
+      v!.answer = { upheld: b.upheld, text: text!, by: who.actor, at: now() };
+      if (!b.upheld) {
+        v!.status = 'overturned';
+        for (const [k, n] of v!.points) reputation.set(k, Math.min(10_000, rep(k) + n));
+        // The ban goes, or lasts what the other verdicts that stand say.
+        const until = justice.list({ account: a.id }).filter((x) => x.status === 'stands' && x.until !== undefined && (x.until === 0 || x.until > now())).map((x) => x.until || Infinity);
+        if (v!.until !== undefined && isBanned(a)) setBan(who, a, until.length > 0, Number.isFinite(Math.max(...until)) ? Math.max(...until) : 0);
+      }
+      log(who, 'appeal', a.id, `${b.upheld ? 'upheld' : 'overturned'}: ${v!.id}`);
+    }
+    return { verdict: verdictView(v!), ...given, more: v!.status === 'overturned' && v!.undone.length > 0 };
   });
 
   route('POST', '/admin/trust', async (req) => {
@@ -2892,12 +3109,7 @@ export function createHub(o: HubOptions) {
     const { accountId, banned, until } = await body(req, z.object({ accountId: z.string().max(36), banned: z.boolean(), until: z.number().int().min(0).optional() }));
     const a = target(who, accountId);
     if (banned && until !== undefined && until <= now()) fail(400, 'bad_request');
-    a.banned = banned;
-    if (banned && until) a.bannedUntil = until;
-    else delete a.bannedUntil;
-    if (banned) kick(a); // sessions, edge tickets and seats
-    else a.sv++;
-    log(who, banned ? 'ban' : 'unban', a.id, until ? String(until) : '');
+    setBan(who, a, banned, until);
     return view(a);
   });
 
@@ -3098,7 +3310,7 @@ export function createHub(o: HubOptions) {
       }
       return json(404, { error: 'not_found' });
     } catch (e) {
-      if (e instanceof Fail) return json(e.status, { error: e.code });
+      if (e instanceof Fail) return json(e.status, { ...e.more, error: e.code });
       if (e instanceof z.ZodError) return json(400, { error: 'bad_request' });
       return json(500, { error: 'internal' });
     }
@@ -3107,7 +3319,7 @@ export function createHub(o: HubOptions) {
   /** Everything that must survive a restart (signalling and rate limits are ephemeral). */
   const persistent = () => ({
     accounts, keyOwner, reputation, saves, receipts, loot, offline, boards, friends, guilds, guildOf, flags,
-    trusted, reports, revocations, archivedIds, given, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
+    trusted, reports: opinions, said: justice.reports, verdicts: justice.verdicts, revocations, archivedIds, given, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
     shared, boxes, mailSeq: mailSeq.n, characters, offlineLen, status, staffLog, rooms: roomBook.dump(),
   });
   if (o.restore) {
@@ -3118,8 +3330,18 @@ export function createHub(o: HubOptions) {
     for (const k of ['accounts', 'keyOwner', 'reputation', 'saves', 'receipts', 'loot', 'offline', 'boards', 'friends', 'guilds', 'guildOf', 'flags', 'trusted', 'reports', 'revocations', 'archivedIds', 'shared', 'boxes'] as const)
       refill(me[k] as Map<unknown, unknown>, s[k] as Map<unknown, unknown>);
     if (s.characters) refill(characters, s.characters); // older snapshots have none
+    // (An erased account left an empty one before 0.5, which still counted as an account.)
+    for (const [id, a] of accounts) if (a.banned && !a.guest && a.email === null && a.hash === null && a.googleSub === null && !a.keys.length) accounts.delete(id);
     for (const g of s.given ?? []) given.add(g);
     if (s.offlineLen) refill(offlineLen, s.offlineLen);
+    if (s.said) refill(justice.reports, s.said);
+    if (s.verdicts) refill(justice.verdicts, s.verdicts);
+    // (Reports used to take reputation with no proof: given back.)
+    for (const [k, n] of opinions) if (n < 0) {
+      const node = k.slice(k.indexOf('|') + 1);
+      reputation.set(node, Math.min(10_000, rep(node) - n));
+      opinions.set(k, 0);
+    }
     if (s.status) Object.assign(status, s.status);
     if (s.staffLog) staffLog.push(...s.staffLog);
     roomBook.load(s.rooms as Parameters<RoomBook['load']>[0]); // older snapshots have none
@@ -3152,6 +3374,7 @@ export function createHub(o: HubOptions) {
           rows.push({ seq: l.seq, id: l.id, player, at: l.at, receipt: receipts.get(l.id)!.r });
           archivedIds.add(l.id);
           receipts.delete(l.id);
+          economy.forget(l.id);
           maxSeq = Math.max(maxSeq, l.seq + 1);
           return false;
         });

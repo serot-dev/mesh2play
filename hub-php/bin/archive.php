@@ -110,6 +110,8 @@ do {
         foreach ($ids as $r) {
             $db->run('UPDATE m2p_receipts SET body = ? WHERE id = ?', ['{"archived":true}', $r['receipt']]);
             $db->run('DELETE FROM m2p_ledger WHERE seq = ?', [(int) $r['seq']]);
+            $db->run('DELETE FROM m2p_undo WHERE receipt = ?', [$r['receipt']]);
+            $db->run('DELETE FROM m2p_used WHERE receipt = ?', [$r['receipt']]);
         }
     });
     $after = (int) end($ids)['seq'];

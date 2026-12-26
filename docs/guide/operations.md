@@ -85,11 +85,11 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | Role | Permissions by default |
 |---|---|
 | `admin` | everything (`*`) |
-| `gm` | `grant`, `resolve`, `undo`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
-| `moderator` | `ban`, `mute`, `kick`, `flags`, `rooms` |
+| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/hub#undoing-what-a-cheat-caused)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/hub#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
 
 Rules that keep staff honest:
 
@@ -107,9 +107,12 @@ Rules that keep staff honest:
 | Ban for a week | `adminBan(t, id, true, Date.now() + 7 * 86_400_000)` | `ban` |
 | Ban until lifted / lift | `adminBan(t, id, true)` / `adminBan(t, id, false)` | `ban` |
 | Compensate after a bug | `adminGrant(t, id, { add: { gold: 500 } })` | `grant` |
+| See whom the players point at | `adminReports(t)` | `judge` |
+| Decide, with a reason the player reads and may appeal (and ban, or undo what it won, with it) | `adminVerdict(t, { account, kind, reason, until, undo })` | `judge` (and `ban`, `undo`) |
+| Answer appeals; one not upheld gives everything back | `adminVerdicts(t, { appealed: true })`, `adminAppeal(t, id, upheld, text)` | `judge` |
 | See what the anti-cheat noticed | `adminFlags(t)` | `flags` |
 
-`t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags are evidence for a person to look at, never a ban on their own.
+`t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags and reports are for a person to look at, never a ban on their own. A verdict is better than a bare ban: the player reads why, and may appeal.
 
 ## Who is online
 

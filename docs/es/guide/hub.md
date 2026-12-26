@@ -212,7 +212,10 @@ const hub = createHub({
 | `POST /v1/admin/resolve` | Resolver a mano un recibo en disputa o pendiente (token de administrador o staff con `resolve`) |
 | `POST /v1/admin/undo` | Deshacer recibos con todo lo que causaron: `{ receipts: [ids] }` (100 como mucho) o `{ account, since }` (de 100 en 100, `more` dice si quedan), con `preview` y `take` (token de administrador o staff con `undo`; ver [Deshacer lo que causó una trampa](#deshacer-lo-que-causo-una-trampa)) |
 | `GET /v1/me/export` · `DELETE /v1/me` | Exportación de datos y borrado de cuenta (RGPD) |
-| `GET /v1/nodes/:key` · `POST /v1/reports` | Reputación de nodos |
+| `GET /v1/nodes/:key` · `POST /v1/reports` | Reputación de nodos; lo que un jugador dice de otro ([una pista, nunca una condena](#avisos-veredictos-y-apelaciones)) |
+| `POST /v1/appeals` · `GET /v1/bans` | Los veredictos de un jugador, y su apelación, firmada con la clave de su dispositivo (también baneado); quién no puede jugar, firmado por el hub |
+| `POST /v1/admin/restore` | Devuelve recibos deshechos: `{ receipts: [ids] }`, 100 como mucho (permiso `undo`) |
+| `GET /v1/admin/reports` · `/verdicts` · `POST /v1/admin/verdict` · `/appeal` | Qué se dice de quién, qué se decidió y las respuestas a las apelaciones (permiso `judge`) |
 | `GET /v1/beacon` | Faro de cadena de hashes (usa drand para aleatoriedad pública) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Semilla de loot sellado (igual hasta reclamarla) |
 | `POST /v1/offline/sync` | Cabeza de la sesión offline (detección de repeticiones) |
@@ -241,7 +244,7 @@ Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido 
 - **Los jueces necesitan reputación**: solo se aceptan recibos de jueces con reputación (`min_reputation_to_host`, 100 por defecto) o de claves que el operador marcó como de confianza (`POST /v1/admin/trust`). Cada juez debe ser una cuenta distinta y ninguno puede ser el beneficiario: tres cuentas recién creadas no pueden fabricar oro.
 - **Valor mínimo**: un recibo de economía vale al menos lo que mueve (monedas, objetos, derechos; configurable con `economy_values`); declarar un `value` pequeño no evita la auditoría.
 - **Los auditores también necesitan reputación** y cada uno cuenta una vez; con `trusted_auditors_only` solo los auditores del operador confirman recibos valiosos (recomendado: el hub no puede saber si un auditor de verdad repitió el checkpoint).
-- Una sola denuncia por cuenta y nodo (repetirla la sustituye), y **solo las cuentas con reputación mueven la reputación**: se confiere desde los nodos de confianza del operador hacia fuera, así que una multitud de cuentas nuevas no puede ni inflar ni hundir a nadie.
+- **La reputación** viene solo de cuentas que ya la tienen (`agree`, una opinión por cuenta y nodo, conferida desde los nodos de confianza del operador hacia fuera), así que una multitud de cuentas nuevas no puede inflar a nadie. **Nada de lo que se diga contra un jugador se la quita**: solo un [veredicto](#avisos-veredictos-y-apelaciones) del staff.
 - **Las auditorías son votos**: cada desacuerdo debe compensarse (`confirmaciones − desacuerdos ≥ requiredAudits` → final; al revés con uno más → en disputa, para que lo resuelva un administrador con `POST /v1/admin/resolve`). Un auditor hostil retrasa un recibo; no puede ni tumbarlo ni aprobarlo.
 - **Los recibos rechazados no se recuerdan**: una copia enviada antes con firmas malas no puede bloquear el envío legítimo.
 - **Aritmética exacta**: una operación mueve como mucho 10¹² unidades, los saldos se quedan en ≤ 2⁵³−1 y las comisiones se calculan exactas; lo que se pase se rechaza, nunca se redondea.
@@ -269,7 +272,7 @@ await hub.adminUndo(adminToken, { receipts: [receiptId] });   // o solo algunos 
 
 Mira `kept` en la vista previa: un objeto vendido a un amigo por casi nada, por alguien que luego se lo gastó, es de los que quitar con `take`. Un objeto que suelta un jugador y recoge otro se sigue si conserva su `uid` (el recibo que lo gasta, y después el que lo vuelve a dar).
 
-**Nunca se crea nada de la nada.** El hub nunca paga una devolución que no le quite a alguien: si no, un tramposo podría vender a un amigo, pasar el dinero a otro y, al deshacerse, los dos saldrían ganando. El libro de cuentas conserva cada línea, y añade una que dice que se deshizo (`kind` `undo`, `data.receipt`), que solo puede escribir el hub.
+**Nunca se crea nada de la nada.** El hub nunca paga una devolución que no le quite a alguien: si no, un tramposo podría vender a un amigo, pasar el dinero a otro y, al deshacerse, los dos saldrían ganando. El libro de cuentas conserva cada línea, y añade una que dice que se deshizo (`kind` `undo`, `data.receipt`), que solo puede escribir el hub. Si fue un error, `POST /v1/admin/restore` [lo devuelve todo](#avisos-veredictos-y-apelaciones).
 
 **En espera.** Lo que se dan entre sí jugadores sin reputación (el botín de una cosa compartida, `committeeValuePerHour`) se usa al momento, pero no puede pasar a otro jugador en un minuto (`committeeHoldSeconds`): ni se intercambia, ni se vende, ni tampoco lo que se compre o se haga con ello (`until` en el objeto, `held` en los saldos; `409 on_hold`). Lo que firman jueces con reputación no espera.
 
@@ -281,9 +284,48 @@ Es opcional, y lo decide cada juego:
 | `60` (por defecto) | Algo más de lo que tarda el juego en descubrir él solo una trampa, así se deshace antes de que llegue a nadie; los jugadores apenas lo notan | Un minuto antes de un intercambio |
 | Horas o días | Tiempo para que tu equipo mire lo que se denunció | También esperan los jugadores honrados: compensa para pocas cosas de mucho valor |
 
+### Avisos, veredictos y apelaciones
+
+**Nadie pierde nada por lo que alguien diga.** Un móvil lento, una mala red o dos versiones de una página pueden parecer una trampa por un momento, y un jugador puede acusar a otro por despecho. Por eso el hub distingue lo que se *dice*, lo que se *decide* y lo que se *retira*:
+
+| | Qué es | Qué le hace al jugador |
+|---|---|---|
+| **Aviso** (`POST /v1/reports`) | Lo que un jugador, o un comité que ha cambiado de líder, dice de otro: `fault`, `cheating`, `abuse`, `name`, `other` | Nada. Es una pista para el staff, una por cada quien avisa, jugador y tipo; van primero los de cuentas con reputación |
+| **Veredicto** (`POST /v1/admin/verdict`) | Lo que una persona del staff decidió después de mirarlo, con un motivo que el jugador lee | Lo que diga, todo opcional: un baneo (`until`, o `0`: hasta que se quite), deshacer lo que ganó (`undo`) y, si es `cheating`, la reputación de sus claves |
+| **Apelación** (`POST /v1/appeals`) | El jugador pide que se vuelva a mirar: una vez, con sus palabras, también si está baneado | Nada hasta que se responda |
+| **Respuesta** (`POST /v1/admin/appeal`) | Se mantiene, o no | Si no se mantiene: se quita el baneo, vuelve su reputación y se le devuelve lo deshecho, también el dinero de lo que vendió |
+
+```ts
+// Un jugador, desde el menú del juego (o `World` por un comité: `fault`).
+await hub.report(playerId, 'cheating', 'Atravesó la pared a las 12:40');
+
+// El staff (permiso `judge`; con `ban` y `undo` para hacer también eso).
+const { accounts } = await hub.adminReports(adminToken);         // quién, cuántos, lo último que se dijo
+await hub.adminVerdict(adminToken, { account: id, kind: 'clean' });   // no hay nada: sus avisos se van
+const { verdict, undo } = await hub.adminVerdict(adminToken, {
+  account: id, kind: 'cheating', reason: 'Velocidad alterada en tres carreras el 12 de mayo',
+  until: 0, undo: { since: Date.now() - 7 * 86_400_000 },
+});
+// (100 recibos cada vez: mientras diga `undo.more`, sigue con el mismo veredicto.)
+if (undo?.more) await hub.adminUndo(adminToken, { account: id, since: Date.now() - 7 * 86_400_000, verdict: verdict!.id });
+
+// El jugador, en un dispositivo en el que ha jugado, con la sesión iniciada o baneado.
+const mine = await session.verdicts();                           // por qué
+await session.verdicts({ verdict: mine[0]!.id, text: 'Era mi hermano' });
+
+// Quien la responde: mejor otra persona que quien decidió.
+const { verdicts } = await hub.adminVerdicts(adminToken, { appealed: true });
+await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'Tenías razón, perdona');   // (`more`: llámalo otra vez)
+```
+
+- **Lo que se quitó por error siempre se puede devolver**: `POST /v1/admin/restore` lo hace con cualquier recibo deshecho, también sin veredicto. Vuelve a dar lo que el recibo dio, y lo dice en el libro (`kind` `restore`). Lo que no se puede dejar como estaba se queda como está y sale en `skipped` (`unavailable`: algo fabricado cuyos materiales, devueltos al deshacerlo, ya se gastaron).
+- **A un jugador baneado se le dice**: iniciar sesión, y cualquier llamada con su sesión anterior, responden `403 banned` con su `account`, y `session.verdicts()` dice por qué.
+- **Un baneo llega al juego en segundos.** `GET /v1/bans` es una lista firmada por el hub. `World` la pide de vez en cuando (cada diez minutos, cada jugador en otro momento) y la pasa: el primero que se entera se lo dice a los demás, así que nadie escucha ya al jugador baneado, esté donde esté. La lista lleva una marca de cada clave, no la clave: no dice nada a quien no conozca ya al jugador. Un baneo levantado se extiende igual.
+- El jugador ve sus veredictos y lo que él dijo de otros en su exportación de datos; no quién decidió ni quién avisó de él.
+
 ## Privacidad (RGPD)
 
-- `GET /v1/me/export` devuelve todo lo que se guarda del jugador: cuenta, guardado, posesiones, pedidos, intercambios, amigos, gremio y libro de cuentas.
+- `GET /v1/me/export` devuelve todo lo que se guarda del jugador: cuenta, guardado, posesiones, pedidos, intercambios, amigos, gremio, libro de cuentas, sus veredictos y lo que avisó.
 - `DELETE /v1/me` (cuerpo `{ "confirm": "DELETE", "password": "…" }`) borra los datos personales (email, hash de la contraseña, id de Google, claves, guardado, amigos, gremio, posesiones, ofertas abiertas, y sus puntuaciones en las clasificaciones cuando el juego puntúa por id de cuenta o por clave) y revoca todas las sesiones. El id seudónimo de la cuenta solo queda dentro de recibos y pedidos, que se conservan como registros antifraude y contables: indícalo en tu política de privacidad.
 
 ## Arrancar la confianza
@@ -344,7 +386,7 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 |---|---|---|
 | `bad_request` | 400 | Cuerpo o parámetros no válidos (un número en la consulta que no es entero, un parámetro de ruta con codificación porcentual o UTF-8 no válidos) |
 | `unauthorized` | 401 | Token o firma ausente, inválido o caducado |
-| `forbidden` / `banned` · `muted` | 403 | No permitido (no eres el dueño, autoauditoría, baneado) · silenciado por un moderador (solo mensajes) |
+| `forbidden` · `banned` · `muted` | 403 | No permitido (no eres el dueño, autoauditoría) · la cuenta está baneada (`account`: cuál, `HubError.more`; puede [apelar](#avisos-veredictos-y-apelaciones)) · silenciado por un moderador (solo mensajes) |
 | `guest` | 403 | Un invitado no puede hacer eso (guardado, economía, espacios compartidos, gremios, auditorías): antes debe añadir correo y contraseña |
 | `not_found` | 404 | Cuenta, objeto, pedido… desconocido |
 | `conflict` | 409 | Conflicto de versión, ya hecho, duplicado |

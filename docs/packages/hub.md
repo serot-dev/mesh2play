@@ -72,7 +72,7 @@ import { runConformance } from '@mesh2play/hub';
 const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
 ```
 
-13 checks: accounts, key proofs, signalling (no impersonation), optimistic saves, receipts (quorum, audit threshold, no self-audit, leaderboards), reputation, beacon, sealed loot, offline branches, friends, guilds and bans.
+About a hundred checks, the same for every hub: accounts and keys, signalling, rooms with seats, saves, receipts and audits, the economy and undoing it, reports, verdicts and appeals, sealed loot, friends, guilds, messages, guests, staff and privacy. Each part your hub has is turned on with its option (`ConformanceOptions`).
 
 ## Receipt batches and edge hubs
 
@@ -118,7 +118,8 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms with friends](/recipes/rooms) |
 | Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/recipes/chat) |
 | A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [A persistent shared world](/recipes/shared-world) |
-| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
+| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
+| Reports, verdicts and appeals | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [The hub](/guide/hub#reports-verdicts-and-appeals) |
 
 ## Other helpers
 
@@ -128,6 +129,8 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | `keyProof(accountId)` | Message a device signs to prove it owns the key it registers. |
 | `Receipt`, `ReceiptSignature` | Types of a Proof-of-Play receipt and its tribunal signatures (re-exported from `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Default staff roles (`admin`, `gm`, `moderator`) and what each may do; pass your own as `staffRoles`. |
+| `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Whether a list of who may not play (`hub.bans()`) was signed by the hub, whoever brought it; whether a key is on it; and how a key is written there. `World` does all of it. |
+| `JUSTICE_RULES` | Limits of reports, verdicts and appeals (how many are kept, characters, how long a signed appeal is valid), shared with the PHP hub. |
 | `ECONOMY_RULES` | Validation patterns and limits of the economy (currency and item ids, attribute size, auction times), shared with the PHP hub. |
 | `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Check a Stripe webhook signature (HMAC-SHA256 with a time window). |
 | `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuration and result of in-app purchase checks (App Store, Google Play). |

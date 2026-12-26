@@ -82,6 +82,18 @@ hashState(world.snapshot());   // huella FNV-1a de 32 bits
 
 Para huellas criptográficas usa `hashValue` de [`@mesh2play/trust`](/es/packages/trust).
 
+## Lo que varios dispositivos corren a la vez
+
+`plain(valor)` da un valor como le llega a cualquier dispositivo (como tras pasar por JSON), congelado hasta el fondo, y falla diciendo dónde con lo que JSON no puede llevar (`NaN`, un `Map`, un objeto dentro de sí mismo). `dmath` tiene `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `pow` e `hypot` con los mismos dígitos en todos los navegadores, cosa que `Math` no promete. Mira [Determinismo](/es/guide/determinism#los-mismos-digitos-en-todos-los-navegadores).
+
+```ts
+import { dmath, plain } from '@mesh2play/core';
+
+const s = plain({ hp: 100, at: { x: 0, y: -0 }, target: undefined }); // { hp: 100, at: { x: 0, y: 0 } }, congelado
+plain({ hp: 0 / 0 });                                                 // TypeError: state.hp is NaN
+dmath.sin(0.5);                                                       // lo mismo en todos los dispositivos
+```
+
 ## Elegir sin preguntar: rendezvous y dos opciones
 
 Todos los aparatos obtienen la misma respuesta con la misma lista, sin preguntar a nadie. `rendezvous(key, candidates, k, id, weight?)` da los `k` mejores candidatos para una clave; quitar uno solo mueve lo que tenía, repartido entre los demás, y un candidato con el doble de `weight` recibe más o menos el doble de claves. `twoChoices(candidates, load, rng)` coge el menos cargado de dos sacados al azar, y así el más ocupado queda mucho menos ocupado que eligiendo uno al azar. `rendezvousScore(key, id)` es la puntuación de 32 bits que hay detrás (la usa `pickEdge` del hub).
@@ -125,6 +137,7 @@ new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
 |---|---|
 | `assertInt(v, name?)` | Lanza un error si un valor no es un entero seguro; útil en depuración para cazar decimales en la simulación. |
 | `fnv1a(text)` | Hash rápido de 32 bits de un texto (no criptográfico): reparto en cubos, claves de caché. |
+| `engineMark()` | Ocho caracteres que dicen cómo redondea el `Math` de este navegador donde los motores difieren: dos dispositivos con la misma marca sacan lo mismo del mismo paso, use lo que use. Los comités la miran antes de dar por malo a un líder. |
 | `VERSION` | Versión de la librería, por ejemplo para mostrarla en un panel de depuración. |
 
 [Referencia completa (inglés) →](/api/)

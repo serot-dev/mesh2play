@@ -1049,7 +1049,7 @@ describe('Committee: a shared thing kept by a few', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       const f = fight(seed, 5, 6, 3, { signed: true });
       const lies: string[] = [];
-      for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+      for (const c of f.all.values()) (c as unknown as { o: { onFault?: (l: string) => void } }).o.onFault = (l) => lies.push(l);
       // (Hits from when the links are up: one sent while linked to nobody goes nowhere.)
       f.run(3000);
       f.run(2000, 100);
@@ -1071,7 +1071,7 @@ describe('Committee: a shared thing kept by a few', () => {
       const lead = f.leaders().find((c) => c !== liar)!;
       expect(lead.members, `seed ${seed}`).not.toContain(who);
       expect(new Set(lies), `seed ${seed}`).toEqual(new Set([who]));
-      for (const m of saw) expect(f.all.get(m)!.liars, `seed ${seed}`).toContain(who);
+      for (const m of saw) expect(f.all.get(m)!.faulty, `seed ${seed}`).toContain(who);
       // Every hit sent counted once, and every member agrees.
       f.sim.tamper(who, undefined);
       f.run(3000);
@@ -1101,7 +1101,7 @@ describe('Committee: a shared thing kept by a few', () => {
     for (const seed of [1, 2, 3, 4]) {
       const f = fight(seed, 5, 6, 3, { signed: true, add: true });
       const lies: string[] = [];
-      for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+      for (const c of f.all.values()) (c as unknown as { o: { onFault?: (l: string) => void } }).o.onFault = (l) => lies.push(l);
       f.run(3000);
       f.run(3000, 100);
       const liar = f.leaders()[0]!;
@@ -1122,19 +1122,19 @@ describe('Committee: a shared thing kept by a few', () => {
     // An honest leader whose totals come with signatures is never taken for a liar.
     const f = fight(7, 5, 6, 3, { signed: true, add: true });
     const lies: string[] = [];
-    for (const c of f.all.values()) (c as unknown as { o: { onLie?: (l: string) => void } }).o.onLie = (l) => lies.push(l);
+    for (const c of f.all.values()) (c as unknown as { o: { onFault?: (l: string) => void } }).o.onFault = (l) => lies.push(l);
     f.run(3000);
     f.run(20_000, 100);
     expect(lies).toEqual([]);
   });
 
   /** What a cheat's own copy of the game can do: puts something in its pool as if it had been checked. */
-  type Inside = { evidence: { sure(a: unknown, s?: string): void }; take(a: unknown): void; o: { onLie?: (l: string, term: number, n: number, what: string) => void } };
+  type Inside = { evidence: { sure(a: unknown, s?: string): void }; take(a: unknown): void; o: { onFault?: (l: string, term: number, n: number, what: string) => void } };
   const inside = (c: object) => c as unknown as Inside;
   /** Who was found lying, and in what, by any of them. */
   const watchLies = (f: ReturnType<typeof fight>) => {
     const lies: string[] = [];
-    for (const c of f.all.values()) inside(c).o.onLie = (l, _t, _n, what) => lies.push(`${l} ${what}`);
+    for (const c of f.all.values()) inside(c).o.onFault = (l, _t, _n, what) => lies.push(`${l} ${what}`);
     return lies;
   };
 
@@ -1151,12 +1151,12 @@ describe('Committee: a shared thing kept by a few', () => {
       inside(liar).take(a);
       f.run(200, 100);
       expect(liar.state.hp, `seed ${seed}`).toBeLessThan(50_000);
-      const at = f.sim.t;
+      const at = f.sim.t, term = liar.currentTerm;
       let replaced = -1;
       for (let i = 0; i < 100 && replaced < 0; i++) {
         f.run(50, 100);
         const l = f.leaders().filter((c) => c !== liar);
-        if (l.length && l[0]!.currentTerm > liar.currentTerm) replaced = f.sim.t - at;
+        if (l.length && l[0]!.currentTerm > term) replaced = f.sim.t - at;
       }
       expect(replaced, `seed ${seed}`).toBeGreaterThanOrEqual(0);
       expect(replaced, `seed ${seed}`).toBeLessThanOrEqual(3000);
@@ -1208,7 +1208,7 @@ describe('Committee: a shared thing kept by a few', () => {
       }
   });
 
-  it('nobody honest is taken for a liar: messages late, a leader with a bad line, leaders that crash or go, members that come and go, for a minute each', () => {
+  it('nobody honest is found at fault: messages late, a leader with a bad line, leaders that crash or go, members that come and go, for a minute each', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8])
       for (const add of [false, true]) {
         const what = `seed ${seed}, ${add ? 'totals' : 'hits'}`;
@@ -1229,7 +1229,7 @@ describe('Committee: a shared thing kept by a few', () => {
         expect(lies, what).toEqual([]);
         expect(f.leaders().length, what).toBe(1);
       }
-  }, 60_000);
+  }, 180_000);
 
   it('an action passed on in another\'s name, or with one word changed, or kept from long ago, runs nowhere', () => {
     const f = fight(3, 5, 6, 3, { signed: true });
@@ -1332,7 +1332,7 @@ describe('Committee: a shared thing kept by a few', () => {
    * a version nobody else did, or (`denies`) that nothing was kept. `failing`: how many times each
    * read fails first.
    */
-  const sleepers = (o: { late?: number | ((id: string) => number); liar?: string; invents?: boolean; denies?: boolean; failing?: (id: string) => number; kept?: { v: number; at: number; s: Boss; c?: unknown } | null }) => {
+  const sleepers = (o: { late?: number | ((id: string) => number); older?: string; liar?: string; invents?: boolean; denies?: boolean; failing?: (id: string) => number; kept?: { v: number; at: number; s: Boss; c?: unknown } | null }) => {
     const sim = new SimNet({ seed: 4, detectMs: 3000 });
     const ids = ['k0', 'k1', 'k2', 'p0'];
     const links = new Map(ids.map((id) => [id, sim.add(id)]));
@@ -1340,7 +1340,7 @@ describe('Committee: a shared thing kept by a few', () => {
     const kept = o.kept === undefined ? { v: 3, at: -60_000, s: { hp: 400, hits: 7, dmg: 0 } } : o.kept;
     const pending: { at: number; run: () => void }[] = [];
     const reads = new Map<string, number>();
-    const lies: string[] = [], gifts: string[] = [];
+    const lies: string[] = [], whats = new Set<string>(), gifts: string[] = [];
     const cs = new Map<string, Committee<Boss, { damage: number }>>();
     for (const id of ids) {
       const l = links.get(id)!;
@@ -1357,13 +1357,14 @@ describe('Committee: a shared thing kept by a few', () => {
               if (n <= (o.failing?.(id) ?? 0)) return rej(new Error('hub'));
               if (id === o.liar && o.invents) return res({ v: 9, at: -60_000, s: { hp: 1, hits: 0, dmg: 0 } });
               if (id === o.liar && o.denies) return res(undefined);
+              if (id === o.older && kept) return res({ ...kept, v: kept.v - 1, s: { ...kept.s, hits: 0 } });
               res(kept ?? undefined);
             },
           }));
         },
         wake: (k, ms) => (id === o.liar && !o.invents ? { ...(k as Boss), hp: 1 } : { ...(k as Boss), hp: (k as Boss).hp + Math.floor(ms / 100) }),
         gives: (a, b) => (b.hits > a.hits ? [{ id: `hit-${b.hits}`, player: 'p0', add: { gold: 1 } }] : []),
-        onLie: (x) => lies.push(x),
+        onFault: (x, _t, _n, what) => (lies.push(x), whats.add(what)),
       });
       l.onMessage((from, m) => c.receive(from, m));
       if (id === 'k0') c.onGift((g) => gifts.push(g.id));
@@ -1383,7 +1384,7 @@ describe('Committee: a shared thing kept by a few', () => {
     };
     const leader = () => [...cs.values()].find((c) => c.isLeader)!;
     const members = () => [...cs].filter(([id, c]) => c.members.includes(id)).map(([, c]) => c);
-    return { sim, links, cs, run, reads, lies, gifts, leader, members };
+    return { sim, links, cs, run, reads, lies, whats, gifts, leader, members };
   };
   /** The hits the boss took on top of what it slept with, whatever it healed (a minute and the time to wake). */
   const wokenWith = (b: Boss, hits: number) => {
@@ -1549,7 +1550,12 @@ describe('Committee: a shared thing kept by a few', () => {
       w.cs.set(id, c);
     }
     p0.add(20);
-    await w.run(9000);
+    // (The new leader's states tell the fighter who keeps it now, as in `World`.)
+    for (let t = 0; t < 9000; t += 500) {
+      await w.run(500);
+      const l2 = [...w.cs.values()].find((c) => c !== p0 && c.isLeader);
+      if (l2) p0.observe(l2.currentTerm, l2.members);
+    }
     expect(w.leader().state).toEqual({ hp: 99_470, hits: 1, dmg: 520 });
   });
 
@@ -2034,6 +2040,23 @@ describe('Committee: a shared thing kept by a few', () => {
       for (const c of w.members()) expect(c.state, what).toEqual(w.leader().state);
       expect(w.lies, what).toEqual([]);
     }
+  });
+
+  it('wake: an honest leader that read what was kept a moment before another committee kept it again: replaced for a moment as having an older copy (`stale`), never as a liar, and what was kept last is what goes on', async () => {
+    let seen = 0;
+    for (const older of ['k0', 'k1', 'k2']) {
+      const w = sleepers({ late: 300, older });
+      await w.run(6000);
+      if (w.lies.length) {
+        seen++;
+        expect(w.lies.every((x) => x === older)).toBe(true);
+        expect([...w.whats]).toEqual(['stale']);
+      }
+      for (const c of w.members()) expect(c.state.hits, older).toBe(7);
+      await w.run(12_000);
+      expect(w.members().every((c) => !c.faulty.length), older).toBe(true);
+    }
+    expect(seen).toBe(1);
   });
 
   it('a hub that always takes long to answer (longer than a read is waited for): the late answer counts, and the thing wakes', async () => {

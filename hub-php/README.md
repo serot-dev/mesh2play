@@ -44,7 +44,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `undo_days` | `30` | Days what a receipt changed is kept, so it can be undone (`POST /v1/admin/undo`). 0: never |
 | `trusted_auditors_only` | `false` | Only operator-trusted keys may audit (recommended with real-money value) |
 | `economy_values` | currency 1, item 100, entitlement day 10, permanent 10000, modify 100 | Value floor of economy receipts (`currencies` => per-currency overrides) |
-| `on_receipt_final` | `null` | Callable `fn ($receipt, $id, $db)` run after each final receipt |
+| `on_receipt_final` | `null` | Callable `fn ($receipt, $id, $db)` run after each final receipt, and when one undone by mistake is given back |
 | `on_receipt_undone` | `null` | Callable `fn ($receipt, $id, $db)` run after a receipt is undone (`POST /v1/admin/undo`): take back what your own mechanics gave for it |
 | `extra_routes` | `[]` | Your endpoints: `[['GET', '/game/x', fn ($ctx, $db, $app) => [...]]]` (served under `/v1`) |
 | `chat_channels` | `["global"]` | Public chat channels players post to and read (`/v1/messages`); `[]` for none |
@@ -63,7 +63,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `sum_boards` | `[]` | Leaderboards that add up (kills): each final `score` receipt adds its score, a whole number from 1 to 10^12; names or `prefix*` |
 | `committee_spaces` | `[]` | Shared spaces a committee writes (`'sleep'`: what a thing nobody keeps slept with): a player without standing may write a value signed by two accounts at least, none a guest, banned or a retired device; 30 writes a minute at most for each signer account |
 | `committee_keep_days` | `90` | Days a value of a committee space is kept after it was last written; then it reads as never written. 0: for good |
-| `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `undo`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `rooms`, `*`) |
+| `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `undo`, `judge`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `rooms`, `*`) |
 | `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |
 | `exchange` | `[]` | Fixed-rate exchanges: `[['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1]]` |
 | `markets` | `['global' => []]` | Markets and their rules (`currencies`, `feeBp`, `auctions`, `bidStepBp`, `auctionMinMs`, `auctionMaxMs`, `noteMax`) |

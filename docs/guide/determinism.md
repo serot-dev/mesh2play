@@ -16,11 +16,29 @@ It is the foundation of everything advanced in Mesh2Play:
 | `Math.random()` | `world.rng` / `Rng` from `@mesh2play/core` |
 | `Date.now()` inside the simulation | the `tick` number |
 | Floats in rules (`hp * 1.15`) | integers and basis points: `applyBp(hp, 11500)` |
-| `Math.pow`, `Math.sin`… in rules | precomputed tables (`ExpTable`), `isqrt`, `ipow` |
+| `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([below](#the-same-digits-in-every-browser)); in rules with whole numbers, tables (`ExpTable`), `isqrt`, `ipow` |
 | Iterating unordered external data | ECS components (stable insertion order) or sorted keys |
 | Network or disk calls inside a system | inputs that arrive as actions |
+| Changing the state your `step` gets, or keeping a `Map`, a `Date`, `NaN` in it | a new state of plain values (`{ ...s, hp: s.hp - 5 }`) |
 
 The project's lint forbids `Math.random` in simulation packages.
+
+## The same digits in every browser
+
+`+ − × ÷` and `Math.sqrt` give the same digits everywhere. `Math.sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow` and `hypot` do not have to: JavaScript leaves the last digits to each browser, so two honest players running the same step can end with two different states. `dmath` has the same functions, the same on every device:
+
+```ts
+import { dmath } from '@mesh2play/core';
+
+const at = { x: s.x + dmath.cos(s.dir) * s.speed, y: s.y + dmath.sin(s.dir) * s.speed };
+const dir = dmath.atan2(target.y - s.y, target.x - s.x);
+```
+
+Use it in every `step` (an own thing's, a shared one's). If a shared thing's step uses `Math.sin` all the same, players on different engines will not agree on it now and then: the committee takes the state of most of them and goes on, and nobody is blamed (each member says which engine it has, `engineMark()`).
+
+## The state is plain, and nobody changes it
+
+What a shared thing's `spawn` and `step` give goes through `plain`: plain JSON values, frozen. So a slip that would make two screens differ in silence is said at once, in the developer's console, with where it is: `state.boss.hp is NaN`, `Cannot assign to read only property 'hp'`. The tick it happens in changes nothing, on every screen alike, and the thing goes on. An action that makes the step throw runs for nobody, and the others' run: nobody can stop a boss by sending it nonsense.
 
 ## Basis points
 

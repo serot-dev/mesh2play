@@ -397,4 +397,21 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
       expect(all, `round ${round}: ${JSON.stringify([did, vp, vf, vb])}`).toBe(40 - 50 * chairs - paid);
     }
   });
+
+  it('a verdict answered by two of the staff at once, and what it undid given back by hand meanwhile: each receipt once, its reputation once', async () => {
+    for (let round = 0; round < 6; round++) {
+      const p = await user(), judges = await Promise.all([user(), user(), user()]), admin = (x: number) => judges[x]!.c;
+      for (const j of judges) await j.c.call('POST', '/admin/trust', { key: j.k.publicKey, trusted: true }, { 'x-admin-token': ADMIN });
+      const receipts = Array.from({ length: 5 }, (_, i): Receipt => ({ kind: 'grant', player: p.id, data: { add: { gold: 20 }, items: [{ kind: 'gem' }] }, sector: 0, tick: i, checkpoint: `verdict-${run}-${n++}`, value: 0 }));
+      const ids = (await p.c.submitBatch({ receipts, members: judges.map((j) => j.k.publicKey), signatures: judges.map((j) => signBatch(j.k.secretKey, j.k.publicKey, receipts)) })).results.map((x) => x.id);
+      const { verdict } = await admin(0).adminVerdict(ADMIN, { account: p.id, kind: 'cheating', reason: 'Bot', undo: { since: 0 } });
+      const code = (e: unknown) => (e as { code: string }).code;
+      const [a, b, c] = await Promise.all([admin(0).adminAppeal(ADMIN, verdict!.id, false).catch(code), admin(1).adminAppeal(ADMIN, verdict!.id, false).catch(code), admin(2).adminRestore(ADMIN, ids).catch(code)]);
+      expect([a, b].filter((x) => x === 'conflict').length, `round ${round}: ${JSON.stringify([a, b, c])}`).toBe(1);
+      const back = [a, b, c].flatMap((x) => (typeof x === 'string' ? [] : x.restored.map((y) => y.id)));
+      expect([...back].sort(), `round ${round}`).toEqual([...ids].sort());
+      const has = await p.c.assets();
+      expect([has.balances.gold, has.items.length, has.owed, (await p.c.node(p.k.publicKey)).reputation], `round ${round}`).toEqual([100, 5, undefined, 0]);
+    }
+  }, 30_000);
 });

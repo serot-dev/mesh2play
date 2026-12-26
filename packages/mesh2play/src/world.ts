@@ -5,13 +5,14 @@
  * in a room with seats when it enters one, and otherwise in the open world with the players near
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
-import { Rng, fnv1a } from '@mesh2play/core';
+import { Rng, engineMark, fnv1a } from '@mesh2play/core';
 import { HubClock, HubError, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Lie, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Fault, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
+import { LawfulLinks } from './bans';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
 import { Following, SharedCrowd, type SharedDown } from './shared-crowd';
@@ -434,6 +435,17 @@ export interface World {
   on(event: 'room', fn: (room: Room | null, why?: LeaveReason) => void): () => void;
   on(event: 'affected', fn: (action: Action<unknown>, kind: string, name: string) => void): () => void;
   on(event: 'tick', fn: (tick: number) => void): () => void;
+  /**
+   * A player here plays another version of the game (`version`), once for each: they do not see each
+   * other's things, and each version keeps its own shared things (their rules may differ). The one
+   * with the older one should reload; the hub's `clientVersion` says which is the newest.
+   */
+  on(event: 'version', fn: (player: string, version: string) => void): () => void;
+  /**
+   * The hub's staff banned this player until then (`until`, the hub's time; 0: until lifted): nobody
+   * here sees it any more. `null`: not any more. `session.verdicts()` says why, and appeals.
+   */
+  on(event: 'banned', fn: (until: number | null) => void): () => void;
   /** The `?net` readout. */
   net(): NetReport;
   /** Leaves the room or the open world, and stops. */
@@ -473,12 +485,11 @@ const SLEEP = 'm2p.sl';
 const SLEEP_QUIET_MS = 2000, SLEEP_BUSY_MS = 30_000, SLEEP_EVERY_MS = 5000, SLEEP_CLOCK_MS = 5000;
 /** A thing woken from what was kept this long ago is kept again, though nobody did anything to it: the hub lets go of what nobody writes for long (`committeeKeepDays`). */
 const SLEEP_RENEW_MS = 7 * 86_400_000;
-/** What a leader was found doing, as told to the hub. */
-const LIES: Readonly<Record<Lie, string>> = {
+/** What most of a committee found wrong with its leader, as told to the hub; the rest (another engine, an older copy, something left out) an honest one does too, and is not told. */
+const FAULTS: Readonly<Partial<Record<Fault, string>>> = {
   hash: 'another hash than most of its committee',
-  total: 'a total its player never signed',
-  action: 'an action its player never signed',
-  'left out': 'something its members have, never run',
+  total: 'a total it did not show its player signed',
+  action: 'an action it did not show its player signed',
 };
 
 /** A list of attempts and how they went, `[id, tick, refused]`, as a leader sends it (64 at most). */
@@ -498,7 +509,7 @@ type SharedEntry = {
   id: string;
   c: Committee<unknown, unknown>;
   /** This player went to another place: only what it gave is still signed and sent (for that match). */
-  over?: { at: number; matchId: string };
+  over?: { at: number; giftsOf: string };
   seen?: SharedDown;
   /** Outside the committee: what this screen shows, run on from `seen` (`d`) to tick `n`; when `seen` came, and how many ticks behind the clock its states usually come. */
   shown?: { d: SharedDown; n: number; s: unknown };
@@ -562,12 +573,15 @@ const isMsg = (v: unknown): v is Msg => typeof v === 'object' && v !== null && !
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 type Handler = (...a: never[]) => void;
-type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick';
+type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick' | 'version' | 'banned';
 
 class WorldImpl implements World, RoomHost {
   room: RoomImpl | null = null;
   readonly rooms: Rooms;
   scene: 'room' | 'world' | 'alone' = 'alone';
+  /** The game's links, without the players the staff banned. */
+  private readonly links: GameLinks;
+  private readonly lawful: LawfulLinks;
   private seated: SeatedLinks | null = null;
   private verified!: VerifiedWorld;
   /** The open world's areas, when the game has one (an `own` kind with `position`, and a sight). */
@@ -596,6 +610,8 @@ class WorldImpl implements World, RoomHost {
   private topicsAt = -Infinity;
   /** The links the trees need now (kept for them, let go when none does). */
   private readonly topicLinks = new Set<string>();
+  /** What was said on the console already (`say`). */
+  private readonly said = new Set<string>();
   /** This player's place, as last given to the areas. */
   private here: { x: number; y: number } | null = null;
   /** A kind decides who may see its things (`visibleTo`): states go only to them, places are rough. */
@@ -612,6 +628,10 @@ class WorldImpl implements World, RoomHost {
   private beaconSent = '';
   private recheckAt = -Infinity;
   private matchId = '';
+  /** What its shared things' gifts are named after: the place, whatever the game's version (one chest gives once, though the game was updated). */
+  private giftsOf = '';
+  /** Players of another version of the game, told of already (`version`). */
+  private readonly otherVersions = new Set<string>();
   /** A small room's links when things may be hidden: each state only to the players that may see it. */
   private readonly roomLinks: Links = {
     broadcast: (msg, o) => {
@@ -665,9 +685,11 @@ class WorldImpl implements World, RoomHost {
     /** This device's secret key: it signs the actions others may carry. */
     private readonly secret: string,
     private readonly clock: () => number,
-    private readonly links: GameLinks,
+    all: GameLinks,
     private readonly o: JoinOptions,
   ) {
+    this.lawful = new LawfulLinks({ links: all, me, hubKey, ask: (have) => hub.bans(have), now: clock, onMe: (until) => this.emit('banned', until) });
+    const links = (this.links = this.lawful.links);
     this.rooms = new RoomsImpl(this);
     this.placeKind = Object.keys(o.things).find((k) => {
       const kind = o.things[k]!;
@@ -766,6 +788,7 @@ class WorldImpl implements World, RoomHost {
     const spectator = this.room?.seat.as === 'spectator';
     const where = this.room ? this.room.id : this.scene === 'world' ? 'world' : 'solo';
     this.matchId = `${this.o.game.id}@${this.o.game.version}/${where}/${id}`;
+    this.giftsOf = `${this.o.game.id}/${where}/${id}`;
     this.vis.clear();
     this.sentTick.clear();
     this.verified = new VerifiedWorld({
@@ -800,6 +823,7 @@ class WorldImpl implements World, RoomHost {
 
   frame(): void {
     if (this.stopped) return;
+    this.lawful.tick();
     this.verified.frame();
     for (const a of this.ambients.values()) a.frame();
     if (this.sharedThings.size) this.tickShared();
@@ -1057,13 +1081,14 @@ class WorldImpl implements World, RoomHost {
       this.holdTopicLinks();
     }
     // What it gave a moment ago is still signed and sent to the hub.
-    if ([...e.gifts.values()].some((r) => !r.done)) e.over = { at: this.clock(), matchId: this.matchId };
+    if ([...e.gifts.values()].some((r) => !r.done)) e.over = { at: this.clock(), giftsOf: this.giftsOf };
     else this.sharedThings.delete(wire);
   }
 
   /** A shared thing in this place: its committee (and trees), its messages under the place's own id. */
   private startShared<S, A>(id: string, o: WorldSharedOptions<S, A>, fns: Set<(state: S, tick: number, confirmed: boolean) => void>) {
-    const wire = this.room ? `${id}@${this.room.id}` : id;
+    // (Of this version of the game: another's step gives another state, and neither would be lying.)
+    const wire = `${id}@${this.room ? `${this.room.id}/` : ''}${this.o.game.version}`;
     // (A room's things end with it: none sleeps.)
     const sleep = this.room ? undefined : o.sleep;
     const tickMs = o.tickMs ?? 100;
@@ -1072,7 +1097,8 @@ class WorldImpl implements World, RoomHost {
     // its neighbours see near it (the crowd): in a packed crowd those that may keep it are seldom
     // among one's nearest few, and a committee that lost a member must find another (it links with
     // them when it takes them).
-    const may = (p: string) => o.keep?.(p) ?? true;
+    // (One that plays another version has its own.)
+    const may = (p: string) => !this.otherVersions.has(p) && (o.keep?.(p) ?? true);
     const candidates = () => {
       const out: { id: string; weight?: number; far?: boolean }[] = may(this.me) ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : [];
       const here = new Set(this.players);
@@ -1121,8 +1147,13 @@ class WorldImpl implements World, RoomHost {
       // How much earlier than it came an action may say it was made: half its actor's round trip and a little.
       ...(this.links.rttOf ? { rttOf: (p: string) => this.links.rttOf!(p) } : {}),
       ...(this.links.sameNetwork ? { sameNetwork: (m: string) => this.links.sameNetwork!(m) } : {}),
-      // A leader most of its committee found lying: replaced, and told to the hub (its reputation, the operator's flags).
-      onLie: (leader: string, term: number, n: number, what: Lie) => void this.hub.report(leader, 'dissent', `shared ${id.slice(0, 64)}: term ${term}, tick ${n}: ${LIES[what]}`).catch(() => {}),
+      engine: engineMark(),
+      // A leader most of its committee found at fault: replaced by them. What an honest one hardly does is told to the hub too, which takes it as a hint, not as proof.
+      onFault: (leader: string, term: number, n: number, what: Fault) => {
+        if (what === 'engine') this.say(`${id}|engine`, `the step of '${id}' gives another state in another browser: use whole numbers, or \`dmath\` instead of \`Math.sin\`, \`cos\`, \`atan2\`, \`exp\`, \`pow\`… (its leader was replaced; nobody is taken for a cheat)`);
+        else if (FAULTS[what]) void this.hub.report(leader, 'fault', `shared ${id.slice(0, 64)}: term ${term}, tick ${n}: ${FAULTS[what]}`).catch(() => {});
+      },
+      onError: (what: string, error: unknown) => this.say(`${id}|${what}`, `\`${what}\` of '${id}' failed${what === 'step' ? ' (it gives a new state, plain JSON, and never changes the one it gets)' : ''}; the thing goes on without it:`, error),
       ...(this.links.placeOf ? { latency } : {}),
       // In the open world a newcomer waits to see those near it before it may start a committee.
       ...(this.room ? {} : { waitMs: 4000 }),
@@ -1286,8 +1317,8 @@ class WorldImpl implements World, RoomHost {
     } catch {
       return;
     }
-    // (Each world of the game has its own chests.)
-    const scope = `${this.o.world ? `${this.o.world}/` : ''}${e.over?.matchId ?? this.matchId}|${e.id}|${g.id}`;
+    // (Each world of the game has its own chests, the same in every version of the game.)
+    const scope = `${this.o.world ? `${this.o.world}/` : ''}${e.over?.giftsOf ?? this.giftsOf}|${e.id}|${g.id}`;
     // (`sector` -1: a gift, which the hub keeps once by its `checkpoint`, whatever tick gave it and whoever it went to.)
     const receipt: Receipt = { kind, player: g.player, data, sector: -1, tick: 0, checkpoint: scope.length <= 128 ? scope : `#${hashValue(scope)}`, value: 0 };
     const rid = receiptId(receipt);
@@ -1518,6 +1549,23 @@ class WorldImpl implements World, RoomHost {
     const s = same ? e.c.extrapolate(was!.s, was!.n, top) : e.c.extrapolate(d.s, d.n, top);
     e.shown = { d, n: top, s };
     for (const fn of [...e.fns]) fn(s, top, false);
+  }
+
+  /** A match of this game in another version: said once for each player. */
+  private versionIn(from: string, match: string): void {
+    const { id, version } = this.o.game;
+    if (!match.startsWith(`${id}@`) || match.startsWith(`${id}@${version}/`) || this.otherVersions.has(from) || this.otherVersions.size >= 1000) return;
+    const at = match.indexOf('/');
+    if (at < 0) return;
+    this.otherVersions.add(from);
+    this.emit('version', from, match.slice(id.length + 1, at).slice(0, 64));
+  }
+
+  /** A word to the developer on the console: once for each `key`. */
+  private say(key: string, text: string, ...more: unknown[]): void {
+    if (this.said.has(key) || this.said.size >= 64) return;
+    this.said.add(key);
+    console.error(`Mesh2Play: ${text}`, ...more);
   }
 
   /**
@@ -1881,6 +1929,7 @@ class WorldImpl implements World, RoomHost {
   }
 
   private fromNet(from: string, msg: unknown): void {
+    if (isMsg(msg) && msg.t === 'm2p.v' && typeof msg.w === 'string') this.versionIn(from, msg.w);
     if (isMsg(msg) && msg.t === TOPIC_TAG) {
       for (const t of this.topics.values()) t.receive(from, msg);
       return;
@@ -2060,7 +2109,8 @@ class WorldImpl implements World, RoomHost {
 /**
  * Joins a game's world: signs in (a stored session, or a guest), syncs with the hub's clock, links
  * with the game's players and returns the world: in a room if `room` says so, otherwise in the open
- * world when the game has one (an `own` kind with `position`, and `sight`).
+ * world when the game has one (an `own` kind with `position`, and `sight`). It rejects with the hub's
+ * code if it cannot (`HubError`: `banned`, `maintenance`…).
  *
  * @example
  * ```ts
@@ -2081,6 +2131,8 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   const hub = session.hub;
   if (!hub) throw new Error('Mesh2Play: joinWorld needs a hub');
   if (!session.account) {
+    // (Not in again as a guest by itself: it is told, and may ask why and appeal. `playAsGuest` first, if the game lets it.)
+    if (session.banned) throw new HubError('banned', 403, { account: session.banned });
     if (o.identity === 'account') throw new Error('Mesh2Play: sign in first (identity: account)');
     await session.playAsGuest();
   }

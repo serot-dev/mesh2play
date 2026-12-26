@@ -73,11 +73,14 @@ function world(seed: number) {
       if (!/^[a-z_]+$/.test((x as Error).message)) throw x;
     }
   };
+  /** Those that changed something. */
+  const sent = new Map<string, Receipt>();
   let n = 0;
   const receipt = (account: string, kind: string, data: Record<string, unknown>, until = 0) => {
     const id = `r${++n}`;
     e.applyReceipt(id, { kind, player: account, data, sector: 0, tick: 0, checkpoint: '', value: 0 } as Receipt, until);
     receipts.push({ id, account });
+    if (e.history.has(id)) sent.set(id, { kind, player: account, data, sector: 0, tick: 0, checkpoint: '', value: 0 } as Receipt);
   };
   const step = () => {
     t += rng.int(0, DAY / 12);
@@ -107,12 +110,12 @@ function world(seed: number) {
     });
     return out;
   };
-  return { e, rng, receipts, dump, net, check, step, undo, own, now: () => t };
+  return { e, rng, receipts, sent, dump, net, check, step, undo, own, now: () => t };
 }
 
 describe('undoing receipts', () => {
   it('60 random histories: nothing made from nothing, nothing twice, no lock on something closed; a preview changes nothing and says what happens', () => {
-    let kept = 0, chained = 0, owed = 0, taken = 0, refunded = 0, far = 0;
+    let restored = 0, unavailable = 0, kept = 0, chained = 0, owed = 0, taken = 0, refunded = 0, far = 0;
     for (let seed = 1; seed <= 60; seed++) {
       const w = world(seed);
       for (let k = 0; k < 6; k++) {
@@ -160,10 +163,26 @@ describe('undoing receipts', () => {
         chained += done.undone.length - wanted.length;
         owed += done.money.filter((m) => m.owed > 0).length;
         taken += done.items.length;
+        // It was a mistake: given back (some time later, or at once), and nothing made from nothing either.
+        if (w.rng.chance(6000)) continue;
+        for (let i = w.rng.chance(5000) ? 20 : 0; i > 0; i--) w.step();
+        for (const { id } of w.receipts.filter((r) => gone.has(r.id) && w.sent.has(r.id))) {
+          const u = w.dump().applied.get(id), was = Object.fromEntries(['gold', 'iron', 'gems'].map((c) => [c, w.net(c)])), all = structuredClone(w.dump());
+          if (!w.e.restoreReceipt(id, w.sent.get(id)!)) {
+            unavailable++;
+            expect(w.dump(), `seed ${seed}.${k}: ${id} not given back`).toEqual(all);
+            continue;
+          }
+          restored++;
+          const d = w.sent.get(id)!.data as { add?: Record<string, number>; remove?: Record<string, number>; items?: unknown[] };
+          for (const c of ['gold', 'iron', 'gems']) expect(w.net(c), `seed ${seed}.${k}: ${id} ${c}`).toBe(was[c]! + (d.add?.[c] ?? 0) - (d.remove?.[c] ?? 0) + (u?.kept ?? []).reduce((x, y) => x + (y.currency[c] ?? 0), 0));
+          expect(w.dump().applied.get(id)?.done ?? false).toBe(false);
+        }
+        w.check(`seed ${seed}.${k} given back`);
       }
     }
     // (All of it happened, many times.)
-    for (const n of [kept, chained, owed, taken, refunded]) expect(n).toBeGreaterThan(20);
+    for (const n of [restored, unavailable, kept, chained, owed, taken, refunded]) expect(n).toBeGreaterThan(20);
     expect(far).toBeGreaterThan(5);
   }, 60_000);
 

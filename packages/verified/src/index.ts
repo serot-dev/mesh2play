@@ -23,4 +23,4 @@ export {
   type Importance,
 } from './kinds';
 export { VerifiedWorld, type VerifiedWorldOptions, type ThingView, type WorldStats, type Links } from './world';
-export { Committee, COMMITTEE_TAG, checkMandate, handedOver, joinHandovers, treeRoots, type Handover, type CommitteeOptions, type CommitteeSpec, type CommitteeLinks, type Mandate, type Roster, type SharedContext, type Gift, type Outcome, type Lie } from './committee';
+export { Committee, COMMITTEE_TAG, checkMandate, handedOver, joinHandovers, treeRoots, type Handover, type CommitteeOptions, type CommitteeSpec, type CommitteeLinks, type Mandate, type Roster, type SharedContext, type Gift, type Outcome, type Fault } from './committee';

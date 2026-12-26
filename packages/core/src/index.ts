@@ -6,6 +6,8 @@
 export { VERSION } from './version';
 export { Rng, seedFrom } from './rng';
 export { BP, clamp, floorDiv, applyBp, isqrt, ipow, lerpBp, assertInt } from './math';
+export { dmath, engineMark } from './dmath';
+export { plain } from './plain';
 export { EventBus } from './events';
 export { FixedLoop, runLoop, type FixedLoopOptions } from './loop';
 export { canonicalJson, fnv1a, hashState, type Serializable } from './hash';

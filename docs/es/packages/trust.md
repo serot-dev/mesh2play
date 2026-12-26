@@ -103,7 +103,7 @@ const bonds = new BondLedger();
 bonds.deposit(node, 1000); bonds.lock(node, 300, 'sector 12');
 bonds.slash(node, 300, 'mintió en el tick 138'); bonds.release(node, 300);
 
-const rep = new ReputationBook({ agree: 1, dissent: -20, caught: -1000, minToHost: 100, max: 10000 });
+const rep = new ReputationBook({ agree: 1, caught: -1000, minToHost: 100, max: 10000 });
 rep.record(node, 'caught'); rep.canHost(node); rep.weight(node);
 ```
 
@@ -147,4 +147,4 @@ new MerkleTree(receipts).proof(i);           // demuestra que un recibo está en
 | `sha256(data)`, `publicKeyOf(secretKey)` | SHA-256 en hex, y la clave pública de una clave secreta. |
 | `checkpointId`, `receiptId` | Id (hash) de un checkpoint o de un recibo. |
 | `verifyInput`, `verifyCheckpoint`, `verifyAnswer` | Comprueban la firma de una acción, de un checkpoint o de una respuesta de auditoría. |
-| `DEFAULT_REPUTATION` | Reglas de reputación por defecto: +1 acuerdo, −20 discrepancia, −1000 pillado, 100 para hospedar, máximo 10 000. |
+| `DEFAULT_REPUTATION` | Reglas de reputación por defecto: +1 acuerdo, −1000 pillado (demostrado), 100 para hospedar, máximo 10 000. |

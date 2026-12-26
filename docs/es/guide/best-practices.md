@@ -52,5 +52,5 @@ src/
 
 - Secretos en variables de entorno o ficheros de configuración fuera de la raíz web; nunca en el repositorio.
 - Copias de seguridad de la base de datos del hub (y conserva el `secret`: los tokens y semillas antiguos dependen de él).
-- Revisa `GET /v1/admin/flags` (disputas, repeticiones offline, denuncias) y banea con `POST /v1/admin/ban`.
+- Revisa `GET /v1/admin/flags` (disputas, repeticiones offline) y `GET /v1/admin/reports` (a quién señalan los jugadores), mira antes de decidir, y decide con un [veredicto](/es/guide/hub#avisos-veredictos-y-apelaciones): el jugador lee por qué y puede apelar.
 - Actualiza PHP y el hub con regularidad; el hub migra su esquema automáticamente.

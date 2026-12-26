@@ -29,7 +29,7 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Jueces Sybil fabricando valor (cuentas alternativas nuevas) | Los jueces necesitan reputación o confianza del operador, cuentas distintas, nunca el beneficiario | `decide` del hub |
 | Declarar un valor diminuto para saltarse auditorías | Valor mínimo calculado según lo que mueve el recibo | `economyValues` |
 | Auditores perezosos o compinchados | Los auditores necesitan reputación y cuentan una vez; `trustedAuditorsOnly` para auditores del operador | auditorías del hub |
-| Inflar la reputación | Una denuncia por cuenta y nodo | `/v1/reports` |
+| Inflar la reputación, o quitársela a alguien con avisos falsos | Una opinión por cuenta y nodo, de cuentas con reputación; lo que se diga contra un jugador no le quita nada, solo un veredicto del staff, que puede apelar | [`/v1/reports`](/es/guide/hub#avisos-veredictos-y-apelaciones) |
 | Doble gasto, objetos duplicados | Actualizaciones condicionales atómicas, depósito, uids reservados | economía |
 | Inundar a otros jugadores / agotar conexiones | Presupuesto por jugador de lo que pasa un repetidor, turnos justos en el líder de un comité, límite y filtro de enlaces, ventana de entradas acotada | `Topic` (`tell`), `Committee`, `PeerLinks`, `Netplay` |
 | Pagos falsificados | Webhooks firmados (Stripe o HMAC), comprobación del importe, entrega exactamente una vez | tienda |

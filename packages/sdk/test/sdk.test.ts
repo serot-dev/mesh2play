@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { needsUpdate } from '../src';
 import { describe, expect, it } from 'vitest';
-import { createHub } from '@mesh2play/hub';
+import { HubClient, createHub } from '@mesh2play/hub';
 import { AssetLoader, MemoryStore, Mesh2Play, buildManifest, verifyAsset } from '@mesh2play/sdk';
 
 const hubFetch = () => {
@@ -391,6 +391,29 @@ describe('honest players are never taken for cheaters', () => {
       expect(acc.keys).toContain((await g.deviceKey()).publicKey);
       expect(acc.keys.length).toBeLessThanOrEqual(5);
     }
+  });
+});
+
+describe('a banned account', () => {
+  it('is remembered on the device: it reads why and appeals, signed out, until it is let in again; another device cannot', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), adminToken: 'admin-token-123', bcryptCost: 4 });
+    const fetch = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof globalThis.fetch;
+    const admin = new HubClient({ url: 'http://hub', fetch }), store = new MemoryStore();
+    const g = await Mesh2Play.create({ hubUrl: 'http://hub', fetch, store }), acc = await g.register('ban@test.dev', 'a-good-password');
+    expect([g.banned, await g.verdicts()]).toEqual([null, []]);
+    const { verdict } = await admin.adminVerdict('admin-token-123', { account: acc.id, kind: 'cheating', reason: 'Speed', until: 0 });
+    await g.logout();
+    // Signing in says which account it is; so does a session kept.
+    await expect(g.login('ban@test.dev', 'a-good-password')).rejects.toMatchObject({ code: 'banned' });
+    expect([g.account, g.banned]).toEqual([null, acc.id]);
+    expect((await g.verdicts()).map((v) => v.reason)).toEqual(['Speed']);
+    expect((await g.verdicts({ verdict: verdict!.id, text: 'Lag' }))[0]!.appeal?.text).toBe('Lag');
+    const other = await Mesh2Play.create({ hubUrl: 'http://hub', fetch });
+    await other.login('ban@test.dev', 'a-good-password').catch(() => {});
+    expect([other.banned, await other.verdicts()]).toEqual([acc.id, []]);
+    await admin.adminAppeal('admin-token-123', verdict!.id, false);
+    await g.login('ban@test.dev', 'a-good-password');
+    expect([g.banned, (await g.verdicts())[0]!.status]).toEqual([null, 'overturned']);
   });
 });
 

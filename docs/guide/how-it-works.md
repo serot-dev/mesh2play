@@ -231,15 +231,34 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
 | Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
 | Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
-| The leader lies: a tick's hash, a total or an action its player never signed, or it leaves a player out | Its members elect another; what it made up is undone; it is left out for ten minutes and reported to the hub | Replaced within a second (a hash), three (an action), six (a total) or nine (a player left out); an honest leader never taken for a liar |
+| The leader is found at fault: a tick comes out otherwise for most of the committee, or it cannot show whose a total or an action is, or it leaves a player out | Its members elect another; what it made up is undone; it is left out of that thing for ten minutes. [Nothing else happens to it](#nobody-is-a-cheat-because-somebody-says-so) | Replaced within a second (a hash), three (an action), six (a total) or nine (a player left out) |
 
 ### Terms and mandates: why nobody can fake a leader
 
 Every leader leads one **term**, a number that only grows. Its mandate is that term with the signed votes of most of the committee before it; every player checks a mandate before it follows a new leader (a leader shows its mandates with its first states of a term to those outside its committee, and to any that asks). A forged one (votes of players outside the committee, votes for another term), an older one, or a rival of the same term is refused, so a player that is not elected cannot take anyone with it.
 
-### A leader that lies
+### A leader found at fault
 
-Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is caught at once: a member that gets another hash tells the others what it got, and most of the committee saying the same depose it (they stop following it, elect another and leave it out for ten minutes; the hub hears of it). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signatures of a few it counted; one it cannot show is a total it made up.
+Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is found at once: a member that gets another hash tells the others what it got, and most of the committee saying the same replace it (they stop following it, elect another and leave it out for ten minutes). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signatures of a few it counted; one it has no signature of is a total it made up.
+
+### Nobody is a cheat because somebody says so
+
+A committee replaces its leader for any reason, because that costs an honest player nothing: the next one goes on, and the first keeps everything it has. Calling somebody a cheat is something else, and what many honest players do looks like cheating for a moment. So there are three steps, and only the last one takes anything:
+
+1. **Replaced.** By its committee, for this thing, for ten minutes. No blame.
+2. **A hint.** What an honest leader hardly ever does (another hash with the same browser engine, a total or an action with no signature) is told to the hub, as what a player says of another from the game's menu is. It is kept for the staff and takes nothing from anybody, however many say it.
+3. **A verdict.** A person looks, and decides with a reason the player reads. It may appeal once, and gets everything back if it was wrong ([Reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)).
+
+| What could look like a cheat, and is not | What happens instead |
+|---|---|
+| A slow phone, a bad network: its answers come late | It gets the time its answers take; if it is too slow to lead, another leads |
+| Another browser, whose `Math.sin` rounds the last digit otherwise | Each member says which engine it has: the state of most of them goes on. `dmath` avoids it ([Determinism](/guide/determinism#the-same-digits-in-every-browser)) |
+| A page open since yesterday, with the rules of the version before | Each version keeps its own shared things; the game is told (`on('version')`) |
+| A bug in the game's step: it changes the state it was given, or gives `NaN` | States are frozen and checked: the tick changes nothing on any screen, and the console says where |
+| An action that makes the step fail, on purpose or not | It runs for nobody; the others' run |
+| A leader that read what a thing slept with a moment before the others | Replaced by one that has the newer copy, if theirs is newer for most |
+| A leader that has the thing near but has not started it | It is asked first; whoever does not answer is not counted on |
+| A player that signals many others in a moment (a busy lobby) | Flagged as a possible attack only if at most five accounts did it to the same victims |
 
 ### Every action is its player's
 
@@ -379,6 +398,7 @@ What depends only on time needs no committee and no message: `world.ambient(id, 
 - **What it keeps.** Accounts and their device keys, saves, inventories and balances, the ledger of final receipts, leaderboards, friends, guilds, rooms and their seats.
 - **What it decides.** Whether a receipt counts: who signed it (judges with standing, or a committee within its hourly cap), whether it was already kept, whether it breaks the economy's rules. Value never comes from what a screen says.
 - **What it never does.** Run the game. If it goes down, the players already linked keep playing; what a committee gave is sent again every few seconds, for ten minutes, until the hub has it.
+- **What it tells the game.** Who may not play: a list it signs, which each player asks for now and then and passes on, so a ban (or a ban lifted) is known everywhere in seconds and nobody listens to that player any more.
 - **Two hubs, the same behaviour.** The PHP hub (shared hosting, MySQL, PostgreSQL or SQLite) and the Node hub pass the same conformance suite.
 
 Detail: [The hub](/guide/hub), [Economy you can trust](/recipes/economy).

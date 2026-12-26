@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it, vi } from 'vitest';
-import { createHub } from '@mesh2play/hub';
+import { HubClient, createHub } from '@mesh2play/hub';
 import { Mesh2Play } from '@mesh2play/sdk';
 import { fnv1a } from '@mesh2play/core';
 import { estimate, type Coord } from '@mesh2play/mesh';
@@ -37,7 +37,7 @@ class Bus {
   readonly sent = new Map<string, number>();
   /** Lets an outsider (with no seat) talk to `me` directly, as a neighbour might introduce it. */
   inject(from: string, to: string, msg: unknown): void {
-    for (const fn of this.members.get(to)?.msg ?? []) fn(from, structuredClone(msg));
+    for (const fn of this.members.get(to)?.msg ?? []) fn(from, JSON.parse(JSON.stringify(msg)));
   }
   connect: Connect = async ({ me }) => {
     const self: Member = { scene: '', asks: new Set(), held: new Set(), msg: new Set(), status: new Set() };
@@ -58,7 +58,7 @@ class Bus {
       const kind = String((msg as { t?: unknown } | null)?.t ?? '');
       this.sent.set(kind, (this.sent.get(kind) ?? 0) + 1);
       if (this.lost?.(me, to, kind)) return true;
-      const copy = structuredClone(msg);
+      const copy = JSON.parse(JSON.stringify(msg)) as unknown; // as on the real links
       setTimeout(() => {
         if (this.members.get(me) === self) for (const fn of this.members.get(to)?.msg ?? []) fn(me, copy);
       }, this.delayMs);
@@ -145,9 +145,11 @@ async function play(worlds: World[], ms: number): Promise<void> {
   }
 }
 
+const ADMIN = 'admin-token-123';
+
 function setup(clock?: { t: number }, delayMs = 0) {
   const hub = createHub({
-    secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000, committeeSpaces: ['sleep'],
+    secret: 's'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000, committeeSpaces: ['sleep'],
     roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private'], holdSeconds: 5 }, party: { max: 8, visibility: ['public', 'private'] }, royale: { max: 100, visibility: ['public', 'private'] } },
     ...(clock ? { now: () => clock.t } : {}),
   });
@@ -159,7 +161,7 @@ function setup(clock?: { t: number }, delayMs = 0) {
     if (o.account) await session.register(`p${Math.random().toString(36).slice(2)}@test.dev`, 'a-good-password');
     return joinWorld({ hub: session, game: { id: 'test', version: '1' }, things: { runner, cursor }, connect: bus.connect, run: false, now: () => clock?.t ?? Date.now(), ...o });
   };
-  return { bus, join };
+  return { bus, join, fetch, admin: new HubClient({ url: 'http://hub.test', fetch }) };
 }
 
 /** Runs every world's frame, `ms` of the clock in steps of 50 ms (each a turn of the event loop for the messages). */
@@ -883,7 +885,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     const worlds = [a];
     for (let i = 0; i < 4; i++) worlds.push(await join({ room: { join: a.room!.code } }));
     // The committee as every screen works it out (rendezvous hashing): the first leads at first.
-    const score = (id: string) => -Math.log((fnv1a(`dragon@${a.room!.id}|${id}`) + 0.5) / 4294967296);
+    const score = (id: string) => -Math.log((fnv1a(`dragon@${a.room!.id}/1|${id}`) + 0.5) / 4294967296);
     const [first, second, third, ...rest] = worlds.map((w) => w.me).sort((x, y) => score(x) - score(y));
     // The first is far, the second far too but says it is the nearest of all, the rest near.
     bus.places.set(first!, { x: 0, y: 0, h: 600 });
@@ -1136,7 +1138,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
         await play(ws, 2500);
         return ws;
       };
-      const key = (w: World) => (w as unknown as { sharedThings: Map<string, { sleep: { key: string } }> }).sharedThings.get('boss')!.sleep.key;
+      const key = (w: World) => (w as unknown as { sharedThings: Map<string, { sleep: { key: string } }> }).sharedThings.values().next().value!.sleep.key;
       const first = await near(3, 0);
       const bosses = first.map(spec);
       await play(first, 5000);
@@ -1161,6 +1163,89 @@ describe('joinWorld: a shared thing (a committee)', () => {
       for (const w of later) await w.leave();
     }
   }, 120_000);
+
+  it('two versions of the game in one open world (a page open since yesterday): each keeps its own shared things by its own rules, nobody is found at fault, each is told of the other, and a chest gives once', async () => {
+    const { join } = setup();
+    const at = (version: string) => ({ things: { ghost }, sight: 300, grain: 10, account: true, game: { id: 'race', version } });
+    const told: string[] = [], reports: string[] = [];
+    const ws: World[] = [];
+    for (let i = 0; i < 8; i++) {
+      const v = i % 2 ? '2' : '1', w = await join(at(v));
+      w.move({ at: [i * 10, 0] });
+      w.on('version', (p, x) => told.push(`${v}>${ws.findIndex((y) => y.me === p) % 2 ? '2' : '1'}:${x}`));
+      const hub = w.session.hub!, report = hub.report.bind(hub);
+      hub.report = (...x) => (reports.push(x.join(' ')), report(...x));
+      ws.push(w);
+    }
+    await play(ws, 1500);
+    // The new version's boss takes two for each hit, and its chest gives as the old one's.
+    type Boss = { hits: number; open: boolean };
+    const bosses = ws.map((w, i) => w.shared<Boss, number>('boss', {
+      size: 3, spawn: () => ({ hits: 0, open: false }),
+      step: (b, acts) => ({ hits: b.hits + acts.length * (i % 2 ? 2 : 1), open: b.open || acts.some((a) => a.name === 'open') }),
+      gives: (was, is) => (is.open && !was.open ? [{ id: 'chest', player: ws[0]!.session.account!.id, add: { gold: 10 } }] : []),
+    }));
+    await play(ws, 5500);
+    for (const b of bosses) b.act('hit', 1);
+    await play(ws, 1500);
+    expect(bosses.map((b) => b.state.hits)).toEqual([4, 8, 4, 8, 4, 8, 4, 8]);
+    for (const v of [0, 1]) expect(new Set(bosses.filter((_, i) => i % 2 === v).map((b) => b.leader)).size).toBe(1);
+    expect(new Set(told)).toEqual(new Set(['1>2:2', '2>1:1']));
+    expect(told.length).toBeLessThanOrEqual(8 * 4);
+    bosses[0]!.act('open', 1);
+    bosses[1]!.act('open', 1);
+    await play(ws, 3000);
+    expect(reports).toEqual([]);
+    expect((await ws[0]!.session.hub!.assets()).balances.gold).toBe(10);
+    for (const w of ws) await w.leave();
+  }, 60_000);
+
+  it('a player the staff bans is out of everything in seconds: whoever comes next tells the others; the thing it led goes on; its game says why, and it may appeal; and back once lifted', async () => {
+    const { join, admin, fetch } = setup();
+    const ws: World[] = [];
+    for (let i = 0; i < 5; i++) {
+      const w = await join({ things: { ghost }, sight: 300, grain: 10, account: true });
+      w.move({ at: [i * 10, 0] });
+      ws.push(w);
+    }
+    await play(ws, 1000);
+    const spec = { size: 3, spawn: () => ({ hits: 0 }), step: (b: { hits: number }, acts: readonly unknown[]) => ({ hits: b.hits + acts.length }) };
+    const boards = ws.map((w) => w.shared<{ hits: number }, number>('board', spec));
+    await play(ws, 3000);
+    const at = ws.findIndex((w) => w.me === boards[0]!.leader), out = ws[at]!, rest = ws.filter((w) => w !== out);
+    boards[at]!.act('hit', 1);
+    await play(ws, 500);
+    const told: unknown[] = [], gone: string[] = [], id = out.session.account!.id;
+    out.on('banned', (until) => told.push(until));
+    for (const w of rest) w.on('leave', (p) => p === out.me && gone.push(w.me));
+    const { verdict } = await admin.adminVerdict(ADMIN, { account: id, kind: 'abuse', reason: 'Insults', until: 0 });
+    // Nobody asks the hub now; the next to come does, and tells those it links with.
+    const late = await join({ things: { ghost }, sight: 300, grain: 10, account: true });
+    late.move({ at: [60, 0] });
+    await play([...ws, late], 4000);
+    expect([told, gone.sort()]).toEqual([[0], rest.map((w) => w.me).sort()]);
+    for (const w of [...rest, late]) expect(w.players).not.toContain(out.me);
+    for (const [i, b] of boards.entries()) if (i !== at) b.act('hit', 1);
+    boards[at]!.act('hit', 1); // seen by nobody
+    await play([...ws, late], 2500);
+    for (const [i, b] of boards.entries()) if (i !== at) expect([b.leader === out.me, b.state.hits]).toEqual([false, 5]);
+    // The page opened again: it is told, not let in as somebody else; it reads why, and appeals.
+    const store = new Map<string, string>(), kv = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => void store.set(k, v), remove: (k: string) => void store.delete(k) };
+    const key = await out.session.deviceKey();
+    store.set('m2p.token', out.session.hub!.token!).set('m2p.account', id).set(`m2p.device.${id}`, JSON.stringify(key));
+    const again = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch, store: kv, namespace: 'm2p' });
+    expect([again.account, again.banned]).toEqual([null, id]);
+    await expect(joinWorld({ hub: again, game: { id: 'test', version: '1' }, things: {}, run: false })).rejects.toMatchObject({ code: 'banned', more: { account: id } });
+    expect((await again.verdicts()).map((v) => [v.reason, v.until])).toEqual([['Insults', 0]]);
+    expect((await again.verdicts({ verdict: verdict!.id, text: 'Not me' }))[0]!.appeal!.text).toBe('Not me');
+    await admin.adminAppeal(ADMIN, verdict!.id, false, 'Sorry');
+    const last = await join({ things: { ghost }, sight: 300, grain: 10, account: true });
+    last.move({ at: [70, 0] });
+    await play([...ws, late, last], 3000);
+    expect(told).toEqual([0, null]);
+    for (const w of rest) expect(w.players).toContain(out.me);
+    for (const w of [...ws, late, last]) await w.leave();
+  }, 60_000);
 
   it('players that all start a thing a crowd follows at once (several committees at first, which meet in the same second): each follows the one that goes on, and everything done is on every screen', async () => {
     type Board = { by: Record<string, number> };
@@ -1235,7 +1320,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     type Hub = { sharedGet(space: string, key: string): Promise<{ version: number; data: { s: Door; sv: number; at: number } | null }> };
     const kept = (w: World) => {
       const x = w as unknown as { hub: Hub; sharedThings: Map<string, { sleep: { key: string } }> };
-      return x.hub.sharedGet('sleep', x.sharedThings.get('door')!.sleep.key);
+      return x.hub.sharedGet('sleep', x.sharedThings.values().next().value!.sleep.key);
     };
     const near = async (version: number) => {
       const ws: World[] = [];
@@ -1521,7 +1606,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     const reports: string[] = [];
     for (const w of worlds) vi.spyOn(w.hub, 'report').mockImplementation(async (node) => (reports.push(node), {} as never));
     // Its ticks say they came out otherwise than they do.
-    const c = (liar as unknown as { sharedThings: Map<string, { c: { send: (to: string, m: unknown) => void } }> }).sharedThings.get(`boss@${liar.room!.id}`)!.c;
+    const c = (liar as unknown as { sharedThings: Map<string, { c: { send: (to: string, m: unknown) => void } }> }).sharedThings.values().next().value!.c;
     const send = c.send.bind(c);
     c.send = (to, m) => send(to, (m as { k?: string }).k === 'b' ? { ...(m as object), h: ((m as { h: number }).h + 1) >>> 0 } : m);
     for (let i = 0; i < 6; i++) {
@@ -1584,7 +1669,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
       expect(boards[li]!.state.stolen, `crowd ${crowd}`).toBe(5000);
       await busy(6000);
       await play(worlds, 3000);
-      expect(new Set(told), `crowd ${crowd}`).toEqual(new Set([`${liar} an action its player never signed`]));
+      expect(new Set(told), `crowd ${crowd}`).toEqual(new Set([`${liar} an action it did not show its player signed`]));
       for (const [i, b] of boards.entries()) if (i !== li) {
         expect(b.leader, `crowd ${crowd}`).not.toBe(liar);
         expect(b.state, `crowd ${crowd}`).toEqual({ by: Object.fromEntries(did), stolen: 0 });

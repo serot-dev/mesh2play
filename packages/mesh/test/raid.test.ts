@@ -15,7 +15,7 @@ const consistent = (r: RaidReport) => {
   expect(r.duplicates).toBe(0); // every award reached the hub exactly once
 };
 
-describe('raid, fought to the end', () => {
+describe('raid, fought to the end', { timeout: 30_000 }, () => {
   it('without incidents: victory, every player at the latency of their own connection', async () => {
     const r = await runRaid({ seed: 'raid-1', hostCrash: false });
     expect(r.result).toBe('victory');

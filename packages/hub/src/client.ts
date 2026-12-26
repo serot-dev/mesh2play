@@ -1,13 +1,14 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
-import { signValue, verifyValue } from '@mesh2play/trust';
+import { signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
+import { JUSTICE_RULES } from './justice';
 import type {
   ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
-  AdminRoomView, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
+  AdminRoomView, BanList, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
 } from './types';
 
 /** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
@@ -15,7 +16,8 @@ const adm = (t: string | undefined): Record<string, string> => (t ? { 'x-admin-t
 
 /** Error thrown by {@link HubClient} with the hub's stable error code. */
 export class HubError extends Error {
-  constructor(readonly code: HubErrorCode | string, readonly status: number) {
+  /** `more`: what the hub says with the code (`banned`: `account`, the one that is). */
+  constructor(readonly code: HubErrorCode | string, readonly status: number, readonly more: Readonly<Record<string, unknown>> = {}) {
     super(`Hub error ${status}: ${code}`);
   }
 }
@@ -123,7 +125,7 @@ export class HubClient {
     } finally {
       if (timer) clearTimeout(timer);
     }
-    let json: { error?: string };
+    let json: { error?: string } & Record<string, unknown>;
     try {
       json = text ? JSON.parse(text) : {};
     } catch {
@@ -133,7 +135,10 @@ export class HubClient {
       const byStatus: Record<number, string> = { 400: 'bad_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 413: 'too_large', 429: 'rate_limited' };
       throw new HubError(res.ok ? 'bad_response' : res.status >= 500 ? 'unavailable' : byStatus[res.status] ?? 'unknown', res.ok ? 502 : res.status);
     }
-    if (!res.ok) throw new HubError(json.error ?? 'unknown', res.status);
+    if (!res.ok) {
+      const { error, ...more } = json;
+      throw new HubError(error ?? 'unknown', res.status, more);
+    }
     return json as T;
   }
 
@@ -302,8 +307,27 @@ export class HubClient {
   node(key: string) {
     return this.call<NodeView>('GET', `/nodes/${key}`);
   }
-  report(node: string, kind: 'agree' | 'dissent', evidence: string) {
-    return this.call<NodeView>('POST', '/reports', { node, kind, evidence });
+  /**
+   * Says something of a player (its device key or its account): `agree`, that a node did its work well
+   * (reputation, if this account has standing), or what it did, for the staff to judge. A report
+   * takes nothing from anybody; saying the same again replaces it.
+   */
+  report(player: string, kind: ReportKind, detail = '') {
+    return this.call<{ recorded: boolean }>('POST', '/reports', { player, kind, detail });
+  }
+  /**
+   * The verdicts about the account of this device key, and why; with `appeal`, that one is appealed
+   * first (once). Signed with the key, so a banned player, who cannot sign in, can use it; `at` is
+   * the hub's time (5 minutes off at most).
+   */
+  verdicts(key: KeyPair, appeal?: { verdict: string; text: string }, at = Date.now()) {
+    const signed = { t: 'm2p.appeal', at, verdict: appeal?.verdict ?? '', text: appeal?.text.trim() ?? '' };
+    return this.call<{ verdicts: Verdict[] }>('POST', '/appeals', { key: key.publicKey, at, sig: signValue(key.secretKey, signed), ...(appeal ? { verdict: appeal.verdict, text: signed.text } : {}) });
+  }
+  /** Who may not play, signed by the hub (check it with `verifyBans`, ask it with `bannedBy`). `have`, the last one: the names are not sent again while they are the same. */
+  async bans(have?: BanList): Promise<BanList> {
+    const { at, sig, bans } = await this.call<Omit<BanList, 'bans'> & Partial<BanList>>('GET', `/bans${have ? `?have=${have.at}` : ''}`);
+    return { at, sig, bans: bans ?? have?.bans ?? [] };
   }
   beacon() {
     return this.call<BeaconView>('GET', '/beacon');
@@ -489,10 +513,44 @@ export class HubClient {
    * Undoes final receipts with all they caused: those listed (100 at most), or every one an
    * account got since a time (ms; 100 at a time, `more` says there are more). `preview` changes
    * nothing: what it would do. Items somebody else paid for stay with them and the seller loses
-   * what it was paid; `take` takes those too. Permission `undo`.
+   * what it was paid; `take` takes those too. `verdict`: given back if it is overturned. Permission `undo`.
    */
-  adminUndo(adminToken: string | undefined, what: ({ receipts: string[] } | { account: string; since: number }) & { preview?: boolean; take?: boolean }) {
+  adminUndo(adminToken: string | undefined, what: ({ receipts: string[] } | { account: string; since: number }) & { preview?: boolean; take?: boolean; verdict?: string }) {
     return this.call<UndoReport>('POST', '/admin/undo', what, adm(adminToken));
+  }
+
+  /** Gives back what was undone by mistake: each receipt (100 at most) gives again what it gave. Permission `undo`. */
+  adminRestore(adminToken: string | undefined, receipts: string[]) {
+    return this.call<RestoreReport>('POST', '/admin/restore', { receipts }, adm(adminToken));
+  }
+
+  /** What is said of whom and nobody has judged yet, those with most reports by accounts with standing first. Permission `judge`. */
+  adminReports(adminToken?: string) {
+    return this.call<{ accounts: ReportsAbout[] }>('GET', '/admin/reports', undefined, adm(adminToken));
+  }
+
+  /**
+   * What the staff decides about an account: `clean`, or what it did and why (it reads `reason`).
+   * Its reports go. For `cheating` its keys lose their reputation; `until` bans it (a time, or 0:
+   * until lifted; permission `ban` too), `undo` takes back what it won (permission `undo` too;
+   * if its report says there is `more`, go on with `adminUndo` and this `verdict`).
+   */
+  adminVerdict(adminToken: string | undefined, verdict: { account: string } & ({ kind: 'clean' } | { kind: VerdictKind; reason: string; until?: number; undo?: { receipts: string[] } | { since: number } })) {
+    return this.call<{ verdict?: Verdict; closed: number; undo?: UndoReport }>('POST', '/admin/verdict', verdict, adm(adminToken));
+  }
+
+  /** Verdicts, the newest first: of one account, or those whose appeal nobody answered. Permission `judge`. */
+  adminVerdicts(adminToken?: string, filter: { account?: string; appealed?: boolean } = {}) {
+    const q = new URLSearchParams({ ...(filter.account ? { account: filter.account } : {}), ...(filter.appealed ? { appealed: '1' } : {}) }).toString();
+    return this.call<{ verdicts: Verdict[] }>('GET', `/admin/verdicts${q ? `?${q}` : ''}`, undefined, adm(adminToken));
+  }
+
+  /**
+   * Answers an appeal. Not upheld: the ban is lifted, and its reputation and what was undone are
+   * given back, 100 receipts at a time (while it says `more`, call it again). Permission `judge`.
+   */
+  adminAppeal(adminToken: string | undefined, verdict: string, upheld: boolean, text = '') {
+    return this.call<{ verdict: Verdict; more: boolean } & RestoreReport>('POST', '/admin/appeal', { verdict, upheld, text }, adm(adminToken));
   }
 
   /** Support / compensation: gives currencies, items or entitlements to an account (admin token). */
@@ -793,6 +851,14 @@ export function verifySeat(hubKey: string, seat: unknown, room: string, player: 
   if (typeof s.at !== 'number' || typeof s.until !== 'number' || s.until + SEAT_SKEW_MS < now || s.at - SEAT_SKEW_MS > now) return false;
   const { sig, ...body } = s;
   return verifyValue(hubKey, body, sig);
+}
+
+/** Whether a list of who may not play was signed by the hub (`GET /v1/bans`), whoever brought it. */
+export function verifyBans(hubKey: string, list: unknown): list is BanList {
+  const x = list as Partial<BanList> | null;
+  if (!x || typeof x !== 'object' || typeof x.at !== 'number' || typeof x.sig !== 'string' || !Array.isArray(x.bans) || x.bans.length > JUSTICE_RULES.bans) return false;
+  if (!x.bans.every((b) => Array.isArray(b) && b.length === 2 && typeof b[0] === 'string' && /^[0-9a-f]{32}$/.test(b[0]) && typeof b[1] === 'number')) return false;
+  return verifyValue(hubKey, { t: 'm2p.bans', at: x.at, bans: x.bans }, x.sig);
 }
 
 /** Whether `r` is a kick from `room` signed by the hub: seats of `r.player` issued before `r.before` are void. */

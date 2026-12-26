@@ -103,7 +103,7 @@ const bonds = new BondLedger();
 bonds.deposit(node, 1000); bonds.lock(node, 300, 'sector 12');
 bonds.slash(node, 300, 'lied at tick 138'); bonds.release(node, 300);
 
-const rep = new ReputationBook({ agree: 1, dissent: -20, caught: -1000, minToHost: 100, max: 10000 });
+const rep = new ReputationBook({ agree: 1, caught: -1000, minToHost: 100, max: 10000 });
 rep.record(node, 'caught'); rep.canHost(node); rep.weight(node);
 ```
 
@@ -147,4 +147,4 @@ new MerkleTree(receipts).proof(i);           // prove one receipt belongs to a s
 | `sha256(data)`, `publicKeyOf(secretKey)` | SHA-256 in hex, and the public key of a secret key. |
 | `checkpointId`, `receiptId` | Id (hash) of a checkpoint or a receipt. |
 | `verifyInput`, `verifyCheckpoint`, `verifyAnswer` | Check the signature of a signed input, checkpoint or audit answer. |
-| `DEFAULT_REPUTATION` | Default reputation rules: +1 agree, −20 dissent, −1000 caught, 100 to host, capped at 10 000. |
+| `DEFAULT_REPUTATION` | Default reputation rules: +1 agree, −1000 caught (proven), 100 to host, capped at 10 000. |
