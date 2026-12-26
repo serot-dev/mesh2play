@@ -267,8 +267,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private pathlessSince = -Infinity;
   /** Looking for a nearer place (sent up to the root, which sends it down to where it would be sooner): since when, and what it must beat. */
   private finding: { at: number; bound: number } | null = null;
-  /** Players this one offered a place (it found it nearer them): until the link opens and the offer goes. */
-  private readonly offers = new Map<string, number>();
+  /** Searches (and their offers) this one passes on: `FIND_RATE` a second, in bursts of twice that. */
   private finds = { n: 2 * FIND_RATE, at: -Infinity };
   /** Where to ask first after being let go (a computer took this phone's place: under it). */
   private hint: string | undefined;
@@ -473,7 +472,6 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     const out = [...this.kids.keys()];
     if (this.parentId) out.push(this.parentId);
     if (this.asking && !out.includes(this.asking.id)) out.push(this.asking.id);
-    for (const id of this.offers.keys()) if (!out.includes(id)) out.push(id);
     return out;
   }
 
@@ -807,31 +805,52 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         return true;
       }
       case 'f': {
-        // Trees by latency: a search for a nearer place. Up from a child to the root; then down
-        // from the root, each time to the child through which things would reach it soonest,
-        // until one with room where they would reach it sooner than now: that one offers it a place.
-        const m = idOf(raw.m), b = typeof raw.b === 'number' && Number.isFinite(raw.b) ? raw.b : null, h = seqOf(raw.h) ?? 0;
-        if (!m || b === null || h > MAX_DEPTH || !this.o.distance || !this.path) return true;
+        // Trees by latency: a search for a nearer place. Up from a child to the root (each player
+        // adds the child it came from: the way back); then down from the root, each time to the
+        // child through which things would reach it soonest, until one with room where they would
+        // reach it sooner than now: that one offers it a place, by the tree too (nobody links with
+        // anyone on another's word).
+        const m = idOf(raw.m), b = typeof raw.b === 'number' && Number.isFinite(raw.b) ? raw.b : null, h = seqOf(raw.h) ?? 0, v = this.pathOf(raw.v);
+        if (!m || b === null || !v || h > MAX_DEPTH || !this.o.distance || !this.path) return true;
         const up = raw.u === 1;
         if (up ? !this.kids.has(from) : from !== this.parentId) return true;
-        this.finds.n = Math.min(2 * FIND_RATE, this.finds.n + ((now - this.finds.at) / 1000) * FIND_RATE);
-        this.finds.at = now;
-        if (this.finds.n < 1) return true;
-        this.finds.n--;
+        if (!this.findToken(now)) return true;
         const parent = raw.p === undefined ? undefined : idOf(raw.p) ?? undefined;
+        const way = up ? [...v, from] : v;
+        if (way.length >= MAX_DEPTH) return true;
         if (up && !this.isRoot) {
-          if (this.parentId) this.send(this.parentId, { k: 'f', m, b, u: 1, h: h + 1, ...(parent !== undefined ? { p: parent } : {}) });
+          if (this.parentId) this.send(this.parentId, { k: 'f', m, b, u: 1, h: h + 1, v: way, ...(parent !== undefined ? { p: parent } : {}) });
           return true;
         }
-        this.findDown(m, b, parent, h, now);
+        this.findDown(m, b, parent, h, way);
         return true;
       }
-      case 'i': {
-        // A place offered nearer than this one's (it looked for one): asked for, if things would come sooner through it.
-        const f = this.finding, dl = this.dlOf(raw.dl), d = this.o.distance?.(from, this.o.me);
-        if (!f || this.asking || from === this.parentId || dl === undefined || d === undefined || dl + HOP_MS + d / 2 >= f.bound) return true;
+      case 'n': {
+        // A place offered (`x`, things reaching it `dl` after the root) on its way to the one that
+        // looked for it: up to the root, then down the way the search came (`v`, from the one
+        // looking to the root's child), each time to a child of the one passing it on.
+        const x = idOf(raw.x), dl = this.dlOf(raw.dl), v = this.pathOf(raw.v);
+        if (!x || dl === undefined || !v || !v.length || !this.path) return true;
+        if (raw.u === 1) {
+          if (!this.kids.has(from) || !this.findToken(now)) return true;
+          if (!this.isRoot) {
+            if (this.parentId) this.send(this.parentId, { k: 'n', x, dl, v, u: 1 });
+            return true;
+          }
+          if (this.kids.has(v[v.length - 1]!)) this.send(v[v.length - 1]!, { k: 'n', x, dl, v });
+          return true;
+        }
+        if (from !== this.parentId) return true;
+        const i = v.indexOf(this.o.me);
+        if (i > 0) {
+          if (this.kids.has(v[i - 1]!) && this.findToken(now)) this.send(v[i - 1]!, { k: 'n', x, dl, v });
+          return true;
+        }
+        // For this one: asked for, if it still looks and things would come sooner through it.
+        const f = this.finding, d = this.o.distance?.(x, this.o.me);
+        if (i !== 0 || !f || this.asking || x === this.parentId || x === this.o.me || d === undefined || dl + HOP_MS + d / 2 >= f.bound) return true;
         this.finding = null;
-        this.ask(from, new Set(), f.bound);
+        this.ask(x, new Set(), f.bound);
         return true;
       }
       case 'l':
@@ -895,12 +914,6 @@ export class Topic<D = unknown, V extends TopicValue = number> {
         this.o.links.release(id);
       }
     for (const [id, e] of this.sentUp) if (now - e.at > SENT_MS) this.sentUp.delete(id);
-    for (const [id, at] of this.offers) {
-      if (now - at > FIND_MS) {
-        this.offers.delete(id);
-        if (!this.kids.has(id)) this.o.links.release(id);
-      } else this.offer(id);
-    }
     for (const m of [this.careful, this.banned, this.avoid]) for (const [id, until] of m) if (now > until) m.delete(id);
     for (const [id, at] of this.accused) if (now - at > CAREFUL_MS) this.accused.delete(id);
     // A leaf now (`leafWhen`: it became the root of the other tree) lets those below it go, one at
@@ -1232,34 +1245,36 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     if (bound <= HOP_MS + direct / 2) return;
     // Through the tree, over the links it has: nobody opens one to the root to ask.
     this.finding = { at: now, bound };
-    this.send(this.parentId, { k: 'f', m: this.o.me, b: bound, u: 1, h: 1, p: this.parentId });
+    this.send(this.parentId, { k: 'f', m: this.o.me, b: bound, u: 1, h: 1, v: [], p: this.parentId });
+  }
+
+  /** One more search (or offer) passed on, within `FIND_RATE` a second. */
+  private findToken(now: number): boolean {
+    this.finds.n = Math.min(2 * FIND_RATE, this.finds.n + ((now - this.finds.at) / 1000) * FIND_RATE);
+    this.finds.at = now;
+    if (this.finds.n < 1) return false;
+    this.finds.n--;
+    return true;
   }
 
   /**
    * A search for a nearer place for `m`, on its way down (at the root first): this one offers it a
-   * place if it has room and things would reach `m` sooner here than `bound`; else the search goes
-   * to the child through which they would reach it soonest (never `m` itself, nor below it).
-   * `parent`: `m`'s parent now, never offered (it is there already).
+   * place if it has room and things would reach `m` sooner here than `bound`, back by the tree
+   * (`v`: the way the search came up); else the search goes to the child through which they would
+   * reach it soonest (never `m` itself, nor below it). `parent`: `m`'s parent now, never offered.
    */
-  private findDown(m: string, b: number, parent: string | undefined, h: number, now: number): void {
+  private findDown(m: string, b: number, parent: string | undefined, h: number, v: string[]): void {
     const here = this.delay, d = this.o.distance!(this.o.me, m);
-    if (here === undefined || d === undefined || this.path!.includes(m) || m === this.o.me) return;
+    if (here === undefined || d === undefined || this.path!.includes(m) || m === this.o.me || !v.length) return;
     if (this.o.me !== parent && this.kids.size < this.fanout() && !this.kids.has(m) && here + HOP_MS + d / 2 < b) {
-      if (this.offers.size < 16 || this.offers.has(m)) {
-        this.offers.set(m, now);
-        this.o.links.connect(m);
-        this.offer(m);
-      }
+      const offer = { k: 'n', x: this.o.me, dl: here, v };
+      if (this.isRoot) {
+        if (this.kids.has(v[v.length - 1]!)) this.send(v[v.length - 1]!, offer);
+      } else if (this.parentId) this.send(this.parentId, { ...offer, u: 1 });
       return;
     }
     const next = this.nearest(m, b).find((k) => k !== m);
-    if (next) this.send(next, { k: 'f', m, b, h: h + 1, ...(parent !== undefined ? { p: parent } : {}) });
-  }
-
-  /** A place offered (`findDown`): sent once the link to it is open (given up after a while). */
-  private offer(m: string): void {
-    const dl = this.delay;
-    if (dl !== undefined && this.send(m, { k: 'i', dl })) this.offers.delete(m);
+    if (next) this.send(next, { k: 'f', m, b, h: h + 1, v, ...(parent !== undefined ? { p: parent } : {}) });
   }
 
   /** No nearer place: it stays, and looks again later (later each time). */

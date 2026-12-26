@@ -85,8 +85,14 @@ const markRun = (r: Ran32 | undefined, session: number, seq: number): Ran32 => {
 const MAX_TICK_ACTS = 256;
 /** An attempt runs in a tick due within this long of when it was made (and not before it was made, by a second at most), or never. */
 const TRY_MS = 3000;
-/** How far before it came an action's own time (`at`) is taken for its place in a tick: one that says it was made longer ago is put there. */
+/**
+ * How far before it came an action's own time (`at`) is taken for its place in a tick: one that
+ * says it was made longer ago is put there. One that came straight from its actor, whose round
+ * trip is known (`rttOf`): half of it and `REWIND_SLACK_MS` at most (a near player cannot say it
+ * acted earlier than a far one did).
+ */
 const REWIND_MS = 250;
+const REWIND_SLACK_MS = 30;
 /** This player's attempts waiting to hear how they went, at most: one more is undone at once (it is not sent). */
 const MAX_TRYING = 8;
 /** Attempts run that each member keeps (for twice `TRY_MS`), so their actors hear how each went. */
@@ -345,9 +351,12 @@ export interface CommitteeOptions<S, A> {
    * Fair order, in ms (default 0): an action runs only once that long has passed since it was made,
    * so those made before it by players farther from the leader (up a tree, say) are in the same
    * tick and go first. Every action waits that much more for everyone; within a tick they always go
-   * in the order they were made (each one's word for it, taken back 250 ms at most from when it came).
+   * in the order they were made (each one's word for it, taken back 250 ms at most from when it came;
+   * with `rttOf`, half the actor's round trip and 30 ms at most when it came straight from it).
    */
   fair?: number;
+  /** The round trip to a player this one is linked with (ms), if known: how much earlier than it came its action may say it was made. */
+  rttOf?(player: string): number | undefined;
   /**
    * What a member shows (`view`): `'always'` (default) the tick due by the clock, predicted with the
    * actions it has past the leader's last one, so it never waits for the leader's ticks; `'late'`
@@ -455,8 +464,10 @@ export class Committee<S, A> {
   private agreedN = 0;
   /** Actions sent to the thing that no tick ran yet; which ran, per player (in its state, with their hash). */
   private readonly pool = new Map<string, Action<A>>();
-  /** When each waiting action came here. */
-  private readonly came = new Map<string, number>();
+  /** When each waiting action came here, and how far before that its own time (`at`) is taken. */
+  private readonly came = new Map<string, readonly [at: number, rewind: number]>();
+  /** The last tick that ran what players did (an action, a total). */
+  private acted = 0;
   private readonly poolBy = new Map<string, number>();
   private wrong = 0;
   private readonly runs = new Map<string, Ran32>();
@@ -572,6 +583,9 @@ export class Committee<S, A> {
   private readonly away = new Map<string, number>();
   private readonly now: () => number;
   private readonly born: number;
+  /** When the first committee's wait was over (`waitMs`), and when this one was last told another stood in its term. */
+  private waited: number | undefined;
+  private toldNo: { term: number; at: number } | undefined;
 
   constructor(private readonly o: CommitteeOptions<S, A>) {
     this.now = o.now ?? (() => Date.now());
@@ -604,6 +618,10 @@ export class Committee<S, A> {
    */
   get changedAt(): number {
     return this.changed;
+  }
+  /** The last tick that ran what players did (an action or a total), here: what time alone does since, `step` gives again. */
+  get actedAt(): number {
+    return this.acted;
   }
   get leader(): string | null {
     return this.leaderId;
@@ -904,7 +922,7 @@ export class Committee<S, A> {
           const key = `${a.by}|${a.id}`;
           if (a.by === from && !this.isLeader && !this.pool.has(key) && !this.ranAlready(a))
             for (const m of this.leaderId ? [this.leaderId] : this.list) if (m !== this.o.me && m !== from) this.send(m, { k: 'a', a });
-          this.take(a);
+          this.take(a, from);
         }
         return true;
       case 't': {
@@ -1107,6 +1125,8 @@ export class Committee<S, A> {
         this.st = raw.s as S;
         this.n = n;
         this.t0 = z;
+        // (What players did is in it, kept or not: whoever keeps it should see it as done now.)
+        this.acted = n;
         // Whether it woke was decided before: nothing more to read. If not, this member reads what it slept with too.
         if (raw.wd === 1) this.decided = true;
         else this.readSlept();
@@ -1156,7 +1176,7 @@ export class Committee<S, A> {
           for (let i = n + 1; i <= this.n; i++) {
             const tk = this.ran.get(i);
             if (!tk) break;
-            z.push({ n: tk.n, a: tk.acts, p: tk.near, ...(tk.tot.length ? { q: tk.tot } : {}), h: tk.h });
+            z.push({ n: tk.n, a: tk.acts, p: tk.near, ...(tk.tot.length ? { q: tk.tot } : {}), ...(tk.wk !== undefined ? { wk: tk.wk } : {}), h: tk.h });
           }
           if (z.length) this.send(from, { k: 'y', term: t, z });
           return true;
@@ -1180,6 +1200,7 @@ export class Committee<S, A> {
           if (no >= t) {
             this.standTerm = Math.max(this.standTerm, no);
             this.election = null;
+            this.toldNo = { term: no, at: now };
           }
           return true;
         }
@@ -1332,13 +1353,21 @@ export class Committee<S, A> {
     // The first committee waits for one that exists to be shown (`settleMs`), and for its members to be linked (two leases at most, then with those there are).
     if (first && now - this.born < (this.o.settleMs ?? 0)) return;
     if (first && this.list.length < this.k() && now - this.born < (this.o.waitMs ?? 2 * this.lease())) return;
-    // Since it went quiet or slow (a talking slow leader is heard all the time).
-    const since = first ? now - this.born : now - this.goneAt;
+    // Since the wait was over (each member a lease after the one before it from then, not from when
+    // it came: after a long wait they would all stand at once), or since it went quiet or slow (a
+    // talking slow leader is heard all the time).
+    if (first) this.waited ??= now;
+    else this.waited = undefined;
+    const since = first ? now - this.waited! : now - this.goneAt;
     if (since < (first ? this.lease() : Math.max(this.standAfter(), this.lease() / 2)) * place) return;
     // One that stood and was not chosen (the votes split, or a member still heard the old leader)
     // tries again only after every other had its turn, and a little later still (its own share of a
-    // quarter lease): two never keep standing at the same moments.
+    // quarter lease): two never keep standing at the same moments. One told another stood in the
+    // same term (`no`) stands above it after its own share of half a lease: two that stood at once
+    // would otherwise tell each other so for ever.
     if (this.election && now - this.election.at < this.lease() * Math.max(1, order.length) + (fnv1a(`${this.o.me}|${this.election.term}`) % 1000) / 4000 * this.lease()) return;
+    // (The one the lead is handed to stands again at once: the others vote for it.)
+    if (this.toldNo && this.handing?.to !== this.o.me && now - this.toldNo.at < (fnv1a(`${this.o.me}|${this.toldNo.term}`) % 1000) / 2000 * this.lease()) return;
     // A committee of two: the one left carries on by itself (a drop pauses nothing). Of three or more,
     // most must agree, so two sides of a split never both lead.
     // A term above any it stood or voted in: an election that failed (votes split) is not tried again in the same term.
@@ -1901,8 +1930,8 @@ export class Committee<S, A> {
         if (a.at !== undefined && due > a.at + TRY_MS) late.push(key);
         continue;
       }
-      const came = this.came.get(key) ?? due;
-      const t = Math.min(came, Math.max(came - REWIND_MS, a.at ?? came));
+      const [came, rewind] = this.came.get(key) ?? [due, REWIND_MS];
+      const t = Math.min(came, Math.max(came - rewind, a.at ?? came));
       // With `fair`: only once that long has passed since it was made (others made before it may still come).
       if (fair > 0 && due < t + fair) continue;
       when.set(a, t);
@@ -2116,6 +2145,8 @@ export class Committee<S, A> {
     if (this.o.gives) for (const g of this.o.gives(r.b ?? this.st, next, tick.n)) if (this.gifts.length < MAX_GIFTS) this.gifts.push({ g, n: tick.n });
     this.st = next;
     this.n = tick.n;
+    if (r.runs.size || r.tot.size) this.acted = tick.n;
+    if (tick.wk !== undefined) this.decided = true;
     for (const [id, v] of r.tot) {
       this.counted.set(id, v);
       if (v >= (this.offered.get(id) ?? 0)) this.offered.delete(id);
@@ -2182,7 +2213,7 @@ export class Committee<S, A> {
     }
   }
 
-  private take(a: Action<A>): void {
+  private take(a: Action<A>, from?: string): void {
     const key = `${a.by}|${a.id}`;
     if (this.pool.has(key) || this.ranAlready(a)) return;
     // One player's at most: its oldest go first.
@@ -2193,7 +2224,9 @@ export class Committee<S, A> {
           break;
         }
     this.pool.set(key, a);
-    this.came.set(key, this.now());
+    // When it came here, less how long before that it may say it was made: by its own way here, if it came straight from its actor.
+    const rtt = from !== undefined && from === a.by && from !== this.o.me ? this.o.rttOf?.(from) : undefined;
+    this.came.set(key, [this.now(), rtt !== undefined && Number.isFinite(rtt) && rtt >= 0 ? Math.min(REWIND_MS, rtt / 2 + REWIND_SLACK_MS) : REWIND_MS]);
     this.poolBy.set(a.by, (this.poolBy.get(a.by) ?? 0) + 1);
     if (this.pool.size > MAX_POOL) this.unpool(this.pool.keys().next().value!);
   }

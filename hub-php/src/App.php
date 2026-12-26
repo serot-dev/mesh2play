@@ -2465,8 +2465,19 @@ final class App
     }
 
     /**
-     * Signed by players without standing (a committee near a thing): by two accounts at least, none
-     * a guest, and within what each signer and the beneficiary may move an hour
+     * The account a player's key signs for when it vouches (a committee's receipt, a value it
+     * keeps): one of its devices now (not one it retired), of an account that is no guest and not
+     * banned. Null otherwise.
+     */
+    private function voucher(string $key): ?string
+    {
+        $acc = $this->db->one('SELECT a.id, a.guest, a.banned, a.banned_until FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ? AND k.retired IS NULL', [$key]);
+        return $acc && !(int) $acc['guest'] && !$this->bannedRow($acc) ? (string) $acc['id'] : null;
+    }
+
+    /**
+     * Signed by players without standing (a committee near a thing): by two accounts at least (as
+     * `voucher` counts them), and within what each signer and the beneficiary may move an hour
      * (`committee_value_per_hour`). Counted when it is.
      */
     private function vouch(\stdClass $r, array $signers): bool
@@ -2479,11 +2490,10 @@ final class App
         }
         $by = [];
         foreach ($signers as $k) {
-            $row = $this->db->one('SELECT a.id, a.guest FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ?', [$k]);
-            if (!$row || (int) $row['guest'] === 1) {
-                return false;
+            $acc = $this->voucher((string) $k);
+            if ($acc !== null) {
+                $by[$acc] = true;
             }
-            $by[$row['id']] = true;
         }
         $player = $this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player]);
         if (count($by) < 2 || !$player) {
@@ -3025,6 +3035,8 @@ final class App
     // is that player's to write; the rest is for accounts with standing (hosts, judges, your
     // servers). Writes carry the version they replace. Same rules as the Node hub.
     private const SHARED_KEYS = 100000;
+    /** Writes each signer account makes a minute at most in committee spaces (`committee_spaces`), as the Node hub. */
+    private const COSIGNED_PER_MINUTE = 30;
     private const PLAYER_KEYS = 1000;
     private const PLAYER_BYTES = 4194304;
 
@@ -3071,7 +3083,8 @@ final class App
 
     /**
      * In a committee space (`committee_spaces`, as the Node hub's `committeeSpaces`): signed by the
-     * keys of two accounts at least, none a guest nor banned, each signing what is written.
+     * keys of two accounts at least (as `voucher` counts them), each signing what is written; each
+     * signer account writes `COSIGNED_PER_MINUTE` a minute at most there.
      */
     private function cosigned(string $space, string $key, int $version, mixed $data, mixed $signed): bool
     {
@@ -3091,12 +3104,17 @@ final class App
             if (!is_array($s) || count($s) !== 2 || !is_string($s[0]) || !is_string($s[1])) {
                 continue;
             }
-            $acc = $this->db->one('SELECT a.id, a.guest, a.banned, a.banned_until FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ? AND k.retired IS NULL', [$s[0]]);
-            if ($acc && !(int) $acc['guest'] && !$this->bannedRow($acc) && !isset($by[$acc['id']]) && Canonical::verify($s[0], $value, $s[1])) {
-                $by[$acc['id']] = true;
+            $acc = $this->voucher($s[0]);
+            if ($acc !== null && !isset($by[$acc]) && Canonical::verify($s[0], $value, $s[1])) {
+                $by[$acc] = true;
             }
         }
-        return count($by) >= 2;
+        if (count($by) < 2) {
+            return false;
+        }
+        // Each signer account writes 30 a minute at most there (two that agree cannot rewrite a whole world).
+        $this->rateLimit(array_map(fn ($a) => ['cw:' . $a, self::COSIGNED_PER_MINUTE / max(1, (float) $this->cfg['rate_per_minute'])], array_keys($by)));
+        return true;
     }
 
     private function sharedPut(array $c, string $space, string $key): array

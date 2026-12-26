@@ -133,6 +133,7 @@ A thing that belongs to nobody would stop when its owner left. A shared thing is
 - **The same list on every screen.** A hash of the thing and each candidate, weighted by what each can carry (a computer before a phone), so every screen works out the same committee without voting. Once a second the leader chooses again, so the committee follows who is near.
 - **How many.** `importance` sets it: `normal` two, `high` three, `critical` five (`committeeSize`). With fewer players there it plays with those it has and says it is `provisional`.
 - **Not all on one Wi-Fi.** The other members are players on other networks than the leader's while there are enough, so the leader's network going takes only the leader.
+- **The first leader.** In the open world a new committee waits up to 4 s to see who is near. Then its members stand in turn, a lease apart, in the order of the list; two that stood in the same term anyway each try again after their own share of half a lease, so one is elected (they never keep telling each other so).
 - **Who leads.** The member nearest the others on the Netmap: the lead goes to another member once it is nearer by 20 ms and a fifth, for 3 s running, past the leader's first 10 s, so it does not change back and forth. With `lead` (the ball), the player the state says, so what it does waits for nobody.
 
 ### What each one does
@@ -242,13 +243,13 @@ A door nobody opens changes nothing tick after tick. After three such ticks the 
 
 ### Sleep and wake
 
-A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, after each change its committee signs its state and when (each member checks the time against its own clock), and its leader keeps it on the hub. It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
+A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, in the open world, after players do something to it its committee signs its state and when (each member checks the time against its own clock), and its leader keeps it on the hub. It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
 
 Who checks what:
 
 | | Who decides | How it is checked |
 |---|---|---|
-| What was kept | The committee, when it settles after a change | Two accounts sign it, none a guest nor banned; the hub keeps each version once |
+| What was kept | The committee, after players did something to it (once they stop for 2 s; every 30 s while they go on); in the open world only | Two accounts sign it, none a guest nor banned; the hub keeps each version once |
 | How long it slept | The time it was kept, signed with it | Each member signs only a time within 5 s of its own clock |
 | What time did to it (healed, moved, loot gone, no longer valid) | The game: `wake(state, sleptMs)`, what `step` would have given with nobody near, worked out at once | The same on every member: each one reads the hub and wakes it itself |
 | The state it wakes with | The leader, in one tick, with what players did meanwhile | Each member runs that tick from what it read: a leader that wakes it otherwise gets another hash and is replaced |
@@ -332,7 +333,7 @@ A world boss is followed by hundreds; its leader cannot send to each of them, no
 - **Two roots.** One tree is rooted at the leader, the other at the substitute, which passes the leader's state down it, signed by the leader so it cannot change it; while the leader is late, what it predicts.
 - **Two ways to each player.** Each player passes things on in one tree and is a leaf in the other: one that goes, stalls or lies is on one of a player's two ways at most, so what the root publishes still arrives by the other way at once, and the tree mends behind it.
 - **Who passes things on.** Eight below a computer, two below a phone, and a computer takes a phone's place nearer the root. A newcomer asks its neighbours for a place, else the root, which sends it down to where there is room, through the children nearest it on the Netmap.
-- **Nearer over time.** Every 15 s or so, a player that gets things later than it would straight from the root, by 20 ms and a fifth at least, sends a search up the tree; the root sends it down, each time to the child through which things would reach that player soonest, until one with room offers it a place. It moves there only if things come sooner by that much, once a minute at most, and those below it come along; nothing is lost on the way. With players on two continents, the one in twenty that got things latest got them in 130 ms or more; now in 80 ms at most. An eighth of the players moved, then none in the next minute.
+- **Nearer over time.** Every 15 s or so, a player that gets things later than it would straight from the root, by 20 ms and a fifth at least, sends a search up the tree; the root sends it down, each time to the child through which things would reach that player soonest, until one with room offers it a place, back through the tree (nobody links with anyone on another's word). It moves there only if things come sooner by that much, once a minute at most, and those below it come along; nothing is lost on the way. With players on two continents, the one in twenty that got things latest got them in 130 ms or more; now in 80 ms at most. One player in seven moved, one more in the minute after.
 - **Totals go up, exact.** Every player passes on the newest total of each one below it, signed by its player; the root keeps the highest of each, so a hit that arrives twice, by both trees, counts once. Each total is checked against its player's key at the root: one forged on the way never counts, and a player that forges again is let go for ten minutes.
 - **A new leader takes the trees over.** It shows its mandate; every player checks it before it follows. The trees stay, each player sends its total again, and no hit is lost or counted twice. A new leader publishes every tick in its first second, so the crowd hears it at once.
 - **The crowd's shape.** With `map`, the root counts how many stand in each cell once a second, and everyone gets the counts, to draw those it does not see one by one.

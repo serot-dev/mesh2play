@@ -1221,6 +1221,32 @@ describe('Committee: a shared thing kept by a few', () => {
     }
   });
 
+  it('a first committee that waits for more members (`waitMs`) than come: they stand in turn once the wait is over, and one leads at once (they never all stand together, telling each other so for ever)', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const sim = new SimNet({ seed, detectMs: 3000, latency: { base: 5, jitter: 2 } });
+      const ids = ['k0', 'k1', 'k2'];
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+      const cs = ids.map((id) => {
+        const l = links.get(id)!;
+        const c = new Committee<Boss, { damage: number }>({
+          me: id, id: 'boss', spec, links: l, size: 5, tickMs: 100, leaseMs: 1000, waitMs: 3000, now: () => sim.t,
+          candidates: () => [id, ...l.peers].map((p) => ({ id: p })),
+        });
+        l.onMessage((from, m) => c.receive(from, m));
+        return c;
+      });
+      sim.run(5000, (x) => {
+        if (x % 50 === 0) for (const c of cs) c.tick();
+      });
+      const leaders = cs.filter((c) => c.isLeader);
+      expect(leaders.length, `seed ${seed}`).toBe(1);
+      for (const c of cs) expect(c.leader, `seed ${seed}`).toBe(leaders[0]!.leader);
+      // Elected in the first term or so, not after hundreds.
+      expect(leaders[0]!.currentTerm, `seed ${seed}`).toBeLessThanOrEqual(3);
+    }
+  });
+
   it('fair order (`fair`): a far player that picks a chest before a member gets it, as it never does without', () => {
     type Chest = { owner: string };
     const chest: CommitteeSpec<Chest, null> = { spawn: () => ({ owner: '' }), step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }) };
@@ -1254,6 +1280,52 @@ describe('Committee: a shared thing kept by a few', () => {
       }
     // With it the far one always gets it; without it, the member near the leader got it in some.
     expect(won.fair).toBe(8);
+    expect(won.plain).toBeLessThan(8);
+  });
+
+  it('fair order with round trips (`rttOf`): a near player that says it acted earlier than it did is taken back half its round trip at most, so a far one that acted first still gets the chest', () => {
+    type Chest = { owner: string };
+    const chest: CommitteeSpec<Chest, null> = { spawn: () => ({ owner: '' }), step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }) };
+    const won = { rtt: 0, plain: 0 };
+    for (const rtt of [false, true])
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const sim = new SimNet({ seed, detectMs: 3000 });
+        const ids = ['k0', 'k1', 'k2', 'p0', 'p1'];
+        const links = new Map(ids.map((id) => [id, sim.add(id)]));
+        for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+        const cs = new Map<string, Committee<Chest, null>>();
+        for (const id of ids) {
+          const l = links.get(id)!;
+          const c = new Committee<Chest, null>({
+            me: id, id: 'chest', spec: chest, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t, fair: 250,
+            candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })),
+            // The round trips each one measured: 80 ms to the near ones, 380 to the far one.
+            ...(rtt ? { rttOf: (p: string) => (p === 'p0' ? 380 : 80) } : {}),
+          });
+          l.onMessage((from, m) => c.receive(from, m));
+          cs.set(id, c);
+        }
+        const run = (ms: number) => sim.run(ms, (t) => {
+          if (t % 50 === 0) for (const c of cs.values()) c.tick();
+        });
+        run(3000 + seed * 10);
+        // The near one lies: each action it sends says it was made 260 ms before it was.
+        sim.tamper('p1', (_to, m) => {
+          const x = m as { k?: string; a?: { at?: number } };
+          if (x.k === 'a' && x.a?.at !== undefined) x.a.at -= 260;
+          return m;
+        });
+        // The far one (150 ms more each way) picks first; the near liar 60 ms later.
+        sim.slow('p0', 150);
+        cs.get('p0')!.act({ name: 'pick', data: null });
+        run(60);
+        cs.get('p1')!.act({ name: 'pick', data: null });
+        run(1500);
+        const leader = [...cs.values()].find((c) => c.isLeader)!;
+        if (leader.state.owner === 'p0') won[rtt ? 'rtt' : 'plain']++;
+      }
+    // With the round trips the far one always gets it; without, the liar took it.
+    expect(won.rtt).toBe(8);
     expect(won.plain).toBeLessThan(8);
   });
 

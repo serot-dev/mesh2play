@@ -1824,7 +1824,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(o.client().guest(), 'rate_limited');
   });
 
-  if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, another value or another space, never', async () => {
+  if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, a banned player, another value or another space, never; two that agree, 30 a minute at most', async () => {
     const a = await user(), b = await user(), writer = await user();
     const key = `boss-${uniq()}`;
     const signed = (version: number, data: unknown, by: (typeof a)[], space = 'sleep') => by.map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space, key, version, data })] as [string, string]);
@@ -1852,9 +1852,21 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       const withGuest: [string, string][] = [signed(2, state, [a])[0]!, [k.publicKey, signValue(k.secretKey, { t: 'm2p.shared', space: 'sleep', key, version: 2, data: state })]];
       await expectError(put(2, state, withGuest), 'forbidden');
     }
+    // Nor a banned player's.
+    if (o.adminToken) {
+      await o.client().adminBan(o.adminToken, b.id, true);
+      await expectError(put(2, state, signed(2, state, [a, b])), 'forbidden');
+      await o.client().adminBan(o.adminToken, b.id, false);
+    }
+    // Two that agree write 30 a minute at most there (they cannot rewrite a whole world).
+    const c = await user(), d = await user();
+    const many = `many-${uniq()}`;
+    const sign2 = (version: number) => [c, d].map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space: 'sleep', key: many, version, data: version })] as [string, string]);
+    for (let v = 0; v < 30; v++) await writer.c.sharedPut('sleep', many, v, v, sign2(v));
+    await expectError(writer.c.sharedPut('sleep', many, 30, 30, sign2(30)), 'rate_limited');
   });
 
-  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least, never to one of them; they never take, nor score', async () => {
+  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least (none with a banned player), never to one of them; they never take, nor score', async () => {
     const a = await user(), b = await user(), c = await user(), winner = await user();
     const fight = `fight-${uniq()}`;
     const grant = (n: number, tag: string, to = winner.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: 0, tick: 1, checkpoint: `${fight}/${tag}`, value: 1 });
@@ -1894,6 +1906,13 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     ];
     for (const r of takes) assert((await d.c.submitReceipts([signed(r, [d, e])])).results[0]!.status === 'rejected', `a ${r.kind} is refused`);
     assert((await victim.c.assets()).balances.gold === 50, 'the gold is still there');
+    // Nothing from a committee with a banned player in it.
+    if (o.adminToken) {
+      const g = await user(), h = await user(), banned = await user(), to = await user();
+      await o.client().adminBan(o.adminToken, banned.id, true);
+      for (const by of [[g, banned], [g, h, banned]]) assert((await g.c.submitReceipts([signed(grant(1, `chest-${by.length}`, to.k.publicKey), by)])).results[0]!.status === 'rejected', 'with a banned player');
+      await o.client().adminBan(o.adminToken, banned.id, false);
+    }
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

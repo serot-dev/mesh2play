@@ -269,6 +269,8 @@ export interface ExtraRoute {
 
 /** Keys per shared space; a player's own spaces together: 1,000 keys and 4 MiB (the same in the PHP hub). */
 const SHARED_KEYS = 100_000, PLAYER_KEYS = 1000, PLAYER_BYTES = 4 * 1024 * 1024;
+/** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
+const COSIGNED_PER_MINUTE = 30;
 
 interface Mail {
   id: number;
@@ -901,19 +903,27 @@ export function createHub(o: HubOptions) {
   /** What each account moved this hour with receipts signed by players without standing: `account|hour` → value. */
   const vouched = new Map<string, number>();
   /**
-   * Signed by players without standing (a committee near a thing): by two accounts at least, none a
-   * guest, and within what each signer and the beneficiary may move an hour. Counted when it is.
-   * They only give (`grant`) or note (a quest step): never take, move or change what a player has,
-   * nor put a score on a leaderboard.
+   * The account a player's key signs for when it vouches (a committee's receipt, a value it keeps):
+   * one of its devices now (not one it retired), of an account that is no guest and not banned.
+   */
+  const voucher = (k: string) => {
+    const acc = accounts.get(keyOwner.get(k) ?? '');
+    return acc && !acc.guest && !isBanned(acc) && acc.keys.includes(k) ? acc : undefined;
+  };
+  /**
+   * Signed by players without standing (a committee near a thing): by two accounts at least (a
+   * guest's, a banned player's or a retired device's signature counts for none), and within what
+   * each signer and the beneficiary may move an hour. Counted when it is. They only give (`grant`)
+   * or note (a quest step): never take, move or change what a player has, nor put a score on a
+   * leaderboard.
    */
   function vouch(r: Receipt, signers: readonly string[]): boolean {
     const cap = o.committeeValuePerHour ?? 0;
     if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || r.kind === 'score') return false;
     const by = new Set<string>();
     for (const k of signers) {
-      const owner = keyOwner.get(k);
-      if (!owner || accounts.get(owner)?.guest) return false;
-      by.add(owner);
+      const acc = voucher(k);
+      if (acc) by.add(acc.id);
     }
     const player = accounts.has(r.player) ? r.player : keyOwner.get(r.player);
     if (by.size < 2 || !player) return false;
@@ -2413,16 +2423,22 @@ export function createHub(o: HubOptions) {
     const keys = [...(shared.get(space!) ?? new Map()).entries()].filter(([k]) => k > after).sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, limit);
     return { entries: keys.map(([key, v]) => ({ key, version: v.version })), cursor: keys.length ? keys[keys.length - 1]![0] : after };
   });
-  /** In a committee space (`committeeSpaces`): signed by two accounts at least (none a guest or banned), each signing what is written. */
+  /**
+   * In a committee space (`committeeSpaces`): signed by two accounts at least (as `vouch` counts
+   * them), each signing what is written; each signer account writes `COSIGNED_PER_MINUTE` a minute
+   * at most there (two that agree cannot rewrite a whole world).
+   */
   const cosigned = (space: string, key: string, version: number, data: unknown, signed: readonly (readonly [string, string])[] | undefined) => {
     if (!signed || !(o.committeeSpaces ?? []).some((p) => (p.endsWith('*') ? space.startsWith(p.slice(0, -1)) : space === p))) return false;
     const value = { t: 'm2p.shared', space, key, version, data };
     const by = new Set<string>();
     for (const [k, s] of signed) {
-      const acc = accounts.get(keyOwner.get(k) ?? '');
-      if (acc && !acc.guest && !isBanned(acc) && !by.has(acc.id) && verifyValue(k, value, s)) by.add(acc.id);
+      const acc = voucher(k);
+      if (acc && !by.has(acc.id) && verifyValue(k, value, s)) by.add(acc.id);
     }
-    return by.size >= 2;
+    if (by.size < 2) return false;
+    rateLimit([...by].map((id) => [`cw:${id}`, COSIGNED_PER_MINUTE] as [string, number]));
+    return true;
   };
   /** Writes a value if `version` is the current one (0 for a new key): two writers can never overwrite each other. */
   route('PUT', '/shared/:space/:key', async (req, _u, [space, key]) => {
