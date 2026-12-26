@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { hashState } from '@mesh2play/core';
+import { fnv1a, hashState } from '@mesh2play/core';
 import { SimNet } from '@mesh2play/mesh';
 import { Committee, type Action, type CommitteeOptions, type SharedContext } from '@mesh2play/verified';
 
@@ -9,7 +9,7 @@ import { Committee, type Action, type CommitteeOptions, type SharedContext } fro
 type Step = (s: any, acts: readonly Action<any>[], ctx: SharedContext, me: string, near: readonly any[]) => unknown;
 
 /** Honest players only: whatever happens here, nobody is to be found at fault. */
-const keepers = (step: Step, o: { ids?: string[]; engine?: (id: string) => string; spawn?: () => unknown; over?: Partial<CommitteeOptions<any, any>>; seed?: number; absent?: Record<string, 'silent' | 'answers'> } = {}) => {
+const keepers = (step: Step, o: { ids?: string[]; engine?: (id: string) => string; spawn?: () => unknown; over?: Partial<CommitteeOptions<any, any>> | ((id: string, now: () => number) => Partial<CommitteeOptions<any, any>>); seed?: number; absent?: Record<string, 'silent' | 'answers'> } = {}) => {
   const sim = new SimNet({ seed: o.seed ?? 1, detectMs: 3000 });
   const ids = o.ids ?? ['k0', 'k1', 'k2'];
   const links = new Map(ids.map((id) => [id, sim.add(id)]));
@@ -20,7 +20,7 @@ const keepers = (step: Step, o: { ids?: string[]; engine?: (id: string) => strin
     const c = new Committee<any, any>({
       me: id, id: 'thing', spec: { spawn: o.spawn ?? (() => ({ hits: 0 })), step: (s, acts, near, ctx) => step(s, acts, ctx, id, near) }, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
       candidates: () => ids.map((p) => ({ id: p })), sign: (v) => `${id}:${hashState(v)}`, verify: (p, v, s) => s === `${p}:${hashState(v)}`, ...(o.engine ? { engine: o.engine(id) } : {}),
-      onFault: (leader, _t, _n, what) => void faults.push(`${leader} ${what}`), onError: (what, e) => void errors.set(`${id} ${what}`, String(e)), ...o.over,
+      onFault: (leader, _t, _n, what) => void faults.push(`${leader} ${what}`), onError: (what, e) => void errors.set(`${id} ${what}`, String(e)), ...(typeof o.over === 'function' ? o.over(id, () => sim.t) : o.over),
     });
     l.onMessage((from, m) => void c.receive(from, m));
     return c;
@@ -163,5 +163,52 @@ describe('nobody honest is taken for a cheat', () => {
       for (const c of w.cs.values()) expect(c.leader, what).toBe(l.leader);
       expect(w.faults, what).toEqual([]);
     }
+  });
+
+  // Twelve players round a thing: some stand, some run round it at 20 a second, some come and go.
+  const at = (i: number, t: number) => (i % 3 === 0 ? { x: i, y: 5 } : i % 3 === 1 ? { x: 30 * Math.cos(t * 0.67 + i), y: 30 * Math.sin(t * 0.67 + i) } : { x: i, y: 40 * Math.sin(t / 2 + i) });
+  const crowd = (id: string, now: () => number, o: { lag?: number; sees?: number } = {}) => ({
+    near: () => {
+      const out = [];
+      for (let i = 0; i < 12; i++) {
+        // (Each screen sees some of them, each as it was a while ago: up to `lag` ms, its own way.)
+        const h = fnv1a(`${id}${i}`);
+        if (h % 100 < (o.sees ?? 100)) out.push(at(i, (now() - (h % (o.lag ?? 1))) / 1000));
+      }
+      return out;
+    },
+  });
+
+  it('screens that see different players, late and rounded, never take a leader for one that lies about where they are', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const [lag, sees] of [[100, 100], [800, 100], [400, 70], [1200, 80]] as const) {
+      const w = keepers((s) => ({ hits: s.hits }), { ids: ['k0', 'k1', 'k2', 'k3', 'k4'], seed, over: (id, now) => ({ size: 5, ...crowd(`${id}|${seed}`, now, { lag, sees }) }) });
+      w.run(30_000);
+      expect(w.faults, `seed ${seed}, ${lag} ms, ${sees} %`).toEqual([]);
+    }
+  }, 60_000);
+
+  it('a leader that says nobody is near, or that everybody is elsewhere, is replaced in seconds, and the thing goes on by where they are; one player alone against the rest replaces nobody', () => {
+    const lies: Record<string, (p: { x: number; y: number }[]) => { x: number; y: number }[]> = { nobody: () => [], elsewhere: (p) => p.map((q) => ({ x: q.x + 500, y: q.y })), one: () => [{ x: 900, y: 900 }] };
+    for (const [name, lie] of Object.entries(lies)) {
+      let liar = '';
+      const w = keepers((_s, _a, _c, _m, near) => ({ hits: near.length }), { over: (id, now) => ({ near: () => (id === liar ? lie(crowd(id, now, { lag: 300 }).near()) : crowd(id, now, { lag: 300 }).near()) }) });
+      w.run(5000);
+      const was = (liar = w.leader() === w.cs.get('k0') ? 'k0' : w.leader() === w.cs.get('k1') ? 'k1' : 'k2');
+      w.run(8000);
+      expect(new Set(w.faults), name).toEqual(new Set([`${was} places`]));
+      expect(w.leader(), name).not.toBe(w.cs.get(was));
+      expect(w.leader().state.hits, name).toBe(12);
+      // The liar is a member now: what it alone sees replaces nobody.
+      const n = w.faults.length;
+      w.run(20_000);
+      expect(w.faults.length, name).toBe(n);
+    }
+  });
+
+  it('a game that gives each screen other places (its own bug): one change of leader every two minutes at most, not one after another', () => {
+    const w = keepers((s) => ({ hits: s.hits }), { ids: Array.from({ length: 8 }, (_, i) => `k${i}`), over: (id) => ({ near: () => [{ x: Number(id[1]) * 1000, y: 0 }, { x: Number(id[1]) * 1000 + 5, y: 0 }] }) });
+    w.run(60_000);
+    expect(new Set(w.faults).size).toBe(1);
+    expect(w.leader().currentTerm).toBeLessThanOrEqual(3);
   });
 });

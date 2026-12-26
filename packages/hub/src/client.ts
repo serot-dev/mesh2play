@@ -4,7 +4,7 @@ import { signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
 import { JUSTICE_RULES } from './justice';
 import type {
-  ReceiptBatchSubmission, EdgeTicket, WorldView, LedgerEntry,
+  ReceiptBatchSubmission, WitnessDraw, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
@@ -280,6 +280,14 @@ export class HubClient {
   // ---------- Proof-of-Play ----------
   submitReceipts(receipts: ReceiptSubmission[]) {
     return this.call<{ results: ReceiptResult[] }>('POST', '/receipts', { receipts });
+  }
+  /**
+   * Players the hub draws, among the computers present in a signalling `room` (the game's mesh), to
+   * watch a shared `thing` (1 to 64 ASCII characters, no spaces) for the members of its committee: checked with
+   * `verifyDraw`. `World` does it.
+   */
+  drawWitnesses(room: string, thing: string) {
+    return this.call<WitnessDraw>('POST', '/signal/witness', { room, thing });
   }
   /** Submits many receipts signed once as a batch (see `signBatch`). */
   submitBatch(batch: ReceiptBatchSubmission) {

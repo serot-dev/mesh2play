@@ -126,6 +126,16 @@ const BASELINE_MS = 5000;
 /** A leader most of its committee found at fault: never followed, voted for or chosen again for this long; one that only read an older copy (`stale`), less. */
 const FAULT_MS = 10 * 60_000;
 const STALE_MS = 10_000;
+/**
+ * The places a leader gives its ticks (`near`) against what each member sees: looked at this often;
+ * false for this long to a member, it says so; what a member said counts this long. A leader
+ * replaced for it is left out this long, and no other is meanwhile: were it the game that gives
+ * each screen other places, the lead would only go round.
+ */
+const NEAR_EVERY_MS = 500;
+const NEAR_FALSE_MS = 3000;
+const NEAR_SAID_MS = 2500;
+const NEAR_FAULT_MS = 2 * 60_000;
 /** Each member asks its leader for the signature of one total it counted, this often (only those it has none of). */
 const SAMPLE_MS = 2000;
 /** Totals asked for at once, at most; and what a member has not got from its player this long after it ran, it asks its leader for. */
@@ -373,6 +383,15 @@ export interface CommitteeOptions<S, A> {
   /** Public positions the step sees (those near the thing): the leader's go with each tick. */
   near?(): readonly Position[];
   /**
+   * How far from where a member sees them (`near`, on its own screen) the places in a leader's
+   * ticks may be, at least, in the game's units (default 1): what screens differ by when all is
+   * well (`World`: twice what places are rounded to). Players that move, and a wide fight, are given
+   * more by themselves. A leader whose places are false to most of three members or more, for
+   * seconds on end, is replaced (`places`): it cannot say that nobody is near, so that a boss
+   * attacks no one, nor that somebody else is.
+   */
+  nearSlack?: number;
+  /**
    * What a tick gives of value, from the state before it and after it (a chest picked: an item to
    * whoever picked it). Run on each member with each tick; told once the tick is confirmed (`onGift`).
    */
@@ -485,9 +504,10 @@ export interface CommitteeOptions<S, A> {
  * them from the same state; `engine`, the same, but only to members with another browser engine than
  * its own; `stale`, it woke the thing from an older copy than they read; `total` or `action`, one it
  * counted or ran and says it has no signature of its player for; `silent`, asked for one, it did not
- * answer in time; `left out`, something they had that it never ran.
+ * answer in time; `left out`, something they had that it never ran; `places`, the players near the
+ * thing are not where it says.
  */
-export type Fault = 'hash' | 'engine' | 'stale' | 'total' | 'action' | 'silent' | 'left out';
+export type Fault = 'hash' | 'engine' | 'stale' | 'total' | 'action' | 'silent' | 'left out' | 'places';
 
 /** `wk`: the tick at which the committee decided whether the thing wakes (`slept`): from that version, kept then, or (0) not. */
 type Tick<A> = { n: number; acts: Action<A>[]; near: Position[]; tot: [string, number][]; h: number; wk?: readonly [v: number, at: number] | 0 };
@@ -731,6 +751,14 @@ export class Committee<S, A> {
   private tickAt = -Infinity;
   private gapMean = 0;
   private gapDev = 0;
+  private runFrom = 0;
+  /** The places in the leader's last tick, those this member saw lately, since when they are false to it, and who says so. */
+  private told: readonly Position[] | undefined;
+  private readonly nearSeen: (readonly Position[])[] = [];
+  private nearAt = -Infinity;
+  private falseFrom: number | undefined;
+  private nearFaultAt = -Infinity;
+  private readonly placesSaid = new Map<string, number>();
   /** The leader said its ticks change nothing now: it sends one only now and then (`quietMs`). */
   private leaderQuiet = false;
   /** While the leader is quiet, when something came for it to run: its silence counts from then (before, it owed no tick). */
@@ -777,6 +805,18 @@ export class Committee<S, A> {
   }
   get at(): number {
     return this.n;
+  }
+  /**
+   * The tick from which every one since ran here, from the state of the one before: later than 0
+   * once a whole state was taken as its leader gave it (one that joined, or missed something). What
+   * was before it, this one has only the leader's word for.
+   */
+  get sawFrom(): number {
+    return this.runFrom;
+  }
+  /** The hash of the state after tick `n`, as it ran here, while it is kept (the last seconds). */
+  hashAt(n: number): number | undefined {
+    return this.ran.get(n)?.h;
   }
   /**
    * Whether the committee knows what the thing slept with, if anything (`slept`; always without it).
@@ -1307,6 +1347,7 @@ export class Committee<S, A> {
         }
         this.holds = true;
         this.advance(next, tick, true);
+        this.told = tick.near;
         if (!this.o.audit) this.send(from, { k: 'k', term: t, n, h: tick.h });
         // The leader's tick replaces what was predicted; what is still ahead of it is predicted again from it.
         if (this.pv) this.repredict();
@@ -1366,6 +1407,11 @@ export class Committee<S, A> {
         if (Array.isArray(raw.lo)) {
           const kind = raw.lo[0] === 't' ? 't' : 'a', p = idOf(raw.lo[1]), x = kind === 't' ? '' : idOf(raw.lo[2]);
           if (t !== null && t === this.term && p && x !== null && this.list.includes(from) && from !== this.leaderId) this.dispute(`${t}|l|${kind}|${p}|${x}`, from, now);
+          return true;
+        }
+        // The places its leader gives are not where this member sees them.
+        if (raw.np === 1) {
+          if (t !== null && t === this.term && this.list.includes(from) && from !== this.leaderId) this.placesSaid.set(from, now);
           return true;
         }
         // A member got another hash than the leader for one of its ticks, from the same state: what it got.
@@ -1434,6 +1480,8 @@ export class Committee<S, A> {
         if (this.gapOf === from) this.tickAt = now;
         this.chainIn(raw.md, from);
         this.rosterIn(raw.r, from, t);
+        // (The very state it had at that tick: nothing is taken on the leader's word.)
+        if (n !== this.n || this.ran.get(n)?.h !== raw.h) this.runFrom = n;
         // Which actions ran, as the leader's state says: those it ran here and the leader did not wait again.
         this.runs.clear();
         for (const [id, r] of runs) this.runs.set(id, r);
@@ -1720,6 +1768,7 @@ export class Committee<S, A> {
     if (this.mine > this.mineSent || (this.mine > 0 && now - this.mineSentAt >= TOTAL_AGAIN_MS && now - this.mineAt <= TOTAL_ACTIVE_MS)) this.sendTotal(now);
     // An auditor only follows.
     if (this.o.audit) return;
+    if (this.o.near && this.leaderId && this.leaderId !== this.o.me && now - this.nearAt >= NEAR_EVERY_MS) this.nearCheck(now);
     // No leader yet: the committee as this screen works it out (each one comes to the same list).
     if (!this.term && !this.leaderId) {
       this.whoRunsIt(now);
@@ -3244,6 +3293,37 @@ export class Committee<S, A> {
     if (this.deposed?.term === this.term) this.leftOut.clear();
   }
 
+  /**
+   * The places in its leader's last tick against those this member sees: false if more than half of
+   * the players it sees are not where the leader says anybody is, or more than half of those the
+   * leader gives are nowhere it saw anybody in the last seconds (messages take their time, and
+   * players move). Said to the others while it goes on; most of the committee saying so at once,
+   * the leader is replaced.
+   */
+  private nearCheck(now: number): void {
+    this.nearAt = now;
+    const seen = this.nearNow(), told = this.told;
+    this.nearSeen.push(seen);
+    if (this.nearSeen.length > 5) this.nearSeen.shift();
+    if (this.list.length < 3 || !told || !this.awake || this.late || now - this.nearFaultAt < NEAR_FAULT_MS) return void (this.falseFrom = undefined);
+    const all = [...seen, ...told], span = (k: 'x' | 'y') => (all.length ? Math.max(...all.map((p) => p[k])) - Math.min(...all.map((p) => p[k])) : 0);
+    const far = (p: Position, of: readonly Position[]) => of.reduce((d, q) => Math.min(d, Math.hypot(p.x - q.x, p.y - q.y)), Infinity);
+    const first = this.nearSeen[0]!, moved = seen.reduce((d, p) => (first.length ? Math.max(d, far(p, first)) : d), 0);
+    const slack = (this.o.nearSlack ?? 1) + Math.hypot(span('x'), span('y')) / 4 + moved, lately = this.nearSeen.flat();
+    const missing = seen.filter((p) => far(p, told) > slack).length, extra = told.filter((p) => far(p, lately) > slack).length;
+    if (2 * missing <= seen.length && 2 * extra <= told.length) return void (this.falseFrom = undefined);
+    this.falseFrom ??= now;
+    if (now - this.falseFrom < NEAR_FALSE_MS) return;
+    this.placesSaid.set(this.o.me, now);
+    for (const m of this.list) if (m !== this.o.me && m !== this.leaderId) this.send(m, { k: 'd', term: this.term, np: 1 });
+    let n = 0;
+    for (const [m, at] of this.placesSaid) if (now - at > NEAR_SAID_MS) this.placesSaid.delete(m);
+    else if (this.list.includes(m) && m !== this.leaderId) n++;
+    if (n < this.needed()) return;
+    this.nearFaultAt = now;
+    this.depose('places', this.n, now);
+  }
+
   /** Whether only a leader found lying vouched for an action: the one it could not show, or another nobody has evidence of. */
   private madeUpAction(a: Action<A>, f: { term: number; key?: string }): boolean {
     const key = `${a.by}|${a.id}`;
@@ -3318,8 +3398,15 @@ export class Committee<S, A> {
     // engine is another than that of all who got it (a step with `Math.sin`, say); else it lied, or the step is not the same everywhere.
     const its = this.roster?.l === liar ? this.roster.e : undefined;
     const what: Fault = seen === 'total' || seen === 'action' ? (set.get(this.o.me) === NONE ? seen : 'silent') : seen !== 'hash' ? seen : this.staleAt === n ? 'stale' : its !== undefined && [...set.values()].every((e) => e !== undefined && e !== its) ? 'engine' : 'hash';
-    // Not followed in this term, left out for a while, and gone: the members stand at once.
+    this.depose(what, n, now, parts);
+  }
+
+  /** Not followed in this term, left out for a while, and gone: the members stand at once. */
+  private depose(what: Fault, n: number, now: number, parts: readonly string[] = []): void {
+    const t = this.term, liar = this.leaderId!;
     this.deposed = { term: t, leader: liar };
+    this.falseFrom = this.told = undefined;
+    this.placesSaid.clear();
     if (what === 'action') this.forged = { term: t, key: `${parts[2]}|${parts[3]}` };
     if (what === 'total') this.forged = { term: t, p: parts[2]!, v: Number(parts[3]) };
     if (this.forged) {
@@ -3328,7 +3415,7 @@ export class Committee<S, A> {
       this.gifts = this.gifts.filter((x) => x.n < from);
       this.dueGifts = this.dueGifts.filter((x) => x.n < from);
     }
-    this.caught.set(liar, now + (what === 'stale' ? STALE_MS : FAULT_MS));
+    this.caught.set(liar, now + (what === 'stale' ? STALE_MS : what === 'places' ? NEAR_FAULT_MS : FAULT_MS));
     if (this.caught.size > 64) this.caught.delete(this.caught.keys().next().value!);
     this.doubt = undefined;
     this.heardAt = -Infinity;

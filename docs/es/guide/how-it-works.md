@@ -231,7 +231,7 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
 | De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
 | Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
-| El líder falla: a la mayoría del comité un tick le da otra cosa, o no puede enseñar de quién es un total o una acción, o deja fuera a un jugador | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera de esa cosa diez minutos. [No le pasa nada más](#nadie-es-un-tramposo-porque-alguien-lo-diga) | Sustituido en un segundo (un hash), tres (una acción), seis (un total) o nueve (un jugador que deja fuera) |
+| El líder falla: a la mayoría del comité un tick le da otra cosa, o no puede enseñar de quién es un total o una acción, o deja fuera a un jugador, o dice que los jugadores están donde no están | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera de esa cosa diez minutos. [No le pasa nada más](#nadie-es-un-tramposo-porque-alguien-lo-diga) | Sustituido en un segundo (un hash), tres (una acción), seis (un total), cinco (los sitios) o nueve (un jugador que deja fuera) |
 
 ### Mandatos: por qué nadie puede hacerse pasar por líder
 
@@ -310,6 +310,28 @@ Dentro de un tick las acciones van en el orden en que se hicieron, no en el que 
 ### Lo que da
 
 `gives(before, after, tick)` dice lo que da un tick: botín (`items`, monedas) o una nota en el libro de cuentas del jugador (un paso de una misión). Cuando el tick está confirmado, cada miembro salvo el que lo recibe firma un recibo, y el líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, cada uno dentro de lo que puede avalar por hora; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan.
+
+### Quién vigila al comité
+
+Un comité descubre a un líder que miente, pero no a tres amigos que se ponen de acuerdo en la mentira. Por eso lo que da una cosa puede tener un **testigo**: un jugador lejos de ella, sorteado por el hub entre los conectados, recibe cada tick del líder, lo corre con las reglas del juego y firma lo que da.
+
+1. El líder pide testigos al hub. El hub sortea tres jugadores en un ordenador, según quién pide y cuándo, nunca según la cosa: pedir otra vez, o para otras cosas, da los mismos, así que nadie puede ir probando hasta que salga un amigo.
+2. El primero que puede, vigila: el líder le manda cada tick, unos KB por segundo. Nadie de los que están cerca lo espera, y no cambia nada.
+3. Solo firma cuando sabe que el estado es cierto: desde que la cosa está como nueva (`fresh`: un jefe por encima de nueve décimas de su vida, un cofre cerrado), con todos los ticks desde entonces corridos por él. Si un tick dio otra cosa, no firma nada hasta que la cosa vuelva a estar como nueva. Sin acusar a nadie: lo que da la cosa simplemente sigue sin testigo.
+4. Cada diez minutos lo releva otro, que sabe por el anterior, firmado, que el estado es cierto.
+
+| Quién lo firma | Cuánto puede dar por hora | En espera |
+|---|---|---|
+| Dos jugadores del comité como mínimo | `committeeValuePerHour` | `committeeHoldSeconds` (un minuto) |
+| Un jugador del comité como mínimo y un testigo que sorteó el hub | `witnessedValuePerHour` | No |
+| Jueces con reputación (los tuyos, o jugadores que se la ganaron) | Sin límite | No |
+
+| | |
+|---|---|
+| **A favor** | Botín que vale algo sin ningún servidor tuyo en el juego; gratis para ti; los jugadores no notan nada |
+| **En contra** | Un jugador que vigila gasta unos KB por segundo y un poco de procesador en cosas de otros (dos a la vez como mucho, solo ordenadores; `witness: false` dice que no). Demuestra que se siguieron las reglas, no que jugara una persona: un bot que juega según las reglas no se descubre. Con pocos jugadores conectados puede no haber a quién sortear, y vale el límite menor |
+
+Es opcional: pon `witnessedValuePerHour` en el hub, y declara la cosa en `things` con `shared` (así los jugadores que están lejos conocen sus reglas).
 
 Detalle: [Una cosa que llevan unos pocos](/es/guide/open-world#una-cosa-que-llevan-unos-pocos-un-boss-la-pelota-una-puerta), [Committee](/es/packages/verified#committee-una-cosa-compartida-que-llevan-unos-pocos).
 
@@ -414,11 +436,11 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 
 ## Lo que todavía no hace
 
-- Dónde están los jugadores cerca de una cosa compartida, como los ve su `step` (`near`), es la palabra del líder: uno podría decir que no hay nadie cerca, y un boss no atacaría a nadie.
-- Cuando se encuentran dos comités, lo antigua que es la cosa de cada uno y si leyó con qué se durmió es la palabra de su líder: un tramposo cerca puede decir que la suya es más antigua y quedarse con ella (la auditoría externa lo comprobará).
+- Dónde están los jugadores cerca de una cosa compartida, tal como lo ve su paso (`near`), viene del líder; sus miembros lo comprueban, pero una mentira sobre un jugador entre muchos no se descubre.
+- Cuando se encuentran dos comités, lo antigua que es la cosa de cada uno y si leyó con qué se durmió es la palabra de su líder: un tramposo cerca puede decir que la suya es más antigua y quedarse con ella. Lo que dé entonces no tiene testigo (el suyo no vio ese estado) hasta que la cosa vuelva a estar como nueva.
 - Dos cuentas que se ponen de acuerdo pueden escribir lo que guardó al dormirse una cosa, sin estar cerca (30 escrituras por minuto cada una como mucho).
-- A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité; lo que ganan lo decide una auditoría de fuera ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
+- A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité. Lo que ganan es lo que puede dar un comité sin testigo, o lo deciden jueces con reputación ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
-- Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play serán los que detecten movimientos imposibles.
+- Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí.
 
 La [hoja de ruta](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.es.md) recoge cada parte, lo que está hecho y lo que podría fallar.

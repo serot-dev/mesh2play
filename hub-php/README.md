@@ -40,6 +40,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `trade_ttl_ms` | `600000` | Default lifetime of trade offers |
 | `judge_min_reputation` | `min_reputation_to_host` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
 | `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) may move an hour, per signer and per beneficiary; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player; only `grant` and notes (a quest step), never `consume`, `modify`, `transact` or `score`. 0: never |
+| `witnessed_value_per_hour` | `0` | The same for a receipt that a witness signed too: a player the hub drew to watch the thing from outside its committee. It is not on hold. 0: the hub draws none |
 | `committee_hold_seconds` | `60` | How long, in seconds, what such receipts give is on hold: used at once, but it goes to no other player yet (trades, the market), nor does what is bought or made with it. 0: not at all |
 | `undo_days` | `30` | Days what a receipt changed is kept, so it can be undone (`POST /v1/admin/undo`). 0: never |
 | `trusted_auditors_only` | `false` | Only operator-trusted keys may audit (recommended with real-money value) |

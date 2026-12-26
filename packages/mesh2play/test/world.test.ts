@@ -4,7 +4,7 @@ import { HubClient, createHub } from '@mesh2play/hub';
 import { Mesh2Play } from '@mesh2play/sdk';
 import { fnv1a } from '@mesh2play/core';
 import { estimate, type Coord } from '@mesh2play/mesh';
-import { joinWorld, own, presence, type Connect, type GameLinks, type World } from 'mesh2play';
+import { joinWorld, own, presence, shared, type Connect, type GameLinks, type World } from 'mesh2play';
 
 type Member = {
   /** '' (nowhere), 'w' (the open world), 'r:<room>' or 'a:<room>' (a big room, by areas). */
@@ -149,7 +149,7 @@ const ADMIN = 'admin-token-123';
 
 function setup(clock?: { t: number }, delayMs = 0) {
   const hub = createHub({
-    secret: 's'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000, committeeSpaces: ['sleep'],
+    secret: 's'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000, witnessedValuePerHour: 5000, committeeSpaces: ['sleep'],
     roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private'], holdSeconds: 5 }, party: { max: 8, visibility: ['public', 'private'] }, royale: { max: 100, visibility: ['public', 'private'] } },
     ...(clock ? { now: () => clock.t } : {}),
   });
@@ -1825,4 +1825,167 @@ describe('joinWorld: a shared thing (a committee)', () => {
     expect(next[0]!.members.every((m) => keepers.includes(m))).toBe(true);
     for (const w of left) expect(bosses[worlds.indexOf(w)]!.state).toEqual({ hp: 1000 - 7 * left.length });
   }, 60_000);
+
+  describe('witnesses', () => {
+    /** A boss that comes back when killed; each kill gives gold to whoever hit it last. It is as new above nine tenths of its health. */
+    type Orc = { hp: number; kills: number; last: string };
+    const orc = (o: { hp?: number; each?: number; fresh?: boolean } = {}) => shared<Orc, number>({
+      size: 3, spawn: () => ({ hp: o.hp ?? 100, kills: 0, last: '' }),
+      step: (b, acts) => {
+        const hp = b.hp - acts.reduce((n, a) => n + Math.min(20, Number(a.data)) * (o.each ?? 1), 0), last = acts.at(-1)?.by ?? b.last;
+        return hp > 0 ? { ...b, hp, last } : { hp: 100, kills: b.kills + 1, last };
+      },
+      gives: (was, is) => (is.kills > was.kills ? [{ id: `kill-${is.kills}`, player: is.last, add: { gold: 400 } }] : []),
+      ...(o.fresh === false ? {} : { fresh: (b: Orc) => b.hp > 90 }),
+    });
+    /** Three players in a private room, and four more of the game elsewhere, all with accounts. */
+    const start = async (orcs: { room?: ReturnType<typeof orc>; far?: ReturnType<typeof orc> } = {}, o: { clock?: { t: number }; far?: number; witness?: boolean } = {}) => {
+      const { join, bus } = setup(o.clock);
+      const run = (ws: World[], ms: number) => (o.clock ? fast(ws, o.clock, ms) : play(ws, ms));
+      const make = async (k: ReturnType<typeof orc>, x: object = {}) => {
+        const w = await join({ account: true, things: { runner, orc: k }, ...x });
+        await w.session.hub!.announce('m:test', w.me, 'room' in x ? 'd=m;l=1' : 'd=p;l=1'); // (those of the room on phones: never drawn)
+        return w;
+      };
+      const far: World[] = [];
+      for (let i = 0; i < (o.far ?? 4); i++) far.push(await make(orcs.far ?? orc(), { witness: o.witness }));
+      const a = await make(orcs.room ?? orc(), { room: { create: { type: 'party', visibility: 'private' } }, witness: false });
+      const room = [a];
+      for (let i = 0; i < 3; i++) room.push(await make(orcs.room ?? orc(), { room: { join: a.room!.code }, witness: false }));
+      const all = [...far, ...room], sent: { witness?: { node: string } }[] = [];
+      for (const w of room) {
+        const hub = w.session.hub!, submit = hub.submitReceipts.bind(hub);
+        hub.submitReceipts = (r) => (sent.push(...r), submit(r));
+      }
+      await run(all, 600);
+      const orcsHere = room.map((w) => w.shared<Orc, number>('orc:cave'));
+      await run(all, 4000);
+      const kill = async (by = room[3]!) => {
+        const x = orcsHere[room.indexOf(by)]!, k = x.state.kills;
+        for (let i = 0; i < 40 && x.state.kills === k; i++) {
+          x.act('hit', 20);
+          await run(all, 150);
+        }
+        await run(all, 4500);
+      };
+      const gold = async (w: World) => {
+        const v = await w.session.hub!.assets();
+        return [v.balances.gold ?? 0, v.held?.gold?.amount ?? 0] as const;
+      };
+      return { all, far, room, orcs: orcsHere, run, kill, gold, sent, bus, end: async () => { for (const w of all) await w.leave(); } };
+    };
+
+    it('what a committee gives is watched by a player the hub drew, far from it: worth more than a committee gives alone, and not on hold', async () => {
+      const w = await start();
+      for (let i = 1; i <= 4; i++) await w.kill();
+      // (A committee alone gives 1000 an hour, on hold a minute.)
+      expect(await w.gold(w.room[3]!)).toEqual([1600, 0]);
+      const by = w.sent.map((x) => x.witness?.node);
+      expect(w.far.map((x) => x.me)).toContain(by[0]);
+      expect(new Set(by).size).toBe(1);
+      await w.end();
+    }, 90_000);
+
+    it('a committee that agrees on other rules, or starts from another state, gets no signature; from a state that is new again, by the rules, it does', async () => {
+      const cheat = await start({ room: orc({ each: 50 }) });
+      for (let i = 0; i < 3; i++) await cheat.kill();
+      expect(cheat.sent.length).toBeGreaterThan(2);
+      expect(cheat.sent.filter((x) => x.witness)).toEqual([]);
+      const [had, held] = await cheat.gold(cheat.room[3]!);
+      expect([had <= 1000, held]).toEqual([true, had]);
+      await cheat.end();
+      const near = await start({ room: orc({ hp: 20 }) });
+      await near.kill();
+      expect(near.sent.map((x) => !!x.witness)).not.toContain(true);
+      const n = near.sent.length;
+      await near.kill();
+      expect(near.sent.slice(n).map((x) => !!x.witness)).toEqual([true]);
+      await near.end();
+    }, 90_000);
+
+    it('its witness goes, or its turn ends: another comes; one that hears from the one before that the state is true signs at once', async () => {
+      // (Turns change every ten minutes of the clock: five from here.)
+      const clock = { t: 1_800_000_000_000 + 5 * 60_000 };
+      const w = await start({}, { clock });
+      await w.run(w.all, 10_000); // (the hub answers in real time, which goes by faster here)
+      await w.kill();
+      const first = w.sent.at(-1)!.witness?.node, gone = w.far.find((x) => x.me === first)!;
+      expect(first).toBeDefined();
+      // It leaves; another of those drawn is called: it knows nothing of a boss half dead, until it is new again.
+      const act = w.orcs[3]!, half = async () => {
+        for (let i = 0; i < 8 && act.state.hp > 60; i++) {
+          act.act('hit', 20);
+          await w.run(w.all, 500);
+        }
+        expect(act.state.hp).toBe(60);
+      };
+      await half();
+      await gone.leave();
+      w.all.splice(w.all.indexOf(gone), 1);
+      await w.run(w.all, 20_000);
+      const signs = async () => {
+        const n = w.sent.length;
+        await w.kill();
+        expect(w.sent.length).toBe(n + 1);
+        return w.sent.at(-1)!.witness?.node;
+      };
+      expect(await signs()).toBeUndefined();
+      const second = await signs();
+      expect(w.far.filter((x) => x !== gone).map((x) => x.me)).toContain(second);
+      // Its turn ends with the boss half dead: the next one hears from this one that its state is true, and signs too.
+      await half();
+      const sure = () => w.far.filter((x) => [...(x as unknown as { watches: { on: Map<string, { sure: boolean }> } }).watches.on.values()].some((y) => y.sure)).length;
+      expect(sure()).toBe(1);
+      for (let t = 0; t < 6 * 60_000 && sure() < 2; t += 30_000) {
+        for (const x of w.far) if (x !== gone) await x.session.hub!.announce('m:test', x.me, 'd=p;l=1');
+        await w.run(w.all, 30_000);
+      }
+      expect([act.state.hp, sure()]).toEqual([60, 2]);
+      expect(await signs()).toBeDefined();
+      await w.end();
+    }, 180_000);
+
+    it('in the open world, with a crowd too: watched by a player that is not there', async () => {
+      const { join } = setup();
+      const kind = orc(), things = { ghost, orc: shared<Orc, number>({ ...kind.spec, crowd: true }) };
+      const near: World[] = [], far: World[] = [];
+      for (let i = 0; i < 4; i++) {
+        const w = await join({ things, sight: 300, grain: 10, account: true, witness: false });
+        w.move({ at: [i * 10, 0] });
+        near.push(w);
+      }
+      for (let i = 0; i < 2; i++) {
+        const w = await join({ things: { runner, orc: things.orc }, account: true });
+        await w.session.hub!.announce('m:test', w.me, 'd=p;l=1');
+        far.push(w);
+      }
+      const all = [...near, ...far], sent: { witness?: { node: string } }[] = [];
+      for (const w of near) {
+        const hub = w.session.hub!, submit = hub.submitReceipts.bind(hub);
+        hub.submitReceipts = (r) => (sent.push(...r), submit(r));
+      }
+      await play(all, 1500);
+      const orcs = near.map((w) => w.shared<Orc, number>('orc:field'));
+      await play(all, 8000);
+      for (let i = 0; i < 5; i++) {
+        orcs[3]!.act('hit', 20);
+        await play(all, 300);
+      }
+      await play(all, 4000);
+      expect(orcs.map((x) => x.state.kills)).toEqual([1, 1, 1, 1]);
+      expect(sent.length).toBe(1);
+      expect(far.map((w) => w.me)).toContain(sent[0]!.witness?.node);
+      for (const w of all) await w.leave();
+    }, 60_000);
+
+    it('a player that says no, a guest, and nobody else online: the thing goes on as without witnesses, with no wait', async () => {
+      const w = await start({}, { witness: false });
+      const t = Date.now();
+      await w.kill();
+      expect(w.sent.map((x) => x.witness)).toEqual([undefined]);
+      expect(await w.gold(w.room[3]!)).toEqual([400, 400]);
+      expect(Date.now() - t).toBeLessThan(10_000);
+      await w.end();
+    }, 60_000);
+  });
 });

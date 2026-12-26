@@ -6,8 +6,10 @@
  * and serves every scene: a room, the open world, or neither. Any other way can be plugged in
  * (`JoinOptions.connect`).
  */
-import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient } from '@mesh2play/hub';
+import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient, type WitnessDraw } from '@mesh2play/hub';
 import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/mesh';
+
+import { WITNESS } from './witness';
 
 export type { NatInfo };
 
@@ -63,6 +65,8 @@ export interface GameLinks {
    * its leader when it can be, so one outage does not take both.
    */
   sameNetwork?(peer: string): boolean;
+  /** Witnesses for a shared thing, drawn by the hub the game's mesh room is on (`HubClient.drawWitnesses`; without it, the home hub). */
+  draw?(thing: string): Promise<WitnessDraw>;
   close(): void;
 }
 
@@ -163,10 +167,10 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     // Phones pass other players' signals on too, unless the player said not to help.
     carrySignals: bridge !== false,
     // A newcomer to the open world (or a big room) asks for its place before anyone knows it; the
-    // trees' messages come from players of any scene.
+    // trees' messages come from players of any scene, and so do a witness's and its committee's.
     pass: (m) => {
       const t = (m as { t?: unknown } | null)?.t;
-      return t === TOPIC_TAG || (t === AREA_TAG && byAreas());
+      return t === TOPIC_TAG || t === WITNESS || (t === AREA_TAG && byAreas());
     },
   });
   const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
@@ -320,6 +324,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     placeOf: (peer) => (peer === me ? (netmap.error < 1 ? netmap.coord : undefined) : weave.placeOf(peer)),
     rttOf: (peer) => weave.rttOf(peer),
     sameNetwork: (peer) => weave.pathOf(peer) === 'local' || links.sameNetwork(peer) || (weave.rttOf(peer) ?? Infinity) <= 3,
+    draw: async (thing) => (await hubFor(meshRoom)).drawWitnesses(meshRoom, thing),
     close: () => {
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);

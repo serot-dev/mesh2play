@@ -68,7 +68,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -302,6 +302,7 @@ final class App
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
             ['POST', '/signal/announce', fn ($c) => $this->announce($c)],
             ['POST', '/signal/leave', fn ($c) => $this->leaveRoom($c)],
+            ['POST', '/signal/witness', fn ($c) => $this->drawWitnesses($c)],
             ['GET', '/rooms', fn ($c) => $this->roomList($c)],
             ['GET', '/ice', fn ($c) => $this->ice($c)],
             ['POST', '/rooms/quick', fn ($c) => $this->roomQuick($c)],
@@ -2885,6 +2886,12 @@ final class App
                 || strlen($r->kind) > 32 || strlen($r->player) > 128 || strlen($r->checkpoint) > 128 || !self::safeNumbers([$r->sector, $r->tick, $r->value, $r->data])) {
                 throw new Fail(400, 'bad_request');
             }
+            $w = $sub->witness ?? null;
+            if ($w !== null || property_exists($sub, 'witness')) {
+                self::match(self::HEX64, $w->node ?? null);
+                self::str($w->sig ?? null, 256);
+                Witness::draw($w->draw ?? null) ?? throw new Fail(400, 'bad_request');
+            }
             $receipt = (object) ['checkpoint' => $r->checkpoint, 'data' => $r->data, 'kind' => $r->kind, 'player' => $r->player, 'sector' => $r->sector, 'tick' => $r->tick, 'value' => $r->value];
             $id = Canonical::sha256($receipt);
             $existing = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id]);
@@ -2900,7 +2907,7 @@ final class App
                     $signers[$node] = true;
                 }
             }
-            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
+            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $this->witnessOf($receipt, $members, $w));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
@@ -3034,11 +3041,11 @@ final class App
     /**
      * Signed by players without standing (a committee near a thing): by two accounts at least (as
      * `voucher` counts them), and within what each signer and the beneficiary may move an hour
-     * (`committee_value_per_hour`). Counted when it is.
+     * (`committee_value_per_hour`; with a witness, `witnessed_value_per_hour`). Counted when it is.
      */
-    private function vouch(\stdClass $r, array $signers): bool
+    private function vouch(\stdClass $r, array $signers, ?string $witness = null): bool
     {
-        $cap = (int) ($this->cfg['committee_value_per_hour'] ?? 0);
+        $cap = max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0));
         // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score.
         $kind = (string) ($r->kind ?? '');
         if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact', 'score'], true)) {
@@ -3052,10 +3059,11 @@ final class App
             }
         }
         $player = $this->db->one('SELECT id FROM m2p_accounts WHERE id = ? UNION SELECT account AS id FROM m2p_keys WHERE pk = ?', [(string) $r->player, (string) $r->player]);
-        if (count($by) < 2 || !$player) {
+        // (A witness is one of the two: of a committee of two, when the other gets it.)
+        if (count($by) + ($witness === null ? 0 : 1) < 2 || !$by || !$player) {
             return false;
         }
-        $who = array_values(array_unique([...array_keys($by), (string) $player['id']]));
+        $who = array_values(array_unique([...array_keys($by), (string) $player['id'], ...($witness === null ? [] : [$witness])]));
         $hour = intdiv($this->now(), 3_600_000);
         $w = $this->worth($r);
         return $this->db->tx(function () use ($who, $hour, $w, $cap) {
@@ -3078,6 +3086,61 @@ final class App
         });
     }
 
+    /**
+     * The account of the witness that signed a receipt, if the hub drew it for that thing: no guest,
+     * and none of the committee's nor the one that gets it (it is then as if it had not signed).
+     */
+    private function witnessOf(\stdClass $r, array $members, ?\stdClass $w): ?string
+    {
+        if ((int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0 || $w === null) {
+            return null;
+        }
+        $d = $w->draw;
+        $now = $this->now();
+        if (!str_starts_with($r->checkpoint, $d->thing . '|') || !in_array($w->node, $d->by, true) || $now < $d->at - 60000 || $now > $d->until + Witness::LATE_MS) {
+            return null;
+        }
+        $acc = $this->voucher($w->node);
+        if ($acc === null || $this->beneficiary($r) === $acc) {
+            return null;
+        }
+        foreach ($members as $m) {
+            if (($this->db->one('SELECT account FROM m2p_keys WHERE pk = ?', [$m])['account'] ?? null) === $acc) {
+                return null;
+            }
+        }
+        $key = bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()));
+        return Canonical::verify($key, Witness::signed($d), $d->sig) && Canonical::verify($w->node, $r, $w->sig) ? $acc : null;
+    }
+
+    /**
+     * Witnesses for a shared thing: the computers present in the room whose keys come next after a
+     * point nobody knows beforehand, which goes by the account that asks and the time.
+     */
+    private function drawWitnesses(array $c): array
+    {
+        $a = $this->signalAuth($c);
+        $b = $this->json($c);
+        $room = self::match(self::ROOM, $b->room ?? null);
+        $thing = self::match(Witness::THING, $b->thing ?? null);
+        $period = intdiv($this->now(), Witness::EVERY_MS);
+        if (!$this->cfg['edge_only'] && (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0) {
+            throw new Fail(404, 'not_found'); // it takes none
+        }
+        $by = [];
+        $point = $this->hmac("witness|{$a['id']}|$period");
+        $mine = $a['keys'] ?? array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk');
+        // (Past that point, then from the first: the keys make a ring.)
+        foreach (['peer >= ?', 'peer < ?'] as $side) {
+            if (count($by) < Witness::EACH) {
+                $rows = $this->db->all("SELECT peer FROM m2p_presence WHERE room = ? AND expires >= ? AND $side AND (info = 'd=p' OR info LIKE 'd=p;%') ORDER BY peer LIMIT 16", [$room, $this->now(), $point]);
+                array_push($by, ...array_diff(array_column($rows, 'peer'), $mine));
+            }
+        }
+        $d = (object) ['thing' => $thing, 'by' => array_slice($by, 0, Witness::EACH), 'at' => $period * Witness::EVERY_MS, 'until' => ($period + 2) * Witness::EVERY_MS];
+        return (array) $d + ['sig' => bin2hex(sodium_crypto_sign_detached(Canonical::encode(Witness::signed($d)), sodium_crypto_sign_secretkey($this->hubKeyPair())))];
+    }
+
     /** Whether a gift is this receipt's to give: the first that comes for it, for good. */
     private function give(string $gift, string $id): bool
     {
@@ -3094,7 +3157,7 @@ final class App
      * whether only players without standing vouch for it.
      * @return array{0: string, 1: bool}
      */
-    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = []): array
+    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = [], ?string $witness = null): array
     {
         // (Only the hub writes that a receipt was undone, or given back.)
         if (!$quorumOk || in_array($r->kind, ['undo', 'restore'], true)) {
@@ -3128,11 +3191,11 @@ final class App
         if ($gift !== null && !$this->give($gift, $id)) {
             return ['rejected', false];
         }
-        if (!$standing && !$this->vouch($r, $signers)) {
+        if (!$standing && !$this->vouch($r, $signers, $witness)) {
             $this->db->run('DELETE FROM m2p_given WHERE k = ? AND receipt = ?', [$gift, $id]);
             return ['rejected', false];
         }
-        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final', !$standing];
+        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final', !$standing && $witness === null];
     }
 
     private function membersKnown(array $members): bool

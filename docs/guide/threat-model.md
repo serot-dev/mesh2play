@@ -42,6 +42,7 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 | Minting value with fresh accounts | Judges need standing or operator trust; never the beneficiary; distinct accounts | `attacks.test.ts` |
 | Lazy or copied audits | Blind tasks, commit-reveal, votes (dissent must be outvoted), canaries | `trust.test.ts`, `attacks2.test.ts` |
 | Reputation farming or tanking | Only accounts with standing give it, one opinion for each account and node; nothing said against a player takes any | `attacks2.test.ts` |
+| A committee of friends that agrees on a lie | A witness drawn by the hub runs each tick far from them and signs what the thing gives; without it, a low limit an hour and a hold | `world.test.ts` (witnesses), conformance |
 | An honest player taken for a cheat | What others say is a hint, never a sentence; a committee replaces a leader without a blame; only a verdict of the staff has effects, the player reads why, may appeal, and gets everything back if it was wrong | `fair.test.ts`, `justice.test.ts`, conformance |
 | A banned player still in the game | A list signed by the hub, passed from player to player: nobody listens to it any more, in seconds | `bans.test.ts` |
 | Double spending, overflow | Atomic `transact`, escrow, exact integer arithmetic, caps, conditional updates in SQL | conformance (all databases) |

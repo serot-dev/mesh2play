@@ -5,8 +5,9 @@ import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, 
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
-import type { AccountView, BanList, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WorldConfig } from './types';
+import type { AccountView, BanList, CatalogEntry, FriendView, HubErrorCode, LedgerEntry, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
 import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
+import { WITNESS_RULES, drawSigned, verifyDraw } from './witness';
 import { JUSTICE_RULES, Justice, banMark, ownVerdict, verdictView, type StoredVerdict } from './justice';
 import { ECONOMY_RULES, Economy, type Applied, type EconomyOptions } from './economy';
 import { parseState, refill, stringifyState } from './persist';
@@ -212,6 +213,12 @@ export interface HubOptions {
    * Default 0: never (receipts need judges with standing).
    */
   committeeValuePerHour?: number;
+  /**
+   * The same, for a receipt that a witness signed too: a player the hub drew to watch the thing from
+   * outside its committee (`WorldSharedOptions`, `POST /v1/signal/witness`). It is not on hold
+   * either. Default 0: the hub draws no witnesses.
+   */
+  witnessedValuePerHour?: number;
   /**
    * What such receipts give is on hold this long, in seconds (default 60; 0: not at all): its
    * player has it and uses it at once, but it goes to no other player yet (trades, the market), nor
@@ -616,6 +623,7 @@ export function createHub(o: HubOptions) {
   // The hub's Ed25519 key, made from its secret (edge hubs share it): seats and kicks are signed
   // with it, so players check them without asking the hub. `GET /v1/key` hands out the public half.
   const hubSeed = hmac('ed25519|hub-key');
+  const hubPublic = hubSeed.then(publicKeyOf);
   const roomBook = new RoomBook({
     types: o.roomTypes, now, fail,
     sign: async (v) => signValue(await hubSeed, v),
@@ -969,8 +977,8 @@ export function createHub(o: HubOptions) {
    * or note (a quest step): never take, move or change what a player has, nor put a score on a
    * leaderboard.
    */
-  function vouch(r: Receipt, signers: readonly string[]): boolean {
-    const cap = o.committeeValuePerHour ?? 0;
+  function vouch(r: Receipt, signers: readonly string[], witness?: string): boolean {
+    const cap = Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
     if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || r.kind === 'score') return false;
     const by = new Set<string>();
     for (const k of signers) {
@@ -978,17 +986,29 @@ export function createHub(o: HubOptions) {
       if (acc) by.add(acc.id);
     }
     const player = accounts.has(r.player) ? r.player : keyOwner.get(r.player);
-    if (by.size < 2 || !player) return false;
+    // (A witness is one of the two: of a committee of two, when the other gets it.)
+    if (by.size + (witness === undefined ? 0 : 1) < 2 || !by.size || !player) return false;
     const hour = Math.floor(now() / 3_600_000), w = worth(r);
-    const who = [...by, player];
+    const who = [...by, player, ...(witness === undefined ? [] : [witness])];
     if (who.some((a) => (vouched.get(`${a}|${hour}`) ?? 0) + w > cap)) return false;
     for (const a of who) vouched.set(`${a}|${hour}`, (vouched.get(`${a}|${hour}`) ?? 0) + w);
     // Only this hour's counts are kept.
     for (const k of vouched.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) < hour) vouched.delete(k);
     return true;
   }
-  /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it. */
-  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = []): { status: ReceiptStatus; vouched?: true } {
+  /**
+   * The account of the witness that signed a receipt, if the hub drew it for that thing: no guest,
+   * and none of the committee's nor the one that gets it (it is then as if it had not signed).
+   */
+  async function witnessOf(r: Receipt, members: readonly string[], w: { draw: WitnessDraw; node: string; sig: string } | undefined): Promise<string | undefined> {
+    if (!w || !((o.witnessedValuePerHour ?? 0) > 0) || !r.checkpoint.startsWith(`${w.draw.thing}|`) || !w.draw.by.includes(w.node)) return undefined;
+    const acc = voucher(w.node);
+    if (!acc || beneficiary(r) === acc.id || members.some((m) => keyOwner.get(m) === acc.id)) return undefined;
+    if (!verifyDraw(await hubPublic, w.draw, w.draw.thing, now(), WITNESS_RULES.lateMs)) return undefined;
+    return evaluateReceipt(r, [{ node: w.node, sig: w.sig }], [w.node], {}).signers.length ? acc.id : undefined;
+  }
+  /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it (`vouched`: what it gives is on hold; not with a witness). */
+  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = [], witness?: string): { status: ReceiptStatus; vouched?: true } {
     const rejected = { status: 'rejected' as const };
     // (Only the hub writes that a receipt was undone, or given back.)
     if (HUB_KINDS.has(r.kind)) return rejected;
@@ -1003,9 +1023,9 @@ export function createHub(o: HubOptions) {
     // that one, or two players that agree) cannot give it to somebody else.
     const gift = !standing || r.sector === GIFT_SECTOR ? `${r.kind}|${r.checkpoint}` : undefined;
     if (gift !== undefined && given.has(gift)) return rejected;
-    if (!standing && !vouch(r, signers)) return rejected;
+    if (!standing && !vouch(r, signers, witness)) return rejected;
     if (gift !== undefined) given.add(gift);
-    return { status: worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final', ...(standing ? {} : { vouched: true as const }) };
+    return { status: worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final', ...(standing || witness !== undefined ? {} : { vouched: true as const }) };
   }
 
   /** Final receipts in order, indexed per player (so reading one ledger never scans everyone's). */
@@ -1644,6 +1664,25 @@ export function createHub(o: HubOptions) {
     return {};
   });
 
+  // Witnesses for a shared thing (witness.ts): the computers present in the room whose keys come next
+  // after a point nobody knows beforehand, which goes by the account that asks and the time.
+  route('POST', '/signal/witness', async (req) => {
+    const a = await signalAuth(req);
+    const { room, thing } = await body(req, z.object({ room: Room, thing: z.string().regex(WITNESS_RULES.thing) }));
+    const period = Math.floor(now() / WITNESS_RULES.everyMs), at = period * WITNESS_RULES.everyMs, until = at + 2 * WITNESS_RULES.everyMs;
+    if (!o.edgeOnly && !((o.witnessedValuePerHour ?? 0) > 0)) fail(404, 'not_found'); // it takes none
+    const point = await hmac(`witness|${a.id}|${period}`), by: string[] = [];
+    const after = (k: string) => (k >= point ? `0${k}` : `1${k}`), mine = new Set(a.keys);
+    for (const p of alive(room).keys()) {
+      if (mine.has(p) || !/^d=p(;|$)/.test(peerInfo.get(`${room}|${p}`) ?? '')) continue;
+      by.push(p);
+      if (by.length > WITNESS_RULES.each) by.sort((x, y) => (after(x) < after(y) ? -1 : 1)).pop();
+    }
+    by.sort((x, y) => (after(x) < after(y) ? -1 : 1));
+    const draw = { thing, by, at, until, sig: '' };
+    return { ...draw, sig: signValue(await hubSeed, drawSigned(draw)) };
+  });
+
   // ---------- STUN/TURN for the players ----------
   // The servers the game uses for direct connections, so it is configured in one place. A TURN with
   // `turn` gets coturn's time-limited credentials: user `<expiry>:<account>`, password
@@ -1681,7 +1720,7 @@ export function createHub(o: HubOptions) {
     return { id: a.id, guest: a.guest === true, staff: p.has('*') || p.has('rooms'), keys: a.keys };
   };
 
-  route('GET', '/key', async () => ({ key: publicKeyOf(await hubSeed) }));
+  route('GET', '/key', async () => ({ key: await hubPublic }));
 
   route('GET', '/rooms', async (req, url) => {
     await caller(req);
@@ -1975,18 +2014,21 @@ export function createHub(o: HubOptions) {
     sector: z.number().int().safe(), tick: z.number().int().safe(), checkpoint: z.string().max(128), value: z.number().int().safe(),
   });
 
+  const Witness = z.object({ draw: z.object({ thing: z.string().regex(WITNESS_RULES.thing), by: z.array(Peer).max(WITNESS_RULES.each), at: z.number().int().safe(), until: z.number().int().safe(), sig: z.string().max(256) }), node: Peer, sig: z.string().max(256) });
+
   route('POST', '/receipts', async (req) => {
     await authed(req);
     const { receipts: list } = await body(req, z.object({
-      receipts: z.array(z.object({ receipt: ReceiptSchema, signatures: z.array(Sig).max(9), members: z.array(Peer).min(1).max(9) })).max(50),
+      receipts: z.array(z.object({ receipt: ReceiptSchema, signatures: z.array(Sig).max(9), members: z.array(Peer).min(1).max(9), witness: Witness.optional() })).max(50),
     }), 256 * 1024);
-    const results = list.map(({ receipt, signatures, members }) => {
+    const witnesses = await Promise.all(list.map((x) => witnessOf(x.receipt, x.members, x.witness)));
+    const results = list.map(({ receipt, signatures, members }, i) => {
       const id = receiptId(receipt);
       const existing = known(id);
       // A rejected receipt is not remembered as such: whoever saw it first cannot block the legit submission.
       if (existing && existing.status !== 'rejected') return { id, status: existing.status };
       const ev = evaluateReceipt(receipt, signatures, members, {});
-      const { status, vouched } = decide(receipt, ev.status !== 'rejected', members, ev.signers);
+      const { status, vouched } = decide(receipt, ev.status !== 'rejected', members, ev.signers, witnesses[i]);
       receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
       if (status === 'final') finalize(id, vouched);
       return { id, status };

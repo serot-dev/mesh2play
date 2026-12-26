@@ -192,6 +192,7 @@ const hub = createHub({
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | A room for its members: renew the seat, leave; the owner's actions; invite links |
 | `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Staff: every room, close one (permission `rooms`) |
 | `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
+| `POST /v1/signal/witness` | Witnesses for a shared thing, drawn among the computers present in a room and signed (`World` asks; [how](/guide/how-it-works#who-watches-the-committee)) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |
 | `POST /v1/receipts` · `POST /v1/receipts/batch` · `GET /v1/receipts/:id` · `POST /v1/audits` | Proof-of-Play receipts (single or aggregated) and audits |
@@ -345,6 +346,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
 | `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
+| `witnessedValuePerHour` (the same for a receipt a [witness](/guide/how-it-works#who-watches-the-committee) signed too: a player the hub drew to watch the thing; it is not on hold; `0`: the hub draws none) | `witnessed_value_per_hour` | `0` |
 | `committeeHoldSeconds` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_seconds` | `60` (`0`: not at all) |
 | `undoDays` (days what a receipt changed is kept, so it can be undone) | `undo_days` | `30` (`0`: never) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |

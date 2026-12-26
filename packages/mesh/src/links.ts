@@ -113,7 +113,7 @@ export class PeerLinks {
   /** Links opened because someone else knocked. */
   private readonly inbound = new Set<string>();
   private readonly msgFns = new Set<(from: string, msg: unknown) => void>();
-  private readonly statusFns = new Set<(peer: string, s: ClientStatus) => void>();
+  private readonly statusFns = new Set<(peer: string, s: ClientStatus, reason?: string) => void>();
   /** Per player whose link failed to open: how many times in a row, and when to try again. */
   private readonly retry = new Map<string, { n: number; at: number }>();
   private readonly off: () => void;
@@ -122,6 +122,7 @@ export class PeerLinks {
   /** Messages waiting for the end of this turn, per player: reliable, and fast with their size. */
   private readonly outq = new Map<string, { r: unknown[]; u: unknown[]; us: number }>();
   private flushDue = false;
+  private closed = false;
 
   constructor(private readonly o: PeerLinksOptions) {
     this.now = o.now ?? (() => Date.now());
@@ -186,7 +187,7 @@ export class PeerLinks {
       if (!isPack(msg)) return this.msgFns.forEach((fn) => fn(remote, msg));
       for (const m of msg.m.slice(0, 256)) if (!isPack(m)) this.msgFns.forEach((fn) => fn(remote, m));
     });
-    ch.onStatus((s) => {
+    ch.onStatus((s, reason) => {
       if (s === 'open') {
         opened = true;
         this.retry.delete(remote);
@@ -196,7 +197,7 @@ export class PeerLinks {
         this.inbound.delete(remote);
         if (!opened) this.failed(remote);
       }
-      this.statusFns.forEach((fn) => fn(remote, s));
+      this.statusFns.forEach((fn) => fn(remote, s, reason));
     });
     const wait = this.o.openTimeoutMs ?? 20_000;
     if (wait > 0) {
@@ -218,6 +219,7 @@ export class PeerLinks {
 
   /** Opens links to these players, except those whose last try failed a moment ago (see `retryBaseMs`). */
   connectAll(peers: Iterable<string>): void {
+    if (this.closed) return;
     const now = this.now();
     for (const p of peers) {
       if (p === this.o.me) continue;
@@ -271,7 +273,8 @@ export class PeerLinks {
     return () => this.msgFns.delete(fn);
   }
 
-  onStatus(fn: (peer: string, status: ClientStatus) => void): () => void {
+  /** Calls `fn` when a link changes; `reason`: why the channel says it closed (`RtcPeer`: `disconnected`, `channel_closed`…). */
+  onStatus(fn: (peer: string, status: ClientStatus, reason?: string) => void): () => void {
     this.statusFns.add(fn);
     return () => this.statusFns.delete(fn);
   }
@@ -359,6 +362,7 @@ export class PeerLinks {
 
   close(): void {
     this.flush(); // a goodbye sent just before goes out
+    this.closed = true;
     this.off();
     this.offNet();
     for (const c of this.links.values()) c.close();

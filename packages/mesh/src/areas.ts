@@ -532,7 +532,8 @@ export class Areas {
       }
       if (this.o.links.send(n, { t: AREA_TAG, k: 'm', l: this.near(n, this.at(them, now), them.s) }, { reliable: true })) {
         this.welcoming.delete(n);
-        if (!this.linked.has(n) && !this.asking.has(n)) this.o.links.release(n);
+        // Kept a moment, like any link no longer needed: a newcomer in its cell is often a neighbour from now on.
+        if (!this.linked.has(n) && !this.asking.has(n)) this.linked.set(n, now);
       }
     }
     for (const [c, a] of [...this.asking]) {

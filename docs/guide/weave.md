@@ -123,7 +123,7 @@ It forwards bytes between two players it is linked to, and never reads them: mes
 
 1. A carrier that goes: the pair takes another player linked to both, or the hub, at once; 6 s later it is introduced to new carriers.
 2. A neighbour that goes: the next review links to the next nearest.
-3. A direct link that gives up (a phone that changed networks or slept) closes on both sides; the pair tries again at once when the network changes.
+3. A direct link that gives up (a phone that changed networks or slept) closes on both sides, and the side that lost it opens another at once, signalled through a player linked to both (about 0.1 s in Chrome on one computer) or the hub; meanwhile the messages go through a carrier. A link that keeps being lost is opened again once every 10 s, and when the network changes every pair tries again at once. A link the other side closed on purpose (it left, or does not need it) is not opened again.
 
 Even if every carrier disappears at once, matches carry on one step lower and come back up as players link again. Nobody has to restart anything: the hub keeps no list of carriers, only the mesh room's presence, which lapses like any room.
 

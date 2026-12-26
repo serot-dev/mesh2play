@@ -124,6 +124,18 @@ export interface ReceiptSubmission {
   signatures: ReceiptSignature[];
   /** Tribunal members (public keys). All must be registered, non-banned keys. */
   members: string[];
+  /** For what a shared thing gave (`checkpoint`: `<draw.thing>|<gift>`): a witness the hub drew, and its signature of the receipt. */
+  witness?: { draw: WitnessDraw; node: string; sig: string };
+}
+
+/** Players the hub drew to watch a shared thing from outside its committee (`POST /v1/signal/witness`). */
+export interface WitnessDraw {
+  thing: string;
+  /** Their device keys: the first that can, watches (none: nobody to draw now). */
+  by: string[];
+  at: number;
+  until: number;
+  sig: string;
 }
 
 /** Receipt aggregation: one quorum signature set for many receipts. */

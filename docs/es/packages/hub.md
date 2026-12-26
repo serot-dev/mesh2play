@@ -130,6 +130,7 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | `Receipt`, `ReceiptSignature` | Tipos de un recibo de Proof-of-Play y de las firmas del tribunal (reexportados de `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
 | `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; si una clave está en ella; y cómo se escribe una clave ahí. `World` hace todo esto. |
+| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Si el hub sorteó estos [testigos](/es/guide/how-it-works#quien-vigila-al-comite) para esa cosa (`hub.drawWitnesses(room, thing)`), y sus límites, los mismos en el hub PHP. `World` hace todo esto. |
 | `JUSTICE_RULES` | Límites de avisos, veredictos y apelaciones (cuántos se guardan, caracteres, cuánto vale una apelación firmada), los mismos en el hub PHP. |
 | `ECONOMY_RULES` | Patrones de validación y límites de la economía (ids de moneda y objeto, tamaño de atributos, duración de subastas), compartidos con el hub PHP. |
 | `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Comprueban la firma de un webhook de Stripe (HMAC-SHA256 con ventana de tiempo). |

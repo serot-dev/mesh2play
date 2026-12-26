@@ -119,6 +119,7 @@ export class LawfulLinks {
       ...(l.placeOf ? { placeOf: (p: string) => (ok(p) ? l.placeOf!(p) : undefined) } : {}),
       ...(l.rttOf ? { rttOf: (p: string) => l.rttOf!(p) } : {}),
       ...(l.sameNetwork ? { sameNetwork: (p: string) => l.sameNetwork!(p) } : {}),
+      ...(l.draw ? { draw: (t: string) => l.draw!(t) } : {}),
       close: () => {
         this.closed = true;
         for (const off of this.offs) off();

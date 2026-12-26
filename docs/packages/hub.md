@@ -130,6 +130,7 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | `Receipt`, `ReceiptSignature` | Types of a Proof-of-Play receipt and its tribunal signatures (re-exported from `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Default staff roles (`admin`, `gm`, `moderator`) and what each may do; pass your own as `staffRoles`. |
 | `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Whether a list of who may not play (`hub.bans()`) was signed by the hub, whoever brought it; whether a key is on it; and how a key is written there. `World` does all of it. |
+| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Whether the hub drew these [witnesses](/guide/how-it-works#who-watches-the-committee) for that thing (`hub.drawWitnesses(room, thing)`), and their limits, shared with the PHP hub. `World` does all of it. |
 | `JUSTICE_RULES` | Limits of reports, verdicts and appeals (how many are kept, characters, how long a signed appeal is valid), shared with the PHP hub. |
 | `ECONOMY_RULES` | Validation patterns and limits of the economy (currency and item ids, attribute size, auction times), shared with the PHP hub. |
 | `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Check a Stripe webhook signature (HMAC-SHA256 with a time window). |

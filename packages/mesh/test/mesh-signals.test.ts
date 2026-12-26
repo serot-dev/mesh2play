@@ -42,7 +42,7 @@ class Chan {
   readonly kind = 'memory' as const;
   status: ClientStatus = 'connecting';
   private readonly msgFns = new Set<(m: unknown) => void>();
-  private readonly statusFns = new Set<(s: ClientStatus) => void>();
+  private readonly statusFns = new Set<(s: ClientStatus, reason?: string) => void>();
   private readonly off: () => void;
   constructor(private readonly net: Net, private readonly me: string, private readonly remote: string, private readonly initiator: boolean, private readonly signaler: Signaler, first?: RtcSignal) {
     net.chans.set(`${me}>${remote}`, this);
@@ -83,23 +83,23 @@ class Chan {
     this.msgFns.add(fn);
     return () => this.msgFns.delete(fn);
   }
-  onStatus(fn: (s: ClientStatus) => void) {
+  onStatus(fn: (s: ClientStatus, reason?: string) => void) {
     this.statusFns.add(fn);
     return () => this.statusFns.delete(fn);
   }
-  close(): void {
+  close(reason = 'closed'): void {
     this.off();
     if (this.status === 'closed') return;
     this.status = 'closed';
-    this.statusFns.forEach((fn) => fn('closed'));
+    this.statusFns.forEach((fn) => fn('closed', reason));
   }
 }
 
 const made: Weave[] = [];
 afterEach(() => made.splice(0).forEach((w) => w.close()));
 
-/** Players with device keys (their ids), each with its links and its Weave; `sign: false` for one without. */
-function players(net: Net, n: number, o: { sign?: boolean } = {}) {
+/** Players with device keys (their ids), each with its links and its Weave; `sign: false` for one without; `member`, who is in the room (default: everyone). */
+function players(net: Net, n: number, o: { sign?: boolean; member?: (peer: string) => boolean } = {}) {
   return [...Array(n)].map(() => {
     const k = generateKeyPair();
     const id = k.publicKey;
@@ -108,7 +108,7 @@ function players(net: Net, n: number, o: { sign?: boolean } = {}) {
     const links = new PeerLinks({ signaler: relay, me: id, create: (remote, initiator, first) => new Chan(net, id, remote, initiator, relay, first) as never });
     const got: unknown[] = [];
     const weave = new Weave({
-      links, signaler: hub, relay, me: id, member: () => true,
+      links, signaler: hub, relay, me: id, member: o.member ?? (() => true),
       ...(o.sign === false ? {} : { sign: (v: unknown) => signValue(k.secretKey, v) }),
       setInterval: () => 0, clearInterval: () => {},
     });
@@ -145,6 +145,69 @@ describe('Signals through the mesh', () => {
     a!.weave.send(b!.id, { hi: 1 });
     expect(await until(() => b!.got.length > 0)).toBe(true);
     expect(a!.weave.route(b!.id)).toBe('direct');
+  });
+
+  it('a link let go before it opened did not fail: the next one still goes through the mesh', async () => {
+    const net = new Net();
+    const ps = players(net, 3);
+    const [a, b] = ps.slice(0, 2).sort((x, y) => (x.id < y.id ? -1 : 1)), c = ps[2];
+    a!.weave.connect(c!.id);
+    b!.weave.connect(c!.id);
+    expect(await until(() => c!.links.open.length === 2)).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    net.hub.length = 0;
+    a!.weave.connect(b!.id);
+    a!.links.drop(b!.id);
+    a!.weave.connect(b!.id);
+    expect(await until(() => a!.links.open.includes(b!.id) && b!.links.open.includes(a!.id))).toBe(true);
+    expect(net.hub).toEqual([]);
+  });
+
+  it('a link in use that is lost is opened again at once, through the mesh; one that keeps closing, not over and over; one of no use, never', async () => {
+    const net = new Net();
+    const outside = new Set<string>();
+    const [a, b, c, d] = players(net, 4, { member: (p) => !outside.has(p) });
+    a!.weave.connect(c!.id);
+    b!.weave.connect(c!.id);
+    expect(await until(() => c!.links.open.length === 2)).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    a!.weave.connect(b!.id);
+    const linked = () => a!.links.open.includes(b!.id) && b!.links.open.includes(a!.id);
+    const cut = () => [net.chans.get(`${a!.id}>${b!.id}`)!, net.chans.get(`${b!.id}>${a!.id}`)!].forEach((x) => x.close('disconnected'));
+    expect(await until(linked)).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    net.hub.length = 0;
+    cut();
+    expect(linked()).toBe(false);
+    expect(await until(linked, 500)).toBe(true); // nobody asked for it again
+    expect(net.hub).toEqual([]);
+    cut();
+    expect(await until(linked, 300)).toBe(false);
+    // Of no use to either, it stays closed; held for a tree, it comes back.
+    const both = () => a!.links.open.includes(d!.id) && d!.links.open.includes(a!.id);
+    const part = () => [net.chans.get(`${a!.id}>${d!.id}`)!, net.chans.get(`${d!.id}>${a!.id}`)!].forEach((x) => x.close('disconnected'));
+    a!.weave.connect(d!.id);
+    expect(await until(both)).toBe(true);
+    a!.weave.release(d!.id);
+    d!.weave.release(a!.id);
+    part();
+    expect(await until(both, 300)).toBe(false);
+    outside.add(a!.id).add(d!.id);
+    a!.weave.hold(d!.id);
+    expect(await until(both)).toBe(true);
+    part();
+    expect(await until(both, 1000)).toBe(true);
+  });
+
+  it('a link the other side closed is not opened again by this one: it left, or does not need it', async () => {
+    const net = new Net();
+    const [a, b] = players(net, 2);
+    a!.weave.connect(b!.id);
+    expect(await until(() => a!.links.open.length === 1 && b!.links.open.length === 1)).toBe(true);
+    net.hub.length = 0;
+    b!.links.close();
+    net.chans.get(`${a!.id}>${b!.id}`)!.close('channel_closed');
+    expect(await until(() => net.hub.length > 0, 300)).toBe(false);
   });
 
   it('with nobody linked to both, or no device key, signals go through the hub as before', async () => {

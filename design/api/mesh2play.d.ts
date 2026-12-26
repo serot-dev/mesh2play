@@ -20,7 +20,8 @@ export interface JoinOptions {
   /** The rules version: code and remote configuration; audits replay with it. */
   game: { id: string; version: string };
   /** What each thing is, by name. */
-  things: Readonly<Record<string, AnyKind>>;
+  /** Shared kinds are declared here too, so a player far from one can witness what it gives. */
+  things: Readonly<Record<string, AnyKind | { readonly kind: 'shared'; readonly spec: SharedSpec<unknown, unknown> }>>;
   match?: MatchOptions;
   /** Play as a guest (nothing earned is kept) or with the signed-in account. */
   identity?: 'account' | 'guest';
@@ -215,9 +216,10 @@ export interface World {
     onState(fn: (state: S, tick: number) => void): () => void;
     close(): void;
   };
+  /** Of a kind declared in `things`, only its id (`chest:north-gate`). */
   shared<S, A = unknown>(
     id: ThingId,
-    spec: SharedSpec<S, A>,
+    spec?: SharedSpec<S, A>,
   ): {
     readonly state: S;
     readonly tick: number;

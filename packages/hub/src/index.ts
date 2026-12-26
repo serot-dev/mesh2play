@@ -12,6 +12,7 @@ export { runConformance, type ConformanceResult, type ConformanceOptions } from 
 export { ECONOMY_RULES, type EconomyAction, type MarketRule } from './economy';
 export { ROOM_RULES, DEFAULT_ROOM_TYPES } from './rooms';
 export { JUSTICE_RULES, banMark, bannedBy } from './justice';
+export { WITNESS_RULES, verifyDraw } from './witness';
 export { DEFAULT_ICE_SERVERS, DEFAULT_STAFF_ROLES, type HubStatus } from './server';
 export { cloudflareTurn, turnOnly, type CloudflareTurnOptions, type IceServer, type TurnProvider } from './turn';
 export { verifyStripeSignature, hmacHex, type StoreOptions, type StripeOptions } from './payments';

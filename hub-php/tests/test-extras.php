@@ -29,6 +29,7 @@ $c['lower_is_better'] = ['laps.*'];
 $c['sum_boards'] = ['kills.*'];
 $c['guild_max_members'] = 3;
 $c['committee_value_per_hour'] = 1000;
+$c['witnessed_value_per_hour'] = 5000;
 $c['committee_spaces'] = ['sleep'];
 // (Short, so that the conformance sees a value lapse.)
 $c['committee_keep_days'] = 15 / 86400;

@@ -231,7 +231,7 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
 | Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
 | Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
-| The leader is found at fault: a tick comes out otherwise for most of the committee, or it cannot show whose a total or an action is, or it leaves a player out | Its members elect another; what it made up is undone; it is left out of that thing for ten minutes. [Nothing else happens to it](#nobody-is-a-cheat-because-somebody-says-so) | Replaced within a second (a hash), three (an action), six (a total) or nine (a player left out) |
+| The leader is found at fault: a tick comes out otherwise for most of the committee, or it cannot show whose a total or an action is, or it leaves a player out, or says the players are where they are not | Its members elect another; what it made up is undone; it is left out of that thing for ten minutes. [Nothing else happens to it](#nobody-is-a-cheat-because-somebody-says-so) | Replaced within a second (a hash), three (an action), six (a total), five (places) or nine (a player left out) |
 
 ### Terms and mandates: why nobody can fake a leader
 
@@ -310,6 +310,28 @@ Within a tick actions go in the order they were made, not the order they arrived
 ### What it gives
 
 `gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, each within what it may vouch for an hour; players without standing only give and note, never take, move or score.
+
+### Who watches the committee
+
+A committee finds out a leader that lies, but not three friends that agree on the lie. So what a thing gives can be **witnessed**: a player far from it, drawn by the hub among those online, gets each of the leader's ticks, runs it by the game's rules and signs what it gives.
+
+1. The leader asks the hub for witnesses. The hub draws three players on a computer, by who asks and when, never by the thing: asking again, or for other things, gets the same ones, so nobody shops for a friend.
+2. The first that can, watches: the leader sends it each tick, a few KB a second. Nobody near waits for it, and it changes nothing.
+3. It signs only once it knows the state is true: from when the thing is as new (`fresh`: a boss above nine tenths of its health, a chest closed), with every tick since run by itself. If one tick came out otherwise, it signs nothing until the thing is new again. No accusation: what the thing gives just goes on without a witness.
+4. Every ten minutes another takes over, and hears from the one before, signed, that the state is true.
+
+| What signs it | What it may give an hour | On hold |
+|---|---|---|
+| Two players at least of the committee | `committeeValuePerHour` | `committeeHoldSeconds` (a minute) |
+| One player of the committee at least and a witness the hub drew | `witnessedValuePerHour` | No |
+| Judges with standing (your own, or players that earned it) | No limit | No |
+
+| | |
+|---|---|
+| **For** | Loot worth something with no server of yours in the game; free for you; players notice nothing |
+| **Against** | A player that watches spends a few KB a second and a little processor on others' things (two at once at most, computers only; `witness: false` says no). It proves the rules were followed, not that a person played: a bot that plays by the rules is not caught. With few players online there may be nobody to draw, and the lower limit holds |
+
+It is optional: set `witnessedValuePerHour` on the hub, and declare the thing in `things` with `shared` (so players far from it know its rules).
 
 Detail: [A thing kept by a few](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door), [Committee](/packages/verified#committee-a-shared-thing-kept-by-a-few).
 
@@ -414,11 +436,11 @@ Every game works with the home hub alone. Add servers only for what they buy:
 
 ## What it does not do yet
 
-- Where the players near a shared thing are, as its step sees it (`near`), is the leader's word: one could say nobody is near, so a boss attacks no one.
-- When two committees meet, how old each one's thing is and whether it read what it slept with are its leader's word: a cheat near it can say its own is older and take it over (the outside audit will check it).
+- Where the players near a shared thing are, as its step sees it (`near`), comes from the leader; its members check it, but a lie about one player among many is not caught.
+- When two committees meet, how old each one's thing is and whether it read what it slept with are its leader's word: a cheat near it can say its own is older and take it over. What it gives then has no witness (theirs did not see that state) until the thing is new again.
 - Two accounts that agree can write what a thing slept with, without being near it (30 writes a minute at most each).
-- Two of three lying together (the leader and a member) are not caught by their committee; an outside audit decides what they win ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
+- Two of three lying together (the leader and a member) are not caught by their committee. What they win is what a committee may give with no witness, or judges with standing decide ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).
-- Each player says where it is: a cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what will catch impossible moves.
+- Each player says where it is: a cheater can claim to be elsewhere to see there.
 
 The [roadmap](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.md) keeps every part, what is done and what could go wrong.

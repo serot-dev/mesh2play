@@ -3,8 +3,9 @@ import { canonicalJson } from '@mesh2play/core';
 import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/trust';
 import { HubError, verifyBans, verifyRevocation, verifySeat, type HubClient } from './client';
 import { bannedBy } from './justice';
+import { verifyDraw } from './witness';
 import { hmacHex } from './payments';
-import type { RoomEntry, RoomJoin, ShopEntry } from './types';
+import type { RoomEntry, RoomJoin, ShopEntry, WitnessDraw } from './types';
 
 /** Result of one conformance check. */
 export interface ConformanceResult {
@@ -53,6 +54,8 @@ export interface ConformanceOptions {
   guildCap?: number;
   /** The hub's `committeeValuePerHour` (`committee_value_per_hour`) when it is set: 1000 in the tests. */
   committeeCap?: number;
+  /** The hub's `witnessedValuePerHour` (10 times `committeeCap`, say): checks what a witness it drew allows. */
+  witnessedCap?: number;
   /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
   committeeKeepMs?: number;
   /** The hub has `committeeSpaces: ['sleep']` (and `guestAccounts` on, for the guest that may not sign). */
@@ -2228,6 +2231,54 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       for (const by of [[g, banned], [g, h, banned]]) assert((await g.c.submitReceipts([signed(grant(1, `chest-${by.length}`, to.k.publicKey), by)])).results[0]!.status === 'rejected', 'with a banned player');
       await o.client().adminBan(o.adminToken, banned.id, false);
     }
+  });
+
+  if (o.committeeCap && o.witnessedCap) await check('witnesses: the hub draws them among the computers there, the same for whoever asks again; with one, a committee gives more and nothing is on hold; not with one it did not draw, for another thing, one of its own, a guest, nor one that says another thing', async () => {
+    const room = `m:wit-${uniq()}`, key = await o.client().hubKey(), now = async () => (await o.client().health()).time;
+    const [a, b, winner] = [await user(), await user(), await user()], far = [await user(), await user(), await user(), await user(), await user()], phone = await user();
+    for (const x of [a, b, winner]) await x.c.announce(room, x.k.publicKey, 'd=p;l=1');
+    assert((await a.c.drawWitnesses(room, 'boss')).by.every((k) => [b, winner].some((x) => x.k.publicKey === k)), 'only those there, never who asks');
+    await phone.c.announce(room, phone.k.publicKey, 'd=m;l=1');
+    for (const x of far) await x.c.announce(room, x.k.publicKey, 'd=p;l=1');
+    const draw = await a.c.drawWitnesses(room, 'boss'), t = await now();
+    assert(draw.by.length === 3 && new Set(draw.by).size === 3 && !draw.by.includes(a.k.publicKey) && !draw.by.includes(phone.k.publicKey) && verifyDraw(key, draw, 'boss', t), `drawn, signed (${JSON.stringify(draw)})`);
+    assert(!verifyDraw(key, draw, 'chest', t) && !verifyDraw(key, { ...draw, by: [a.k.publicKey] }, 'boss', t) && !verifyDraw(key, draw, 'boss', draw.until + 1), 'for that thing, those players and that time only');
+    // Asking for another thing gets the same players: nobody shops for a friend (a draw of the next period aside).
+    const other = await a.c.drawWitnesses(room, 'another');
+    assert(other.at !== draw.at || canonicalJson(other.by) === canonicalJson(draw.by), 'it goes by who asks, not by the thing');
+
+    // Witnesses of a draw among players that are not of the committee.
+    const all = [a, b, winner, ...far], of = (k: string) => all.find((x) => x.k.publicKey === k)!;
+    const wins = far.find((x) => !draw.by.includes(x.k.publicKey))!, seen = draw.by.map(of).find((x) => far.includes(x))!;
+    const committee = [await user(), await user()];
+    const gift = (n: number, tag: string, thing = 'boss', to = wins.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: -1, tick: 0, checkpoint: `${thing}|${uniq()}-${tag}`, value: 0 });
+    const send = async (r: Receipt, w?: { x: typeof a; draw?: WitnessDraw; of?: Receipt }, by = committee) =>
+      (await by[0]!.c.submitReceipts([{ receipt: r, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)), ...(w ? { witness: { draw: w.draw ?? draw, node: w.x.k.publicKey, sig: signReceipt(w.x.k.secretKey, w.x.k.publicKey, w.of ?? r).sig } } : {}) }])).results[0]!;
+    // With a witness: given, and not on hold. Then past what a committee gives by itself in an hour.
+    const n = Math.min(9, Math.floor(o.committeeCap! / 100));
+    assert(2 * n * 100 > o.committeeCap! && 2 * n * 100 <= o.witnessedCap!, 'the caps this check needs');
+    const first = await send(gift(n, 'first'), { x: seen });
+    assert(first.status === 'final', `given with a witness (${first.status})`);
+    const had = (await wins.c.assets()).items;
+    assert(had.length === n && had.every((x) => x.until === undefined), 'and not on hold');
+    // A signature that is not worth one: as if there were none.
+    const none: [string, Receipt, { x: typeof a; draw?: WitnessDraw; of?: Receipt }?][] = [
+      ['no witness', gift(n, 'a')],
+      ['a player it did not draw', gift(n, 'b'), { x: await user() }],
+      ['a draw the hub did not sign', gift(n, 'c'), { x: seen, draw: { ...draw, until: draw.until + 1 } }],
+      ['signed another receipt', gift(n, 'd'), { x: seen, of: gift(n, 'e') }],
+      ['a draw for another thing', gift(n, 'f', 'another'), { x: seen }],
+    ];
+    for (const [why, r, w] of none) assert((await send(r, w)).status === 'rejected', why);
+    const own = await send(gift(1, 'g', 'boss', seen.k.publicKey), { x: seen }, [await user(), await user()]);
+    assert(own.status === 'final' && (await seen.c.assets()).items.every((x) => (x.until ?? 0) > 0), `the one that gets it is no witness: on hold (${own.status})`);
+    const r = gift(n, 'h'), members = [seen, await user()];
+    const mine = await seen.c.submitReceipts([{ receipt: r, members: members.map((x) => x.k.publicKey), signatures: members.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)), witness: { draw, node: seen.k.publicKey, sig: signReceipt(seen.k.secretKey, seen.k.publicKey, r).sig } }]);
+    assert(mine.results[0]!.status === 'rejected', 'nor one of the committee');
+    // Of a committee of two, one gets it and the other signs, with the witness.
+    const [one, two] = [await user(), await user()];
+    assert((await send(gift(1, 'j', 'boss', two.k.publicKey), undefined, [one])).status === 'rejected' && (await send(gift(1, 'j2', 'boss', two.k.publicKey), { x: seen }, [one])).status === 'final', 'one signer and a witness');
+    assert((await send(gift(n, 'i'), { x: seen })).status === 'final' && (await wins.c.assets()).items.length === 2 * n, 'past what a committee gives by itself');
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

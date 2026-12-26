@@ -238,6 +238,27 @@ describe('Areas: who is near in an open world', () => {
     expect(why).toEqual(['b:false:left']);
   });
 
+  it('a newcomer keeps the link of the player that welcomes it, which is its neighbour from then on: it does not close and open again', () => {
+    const w = new Open();
+    // A line of players 50 apart, beyond each other's sight; the newcomer knows one end only, and comes next to the other.
+    const ids = [...Array(6)].map((_, i) => `p${i}`);
+    ids.forEach((id, i) => w.add(id, { x: i * 50, y: (i % 2) * 10 }, 30, () => (i ? [`p${i - 1}`] : [])));
+    for (let i = 0; i < 100; i++) w.step();
+    const released: string[] = [];
+    w.add('new', { x: 290, y: 0 }, 30, () => ['p0']);
+    for (const [id, p] of w.players) {
+      const links = (p.areas as unknown as { o: { links: { release: (q: string) => void } } }).o.links;
+      const release = links.release;
+      links.release = (q) => {
+        if (id === 'new' ? q !== 'p0' : q === 'new' && id !== 'p0') released.push(`${id}>${q}`);
+        release(q);
+      };
+    }
+    for (let i = 0; i < 80; i++) w.step();
+    expect(w.players.get('p5')!.asks.has('new')).toBe(true);
+    expect(released).toEqual([]);
+  });
+
   it('ignores what is not its own, and bad places', () => {
     const w = new Open();
     const a = w.add('a', { x: 0, y: 0 }, 100);

@@ -123,7 +123,7 @@ Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensaj
 
 1. Un relevo que se va: la pareja toma al momento a otro jugador conectado a ambos, o el hub; 6 s después se le presentan relevos nuevos.
 2. Un vecino que se va: la siguiente revisión se conecta al siguiente más cercano.
-3. Una conexión directa que se rinde (un móvil que cambió de red o se durmió) se cierra por los dos lados; la pareja lo vuelve a intentar al momento cuando cambia la red.
+3. Una conexión directa que se rinde (un móvil que cambió de red o se durmió) se cierra por los dos lados, y el que la perdió abre otra al momento, señalizada a través de un jugador unido a ambos (unos 0,1 s en Chrome en un mismo ordenador) o del hub; mientras tanto los mensajes van por un relevo. Una que se pierde una y otra vez se vuelve a abrir una vez cada 10 s, y cuando cambia la red todas las parejas lo intentan de nuevo al momento. Una que el otro lado cerró a propósito (se fue, o no la necesita) no se vuelve a abrir.
 
 Aunque desaparecieran todos los relevos a la vez, las partidas siguen un paso más abajo y vuelven a subir en cuanto los jugadores se conectan de nuevo. Nadie tiene que reiniciar nada: el hub no guarda ninguna lista de relevos, solo la presencia de la sala de malla, que caduca como cualquier sala.
 

@@ -153,6 +153,8 @@ const NAT_CODE = { easy: 'e', hard: 'h', unknown: 'u' } as const;
 const KEY = 'm2p.w.key';
 /** How long signals wait for the other's key through the mesh before going through the hub. */
 const KEY_WAIT_MS = 1500;
+/** A link in use that was lost is opened again at once, but not twice within this long. */
+const RELINK_MS = 10_000;
 /** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
 const LANE = 'm2p.weave';
 
@@ -244,9 +246,12 @@ export class Weave {
   private readonly sigQueue = new Map<string, RtcSignal[]>();
   /** Per player: the carrier this player's signed key last went through to it (sealed signals follow it). */
   private readonly certVia = new Map<string, string>();
-  /** Per player: when this one first signalled it through the mesh (until the link opens), and when that failed. */
-  private readonly meshTried = new Map<string, number>();
+  /** Players signalled through the mesh whose link has not opened yet, and when it last could not. */
+  private readonly meshTried = new Set<string>();
   private readonly meshFailed = new Map<string, number>();
+  /** Players whose link is open, to tell one that went from one that never opened; and when each was linked again. */
+  private readonly wasOpen = new Set<string>();
+  private readonly relinked = new Map<string, number>();
   /** Per player: when a signal of its links last came through the hub (its own way to this player). */
   private readonly hubSignalled = new Map<string, number>();
   private ticks = 0;
@@ -269,14 +274,18 @@ export class Weave {
     const every = o.setInterval ?? ((fn, ms) => setInterval(fn, ms));
     this.offs.push(
       o.links.onMessage((from, raw) => this.fromLink(from, raw)),
-      o.links.onStatus((peer, s) => {
-        // A link signalled through the mesh that closed before it opened: through the hub for a minute.
-        if (s === 'open') this.meshTried.delete(peer);
-        else if (s === 'closed' && this.meshTried.has(peer)) {
+      o.links.onStatus((peer, s, reason) => {
+        if (s === 'open') {
           this.meshTried.delete(peer);
-          this.meshFailed.set(peer, this.now());
+          this.wasOpen.add(peer);
+        } else if (s === 'closed') {
+          // Signalled through the mesh, and it could not open (one let go meanwhile did not fail):
+          // through the hub for a minute.
+          if (this.meshTried.delete(peer) && (o.links.retryAt(peer) ?? 0) > this.now()) this.meshFailed.set(peer, this.now());
+          // Lost, not closed by either side (one that leaves, or no longer needs it: if it does, it asks).
+          if (this.wasOpen.delete(peer) && reason !== 'closed' && reason !== 'channel_closed') queueMicrotask(() => this.relink(peer));
         }
-        this.learn(peer);
+        if (s !== 'closed') this.learn(peer); // (one just let go stays forgotten)
         this.tellHaves();
         this.update();
       }),
@@ -295,7 +304,10 @@ export class Weave {
         // Players linked with both, as they said: they ping it for this one.
         through: (p) => links.open.filter((c) => c !== p && !!this.haves.get(c)?.has(p)),
       });
-      this.offs.push(this.probe.onDown((peer) => links.drop(peer)));
+      this.offs.push(this.probe.onDown((peer) => {
+        links.drop(peer);
+        this.relink(peer);
+      }));
       this.timers.push(every(() => this.probe?.tick(), 200));
     }
     for (const h of this.timers) (h as { unref?: () => void })?.unref?.();
@@ -582,6 +594,19 @@ export class Weave {
     void this.sendKey(peer);
   }
 
+  /**
+   * A link in use that was lost (a network that changed, a phone that slept) is opened again at once,
+   * not when the layers above next ask for it. One that keeps closing waits for them: once every 10 s.
+   */
+  private relink(peer: string): void {
+    if (this.closed || !(this.held.has(peer) || (this.known.has(peer) && this.isMember(peer)))) return;
+    const now = this.now();
+    for (const [p, at] of this.relinked) if (now - at >= RELINK_MS) this.relinked.delete(p);
+    if (this.relinked.has(peer)) return;
+    this.relinked.set(peer, now);
+    this.o.links.connectAll([peer]);
+  }
+
   private forget(peer: string): void {
     this.known.delete(peer);
     this.haves.delete(peer);
@@ -667,7 +692,7 @@ export class Weave {
     if (!this.keys.has(to) && this.now() - (this.hubSignalled.get(to) ?? -Infinity) < 10_000) return false;
     const via = this.carrierTo(to);
     if (!via) return false;
-    if (!this.meshTried.has(to)) this.meshTried.set(to, this.now());
+    if (!this.o.links.open.includes(to)) this.meshTried.add(to);
     const q = this.sigQueue.get(to);
     if (q || !this.keys.has(to)) {
       if (q) {
