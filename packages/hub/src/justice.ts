@@ -6,7 +6,7 @@
  * why, may appeal it once, and gets everything back if it was wrong. The PHP hub (`Justice.php`)
  * has the same rules, checked by the conformance suite.
  */
-import { sha256 } from '@mesh2play/trust';
+import { sha256 } from '@mesh2play/proof';
 import type { AppealAnswer, BanList, ReportKind, ReportsAbout, Verdict, VerdictKind } from './types';
 
 /** Limits shared with the PHP hub. */

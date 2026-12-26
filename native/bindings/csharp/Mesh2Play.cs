@@ -179,7 +179,7 @@ namespace Mesh2Play
         ~AttemptChain() { Dispose(); }
     }
 
-    /// <summary>Binary replication packets, byte-for-byte the same as DeltaCodec in @mesh2play/sync.</summary>
+    /// <summary>Binary replication packets, byte-for-byte the same as DeltaCodec in @mesh2play/verified.</summary>
     public sealed class DeltaCodec : IDisposable
     {
         private IntPtr _h;

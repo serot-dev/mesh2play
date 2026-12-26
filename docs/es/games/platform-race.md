@@ -312,14 +312,14 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 | Paquete | Piezas | Para qué las usa el juego |
 |---|---|---|
 | [`mesh2play`](/es/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | El mundo de este jugador: salas con plazas (carrera rápida, lista pública, salas privadas con código y enlace de invitación, la cola de una sala llena), las conexiones con los demás (WebRTC con el STUN del hub, a través de otro jugador o de un puente si no hay enlace directo), cada corredor como cosa `own`, Ecos, la lectura de red |
-| [`@mesh2play/sdk`](/es/packages/sdk) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
+| [`mesh2play`](/es/packages/mesh2play) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
 | [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubError` | El hub local (`scripts/hub.ts`, con el tipo de sala `race`); errores legibles (nombre ocupado, sala llena, enlace caducado) |
 | Servicios del hub | salas con plazas firmadas por el hub (`roomTypes`), STUN/TURN (`iceServers`), señalización, invitados, personajes | Que los jugadores se encuentren entre redes distintas, salas, ocho corredores por sala, nombres de corredor |
-| [`@mesh2play/mesh`](/es/packages/mesh) | `canCarry` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles, y llevan a otros |
+| [`@mesh2play/weave`](/es/packages/weave) | `canCarry` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles, y llevan a otros |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |
-| [`@mesh2play/rules`](/es/packages/rules) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |
-| `@mesh2play/world` | `TileMap` | Las casillas y colisiones de los circuitos |
-| [`@mesh2play/client`](/es/packages/client) | `ActionInput` | Teclado, mando y botones táctiles como cuatro acciones, con teclas configurables |
+| [`@mesh2play/game`](/es/packages/game) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |
+| [`@mesh2play/game`](/es/packages/game) | `TileMap` | Las casillas y colisiones de los circuitos |
+| [`mesh2play`](/es/packages/mesh2play) | `ActionInput` | Teclado, mando y botones táctiles como cuatro acciones, con teclas configurables |
 
 Para saber más: [Determinismo](/es/guide/determinism), [`mesh2play`](/es/packages/mesh2play), [Verified P2P](/es/packages/verified), [Salas con amigos](/es/recipes/rooms) y [El hub](/es/guide/hub).
 

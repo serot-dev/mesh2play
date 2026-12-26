@@ -17,7 +17,7 @@ const LN2_HI = 6.93147180369123816490e-1, LN2_LO = 1.90821492927058770002e-10;
 const f64 = new Float64Array(1);
 const u32 = new Uint32Array(f64.buffer);
 /** Which half of a double holds its exponent. */
-const HIGH = (() => {
+const HIGH = /* @__PURE__ */ (() => {
   f64[0] = 1;
   return u32[1] === 0x3ff00000 ? 1 : 0;
 })();

@@ -15,7 +15,7 @@ La prueba de humo se registra, se conecta con la cookie de sesión, camina hacia
 Position updates: 5; x went from 63 to 59
 ```
 
-Qué contiene, paso a paso, está explicado en [Tu primer juego](/es/guide/first-game):
+Qué contiene, paso a paso, está explicado en [Con un servidor tuyo](/es/guide/first-game):
 
 1. Mapa generado, mundo ECS y rejilla AOI.
 2. Un sistema de movimiento cuyo ritmo decide el servidor.

@@ -44,7 +44,7 @@ pub fn merkle_root(values: &[Value]) -> Result<String, JsonError> {
     Ok(hex::encode(level[0]))
 }
 
-/// What tribunal members sign for a batch (`batchHeader`).
+/// What is signed for a batch (`batchHeader`).
 pub fn batch_header(receipts: &[Value]) -> Result<Value, JsonError> {
     Ok(json!({ "t": "mesh2play-batch", "root": merkle_root(receipts)?, "count": receipts.len() }))
 }

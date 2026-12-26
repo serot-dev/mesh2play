@@ -6,10 +6,10 @@
  */
 import { RTCPeerConnection } from 'node-datachannel/polyfill';
 import { HubClient } from '@mesh2play/hub';
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
-import { msgpackCodec } from '@mesh2play/net';
-import { DeltaCodec } from '@mesh2play/sync';
-import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
+import { HubSignaler, PeerLinks } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { DeltaCodec } from '@mesh2play/verified';
+import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/proof';
 
 const [hubUrl, first, count, roomSize, admin] = [process.argv[2]!, Number(process.argv[3]), Number(process.argv[4]), Number(process.argv[5]), process.argv[6]!];
 type Player = { i: number; c: HubClient; id: string; k: { secretKey: string; publicKey: string }; links?: PeerLinks; sig?: HubSignaler };

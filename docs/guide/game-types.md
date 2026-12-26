@@ -3,52 +3,52 @@ description: "Which Mesh2Play pieces to use for each kind of game: fighting, rac
 ---
 # Which pieces for which game
 
-Mesh2Play is a box of independent pieces. Pick the ones your game needs; everything else stays out of your bundle.
+`joinWorld` puts the players together; what each thing is (`own`, `shared`, `turns`, `presence`) says who runs it and how it is checked. Everything you do not use stays out of your bundle.
 
-| Game | Netcode | Trust | Economy & services |
+| Game or app | What plays it | What is checked | Around it |
 |---|---|---|---|
-| Fighting, party (2–8 players) | [`Netplay`](/recipes/netplay) over `PeerLinks` | each player only controls their inputs; results as receipts | leaderboards, store |
-| Racing (karts, cars, bikes) | `Netplay` up to ~8; bigger grids: a host-authoritative room with `Replicator` and interpolation | checkpoints crossed in order as receipts; time trials replayed from inputs; each racer's kart checked with `checkLoadout` | leaderboards, [matchmaking](/recipes/matchmaking), lap-time boards (`lowerIsBetter`), cars and parts as items ([a kart racer](/recipes/gameplay#example-a-kart-racer)), [store](/recipes/store) |
-| Sports (football, basketball, 5v5 to 11v11) | `Netplay` for small teams; a host-authoritative room with `Replicator` for big ones | the host decides the ball; score as a receipt | parties, matchmaking by skill, seasons (leaderboards), cosmetics |
-| Quiz and trivia (Kahoot style: one host, many players) | [a room with a code](/recipes/rooms); the host sends questions, players send answers | the host scores; answers are only revealed when time is up | room codes and invites, chat, leaderboards, voice |
-| Turn-based, cards, board games | messages over `PeerLinks` (reliable lane) | rules validated by every peer; result receipt | ratings, store, cosmetics |
-| ARPG / MMO | the [open world](/guide/open-world) (`joinWorld`): each player runs its hero; bosses and doors are [shared things](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door), a world boss [followed by a crowd](/guide/open-world#followed-by-a-crowd-a-world-boss) | committees, auditors, receipts | full economy, drops, guilds, worlds |
-| Survival / building / crafting / farming | the open world, or host-authoritative | committees and receipts for valuable actions | [composition](/recipes/composition), market, houses/bases |
-| Shooters (FPS / TPS, 2–16 per match) | `Netplay` up to ~8; bigger: a host-authoritative room with `Replicator` and [lag compensation](/guide/latency#lag-compensation-shooters) (`History`) | the host decides hits, capped rewind; kills and results as receipts | matchmaking, parties, loadouts as items, battle pass |
-| MMO with rooms (open world + instanced dungeons, arenas, matches) | the open world; each instance is a [room](/recipes/rooms) or a [match](/recipes/matchmaking) on the same links | committees in both, receipts for what has value | one account, one inventory and one ledger across both: loot from a dungeon lands in the same economy |
-| Battle royale / arena shooters | a room of up to 100 seats played by areas; the storm as a shared thing ([big matches](/guide/big-matches)) | each player's own state, shots judged by their target, committees | store, battle pass (entitlements), matchmaking |
-| Block worlds (voxel sandbox) | the open world on the ground plane, block changes as actions on shared chunks | the committee of a chunk checks them | `VoxelWorld` + [shared data](/recipes/shared-world), player plots, chat, voice |
-| Open-world sessions (vehicles, cities) | the open world (fast vehicles: a bigger `sight`) | committees, receipts | matchmaking, parties, properties in shared data, store |
-| Co-op RPG (2–8 players) | one host-authoritative room, `Replicator` | the host; receipts for valuable loot | saves, parties, voice |
-| Co-op puzzle, sandbox, creative tools | `Netplay` or simple messages | owner-authoritative | contents (shared builds), saves |
-| Idle / incremental, async PvP | no real-time netcode | hub-verified receipts, attempt chains | ledger, store, leaderboards |
-| Non-game collaboration (whiteboards, editors) | messages + `Replicator` | signed inputs | saves, accounts |
+| Fighting, party (2–8 players) | [`lockstep`](/recipes/netplay) in a room: every screen runs the whole match | Each player controls only its inputs; screens compare their state | Leaderboards, store |
+| Racing (karts, cars, bikes) | `own` for each racer, in a room; what the track shares (boxes, a shortcut) as `shared`. Up to 8, `lockstep` too | Pushes and items judged by whoever gets them, as the other saw it; karts checked with `checkLoadout` | [Matchmaking](/recipes/matchmaking), lap-time boards (`lowerIsBetter`), parts as items ([a kart racer](/recipes/gameplay#example-a-kart-racer)), [Platform Race](/games/platform-race) |
+| Sports (football, basketball, 5v5 to 11v11) | `own` for each player; the ball as `shared`, led by whoever has it (`lead`) | The ball's committee | Parties, matchmaking by skill, seasons, cosmetics |
+| Cards, board games, turn-based tactics | [`turns`](/guide/turns); a hand in an `own` thing with `visibleTo` | Each move, with your rules, on several screens | Ratings, store, cosmetics |
+| Quiz and trivia (one asks, many answer) | [`turns`](/guide/turns) with everybody's turn at once, and `ctx.spent` for who was quick | Each answer once, in its question's time | [Room codes and invites](/recipes/rooms), chat, leaderboards, [voice](/recipes/voice) |
+| Shooters (2–16 per match) | `own` in a room; shots with `affect`, judged where the target was when the shooter saw it | The target's rules, [fair to both](/guide/open-world#shots-fair-to-both) | Matchmaking, parties, loadouts as items, battle pass |
+| Battle royale, arenas of up to 100 | A room of up to 100 seats, played by areas; the storm as `shared` with `crowd` ([big matches](/guide/big-matches)) | The same, and committees for what is shared | Store, battle pass (entitlements), matchmaking |
+| ARPG, MMO | [The open world](/guide/open-world): `own` for each hero; bosses, doors and chests as `shared`, a world boss [followed by a crowd](/guide/open-world#followed-by-a-crowd-a-world-boss) | Committees, witnesses for what gives something of value, receipts | Full economy, drops, guilds, worlds |
+| MMO with dungeons, arenas and matches | The open world, and each instance a [room](/recipes/rooms) on the same links | The same in both | One account, one inventory and one ledger for all of it |
+| Survival, building, farming | The open world; what is built as `shared` with `sleep` | Committees and receipts | [Composition](/recipes/composition), market, houses and bases |
+| Block worlds | The open world on the ground plane; each chunk near the players as `shared` | The chunk's committee | `VoxelWorld` + [shared data](/recipes/shared-world), plots, chat, voice |
+| Open-world sessions (vehicles, cities) | The open world, with a bigger `sight` for fast vehicles | Committees, receipts | Matchmaking, parties, properties in shared data, store |
+| Co-op (2–8 players) | A room: `own` for each hero, the enemies as `shared` | Committees; receipts for valuable loot | Saves, parties, voice |
+| Real-time strategy | [`lockstep`](/recipes/netplay#strategy-only-the-orders-travel) with orders only | Screens compare their state | Matchmaking, leaderboards |
+| Idle, asynchronous | Nothing in real time | Receipts checked by the hub, attempt chains | Ledger, store, leaderboards |
+| Boards, votes, meetings, whiteboards | [`shared`, `turns` and `presence`](/recipes/board) | Each change, with your rules | Accounts, saves, voice |
 
 ## Ready-made building blocks
 
 | Need | Piece |
 |---|---|
 | Accounts, Google login, sessions | hub (`register`, `login`, `loginWithGoogle`) |
-| Find players, servers, regions | `worlds`, `HubSignaler`, edge hubs |
-| Direct connections | `PeerLinks`, `RtcPeer`, `ManualSignaler`; STUN/TURN from the hub (`hub.iceServers()`, [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)) |
+| Find players, servers, regions | `world.rooms`, `worlds`, edge hubs |
+| Direct connections | `joinWorld`; on their own, `PeerLinks`, `ManualSignaler`; STUN/TURN from the hub ( [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)) |
 | Deterministic randomness, loot | `Rng`, `seedFrom`, `rollDrops`, sealed loot |
 | Inventory, trading, market | `assets`, `offerTrade`, `sell` |
 | Houses, bases, vehicle parts, upgrades | `setContents`, `modify` receipts |
 | Real-money products, memberships | store, entitlements |
 | Leaderboards, friends, guilds | hub social endpoints |
-| Chat, messages to friends and guilds | `Chat` over `PeerLinks`, `sendMessage` ([Chat](/recipes/chat)) |
+| Chat, messages to friends and guilds | `Chat`, `sendMessage` ([Chat](/recipes/chat)) |
 | Voice | `VoiceChat` ([Voice](/recipes/voice)) |
-| Parties | `createParty`, `findMatch(…, { party: true })` ([Matchmaking](/recipes/matchmaking#parties)) |
+| Parties | `createParty`, `rooms.match({ …, party: true })` ([Matchmaking](/recipes/matchmaking#parties)) |
 | 3D: height, rotations, engines | `AOIGrid({ layerHeight })`, `InterpolationBuffer` with z, `lerpAngle` ([3D games](/guide/3d)) |
 | Persistent shared world, blocks | `sharedPut` / `sharedList`, `VoxelWorld` ([A persistent shared world](/recipes/shared-world)) |
-| Matchmaking | `findMatch` / `matchStatus` ([Matchmaking](/recipes/matchmaking)) |
-| Rooms and invites | `HubSignaler` with a room code, `invite` / `invites` ([Rooms with friends](/recipes/rooms)) |
+| Matchmaking | `world.rooms.match` ([Matchmaking](/recipes/matchmaking)) |
+| Rooms and invites | `world.rooms`, `invite` / `invites` ([Rooms with friends](/recipes/rooms)) |
 | Offline / solo play | attempt chains, sealed loot ([Few players, solo & offline](/guide/offline)) |
 | Inventory, equipment (rings, two-handed), status effects, crafting | `Inventory`, `equipFromInventory`, `EffectBook`, `craft` ([Gameplay](/recipes/gameplay)) |
-| Staff roles, maintenance, notices, moderation, updates | hub admin routes, `onStatus`, `needsUpdate` ([Running the game](/guide/operations)) |
+| Staff roles, maintenance, notices, moderation, updates | the staff page (`/admin`), `world.published`, `world.on('status')`, `needsUpdate` ([Running the game](/guide/operations)) |
 | Quests, world events, consumables, passive skills, damage types | `QuestBook`, `EventCalendar`, `useItem`, `SkillBook`, `damageType` ([Items, effects, crafting, quests and PvP](/recipes/gameplay)) |
 | Safe towns, PvP zones, guild wars, duels | `canHarm` ([PvP zones](/recipes/gameplay#pvp-zones)) |
-| Shots that hit what the shooter saw | `History` (lag compensation) |
+| Shots that hit what the shooter saw | `affect` with `ctx.at(action.seen)`; on a server of yours, `History` |
 | Native engines | Rust core with C and C# bindings |
 
 If something you need is missing, the pieces are small enough to compose: most "features" in an online game are a deterministic rule (your code) plus a receipt (Mesh2Play).

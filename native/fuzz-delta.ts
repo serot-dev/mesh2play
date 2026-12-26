@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /** Differential fuzzing: 30,000 valid, mutated and random packets decoded by TypeScript and Rust must give the same result. */
 import { execFileSync } from 'node:child_process';
-import { DeltaCodec, type DeltaPacket, type EntityState, type FieldCodec } from '../packages/sync/src/index';
+import { DeltaCodec, type DeltaPacket, type EntityState, type FieldCodec } from '../packages/verified/src/index';
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 const schema: [string, FieldCodec][] = [['x', { step: 0.25 }], ['hp', 'int'], ['name', 'str'], ['ok', 'bool'], ['f', 'f32'], ['d', 'f64']];

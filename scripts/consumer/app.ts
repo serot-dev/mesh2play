@@ -2,16 +2,13 @@
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 import { verifyAppleJws } from '@mesh2play/hub/iap';
-import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
-import { DeltaCodec, Replicator, ReplicaStore } from '@mesh2play/sync';
-import { AOIGrid } from '@mesh2play/world';
-import { DualTopic, SimNet } from '@mesh2play/mesh';
-import { Committee } from '@mesh2play/verified';
+import { Mesh2Play, MemoryStore } from 'mesh2play';
+import { DeltaCodec, Replicator, ReplicaStore, Committee } from '@mesh2play/verified';
+import { AOIGrid, World, defineComponent, rollDrops } from '@mesh2play/game';
+import { DualTopic, SimNet } from '@mesh2play/weave';
 import { Rng } from '@mesh2play/core';
-import { World, defineComponent } from '@mesh2play/ecs';
-import { rollDrops } from '@mesh2play/rules';
-import { msgpackCodec } from '@mesh2play/net';
-import { generateKeyPair, blindAuditTask } from '@mesh2play/trust';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { generateKeyPair, blindAuditTask } from '@mesh2play/proof';
 
 const hub = createHub({ secret: 'x'.repeat(40), bcryptCost: 4 });
 const fetchHub = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof fetch;

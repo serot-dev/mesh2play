@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient, HubError } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
+import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/proof';
 import { appleTx } from './iap-fixture';
 import { TEST_BUNDLE, TEST_ROOT_FP } from './iap-fixture';
 
@@ -16,7 +16,7 @@ const N = 20;
 const iapProduct = { id: 'gems_iap', name: '100 gems', price: { amount: 99, currency: 'eur' }, grants: { add: { gems: 100 } }, apple: 'com.mesh2play.test.gems', google: 'gems_test' };
 const nodeHub = createHub({
   secret: 'c'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9, exchange: [{ from: 'gold', to: 'silver', give: 1, get: 100 }],
-  roomLimits: { 'cap-': 2 }, committeeValuePerHour: 1000,
+  roomLimits: { 'cap-': 2 }, committeeValuePerHour: 1000, roomTypes: { hall: { max: 20, visibility: ['guild', 'invite'], persistent: true, guests: false } },
   catalog: [{ sku: 'plot-1', kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }, { sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }],
   store: { products: [iapProduct], iap: { apple: { bundleId: TEST_BUNDLE, environment: 'Sandbox', rootFingerprints: [TEST_ROOT_FP] } } },
 });
@@ -135,6 +135,18 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
     expect([...rooms.values()].every((ids) => ids.length === 4)).toBe(true);
     expect([...rooms.values()].flat().length).toBe(N); // 20 players, 5 matches
     for (const m of seen) if (m.status === 'matched') expect(m.players.length).toBe(4);
+  });
+
+  it('the players of a match asking for its room all at once: one room, with every one of them', async () => {
+    for (let round = 0; round < 4; round++) {
+      const queue = `room-${run}-${n++}`, players = await Promise.all(Array.from({ length: 8 }, () => user()));
+      for (const p of players) await p.c.findMatch(queue, 8);
+      const rooms = await Promise.all(players.map((p) => p.c.matchRoom(p.k.publicKey, 'hall')));
+      const ids = new Set(rooms.map((r) => ('seat' in r ? r.room.id : 'waiting')));
+      expect(ids.size, [...ids].join()).toBe(1);
+      const { room } = await players[0]!.c.room([...ids][0]!);
+      expect(room.members.map((m) => m.account).sort()).toEqual(players.map((p) => p.id).sort());
+    }
   });
 
   it(`${N} buyers, one listing: sold exactly once, paid exactly once`, async () => {

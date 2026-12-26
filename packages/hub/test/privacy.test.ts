@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair } from '@mesh2play/trust';
+import { generateKeyPair } from '@mesh2play/proof';
 
 const ADMIN = 'admin-token-123';
 const node = createHub({ secret: 'd'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e9 });

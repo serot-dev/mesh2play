@@ -47,7 +47,7 @@ Otra cuenta que pida el guardado de este personaje recibe `not_found`.
 
 Lo que el hub guarda de una cuenta lo comparten sus personajes: amigos, gremio, grupo, mensajes, oro y objetos (recibos), compras en la tienda. Es como un banco común para todos los personajes de la cuenta. Si tu juego ata cosas a un personaje, hazlo encima:
 
-- **Objetos:** pon el id del personaje en los atributos del objeto (`attrs: { character: heroe.id }`) cuando tu tribunal lo conceda, y enseña a cada personaje solo los suyos. El hub no lo impone: los objetos siguen siendo de la cuenta.
+- **Objetos:** pon el id del personaje en los atributos del objeto (`attrs: { character: heroe.id }`) cuando tu juego lo dé, y enseña a cada personaje solo los suyos. El hub no lo impone: los objetos siguen siendo de la cuenta.
 - **Gremio o grupo por personaje:** deja que el jugador elija qué personaje habla por él. Usa su nombre en tu interfaz y en las líneas de chat (`text: '[Aragorn] listo'`), o guarda en un espacio compartido `player:<id>` qué personaje va con qué gremio.
 - **Nombres en el mundo:** los demás ven el nombre de personaje que tu juego envía en sus propios mensajes. Para consultarlo después, guárdalo en tu propio espacio compartido (`player:<cuenta>`), que solo el jugador puede escribir.
 

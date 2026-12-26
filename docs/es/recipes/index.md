@@ -4,7 +4,7 @@ Respuestas cortas y listas para copiar a «¿cómo hago…?». Cada receta tiene
 
 | Receta | Quieres… |
 |---|---|
-| [Azar](/es/recipes/randomness) | tiradas en las que todos coinciden, botín sin repetir tiradas, tribunales justos |
+| [Azar](/es/recipes/randomness) | tiradas en las que todos coinciden, botín sin repetir tiradas, sortear jueces sin trampas |
 | [Juegos sin servidor](/es/recipes/serverless) | publicar offline, jugar con un amigo pasando un código, o ir online con un hub mínimo |
 | [Mundos y selector de servidor](/es/recipes/worlds) | un mundo para todos, uno por región, o que elija el jugador |
 | [Economía fiable](/es/recipes/economy) | oro, objetos y experiencia que el cliente no puede editar |
@@ -13,6 +13,7 @@ Respuestas cortas y listas para copiar a «¿cómo hago…?». Cada receta tiene
 | [Tienda con dinero real y membresías](/es/recipes/store) | vender gemas, packs y pases VIP con Stripe o cualquier proveedor |
 | [Botín y drops](/es/recipes/drops) | tablas de botín, tiradas justas, botín en el suelo que nadie puede duplicar |
 | [Online tan fácil como en local](/es/recipes/netplay) | netcode con rollback para juegos de acción en una docena de líneas |
+| [Un tablero que comparte un equipo](/es/recipes/board) | nada de juegos: un tablero de tareas con una votación, conflictos avisados y guardado en el hub |
 | [Monturas, mascotas y habilidades](/es/recipes/companions) | monturas que te aceleran, mascotas que siguen y combaten, domar, habilidades con recarga y entrenamiento |
 | [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay) | inventario y equipo (anillos, dos manos), estados alterados e inmunidades, crafteo, misiones y diarias, eventos del mundo en un calendario, consumibles, habilidades pasivas, tipos de daño, zonas PvP, guerras y duelos |
 | [Personajes](/es/recipes/characters) | varios personajes por cuenta, cada uno con su nombre y su guardado; el tope lo eliges tú |

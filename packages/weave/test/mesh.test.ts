@@ -1,0 +1,592 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+import { describe, expect, it, vi } from 'vitest';
+import { generateKeyPair } from '@mesh2play/proof';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
+import { HubSignaler, greets } from '@mesh2play/weave';
+import { linkStatsOf, pathOf } from '../src/mesh/links';
+
+describe('HubSignaler', () => {
+  it('a fourth device is refused, and a poll that hits the limit stops and says so', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, maxDevices: 3 });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('seats@x.dev', 'a-good-password');
+    const keys = Array.from({ length: 4 }, () => generateKeyPair());
+    for (const k of keys) await c.registerKey(k.secretKey, k.publicKey);
+    const sig = (k: (typeof keys)[number], limits: string[] = []) => new HubSignaler({ hub: c, room: 'r', peer: k.publicKey, setTimeout: () => 0, clearTimeout: () => {}, onLimit: (code) => limits.push(code) });
+    for (const k of keys.slice(0, 3)) await sig(k).start();
+    await expect(sig(keys[3]!).start()).rejects.toMatchObject({ code: 'device_limit' });
+  });
+
+  it('a full room refuses a newcomer; a player whose presence lapsed and lost its place stops polling and says so', async () => {
+    let t = 1_000_000;
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, now: () => t, roomLimits: { 'duo-': 2 } });
+    const player = async (n: number) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`room${n}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return { c, k };
+    };
+    const [a, b, late] = [await player(1), await player(2), await player(3)];
+    let next: (() => void) | null = null;
+    const limits: string[] = [];
+    const sa = new HubSignaler({ hub: a.c, room: 'duo-1', peer: a.k.publicKey, setTimeout: (fn) => (next = fn), clearTimeout: () => {}, onLimit: (code) => limits.push(code) });
+    await sa.start();
+    await new HubSignaler({ hub: b.c, room: 'duo-1', peer: b.k.publicKey, setTimeout: () => 0, clearTimeout: () => {} }).start();
+    await expect(new HubSignaler({ hub: late.c, room: 'duo-1', peer: late.k.publicKey, setTimeout: () => 0, clearTimeout: () => {} }).start()).rejects.toMatchObject({ code: 'room_full' });
+    // `a` sleeps for 61 s; meanwhile `b` stays and `late` takes the free place. `a` wakes up: refused.
+    t += 61_000;
+    await b.c.poll('duo-1', b.k.publicKey, 0);
+    await late.c.announce('duo-1', late.k.publicKey);
+    const f = next!;
+    next = null;
+    f();
+    for (let i = 0; i < 50 && !limits.length; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(limits).toEqual(['room_full']);
+    expect(next).toBeNull(); // no more polls
+  });
+
+  it('stop() takes the player out of the room at once: its place is free for the next one', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, roomLimits: { 'duo-': 2 } });
+    const player = async (n: number) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`leave${n}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return new HubSignaler({ hub: c, room: 'duo-9', peer: k.publicKey, setTimeout: () => 0, clearTimeout: () => {} });
+    };
+    const [a, b, c] = [await player(1), await player(2), await player(3)];
+    a.stop(); // never in the room: nothing to leave
+    await a.start();
+    await b.start();
+    await expect(c.start()).rejects.toMatchObject({ code: 'room_full' });
+    a.stop();
+    for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(await c.start()).toHaveLength(1); // in, next to `b`
+  });
+
+  it('carry: one poll for two rooms (the mesh and its scene) halves the requests of an idle player; the scene gets its messages, and polls by itself when the hub does not take two', async () => {
+    const run = async (also: boolean) => {
+      const polls: { room: string; also?: string }[] = [];
+      let pending: { id: number; from: string; data: string; room: string }[] = [];
+      const hub = {
+        announce: async () => ({ peers: [] }),
+        poll: async (room: string, _peer: string, after: number, _w: number, o: { also?: string } = {}) => {
+          polls.push({ room, ...(o.also ? { also: o.also } : {}) });
+          const mine = pending.filter((m) => m.id > after && (m.room === room || (also && m.room === o.also)));
+          pending = pending.filter((m) => !mine.includes(m));
+          return { messages: mine.map((m) => (also && o.also ? m : { id: m.id, from: m.from, data: m.data })), cursor: Math.max(after, ...mine.map((m) => m.id)), ...(also && o.also ? { also: true } : {}) };
+        },
+      } as unknown as HubClient;
+      // A clock of our own: each poll waits for its timer.
+      let t = 0;
+      const timers: { at: number; fn: () => void }[] = [];
+      const st = (fn: () => void, ms: number) => timers.push({ at: t + ms, fn });
+      const now = vi.spyOn(Date, 'now').mockImplementation(() => t);
+      const mesh = new HubSignaler({ hub, room: 'm:g', peer: 'me', setTimeout: st, clearTimeout: () => {} });
+      const scene = new HubSignaler({ hub, room: 'w:g', peer: 'me', setTimeout: st, clearTimeout: () => {} });
+      const heard: unknown[] = [];
+      scene.onMessage((m) => heard.push(m));
+      await mesh.start();
+      await scene.start();
+      mesh.carry(scene);
+      const until = async (end: number) => {
+        while (timers.length) {
+          timers.sort((x, y) => x.at - y.at);
+          if (timers[0]!.at > end) break;
+          const next = timers.shift()!;
+          t = next.at;
+          next.fn();
+          for (let i = 0; i < 5; i++) await Promise.resolve();
+        }
+        t = end;
+      };
+      await until(60_000); // settle in
+      const before = polls.length;
+      await until(660_000); // ten idle minutes
+      const perMinute = (polls.length - before) / 10;
+      pending.push({ id: 99, from: 'ana', data: JSON.stringify({ t: 'rtc', to: 'me' }), room: 'w:g' });
+      await until(720_000);
+      mesh.stop();
+      scene.stop();
+      now.mockRestore();
+      return { perMinute, heard };
+    };
+    const both = await run(true);
+    const old = await run(false);
+    expect(both.perMinute).toBeCloseTo(2.4, 1); // one poll every 25 s
+    expect(old.perMinute).toBeCloseTo(4.8, 1); // a hub that does not take two: each room its own
+    for (const r of [both, old]) expect(r.heard).toEqual([{ t: 'rtc', to: 'me', from: 'ana' }]);
+  });
+
+  it('backs off with jitter while the hub is down, and goes back to its pace when it answers', async () => {
+    let up = false;
+    const hub = {
+      announce: async () => ({ peers: [] }),
+      poll: async () => {
+        if (!up) throw new Error('down');
+        return { messages: [], cursor: 0 };
+      },
+    } as unknown as HubClient;
+    const waits: number[] = [];
+    let next: (() => void) | null = null;
+    const s = new HubSignaler({ hub, room: 'r', peer: 'p', setTimeout: (fn, ms) => ((next = fn), waits.push(ms)), clearTimeout: () => {} });
+    await s.start();
+    const step = async () => { const f = next!; next = null; f(); for (let i = 0; i < 5; i++) await Promise.resolve(); };
+    for (let i = 0; i < 8; i++) await step();
+    const failing = waits.slice(1); // after the first immediate poll
+    expect(failing[0]).toBeGreaterThanOrEqual(500); // not 300 ms in a loop
+    expect(failing.at(-1)!).toBeGreaterThan(failing[0]!); // growing
+    expect(Math.max(...failing)).toBeLessThanOrEqual(25_000);
+    up = true;
+    await step();
+    expect(waits.at(-1)).toBe(25_000); // healthy again: the idle pace
+  });
+
+  it('reports the status once at start, on every change, and maintenance once; play resumes after it', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, adminToken: 't'.repeat(20) });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('status@x.dev', 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    const seen: string[] = [];
+    const waits: number[] = [];
+    let next: (() => void) | null = null;
+    const s = new HubSignaler({ hub: c, room: 'r', peer: k.publicKey, longPoll: 0, setTimeout: (fn, ms) => ((next = fn), waits.push(ms)), clearTimeout: () => {},
+      onStatus: (st) => seen.push(`${st.maintenance ? 'M' : '-'}${st.clientVersion}`) });
+    await s.start();
+    const step = async () => { const f = next!; next = null; f(); for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+    await step(); await step();
+    expect(seen).toEqual(['-']);
+    await c.adminStatus('t'.repeat(20), { clientVersion: '1.2' });
+    await step(); await step();
+    expect(seen).toEqual(['-', '-1.2']);
+    await c.adminStatus('t'.repeat(20), { maintenance: true, message: 'brb' });
+    await step(); await step(); await step();
+    expect(seen).toEqual(['-', '-1.2', 'M1.2']);
+    expect(waits.at(-1)).toBe(25_000); // slow, not hammering
+    await c.adminStatus('t'.repeat(20), { maintenance: false });
+    await step(); await step();
+    expect(seen).toEqual(['-', '-1.2', 'M1.2', '-1.2']);
+  });
+
+  it('start() again refreshes presence without a second poll loop, and no message is delivered twice', async () => {
+    // A game calls start() every 15 s to repair links. Each call used to add a poll loop: after a
+    // minute, five loops read the same messages, every offer and answer arrived several times, and
+    // WebRTC handshakes broke (on a hub without long-poll, the polls also multiplied).
+    let announces = 0;
+    const msg = { id: 7, from: 'bob', data: JSON.stringify({ t: 'rtc', to: 'p', description: { type: 'offer', sdp: 'x' } }) };
+    const hub = {
+      announce: async () => (announces++, { peers: ['bob'] }),
+      poll: async () => ({ messages: [msg], cursor: 7 }), // overlapping polls read the same message
+    } as unknown as HubClient;
+    const scheduled: (() => void)[] = [];
+    const s = new HubSignaler({ hub, room: 'r', peer: 'p', setTimeout: (fn) => scheduled.push(fn), clearTimeout: () => {} });
+    const got: unknown[] = [];
+    s.onMessage((m) => got.push(m));
+    await s.start();
+    await s.start();
+    await s.start();
+    expect(announces).toBe(3);
+    expect(scheduled).toHaveLength(1); // one loop
+    await s.pollNow();
+    await s.pollNow();
+    expect(got).toHaveLength(1); // delivered once
+    s.stop();
+    await s.start(); // after stop, start polls again
+    expect(scheduled).toHaveLength(2);
+  });
+
+  it('sending a signal brings a slow poll forward, so the answer is not left waiting 25 s', async () => {
+    // On a hub without long-poll an idle player polls every 25 s. A newcomer's offer went out, and
+    // the poll that would read the answer still slept for up to 25 s: the link gave up at 20 s and
+    // the players never met.
+    const hub = {
+      announce: async () => ({ peers: [] }),
+      poll: async () => ({ messages: [], cursor: 0 }),
+      signal: async () => ({}),
+    } as unknown as HubClient;
+    const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
+    const s = new HubSignaler({
+      hub, room: 'r', peer: 'p', longPoll: 0,
+      setTimeout: (fn, ms) => (timers.push({ fn, ms, cleared: false }), timers.length - 1),
+      clearTimeout: (h) => { timers[h as number]!.cleared = true; },
+    });
+    await s.start();
+    timers[0]!.cleared = true; // (used)
+    timers[0]!.fn(); // the first poll runs; nothing happened yet, so the next one is the idle one
+    await new Promise((r) => setTimeout(r, 0));
+    expect(timers.at(-1)!.ms).toBe(25_000);
+    s.send({ t: 'rtc', to: 'bob', description: { type: 'offer', sdp: 'x' } });
+    const live = timers.filter((t) => !t.cleared);
+    expect(live).toHaveLength(1); // still one loop
+    expect(live[0]!.ms).toBe(300); // and it polls soon
+    s.stop();
+  });
+
+  it('carries WebRTC signals through the HTTP hub', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000 });
+    const mk = async (name: string) => {
+      const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+      await c.register(`${name}@x.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      const timers: (() => void)[] = [];
+      const s = new HubSignaler({ hub: c, room: 'r1', peer: k.publicKey, setTimeout: (fn) => timers.push(fn), clearTimeout: () => {} });
+      return { s, k };
+    };
+    const a = await mk('a'), b = await mk('b');
+    await a.s.start();
+    expect(await b.s.start()).toContain(a.k.publicKey);
+    const got: unknown[] = [];
+    a.s.onMessage((m) => got.push(m));
+    b.s.send({ t: 'rtc', to: a.k.publicKey, description: { type: 'offer', sdp: 'v=0' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await a.s.pollNow()).toBe(1);
+    expect(got[0]).toMatchObject({ t: 'rtc', from: b.k.publicKey, description: { type: 'offer' } });
+
+    // Long-poll: the hub holds the request and answers as soon as a signal arrives.
+    const t0 = Date.now();
+    const held = a.s.pollNow(5);
+    await new Promise((r) => setTimeout(r, 50));
+    b.s.send({ t: 'rtc', to: a.k.publicKey, candidate: { candidate: 'c1' } });
+    expect(await held).toBe(1);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(got[1]).toMatchObject({ candidate: { candidate: 'c1' } });
+  });
+});
+
+describe('Greeters in a big room (greets)', () => {
+  it('everyone greets in a small room; in a big one about 16 of its computers, never a phone, others the next hour', () => {
+    const ids = [...Array(2000).keys()].map((i) => `player-${i}`);
+    const hour = 3_600_000;
+    expect(ids.slice(0, 20).every((id) => greets(id, 'w:game', 20, false, 0))).toBe(true);
+    expect(ids.every((id) => greets(id, 'w:game', undefined, false, 0))).toBe(true);
+    // 2000 players, half of them computers.
+    const computers = ids.filter((_, i) => i % 2 === 0);
+    const now = computers.filter((id) => greets(id, 'w:game', 2000, true, 5 * hour));
+    expect(now.length).toBeGreaterThanOrEqual(8);
+    expect(now.length).toBeLessThanOrEqual(28);
+    expect(ids.filter((_, i) => i % 2 === 1).some((id) => greets(id, 'w:game', 2000, false, 5 * hour))).toBe(false);
+    const next = new Set(computers.filter((id) => greets(id, 'w:game', 2000, true, 6 * hour)));
+    expect(now.filter((id) => next.has(id)).length).toBeLessThan(now.length / 2);
+  });
+
+  it('the hub says how many are in the room; a greeter by room size polls fast only while the room is small', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000, guests: { perIpPerHour: 1000 } });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('greet@x.dev', 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    const waits: number[] = [];
+    const sig = new HubSignaler({ hub: c, room: 'big-1', peer: k.publicKey, greeter: (n) => n !== undefined && n <= 1, greeterPoll: 2000, slowPoll: 25_000, fastPoll: 300, setTimeout: (_, ms) => void waits.push(ms), clearTimeout: () => {} });
+    await sig.start();
+    expect(sig.size).toBe(1);
+    expect(sig.greeting).toBe(true);
+    // Another player comes: two in the room, past what this greeter greets for.
+    const c2 = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c2.register('greet2@x.dev', 'a-good-password');
+    const k2 = generateKeyPair();
+    await c2.registerKey(k2.secretKey, k2.publicKey);
+    await c2.announce('big-1', k2.publicKey);
+    await sig.start();
+    expect(sig.size).toBe(2);
+    expect(sig.greeting).toBe(false);
+  });
+});
+
+describe('PeerLinks', () => {
+  it('lets the lower id start, knocks from the higher one and accepts newcomers', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    // In-memory signalling bus.
+    const inbox = new Map<string, ((m: unknown) => void)[]>();
+    const sig = (me: string) => ({
+      send: (m: { to: string }) => (inbox.get(m.to) ?? []).forEach((fn) => fn({ ...m, from: me })),
+      onMessage: (fn: (m: unknown) => void) => (inbox.set(me, [...(inbox.get(me) ?? []), fn]), () => {}),
+    });
+    const made: string[] = [];
+    const fake = (me: string) => (remote: string, initiator: boolean) => {
+      made.push(`${me}->${remote}:${initiator ? 'init' : 'wait'}`);
+      return { kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} };
+    };
+    const a = new PeerLinks({ signaler: sig('a'), me: 'a', create: fake('a') });
+    const b = new PeerLinks({ signaler: sig('b'), me: 'b', create: fake('b') });
+    b.connectAll(['a']);            // b (higher) found a: waits and knocks
+    expect(made).toEqual(['b->a:wait', 'a->b:init']); // the knock made a start the handshake
+    a.connectAll(['b']);            // idempotent
+    expect(made).toHaveLength(2);
+    a.close();
+    b.close();
+  });
+
+  it('keeps slots for links it opens, so knocking strangers cannot eclipse it', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    let deliver: (m: unknown) => void = () => {};
+    const ch = () => ({ kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} });
+    const me = new PeerLinks({ me: 'm', maxPeers: 6, reserveOutbound: 2, create: ch, signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    for (let i = 0; i < 20; i++) deliver({ t: 'rtc', from: `sybil${i}` });
+    me.connectAll(['honest1', 'honest2']);
+    expect(me['links'].size).toBe(6); // 4 strangers + the 2 we chose
+    expect(me['links'].has('honest2')).toBe(true);
+  });
+
+  it('a side that started over (network change, phone asleep) gets a new link, not the dead open one', async () => {
+    // Found on the published demo: a phone that switched from mobile data to wifi gave up its link
+    // and started over, but the PC still had it as open and ignored the new knock and offer.
+    const { PeerLinks } = await import('@mesh2play/weave');
+    const made: string[] = [];
+    const firsts: unknown[] = [];
+    const chans: { status: string; closed: boolean }[] = [];
+    let deliver: (m: unknown) => void = () => {};
+    const create = (remote: string, initiator: boolean, first?: unknown) => {
+      made.push(`${remote}:${initiator ? 'init' : 'wait'}`);
+      if (first) firsts.push(first);
+      const c = { kind: 'memory' as const, status: 'open' as 'open' | 'closed', closed: false, remoteSid: `old-${remote}`, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() { c.closed = true; c.status = 'closed'; } };
+      chans.push(c);
+      return c;
+    };
+    const me = new PeerLinks({ me: 'm', create, signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    me.connectAll(['z', 'a']); // m < z: m starts with z; a < m: m waits for a
+    expect(me.open).toEqual(['a', 'z']);
+    // A late signal of the connection the link already talks to (a knock that arrived after it
+    // opened) changes nothing.
+    deliver({ t: 'rtc', from: 'z', sid: 'old-z' });
+    expect(made).toHaveLength(2);
+    deliver({ t: 'rtc', from: 'z', sid: 'new-z' }); // z knocks from a new connection: it started over
+    deliver({ t: 'rtc', from: 'a', sid: 'new-a', description: { type: 'offer', sdp: 'new' } }); // a offers again
+    expect(made).toEqual(['z:init', 'a:wait', 'z:init', 'a:wait']);
+    expect(chans[0]!.closed && chans[1]!.closed).toBe(true);
+    expect(firsts).toEqual([{ t: 'rtc', from: 'a', sid: 'new-a', description: { type: 'offer', sdp: 'new' } }]); // the new link answers that offer
+    // A candidate, or an offer to the side that starts, changes nothing.
+    deliver({ t: 'rtc', from: 'a', sid: 'other', candidate: { candidate: 'x' } });
+    deliver({ t: 'rtc', from: 'z', sid: 'other', description: { type: 'offer', sdp: 'odd' } });
+    expect(made).toHaveLength(4);
+  });
+
+  it('frees the slot of a knock that never opens, so strangers cannot hold them for good', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    let deliver: (m: unknown) => void = () => {};
+    const timers: (() => void)[] = [];
+    const ch = () => ({ kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} });
+    const me = new PeerLinks({ me: 'm', maxPeers: 6, reserveOutbound: 2, create: ch, setTimeout: (fn) => timers.push(fn), signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    for (let i = 0; i < 4; i++) deliver({ t: 'rtc', from: `sybil${i}` });
+    deliver({ t: 'rtc', from: 'friend' });
+    expect(me['links'].has('friend')).toBe(false); // inbound slots full
+    for (const t of timers.splice(0)) t(); // 20 s later: none of them opened
+    deliver({ t: 'rtc', from: 'friend' });
+    expect(me['links'].has('friend')).toBe(true);
+  });
+
+  it('a pair that fails to link tries again less and less often; a knock, retryNow or a new network tries at once', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    const clock = { t: 0 };
+    const timers: (() => void)[] = [];
+    let made = 0;
+    let deliver: (m: unknown) => void = () => {};
+    const create = () => (made++, { kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} });
+    const me = new PeerLinks({ me: 'a', create, now: () => clock.t, setTimeout: (fn) => timers.push(fn), signaler: { send() {}, onMessage: (fn) => ((deliver = fn), () => {}) } });
+    const fail = () => {
+      for (const t of timers.splice(0)) t(); // the open timeout: it never opened
+    };
+    me.connectAll(['b']);
+    expect(made).toBe(1);
+    fail();
+    me.connectAll(['b']); // at once: waits
+    expect(made).toBe(1);
+    const first = me.retryAt('b')!;
+    expect(first).toBeGreaterThanOrEqual(15_000);
+    expect(first).toBeLessThanOrEqual(18_000);
+    clock.t = first;
+    me.connectAll(['b']);
+    expect(made).toBe(2);
+    fail();
+    expect(me.retryAt('b')! - clock.t).toBeGreaterThanOrEqual(30_000); // twice as long
+    for (let i = 0; i < 10; i++) {
+      clock.t = me.retryAt('b')!;
+      me.connectAll(['b']);
+      fail();
+    }
+    expect(me.retryAt('b')! - clock.t).toBeLessThanOrEqual(360_000); // never more than 5 min (+20 %)
+    // b knocks: answered at once, waits or not.
+    deliver({ t: 'rtc', from: 'b' });
+    expect(made).toBe(13);
+    fail();
+    me.retryNow();
+    me.connectAll(['b']);
+    expect(made).toBe(14);
+    fail();
+    // A link closed on purpose (a neighbour no longer needed) is not a failure: no wait after it.
+    me.retryNow();
+    me.connectAll(['b']);
+    expect(me.has('b')).toBe(true);
+    me.drop('b');
+    expect(me.has('b')).toBe(false);
+    expect(me.retryAt('b')).toBeUndefined();
+    made--; // (one more link made just above, for this check)
+    // A new network: everyone is tried again at once.
+    globalThis.dispatchEvent?.(new Event('online'));
+    if (typeof globalThis.dispatchEvent === 'function') {
+      me.connectAll(['b']);
+      expect(made).toBe(15);
+    }
+    me.close();
+  });
+});
+
+describe('the network a player is on (probeNat)', () => {
+  const srflx = (addr: string, port: number, raddr = '0.0.0.0 rport 0') => `candidate:1 1 udp 1677729535 ${addr} ${port} typ srflx raddr ${raddr} generation 0`;
+  const host = 'candidate:2 1 udp 2122260223 4a1d0b1e-1c2f.local 54321 typ host generation 0';
+
+  it('one public port for two STUN servers is easy; two ports are hard; none means UDP is blocked', async () => {
+    const { classifyNat } = await import('@mesh2play/weave');
+    expect(classifyNat([host, srflx('203.0.113.5', 41928)], 2)).toEqual({ mapping: 'easy', udp: true, ipv6: false });
+    expect(classifyNat([host, srflx('203.0.113.5', 41928), srflx('203.0.113.5', 41930)], 2)).toEqual({ mapping: 'hard', udp: true, ipv6: false });
+    expect(classifyNat([host], 2)).toEqual({ mapping: 'unknown', udp: false, ipv6: false });
+    expect(classifyNat([srflx('203.0.113.5', 41928)], 1)).toEqual({ mapping: 'unknown', udp: true, ipv6: false }); // nothing to compare
+    // IPv6 has no NAT: its address is public.
+    expect(classifyNat([srflx('203.0.113.5', 41928), srflx('2001:db8::5', 50000)], 2)).toEqual({ mapping: 'easy', udp: true, ipv6: true });
+    // Two network interfaces with their local address shown: two sockets, each with one port, is easy.
+    expect(classifyNat([srflx('203.0.113.5', 41928, '192.168.1.5 rport 5000'), srflx('203.0.113.5', 41940, '192.168.1.6 rport 5001')], 2).mapping).toBe('easy');
+    // TCP and relays are not what this measures.
+    expect(classifyNat(['candidate:3 1 tcp 1518280447 203.0.113.5 9 typ srflx raddr 0.0.0.0 rport 0', 'candidate:4 1 udp 41885439 198.51.100.7 3478 typ relay raddr 0.0.0.0 rport 0'], 2).udp).toBe(false);
+  });
+
+  it('asks only the STUN servers, through a throwaway connection, once per network', async () => {
+    const { probeNat } = await import('@mesh2play/weave');
+    const asked: unknown[] = [];
+    let made = 0;
+    class FakePc {
+      onicecandidate: ((e: { candidate: { candidate: string } | null }) => void) | null = null;
+      constructor(cfg: unknown) {
+        made++;
+        asked.push(cfg);
+      }
+      createDataChannel() {}
+      async createOffer() {
+        return { type: 'offer', sdp: '' };
+      }
+      async setLocalDescription() {
+        setTimeout(() => {
+          this.onicecandidate?.({ candidate: { candidate: srflx('203.0.113.5', 1000) } });
+          this.onicecandidate?.({ candidate: { candidate: srflx('203.0.113.5', 1002) } });
+          this.onicecandidate?.({ candidate: null });
+        });
+      }
+      close() {}
+    }
+    const iceServers = [{ urls: ['stun:stun.a.test:3478'] }, { urls: 'stun:stun.b.test:3478' }, { urls: ['turn:turn.test:3478'], username: 'u', credential: 'c' }];
+    const Impl = FakePc as unknown as typeof RTCPeerConnection;
+    expect(await probeNat({ iceServers, RTCPeerConnectionImpl: Impl })).toEqual({ mapping: 'hard', udp: true, ipv6: false });
+    expect(asked).toEqual([{ iceServers: [{ urls: 'stun:stun.a.test:3478' }, { urls: 'stun:stun.b.test:3478' }] }]); // never TURN
+    await probeNat({ iceServers, RTCPeerConnectionImpl: Impl });
+    expect(made).toBe(1); // kept
+    expect(await probeNat({ iceServers: [], RTCPeerConnectionImpl: Impl })).toEqual({ mapping: 'unknown', udp: false, ipv6: false });
+    expect(await probeNat({ iceServers: [{ urls: 'stun:x.test' }] })).toBeNull(); // no WebRTC here
+  });
+});
+
+describe('abuse resistance', () => {
+  it('PeerLinks does not open a data link for another connection\'s signals (voice)', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    let push: (m: unknown) => void = () => {};
+    const made: string[] = [];
+    new PeerLinks({
+      me: 'zzz',
+      signaler: { send: () => {}, onMessage: (fn) => ((push = fn), () => {}) },
+      create: (remote) => (made.push(remote), { kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} }),
+    });
+    push({ t: 'rtc', from: 'voice-only', ch: 'voice', hello: true });
+    push({ t: 'rtc', from: 'friend' });
+    expect(made).toEqual(['friend']);
+  });
+
+  it('PeerLinks refuses strangers beyond the cap and filtered peers', async () => {
+    const { PeerLinks } = await import('@mesh2play/weave');
+    let push: (m: unknown) => void = () => {};
+    const made: string[] = [];
+    const links = new PeerLinks({
+      me: 'zzz', maxPeers: 3, accept: (r) => !r.startsWith('evil'),
+      signaler: { send: () => {}, onMessage: (fn) => ((push = fn), () => {}) },
+      create: (remote) => (made.push(remote), { kind: 'memory' as const, status: 'connecting' as const, send() {}, onMessage: () => () => {}, onStatus: () => () => {}, close() {} }),
+    });
+    push({ t: 'rtc', from: 'evil-1' });
+    for (let i = 0; i < 10; i++) push({ t: 'rtc', from: `p${i}` });
+    expect(made).toEqual(['p0', 'p1', 'p2']);
+    links.close();
+  });
+});
+
+describe('how a direct link goes (PeerLinks.path)', () => {
+  const report = (entries: Record<string, unknown>[]) => new Map(entries.map((e) => [e.id as string, e])) as unknown as RTCStatsReport;
+  const cand = (id: string, candidateType: string) => ({ id, type: 'local-candidate', candidateType });
+  it('reads the selected pair: TURN if either side is a relay, internet if found through STUN, else the local network', () => {
+    const pair = (l: string, r: string) => [{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }, { id: 'P', type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R' }, cand('L', l), cand('R', r)];
+    expect(pathOf(report(pair('host', 'relay')))).toBe('turn');
+    expect(pathOf(report(pair('srflx', 'host')))).toBe('public');
+    expect(pathOf(report(pair('host', 'prflx')))).toBe('public');
+    expect(pathOf(report(pair('host', 'host')))).toBe('local');
+  });
+  it('without a transport entry (Firefox), the nominated pair that succeeded; nothing chosen yet: unknown', () => {
+    const r = [{ id: 'X', type: 'candidate-pair', nominated: false, state: 'failed', localCandidateId: 'A', remoteCandidateId: 'B' }, { id: 'P', type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'L', remoteCandidateId: 'R' }, cand('A', 'relay'), cand('B', 'relay'), cand('L', 'host'), cand('R', 'srflx')];
+    expect(pathOf(report(r))).toBe('public');
+    expect(pathOf(report([cand('L', 'host')]))).toBeUndefined();
+  });
+  it('stats: the round trip in ms, and how a relayed player reaches its TURN server', () => {
+    const r = [{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }, { id: 'P', type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R', currentRoundTripTime: 0.0234 }, { ...cand('L', 'relay'), relayProtocol: 'tcp' }, cand('R', 'host')];
+    expect(linkStatsOf(report(r))).toEqual({ path: 'turn', rtt: 23, relay: 'tcp' });
+    expect(linkStatsOf(report(r.slice(0, 2).concat([cand('L', 'host'), cand('R', 'host')])))).toEqual({ path: 'local', rtt: 23 });
+  });
+});
+
+describe('HubSignaler.setInfo', () => {
+  it('sends the note with the presence, for the staff only; a note out of format is ignored', async () => {
+    let t = 1_000_000;
+    const hub = createHub({ secret: 's'.repeat(40), adminToken: 'adm', bcryptCost: 4, ratePerMinute: 100_000, now: () => t });
+    const c = new HubClient({ url: 'http://hub', fetch: (i, init) => hub.fetch(new Request(i, init)) });
+    await c.register('info@test.dev', 'a-good-password');
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    const sig = new HubSignaler({ hub: c, room: 'r', peer: k.publicKey, setTimeout: () => 0, clearTimeout: () => {} });
+    const note = async () => (await c.adminOnline('adm')).players[0]?.info;
+    sig.setInfo('d=m;r=host;l=1');
+    await sig.start();
+    expect(await note()).toBe('d=m;r=host;l=1');
+    sig.setInfo('<img src=x>');
+    t += 31_000;
+    await sig.pollNow();
+    expect(await note()).toBe('d=m;r=host;l=1'); // the bad one never left the player
+    sig.setInfo('d=m;r=client;l=1');
+    t += 31_000;
+    await sig.pollNow(); // polls carry it too, with the presence they refresh
+    expect(await note()).toBe('d=m;r=client;l=1');
+    sig.stop();
+  });
+});
+
+describe('HubSignaler after a limit', () => {
+  it('start() after a limit polls again (it announced, but the loop stayed marked as running and never polled)', async () => {
+    let polls = 0, fail = true;
+    const timers: (() => void)[] = [];
+    const hub = {
+      announce: async () => ({ peers: [] }),
+      leave: async () => ({}),
+      poll: async () => {
+        polls++;
+        if (fail) throw Object.assign(new Error('full'), { code: 'room_full' });
+        return { messages: [], cursor: 0 };
+      },
+    };
+    const limits: string[] = [];
+    const sig = new HubSignaler({ hub: hub as never, room: 'r', peer: 'p', setTimeout: (fn) => (timers.push(fn), 0), clearTimeout: () => {}, onLimit: (c) => limits.push(c) });
+    await sig.start();
+    await timers.shift()!();
+    expect(limits).toEqual(['room_full']);
+    fail = false;
+    await sig.start(); // the player retries
+    expect(timers.length).toBe(1); // a new poll is scheduled
+    await timers.shift()!();
+    expect(polls).toBe(2);
+    sig.stop();
+  });
+});

@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Whether this computer helps other players connect (a carrier on the game's mesh): on by default on a
 // computer, never on a phone or a tablet, and the player can turn it off in the settings.
-import { canCarry } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/weave';
 
 const KEY = 'pf.bridge';
 

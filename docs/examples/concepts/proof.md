@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-In a game the judges are a tribunal drawn by the mesh, with standing earned over time (this demo lets fresh accounts judge with `judgeMinReputation: 0`; the default asks for 100). Read [Anchored Mesh](/guide/anchored-mesh), [`@mesh2play/trust`](/packages/trust) and [Economy you can trust](/recipes/economy).
+What the players win together needs none of this written by hand: a [shared thing](/guide/how-it-works#what-it-gives) says what it gives, and those that keep it sign it. Judges are for what goes on a leaderboard, or is worth a lot: your own machines, or players that earned standing (this demo lets new accounts judge with `judgeMinReputation: 0`; the default asks for 100). Read [Proof-of-Play](/guide/proof-of-play) and [Economy you can trust](/recipes/economy).

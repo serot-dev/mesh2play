@@ -5,7 +5,7 @@ La voz entre jugadores va directamente de uno a otro (audio WebRTC), así que no
 Los navegadores solo dan el micrófono a páginas servidas por HTTPS (o desde `localhost`): con HTTP sin cifrar `navigator.mediaDevices` no existe. El resto de Mesh2Play también funciona ahí (probado en Chrome con un origen HTTP sin cifrar), la voz no. Probado entre dos páginas reales de Chrome con `npm run e2e:browser`.
 
 ```ts
-import { VoiceChat, proximityVolume } from '@mesh2play/net';
+import { VoiceChat, proximityVolume } from '@mesh2play/weave';
 
 const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
 const voice = new VoiceChat({

@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 //! Binary delta packets, byte-for-byte the same as `DeltaCodec` in
-//! `@mesh2play/sync`. Packets are passed as JSON values
+//! `@mesh2play/verified`. Packets are passed as JSON values
 //! (`{"tick":…,"spawn":[[id,{…}]],"update":[[id,{…}]],"despawn":[…]}`).
 
 use serde_json::{Map, Number, Value};

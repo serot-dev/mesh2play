@@ -3,13 +3,15 @@
 ## Modelo recomendado: servidor autoritativo
 
 ```
- Navegador / móvil                   Servidor de juego                     Datos
-┌──────────────────┐ intenciones  ┌───────────────────────────┐        ┌──────────┐
-│ @mesh2play/client    │ ───────────▶ │ @mesh2play/net (validación)   │        │ Postgres │
-│ render + input   │              │ @mesh2play/ecs + rules        │ ─────▶ │ cuentas  │
-│ @mesh2play/sync      │ ◀─────────── │ @mesh2play/world (AOI)        │        │ objetos  │
-└──────────────────┘ deltas, solo │ @mesh2play/sync (replicador)  │        └──────────┘
-                     lo cercano   └───────────────────────────┘
+ Navegador / móvil                    Servidor de juego                       Datos
+┌─────────────────────┐ intenciones  ┌─────────────────────────────┐        ┌──────────┐
+│ controles, dibujo   │ ───────────▶ │ @mesh2play/weave (valida)   │        │ Postgres │
+│ (mesh2play)         │              │ @mesh2play/game  (reglas,   │ ─────▶ │ cuentas  │
+│ @mesh2play/verified │ ◀─────────── │   entidades, quién está     │        │ objetos  │
+└─────────────────────┘ cambios de   │   cerca)                    │        └──────────┘
+                        lo cercano   │ @mesh2play/verified         │
+                                     │   (Replicator)              │
+                                     └─────────────────────────────┘
 ```
 
 El cliente nunca decide nada importante: *speedhack*, duplicación de objetos y edición de memoria quedan descartados por diseño.

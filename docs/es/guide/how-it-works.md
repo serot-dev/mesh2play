@@ -55,6 +55,7 @@ Un juego con Mesh2Play se ejecuta en los dispositivos de los jugadores, conectad
 | **El dispositivo de cada jugador** | Ejecuta sus propias cosas, muestra las de los demás, lleva cosas compartidas con otros jugadores, pasa cosas para otros | El navegador, una app nativa, un bot | Sí |
 | **El hub** | Cuentas, partidas, inventarios, la economía, la última palabra sobre cada recibo; presenta a los jugadores (señalización) y reparte STUN y TURN. Nunca está en el bucle del juego: la partida sigue mientras está caído | PHP en cualquier hosting web, o Node, Bun, Deno, Cloudflare Workers | Sí, para todo lo que tiene que durar |
 | **Hubs edge** | La señalización cerca de los jugadores: primeras conexiones más rápidas y menos carga en el hub principal | Un servidor Node (o PHP) pequeño por región | No ([cuándo compensa](#servidores-opcionales)) |
+| **Anclas** | Jugadores que siempre están: presentan, llevan mensajes y vigilan lo que dan las cosas | Un servidor pequeño tuyo por región | No ([qué aportan](/es/guide/anchors)) |
 | **TURN** | Retransmite las pocas parejas que ningún jugador puede llevar | Un proveedor o uno propio | No |
 
 ## 1. Los jugadores se conectan entre sí
@@ -72,7 +73,7 @@ Todo en el juego es una de estas. Elige según quién debe ejecutarla.
 | Tipo | Quién la ejecuta | Para | |
 |---|---|---|---|
 | **Propia** (`own`) | Su dueño, en su propio dispositivo; los demás la predicen con exactitud | Un personaje, un coche, una bala | [abajo](#_3-cosas-propias-un-dueno) |
-| **Compartida** (`world.shared`) | Un comité pequeño de los jugadores cercanos | Un boss, la pelota, una puerta, un cofre, un punto de captura | [abajo](#_4-cosas-compartidas-un-comite) |
+| **Compartida** (`world.shared`) | Un comité pequeño de los jugadores cercanos | Un boss, la pelota, una puerta, un cofre, un punto de captura; [por turnos](/es/guide/turns), un tablero, una votación | [abajo](#_4-cosas-compartidas-un-comite) |
 | **Ambiental** (`world.ambient`) | Nadie: cada pantalla la calcula con el reloj compartido | El día y la noche, el tiempo, la ruta de una patrulla | [abajo](#_6-cosas-ambientales-nadie) |
 
 Y para algo que siguen muchos desde un jugador (un marcador, un documento), un **tema** (`world.topic`): una raíz fija publica por dos árboles ([sección 5](#_5-multitudes-dos-arboles)).
@@ -130,12 +131,13 @@ Una cosa que no es de nadie se pararía al irse su dueño. Una cosa compartida l
 ### Quién está en él
 
 - **Los que pueden llevarla.** Los jugadores cerca de la cosa que permite el `keep` del juego (cerca y vivos). Los que están más lejos la siguen, pero nunca la llevan.
-- **La misma lista en todas las pantallas.** Un hash de la cosa y de cada candidato, ponderado por lo que puede llevar cada uno (un ordenador antes que un móvil), así cada pantalla calcula el mismo comité sin votar. Una vez por segundo el líder elige otra vez, así el comité sigue a quien está cerca.
+- **La misma lista en todas las pantallas.** Un hash de la cosa y de cada candidato, ponderado por lo que puede llevar cada uno (un ordenador antes que un móvil; cada uno dice qué es en cuanto se enlaza), así cada pantalla calcula el mismo comité sin votar. Una vez por segundo el líder elige otra vez, así el comité sigue a quien está cerca.
 - **Cuántos.** Lo dice `importance`: `normal` dos, `high` tres, `critical` cinco (`committeeSize`). Si hay menos jugadores, juega con los que hay y dice que es `provisional`.
 - **No todos en un mismo Wi-Fi.** Los demás miembros son jugadores de otras redes que la del líder mientras haya suficientes, así que si se va la red del líder solo cae el líder.
-- **El primer líder.** En el mundo abierto un comité nuevo espera hasta 4 s para ver quién está cerca. Después sus miembros se presentan por turnos, a un lease de distancia, en el orden de la lista; dos que se presentaron en el mismo término igualmente vuelven a intentarlo cada uno tras su propia parte de medio lease, así sale elegido uno (nunca se quedan diciéndoselo el uno al otro).
+- **El primer líder.** Los miembros se presentan por turnos, en el orden de la lista, a un lease (1,5 s) de distancia; los votos de la mayoría hacen líder a uno, casi siempre al primero y al momento. Dos que se presentaron en el mismo término lo vuelven a intentar, cada uno tras su propia parte de medio lease. En el mundo abierto, una cosa con pocos jugadores cerca espera a más hasta 4 s.
+- **En una multitud nadie ve a todos,** y cada uno calcularía otra lista. Por eso, antes de presentarse, un jugador pregunta a los mejores que conoce a quién conocen *ellos*, una ida y vuelta o dos; quien vota y conoce a uno mejor lo dice y le da su voto a ese, salvo que se le haya pasado el turno; y a quien preguntó se le dice quién dirige en cuanto se sabe.
 - **Dos que se encuentran.** Dos grupos lejos el uno del otro pueden empezar cada uno un comité para la misma cosa. Cuando se encuentran, solo los dos líderes deciden cuál sigue, con lo que firmó cada uno: el que leyó con qué [se durmió](#dormir-y-despertar) la cosa, si el otro aún no; si no, el de la cosa más antigua; si no, aquel en el que se quedó la mayoría del comité, el más grande, el del término más alto, el del id más bajo. El otro cede: pasa lo que se hizo con ella (cada acción una vez), y sus miembros y seguidores siguen al que se queda, con su palabra firmada.
-- **Quién dirige.** El miembro más cercano a los demás en el Netmap: la dirección pasa a otro miembro cuando está más cerca por 20 ms y una quinta parte, 3 s seguidos, pasados los primeros 10 s del líder, así no cambia de un lado a otro. Con `lead` (la pelota), el jugador que dice el estado, así lo que hace no espera a nadie.
+- **Quién dirige.** El miembro más cercano a los demás en el Netmap: la dirección pasa a otro miembro cuando está más cerca por 20 ms y una quinta parte, 3 s seguidos, pasados los primeros 10 s del líder, así no cambia de un lado a otro. Un móvil que dirige se la pasa del mismo modo a un ordenador, salvo que esté mucho más lejos. Con `lead` (la pelota), el jugador que dice el estado, así lo que hace no espera a nadie.
 
 ### Qué hace cada uno
 
@@ -158,7 +160,8 @@ Una cosa que no es de nadie se pararía al irse su dueño. Una cosa compartida l
 ### Nadie espera
 
 - **Los miembros muestran el tick que toca por el reloj.** Pasado el último tick del líder, un miembro predice el siguiente con las acciones que tiene; el tick del líder sustituye a la predicción cuando llega, y nada de lo mostrado va hacia atrás. Un jugador recién elegido como miembro sigue mostrando lo que veía desde fuera hasta que le llega el estado del líder (puede que antes tenga que abrirse su enlace), y el que deja de ser miembro sigue desde lo último que mostró.
-- **Los jugadores de fuera** muestran el estado más reciente que les llegó y lo hacen avanzar solos mientras el siguiente llega tarde; mientras tanto, el suplente envía lo que predice.
+- **Los jugadores de fuera** muestran el estado más reciente que les llegó y lo hacen avanzar solos mientras el siguiente llega tarde; mientras tanto, el suplente envía lo que predice. En el mundo abierto, donde puede que no vean a los que la llevan, preguntan a los jugadores a la vista quién la lleva en cuanto su líder se retrasa.
+- **Durante 13 s.** Hasta ahí sigue una pantalla sin noticias de un líder: más de lo que tarda otro en dirigir, se vaya quien se vaya.
 - **Medido.** Con ticks de 100 ms, ningún miembro mostró lo mismo más de 170 ms, fallara lo que fallara (líder, suplente, los dos, un miembro; caída, silencio, lentitud, aislado, ido a otro sitio), en mil semillas de cada caso.
 
 ### Cuando se va el líder
@@ -226,10 +229,10 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | Se va el suplente | Nada | Otro miembro es el suplente en menos de medio segundo |
 | Se va un miembro sin decir nada | Nada | Sale tras dos leases de silencio y se sustituye |
 | Se cortan los enlaces de un miembro con los demás, y lo sacan sin que lo sepa | Nada: cuando no le llega nada de su líder durante un lease, sigue con lo que le muestra la multitud (o la sala) | Su pantalla nunca se paró 700 ms |
-| La red se parte | Sigue el lado con la mayoría del comité; a los 10 s el otro también, por su cuenta | Nunca dos líderes de un mandato; al juntarse sigue el lado mayor, con todo lo que se hizo en cualquiera de los dos, una vez |
+| La red se parte, o se va la de un jugador | Sigue el lado con la mayoría del comité; en el otro, cada pantalla sigue con su predicción, y a los 10 s sus jugadores siguen por su cuenta | Nunca dos líderes de un mandato; ninguna pantalla se paró 200 ms, ni la del que dirigía y se quedó aislado. Al juntarse sigue el lado mayor, con todo lo que se hizo en cualquiera de los dos, una vez |
 | Se encuentran dos comités formados por separado (dos grupos que caminan el uno hacia el otro) | Uno cede, con la misma regla en los dos lados (arriba), y dice a sus jugadores, firmado, a quién seguir | Un comité, seguido por todos, unos 2 s después; ninguna pantalla se paró 700 ms |
-| De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
-| De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
+| De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s, y los jugadores de fuera saben de él en 2 s, con su pantalla en marcha mientras tanto; si se van los tres, la toman en unos 3 s los que solo la veían |
+| De tres, dos se caen en el mismo momento | Sigue, predicha en todas las pantallas, hasta que el que queda está seguro de que no es él el aislado (10 s) y dirige solo | Ninguna pantalla se paró 200 ms |
 | Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
 | El líder falla: a la mayoría del comité un tick le da otra cosa, o no puede enseñar de quién es un total o una acción, o deja fuera a un jugador, o dice que los jugadores están donde no están | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera de esa cosa diez minutos. [No le pasa nada más](#nadie-es-un-tramposo-porque-alguien-lo-diga) | Sustituido en un segundo (un hash), tres (una acción), seis (un total), cinco (los sitios) o nueve (un jugador que deja fuera) |
 
@@ -239,7 +242,7 @@ Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba e
 
 ### Un líder que falla
 
-Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le encuentra al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo sustituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder las firmas de unos pocos que contó; uno del que no tiene firma es un total que se inventó.
+Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le encuentra al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo sustituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. En un comité al que le faltan miembros un momento (acaban de irse algunos) es la palabra de uno contra la de otro: el miembro espera hasta 5 s a que el siguiente diga quién tiene razón, así un tramposo que se queda solo con el líder no se lleva la dirección. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder las firmas de unos pocos que contó; uno del que no tiene firma es un total que se inventó.
 
 ### Nadie es un tramposo porque alguien lo diga
 
@@ -271,6 +274,10 @@ Cada jugador firma lo que le hace a una cosa compartida, una vez, y corre al mom
 | Solo en el tick del líder, y medio segundo después sigue igual | Le pide la firma al líder |
 
 Un líder que no puede enseñar una se la inventó. Se le sustituye como arriba, y lo que se inventó se **deshace**: el nuevo líder corre otra vez los últimos ticks sin ella, así el cofre que cogió en tu nombre vuelve a ser tuyo y se queda cada golpe de verdad. A un líder que nunca corre lo que hace un jugador (lo deja fuera) se le descubre igual: los miembros también tienen esas acciones, las envían otra vez y lo sustituyen. Mientras tanto no se firma ningún botín que diera un tick así.
+
+### Jugada a jugada
+
+Lo que se juega por turnos (ajedrez, cartas, un concurso, una votación) también es una cosa compartida, con las reglas dadas jugada a jugada: `turns` dice a quién le toca, si una jugada vale, qué deja y cuánto dura un turno. Las jugadas corren de una en una, en el orden en que se hicieron; el jugador ve la suya al momento, y si otro llegó antes se le quita. Ver [Por turnos](/es/guide/turns).
 
 ### Cada sitio tiene la suya
 
@@ -309,7 +316,7 @@ Dentro de un tick las acciones van en el orden en que se hicieron, no en el que 
 
 ### Lo que da
 
-`gives(before, after, tick)` dice lo que da un tick: botín (`items`, monedas) o una nota en el libro de cuentas del jugador (un paso de una misión). Cuando el tick está confirmado, cada miembro salvo el que lo recibe firma un recibo, y el líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, cada uno dentro de lo que puede avalar por hora; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan.
+`gives(before, after, tick)` dice lo que da un tick: botín (`items`, monedas) o una nota en el libro de cuentas del jugador (un paso de una misión). Cuando el tick está confirmado, cada miembro salvo el que lo recibe firma un recibo, y el líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, hasta lo que un jugador puede recibir así por hora; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan.
 
 ### Quién vigila al comité
 
@@ -320,7 +327,7 @@ Un comité descubre a un líder que miente, pero no a tres amigos que se ponen d
 3. Solo firma cuando sabe que el estado es cierto: desde que la cosa está como nueva (`fresh`: un jefe por encima de nueve décimas de su vida, un cofre cerrado), con todos los ticks desde entonces corridos por él. Si un tick dio otra cosa, no firma nada hasta que la cosa vuelva a estar como nueva. Sin acusar a nadie: lo que da la cosa simplemente sigue sin testigo.
 4. Cada diez minutos lo releva otro, que sabe por el anterior, firmado, que el estado es cierto.
 
-| Quién lo firma | Cuánto puede dar por hora | En espera |
+| Quién lo firma | Cuánto puede recibir un jugador por hora | En espera |
 |---|---|---|
 | Dos jugadores del comité como mínimo | `committeeValuePerHour` | `committeeHoldSeconds` (un minuto) |
 | Un jugador del comité como mínimo y un testigo que sorteó el hub | `witnessedValuePerHour` | No |
@@ -436,13 +443,30 @@ Un mentiroso por el camino solo puede callarse: no puede firmar, y lo que es má
 
 Detalle: [El hub](/es/guide/hub), [Economía fiable](/es/recipes/economy).
 
+## En una mala noche, medido
+
+`examples/storm` juega un mundo abierto entero mientras todo sale mal, y comprueba lo que ve cada jugador honesto. Dos pueblos en dos continentes (30 ms dentro de uno, 110 entre los dos, un 2 % de los mensajes rápidos perdidos), cada uno con un monstruo al que pegan todos, cofres a por los que van muchos a la vez, y puertas. Por turnos: se caen los líderes de los dos monstruos, la red de un pueblo se parte en dos durante 6 s, uno de cada diez jugadores se queda en un fotograma cada 0,9 s, uno de cada diez cierra la página. Uno de cada diez hace trampas todo el rato: su monstruo muere diez veces más rápido, sus cofres son siempre suyos.
+
+| | 40 jugadores, 45 s | 120 jugadores, 60 s | 300 jugadores, 60 s |
+|---|---|---|---|
+| Lo máximo que un monstruo estuvo quieto en una pantalla (cambia cada 100 ms) | 0,27 s | 0,25 s | 0,27 s |
+| Lo mismo en las pantallas que la partición dejó aisladas | 0,2 s | 0,22 s | 0,15 s |
+| Un cambio está en las demás pantallas a los: la mitad, el 99 %, la última | 0,1, 0,2, 0,8 s | 0,08, 0,2, 0,8 s | 0,15, 0,4, 1,1 s |
+| Golpes contados, de los dados | 3.095 de 3.095 | 13.911 de 13.911 | 35.070 de 35.070 |
+| Cofres abiertos; por dos a la vez | 22; ninguno | 92; ninguno | 438; ninguno |
+| Jugadores honestos señalados al hub como raros | ninguno | ninguno | ninguno |
+| Mensajes que envía cada jugador por segundo | 180 | 270 | 380 |
+
+Con 300, a cada cosa la siguen 150 jugadores y su líder aún envía a cada uno por separado; para eso está `crowd`, y [mil alrededor de un boss](/es/guide/big-matches) ven cada cambio en medio segundo. Pruébalo: `npx tsx examples/storm/run.ts 120 60` (`STORM_SEED=7`: otra noche, la misma cada vez).
+
 ## Servidores opcionales
 
 Todo juego funciona solo con el hub principal. Añade servidores solo por lo que aportan:
 
 | | Qué aporta | Qué cuesta | Cuándo |
 |---|---|---|---|
-| **Hub edge** | Señalización cerca de los jugadores: primeras conexiones en unos cientos de ms en lugar de 1 a 2 s con PHP, y el hub principal libre de consultas (unos 10.000 jugadores por cada edge Node pequeño) | Un servidor que mantener (unos 5 € al mes), con el secreto del hub principal; ancho de banda si también retransmite el juego en vivo | Cuando lo que te limita son las consultas al hub principal, o las primeras conexiones tienen que abrirse antes ([detalle](/es/guide/hub#con-joinworld-opcional-y-cuando-merece-la-pena)) |
+| **Hub edge** | Señalización cerca de los jugadores: primeras conexiones en unos cientos de ms en lugar de 1 a 2 s con PHP, y el hub principal libre de consultas (unos 10.000 jugadores por cada edge Node pequeño) | Un servidor que mantener (unos 5 € al mes), con el secreto del hub principal | Cuando lo que te limita son las consultas al hub principal, o las primeras conexiones tienen que abrirse antes ([detalle](/es/guide/hub#con-joinworld-opcional-y-cuando-merece-la-pena)) |
+| **[Ancla](/es/guide/anchors)** | Un jugador que siempre está: juego en vivo para quienes están en redes que bloquean UDP, los primeros enlaces al momento, y sin límite para lo que dan las cosas que vigila | Un servidor pequeño tuyo, y el ancho de banda de las parejas que lleva | Cuando algunos de tus jugadores no llegan unos a otros, o lo que dan tus cosas vale más de lo que puede dar un comité ([cuándo no](/es/guide/anchors#cuando-no-la-necesitas)) |
 | **TURN** | Juego en vivo para las pocas parejas que ningún jugador puede llevar (redes que bloquean UDP) | Lo que cobre el proveedor, solo por esas parejas | Cuando esos jugadores tienen que jugar en vivo, no solo ver la sala |
 
 ## Lo que todavía no hace
@@ -450,7 +474,7 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 - Dónde están los jugadores cerca de una cosa compartida, tal como lo ve su paso (`near`), viene del líder; sus miembros lo comprueban, pero una mentira sobre un jugador entre muchos no se descubre.
 - Cuando se encuentran dos comités, lo antigua que es la cosa de cada uno y si leyó con qué se durmió es la palabra de su líder: un tramposo cerca puede decir que la suya es más antigua y quedarse con ella. Lo que dé entonces no tiene testigo (el suyo no vio ese estado) hasta que la cosa vuelva a estar como nueva.
 - Dos cuentas que se ponen de acuerdo pueden escribir lo que guardó al dormirse una cosa, sin estar cerca (30 escrituras por minuto cada una como mucho).
-- A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité. Lo que ganan es lo que puede dar un comité sin testigo, o lo deciden jueces con reputación ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
+- A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité. Lo que ganan es lo que puede dar un comité sin testigo, o lo deciden jueces con reputación ([Proof-of-Play](/es/guide/proof-of-play)).
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
 - Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí.
 

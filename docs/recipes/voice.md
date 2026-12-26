@@ -5,7 +5,7 @@ Voice between players goes straight from one to the other (WebRTC audio), so the
 Browsers give the microphone only to pages served over HTTPS (or from `localhost`): on plain HTTP `navigator.mediaDevices` does not exist. The rest of Mesh2Play works there too (tested in Chrome on a plain-HTTP origin), voice does not. Tested between two real Chrome pages with `npm run e2e:browser`.
 
 ```ts
-import { VoiceChat, proximityVolume } from '@mesh2play/net';
+import { VoiceChat, proximityVolume } from '@mesh2play/weave';
 
 const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
 const voice = new VoiceChat({

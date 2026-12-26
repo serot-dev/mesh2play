@@ -10,13 +10,13 @@ This page lists what Mesh2Play protects, who it protects it from, and where the 
 | Real-money orders | Hub (`m2p_orders`) and the payment providers | Fraud, chargebacks |
 | Accounts and sessions | Hub (`m2p_accounts`, session tokens, edge tickets) | Account takeover |
 | Player personal data | Hub (email, Google id) | GDPR |
-| Fairness of play | Simulation on player devices, tribunals | Cheating ruins games |
+| Fairness of play | The simulation on the players' devices: each its own, and committees | Cheating ruins games |
 | Availability | Hub, edge hubs, the mesh | Outages, DDoS |
 
 ## Who attacks
 
 1. **A cheating player** with a modified client: forges inputs, packets and receipts, replays and reorders messages, runs many accounts.
-2. **A colluding group** that controls several reputable nodes and tries to win a tribunal or to approve each other's receipts.
+2. **A colluding group** that controls several reputable nodes and tries to sign for each other.
 3. **A network attacker** between players or between a player and the hub: drops, delays, duplicates or forges packets.
 4. **A flooder**: DDoS on the hub, spam through gossip, signalling or friend requests.
 5. **A thief** with someone else's purchase receipt, session token or store transaction.
@@ -27,11 +27,11 @@ This page lists what Mesh2Play protects, who it protects it from, and where the 
 ```
 player device ──(HTTPS)──► hub (trusted, holds value)
       │                         ▲
-      └──(WebRTC, untrusted)──► other players / tribunals (trusted only by quorum + audits)
+      └──(WebRTC, untrusted)──► other players (trusted only together, up to a limit)
 ```
 
-- **The hub is the only trusted party for value.** Nothing a client sends is a result; value changes only through receipts signed by a quorum of judges with standing, and valuable ones wait for audits.
-- **Players and tribunals are untrusted individually.** Trust comes from quorum (⌊n/2⌋+1 distinct accounts with standing), random audits, canaries and reputation that only trusted nodes can confer.
+- **The hub is the only trusted party for value.** Nothing a client sends is a result; value changes only through receipts signed by several accounts: judges with standing, or a committee within its hourly limit; valuable ones wait for audits.
+- **No player is trusted alone.** Trust comes from quorum (⌊n/2⌋+1 distinct accounts with standing), random audits, canaries and reputation that only trusted nodes can confer.
 - **Payment providers are trusted only through signatures**: Stripe-Signature, HMAC for the custom webhook, Apple's certificate chain (pinned root), and Google's API over TLS with a service account.
 
 ## Defences, by attack
@@ -61,8 +61,9 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 
 ## What is not covered (residual risk)
 
-- **A majority of a tribunal colluding.** Audits and canaries catch it after the fact, with a probability that grows with the number of attempts (`evasionProbability`). High-value results should stay provisional until audited.
-- **An auditor colluding with the tribunal it audits.** Auditors are drawn at random and must have standing, which makes it expensive, not impossible.
+- **A committee of friends, up to its limit** (`committeeValuePerHour`). Above it somebody they did not choose has to sign ([Proof-of-Play](/guide/proof-of-play#who-may-sign-and-how-much)).
+- **A majority of the judges colluding.** Audits and canaries catch it after the fact, with a probability that grows with the number of attempts (`evasionProbability`). High-value results should stay provisional until audited.
+- **An auditor colluding with those it audits.** Auditors are drawn at random and must have standing, which makes it expensive, not impossible.
 - **Client-side cheats that do not touch shared state** (wallhacks, aimbots reading local memory). Anti-tamper on the client is the game's job.
 - **Apple OCSP revocation** of signing certificates is not checked online; a revoked Apple certificate would still verify until it expires.
 - **Google refunds** are not pulled automatically yet (Apple refunds arrive by notification). Check Google's voided purchases API periodically.

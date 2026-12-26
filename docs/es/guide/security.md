@@ -24,8 +24,9 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Sesiones robadas | Revocación global con `sessionVersion` | `revokeAllSessions` |
 | Acciones de jugador falsificadas en P2P | Cada acción firmada con la clave del jugador y numerada | `signInput`, `InputLedger` |
 | Azar amañado | Valores del faro sellado como semilla de drops y golpes | `HashChainBeacon`, `seedFrom` |
-| Hosts que mienten | Tribunales, auditorías, disputas por bisección, pérdida de fianza | `@mesh2play/trust` |
-| Sobornar o tirar abajo a hosts conocidos | Sorteo VRF privado: nadie conoce el tribunal de antemano | `sortitionTicket` |
+| Un jugador que miente sobre una cosa compartida que lidera | Los demás también ejecutan cada tick: si uno sale distinto, o hay una acción que nadie firmó, se le sustituye al momento | [`Committee`](/es/packages/verified#committee-una-cosa-compartida-que-llevan-unos-pocos) |
+| Un comité entero que se pone de acuerdo en una mentira | Lo que puede dar por hora está limitado; para más, un testigo que sortea el hub, un ancla o jueces; al descubrirse se deshace con todo lo que causó | [Proof-of-Play](/es/guide/proof-of-play) |
+| Sobornar o atacar a quienes juzgan | Se sortean en privado: nadie sabe quiénes son hasta que enseñan su papeleta | `sortitionTicket` |
 | Jueces Sybil fabricando valor (cuentas alternativas nuevas) | Los jueces necesitan reputación o confianza del operador, cuentas distintas, nunca el beneficiario | `decide` del hub |
 | Declarar un valor diminuto para saltarse auditorías | Valor mínimo calculado según lo que mueve el recibo | `economyValues` |
 | Auditores perezosos o compinchados | Los auditores necesitan reputación y cuentan una vez; `trustedAuditorsOnly` para auditores del operador | auditorías del hub |
@@ -42,7 +43,7 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Un repetidor que falsifica totales al subir | Cada total se comprueba en la raíz contra la clave de su jugador; el hijo del que vino comprueba desde entonces cada total; el que vuelve a falsificar se desconecta y se rechaza 10 minutos | `Topic.add` |
 | Un líder falso para una cosa compartida | Una multitud solo sigue a un líder con un mandato firmado por la mayoría del comité anterior | `MandateRoots`, `checkMandate` |
 | Aislamiento (eclipse: los Sybil ocupan todas tus conexiones) | Se reserva una cuarta parte de los huecos para las conexiones que abres tú; una conexión que no se abre en 20 s libera su hueco | `PeerLinks({ reserveOutbound, openTimeoutMs })` |
-| Fingir un ping bajo para dirigir | Los viajes de ida y vuelta los mide la pila WebRTC de cada jugador; los rangos usan la mediana medida por los jugadores | `PeerLinks.stats`, `measuredRtt`, `rankHosts` |
+| Fingir un ping bajo para dirigir | Los viajes de ida y vuelta los mide la pila WebRTC de cada jugador; los rangos usan la mediana medida por los jugadores | `PeerLinks.stats`, `measuredRtt`, `rankByRtt` |
 | Dos comités para un jefe, para partirlo | Los comités que empezaron por separado se encuentran a través de la multitud y acaban siendo uno; el líder que cede lo firma | `Committee.met`, `MandateRoots.onRival` |
 
 ## DDoS y abusos
@@ -56,7 +57,7 @@ Mesh2Play reduce la superficie de ataque por diseño, pero un servicio público 
 | Fuerza bruta en el login | bcrypt, respuestas de tiempo constante, bloqueo exponencial por cuenta | CAPTCHA (p. ej. Turnstile) en el registro si ves bots |
 | Peticiones caras | Lotes limitados (500 recibos), bandeja de señalización limitada (200 mensajes, 2 min), cargas limitadas (16 KB por señal, 64 KB por guardado) | Mantén estos límites; súbelos solo con mediciones |
 | Spam de señalización | Solo claves registradas pueden señalizar; solo a jugadores presentes en la sala; el hub marca el remitente real | Hubs edge por región para repartir la carga |
-| Ataques a los jugadores que llevan cosas compartidas | Sorteo VRF privado: nadie conoce a los jueces por adelantado; el siguiente miembro de un comité toma el relevo desde el último tick confirmado (`leaseMs`) | Atribución del atacante y retirada con `FloodWatch` (gratis, ver abajo); un relé **TURN** con `privacy: 'relay'` oculta las IP del todo |
+| Ataques a los jugadores que llevan cosas compartidas | El siguiente miembro de un comité toma el relevo desde el último tick confirmado (`leaseMs`) | Encontrar al atacante (gratis, ver abajo); un relé **TURN** con `privacy: 'relay'` oculta las IP del todo |
 | Punto único de fallo | Hubs sin estado; los edges no necesitan BD; los jugadores siguen jugando offline con cadenas de intentos | Varias instancias del hub tras un balanceador; copias de seguridad |
 
 ### Las IP de los jugadores sin coste
@@ -64,15 +65,15 @@ Mesh2Play reduce la superficie de ataque por diseño, pero un servicio público 
 Una conexión directa siempre muestra la IP de quien envía; solo un relé la oculta, y un relé cuesta ancho de banda o latencia. Por defecto, Mesh2Play hace en cambio que conocer una dirección no sirva de nada, sin coste:
 
 1. **Pocos la conocen.** Solo los jugadores autenticados presentes en la misma sala pueden señalizar a un jugador, así que una dirección llega a los jugadores que tiene cerca, no a internet.
-2. **Nadie sabe a quién atacar.** Ningún jugador ejecuta el juego para los demás; los jueces salen de un sorteo privado (VRF) y rotan.
+2. **Nadie sabe a quién atacar.** Ningún jugador ejecuta el juego para los demás, y lo que comparten cambia de manos.
 3. **Tumbar a uno sirve de poco.** Se paran sus propias cosas; una cosa compartida que llevaba sigue con el siguiente miembro de su comité, cuya dirección quizá no tenga el atacante.
 4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con hubs edge, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
-5. **Los líderes se retiran antes de caer.** `FloodWatch` (en `@mesh2play/net`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Pasa lo que dirige a otro miembro y después denuncia:
+5. **Un juego puede denunciarlo solo.** `FloodWatch` (en `@mesh2play/weave`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Lo que dirige ese jugador no necesita nada: un comité sustituye a un líder cuyos ticks llegan tarde.
 
 ```ts
 const watch = new FloodWatch();
 setInterval(() => {
-  if (watch.sample(estadisticasDePares())) { cederAOtroMiembro(); void hub.reportAttacked(miClave); }
+  if (watch.sample(estadisticasDePares())) void hub.reportAttacked(miClave);
 }, 1000);
 ```
 
@@ -100,7 +101,6 @@ Para juegos donde no baste, `privacy: 'relay'` con un servidor TURN oculta las d
 - [ ] Registro de auditoría de objetos raros (uid, origen, dueños).
 - [ ] Copias de seguridad automáticas de la base de datos.
 - [ ] Política de privacidad que explique la exportación y el borrado de datos (`/v1/me/export`, `DELETE /v1/me`) y qué se conserva por fraude o contabilidad.
-- [ ] Gossip con `requireSigned` en todos los nodos cuando transporte checkpoints, denuncias o valores del faro.
 - [ ] Relay TURN si los pares se conectan directamente (privacidad de IPs).
 
 ### Antes de lanzar

@@ -6,7 +6,7 @@
  * is known everywhere in seconds; a ban lifted goes round the same way.
  */
 import { banMark, verifyBans, type BanList } from '@mesh2play/hub';
-import { hashValue } from '@mesh2play/trust';
+import { hashValue } from '@mesh2play/proof';
 import { Passed } from './passed';
 import type { GameLinks } from './transport';
 
@@ -73,6 +73,7 @@ export class LawfulLinks {
         for (const fn of [...this.status]) fn(peer, st);
       }),
     ];
+    l.lawful?.((p) => this.has(p));
     const on = <T>(set: Set<T>) => (fn: T) => (set.add(fn), () => void set.delete(fn));
     this.links = {
       send: (p, m, x) => ok(p) && l.send(p, m, x),
@@ -97,9 +98,13 @@ export class LawfulLinks {
       get neighbours() {
         return l.neighbours?.filter(ok);
       },
+      get anchor() {
+        return l.anchor;
+      },
       ...(l.placeOf ? { placeOf: (p: string) => (ok(p) ? l.placeOf!(p) : undefined) } : {}),
       ...(l.rttOf ? { rttOf: (p: string) => l.rttOf!(p) } : {}),
       ...(l.sameNetwork ? { sameNetwork: (p: string) => l.sameNetwork!(p) } : {}),
+      ...(l.carries ? { carries: (p: string) => l.carries!(p) } : {}),
       ...(l.draw ? { draw: (t: string) => l.draw!(t) } : {}),
       ...(l.onHub ? { onHub: (fn) => l.onHub!(fn) } : {}),
       close: () => {
@@ -108,6 +113,11 @@ export class LawfulLinks {
         l.close();
       },
     };
+  }
+
+  /** The hub has a newer list, made at `at`: asked for within `ms`, unless a neighbour brings it first. */
+  newer(at: number, ms: number): void {
+    if (at > (this.list?.at ?? 0)) this.passed.soon(ms);
   }
 
   /** Whether a player is banned now. */

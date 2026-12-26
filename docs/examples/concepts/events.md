@@ -31,4 +31,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [World events](/recipes/gameplay#world-events). In a match or a shared world, use the match's time (its start on the `HubClock` plus the tick), so a tribunal replaying a result sees the same events the players did.
+Read [World events](/recipes/gameplay#world-events). In a match, use the match's time (its start on the `HubClock` plus the tick), so every screen turns each event on in the same tick. For events your staff publishes without a new version, see [News, events and settings](/guide/operations#news-events-and-settings).

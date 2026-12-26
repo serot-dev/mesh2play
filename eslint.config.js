@@ -1,3 +1,4 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
@@ -16,8 +17,8 @@ export default tseslint.config(
   },
   { files: ['**/*.mjs'], languageOptions: { globals: { console: 'readonly', process: 'readonly' } } },
   {
-    // Outside the simulation (net, auth, client, tests, examples) Math.random is allowed.
-    files: ['packages/{net,auth,client}/**', '**/test/**', 'examples/**'],
+    // Outside the simulation (transports, tests, examples) Math.random is allowed.
+    files: ['packages/weave/src/transport/**', '**/test/**', 'examples/**'],
     rules: { 'no-restricted-properties': 'off' },
   },
 );

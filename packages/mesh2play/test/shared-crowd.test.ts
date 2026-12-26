@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { Rng } from '@mesh2play/core';
-import { SimNet } from '@mesh2play/mesh';
-import { publicKeyOf, signValue, verifyValue } from '@mesh2play/trust';
+import { SimNet } from '@mesh2play/weave';
+import { publicKeyOf, signValue, verifyValue } from '@mesh2play/proof';
 import { COMMITTEE_TAG, type CommitteeSpec } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 import { SharedCrowd } from '../src/shared-crowd';

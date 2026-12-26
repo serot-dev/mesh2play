@@ -8,7 +8,7 @@
 //
 // Online, nobody waits for anybody: each runner runs on its own screen, the others are predicted
 // from what they send (OnlineRace), and a runner whose signal drops keeps racing as an Echo.
-import { canCarry } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/weave';
 import type { World } from 'mesh2play';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
 import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings } from '../rules/race';

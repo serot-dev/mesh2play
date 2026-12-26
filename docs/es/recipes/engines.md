@@ -38,7 +38,7 @@ La API del hub es HTTP + JSON ([referencia](/es/guide/hub#api-v1)). Usa `UnityWe
 
 ## Paquetes de replicación
 
-El núcleo nativo escribe los mismos bytes de `DeltaCodec` que `@mesh2play/sync`, así que un cliente de motor y uno de navegador pueden compartir los mismos paquetes.
+El núcleo nativo escribe los mismos bytes de `DeltaCodec` que `@mesh2play/verified`, así que un cliente de motor y uno de navegador pueden compartir los mismos paquetes.
 
 ```csharp
 using var codec = new DeltaCodec("[[\"x\",{\"step\":0.25}],[\"y\",{\"step\":0.25}],[\"hp\",\"int\"]]"); // mismo orden que en TypeScript

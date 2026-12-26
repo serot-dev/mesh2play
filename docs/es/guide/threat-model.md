@@ -10,13 +10,13 @@ Esta página recoge qué protege Mesh2Play, de quién lo protege y dónde quedan
 | Pedidos con dinero real | Hub (`m2p_orders`) y los proveedores de pago | Fraude, contracargos |
 | Cuentas y sesiones | Hub (`m2p_accounts`, tokens de sesión, tickets de edge) | Robo de cuentas |
 | Datos personales | Hub (email, id de Google) | RGPD |
-| Juego limpio | Simulación en los dispositivos, tribunales | Las trampas arruinan los juegos |
+| Juego limpio | La simulación en los dispositivos: cada uno la suya, y los comités | Las trampas arruinan los juegos |
 | Disponibilidad | Hub, edges, la red de jugadores | Caídas, DDoS |
 
 ## Quién ataca
 
 1. **Un jugador tramposo** con un cliente modificado: falsifica entradas, paquetes y recibos, repite y reordena mensajes, usa muchas cuentas.
-2. **Un grupo confabulado** que controla varios nodos con reputación e intenta ganar un tribunal o aprobarse los recibos entre sí.
+2. **Un grupo confabulado** que controla varios nodos con reputación e intenta firmarse los recibos entre sí.
 3. **Un atacante de red** entre jugadores o entre un jugador y el hub: pierde, retrasa, duplica o falsifica paquetes.
 4. **Quien inunda**: DDoS contra el hub, spam por gossip, señalización o solicitudes de amistad.
 5. **Un ladrón** con el recibo de compra, el token de sesión o la transacción de tienda de otro.
@@ -27,11 +27,11 @@ Esta página recoge qué protege Mesh2Play, de quién lo protege y dónde quedan
 ```
 dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
       │                         ▲
-      └──(WebRTC, no fiable)──► otros jugadores / tribunales (de confianza solo por quórum + auditorías)
+      └──(WebRTC, no fiable)──► otros jugadores (de confianza solo juntos, y hasta un límite)
 ```
 
-- **El hub es la única parte de confianza para el valor.** Nada de lo que envía un cliente es un resultado; el valor solo cambia con recibos firmados por un quórum de jueces con reputación, y los valiosos esperan auditorías.
-- **Jugadores y tribunales no son de confianza por separado.** La confianza sale del quórum (⌊n/2⌋+1 cuentas distintas con reputación), las auditorías al azar, los exámenes trampa y una reputación que solo pueden dar los nodos de confianza.
+- **El hub es la única parte de confianza para el valor.** Nada de lo que envía un cliente es un resultado; el valor solo cambia con recibos firmados por varias cuentas: jueces con reputación, o un comité dentro de su límite por hora; los valiosos esperan auditorías.
+- **Ningún jugador es de confianza por sí solo.** La confianza sale del quórum (⌊n/2⌋+1 cuentas distintas con reputación), las auditorías al azar, los exámenes trampa y una reputación que solo pueden dar los nodos de confianza.
 - **Los proveedores de pago solo son de confianza a través de firmas**: Stripe-Signature, HMAC en el webhook genérico, la cadena de certificados de Apple (raíz fijada) y la API de Google por TLS con una cuenta de servicio.
 
 ## Defensas, por ataque
@@ -61,8 +61,9 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 
 ## Lo que no está cubierto (riesgo residual)
 
-- **La mayoría de un tribunal confabulada.** Las auditorías y los exámenes trampa lo detectan después, con una probabilidad que crece con cada intento (`evasionProbability`). Los resultados valiosos deben seguir siendo provisionales hasta auditarse.
-- **Un auditor confabulado con el tribunal que audita.** Los auditores salen al azar y necesitan reputación, lo que lo encarece pero no lo impide.
+- **Un comité de amigos, hasta su límite** (`committeeValuePerHour`). Por encima tiene que firmar alguien que no eligieron ellos ([Proof-of-Play](/es/guide/proof-of-play#quien-puede-firmar-y-cuanto)).
+- **La mayoría de los jueces confabulada.** Las auditorías y los exámenes trampa lo detectan después, con una probabilidad que crece con cada intento (`evasionProbability`). Los resultados valiosos deben seguir siendo provisionales hasta auditarse.
+- **Un auditor confabulado con quienes audita.** Los auditores salen al azar y necesitan reputación, lo que lo encarece pero no lo impide.
 - **Trampas en el cliente que no tocan el estado compartido** (ver a través de paredes, apuntado automático leyendo la memoria local). La protección del cliente es cosa del juego.
 - **La revocación OCSP de Apple** de los certificados de firma no se consulta en línea; un certificado de Apple revocado seguiría verificándose hasta caducar.
 - **Los reembolsos de Google** todavía no se descargan solos (los de Apple llegan por notificación). Consulta periódicamente la API de compras anuladas de Google.

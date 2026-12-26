@@ -1,38 +1,35 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-// Every public function, class and constant of every package must be explained
-// in the guides, recipes or its package page, in English and in Spanish.
-// Types are covered by the API reference (every one has a doc comment).
+// Every public function, class and constant of every way into every package must be explained in the
+// guides, the recipes or its package page, in English and in Spanish. Types are covered by the API
+// reference (every one has a doc comment). Run by `npm run docs:check`.
 import fs from 'node:fs';
+import ts from 'typescript';
+import { sources } from './sources.mjs';
 
 const read = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => fs.readFileSync(`${dir}/${f}`, 'utf8')).join('\n');
 const enDocs = read('docs/guide') + read('docs/recipes');
 const esDocs = read('docs/es/guide') + read('docs/es/recipes');
+const ways = Object.entries(sources());
+const program = ts.createProgram(ways.map(([, file]) => file), {
+  module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true,
+  paths: Object.fromEntries(ways.map(([name, file]) => [name, [file]])),
+});
+const checker = program.getTypeChecker();
 const problems = [];
 let total = 0;
-for (const p of fs.readdirSync('packages')) {
-  if (!fs.existsSync(`packages/${p}/dist/index.d.ts`)) {
-    console.error(`check-doc-coverage: packages/${p}/dist is missing; run \`npm run build\` first`);
-    process.exit(1);
-  }
-  // (Every way in: the hub's client and its server.)
-  const dts = ['index', 'server'].map((x) => `packages/${p}/dist/${x}.d.ts`).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
-  const names = new Set();
-  // (Names passed on from another package, `export { … } from '…'`, are explained with that package.)
-  for (const m of dts.matchAll(/export \{([^}]+)\}(?!\s*from)/g)) {
-    for (const n of m[1].split(',')) {
-      if (n.trim().startsWith('type ')) continue;
-      const x = n.trim().split(/\s+as\s+/).pop().trim();
-      if (x && !x.startsWith('_')) names.add(x);
-    }
-  }
-  for (const m of dts.matchAll(/export (?:declare )?(?:abstract )?(?:class|function|const|enum) ([A-Za-z0-9_]+)/g)) names.add(m[1]);
-  const en = fs.readFileSync(`docs/packages/${p}.md`, 'utf8') + enDocs;
-  const es = fs.readFileSync(`docs/es/packages/${p}.md`, 'utf8') + esDocs;
-  for (const n of names) {
+for (const [name, file] of ways) {
+  const [, dir] = /(.*\/packages\/[^/]+)\//.exec(file);
+  const page = dir.split('/').pop();
+  const en = fs.readFileSync(`docs/packages/${page}.md`, 'utf8') + enDocs;
+  const es = fs.readFileSync(`docs/es/packages/${page}.md`, 'utf8') + esDocs;
+  for (const e of checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(file)))) {
+    const thing = e.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(e) : e;
+    // (A type; or a name passed on from another package, which is explained with that package.)
+    if (!(thing.flags & ts.SymbolFlags.Value) || !thing.declarations?.[0]?.getSourceFile().fileName.startsWith(`${dir}/`)) continue;
     total++;
-    const re = new RegExp(`\\b${n}\\b`);
-    if (!re.test(en)) problems.push(`EN @mesh2play/${p}: ${n}`);
-    if (!re.test(es)) problems.push(`ES @mesh2play/${p}: ${n}`);
+    const re = new RegExp(`\\b${e.name}\\b`);
+    if (!re.test(en)) problems.push(`EN ${name}: ${e.name}`);
+    if (!re.test(es)) problems.push(`ES ${name}: ${e.name}`);
   }
 }
 if (problems.length) {

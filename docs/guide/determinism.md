@@ -6,7 +6,7 @@ It is the foundation of everything advanced in Mesh2Play:
 
 - **Rollback** — re-simulate a few ticks with corrected inputs and land on the right state.
 - **Audits** — a third party replays a chunk and checks the result.
-- **Committees and tribunals** — several players run the same shared thing and compare a 32-byte fingerprint.
+- **Committees and judges** — several players run the same shared thing and compare a 32-byte fingerprint.
 - **Replays and debugging** — with the initial state and the inputs, any bug reproduces every time.
 
 ## The rules
@@ -60,7 +60,7 @@ rng.int(1, 6);                                              // unbiased integer
 const lootRng = new Rng(seedFrom(beaconValue, monsterId, tick)); // "sealed" randomness
 ```
 
-If one of the parts is a [beacon](/packages/trust#sealed-randomness-beacon) value that was not published yet, nobody can predict the outcome.
+If one of the parts is a [beacon](/packages/proof#sealed-randomness-beacon) value that was not published yet, nobody can predict the outcome.
 
 ## Test it
 

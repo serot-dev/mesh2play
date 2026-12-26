@@ -1,62 +1,62 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Move a player and see it on another screen: the "hello world" of online games.
-// Each player sends its own position straight to the others (peer to peer); the hub only
-// introduces them. Click or tap inside a panel to walk there, or use the arrow keys.
-import { InterpolationBuffer } from '@mesh2play/client';
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
+// Each player runs its own hero, at once; the others run it too, with the same rules and the input
+// it sends when it changes, so they see it where it is. There is no game server.
+// Click or tap inside a panel to walk there, or hold the arrow keys.
+import { own } from 'mesh2play';
 import { playground, type Player } from '../kit';
 import { PointerTarget } from '../../shared/pointer';
 
-type Pos = { t: 'pos'; name: string; color: string; x: number; y: number };
-// Never trust what arrives from another player: check its shape before using it.
-const isPos = (m: unknown): m is Pos => {
-  const v = m as Pos;
-  return (
-    v?.t === 'pos' &&
-    typeof v.name === 'string' &&
-    typeof v.color === 'string' &&
-    Number.isFinite(v.x) &&
-    Number.isFinite(v.y)
-  );
-};
+const W = 320, H = 220, SPEED = 180; // pixels per second
+type Hero = { x: number; y: number };
+/** What a player asks for: a direction (keys), a place to walk to (a click), or neither. */
+type Go = { dx: number; dy: number } | { to: Hero };
+
+const isPoint = (v: unknown): v is Hero => Number.isFinite((v as Hero)?.x) && Number.isFinite((v as Hero)?.y);
+const hero = own<Hero, Go>({
+  spawn: (_id, ctx) => ({ x: 60 + ctx.random() * 200, y: 60 + ctx.random() * 100 }),
+  idle: { dx: 0, dy: 0 },
+  // The rules, one tick at a time: every screen runs them, so they use only what they are given.
+  step: (h, go, { dt }) => {
+    const [dx, dy] = 'to' in go ? [go.to.x - h.x, go.to.y - h.y] : [go.dx, go.dy];
+    const far = Math.sqrt(dx * dx + dy * dy), step = SPEED * dt;
+    if (!far) return h;
+    if ('to' in go && far <= step) return go.to;
+    return { x: clamp(h.x + (dx / far) * step, W), y: clamp(h.y + (dy / far) * step, H) };
+  },
+  // Never trust what arrives from another player: check its shape before using it.
+  isState: isPoint,
+  isInput: (v): v is Go => isPoint((v as { to?: unknown })?.to) || [-1, 0, 1].includes((v as { dx: number })?.dx) && [-1, 0, 1].includes((v as { dy: number })?.dy),
+});
+const clamp = (v: number, max: number) => Math.min(max - 10, Math.max(10, v));
 
 playground(async (p: Player) => {
-  // 1. Join a room on the hub. 2. Get the players already in it. 3. Connect directly to them.
-  const signaler = new HubSignaler({ hub: p.game.hub!, room: p.room, peer: p.me });
-  const links = new PeerLinks({ signaler, me: p.me });
-  links.connectAll(await signaler.start());
-  setInterval(
-    () =>
-      void signaler.start().then(
-        (peers) => links.connectAll(peers),
-        () => {},
-      ),
-    2000,
-  ); // newcomers
+  // Everyone on this page, in one room: the hub introduces them, and from there they talk directly.
+  const world = await p.world({ things: { hero }, room: { quick: { type: 'default', mode: p.room } } });
+  world.on('join', () => p.log(p.t('connected to a player', 'conectado con un jugador')));
+  world.on('leave', () => p.log(p.t('a player left', 'un jugador se ha ido')));
 
-  const W = 320,
-    H = 220;
   const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H, tabIndex: 0 });
   p.view.appendChild(canvas);
-  p.view.insertAdjacentHTML(
-    'beforeend',
-    `<label style="display:block;margin-top:6px">${p.t('Simulated packet loss', 'Pérdida de paquetes simulada')}: <b>0</b>%
-      <input type="range" min="0" max="60" step="5" value="0" style="width:100%"></label>`,
-  );
-  let loss = 0; // only for the demo: drop this share of what arrives, as a bad network would
-  p.view.querySelector('input')!.addEventListener('input', (e) => {
-    loss = Number((e.target as HTMLInputElement).value);
-    p.view.querySelector('label b')!.textContent = String(loss);
-  });
-  const me = { x: 60 + Math.random() * 200, y: 60 + Math.random() * 100 };
-  const SPEED = 180; // pixels per second, the same on a 60 Hz or a 120 Hz screen
-  // Each other player is drawn the way shooters and MMOs do it: 130 ms in the past (two of its
-  // updates), between two real positions, so it never jumps; if an update is late or lost it keeps
-  // moving for up to 150 ms instead of freezing (`extrapolateMs`).
-  const others = new Map<string, { look: Pos; path: InterpolationBuffer }>();
+  const ctx = canvas.getContext('2d')!;
+  const go = controls(canvas);
 
-  // Input: click or tap to walk there (hold and drag to steer), or hold the arrow keys (two at
-  // once go diagonally). Keys are tracked while held, so movement does not wait for key repeat.
+  const draw = () => {
+    world.move(go()); // sent only when it changes
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, W, H);
+    // Everyone's hero, this player's too: where it is now, its corrections smoothed.
+    for (const [id, { state }] of world.view<Hero>('hero')) {
+      const mine = id === p.me;
+      dot(ctx, state, mine ? p : p.who(id), mine);
+    }
+    requestAnimationFrame(draw);
+  };
+  draw();
+});
+
+/** What the player asks for now: held arrow keys (two at once go diagonally), or the last place clicked. */
+function controls(canvas: HTMLCanvasElement): () => Go {
   const held = new Set<string>();
   canvas.addEventListener('keydown', (e) => {
     if (!e.key.startsWith('Arrow')) return;
@@ -66,82 +66,15 @@ playground(async (p: Player) => {
   canvas.addEventListener('keyup', (e) => held.delete(e.key));
   canvas.addEventListener('blur', () => held.clear()); // a key released elsewhere must not stick
   const pointer = new PointerTarget(canvas, W, H);
-
-  // Receive: keep the latest position of each player.
-  links.onMessage((from, msg) => {
-    if (!isPos(msg)) return;
-    if (Math.random() * 100 < loss) return; // the demo's bad network
-    let o = others.get(from);
-    if (!o) others.set(from, (o = { look: msg, path: new InterpolationBuffer(130, { extrapolateMs: 150 }) }));
-    o.look = msg;
-    o.path.push(performance.now(), msg.x, msg.y);
-  });
-  links.onStatus((peer, status) => {
-    if (status === 'open') p.log(p.t('connected to a player', 'conectado con un jugador'));
-    if (status === 'closed') {
-      others.delete(peer);
-      p.log(p.t('a player left', 'un jugador se ha ido'));
-    }
-  });
-
-  // Send: our position 15 times a second. `reliable: false` = like UDP: a lost packet is not
-  // resent, the next one replaces it (right for positions, never for purchases).
-  setInterval(
-    () =>
-      links.broadcast(
-        { t: 'pos', name: p.name, color: p.color, x: Math.round(me.x), y: Math.round(me.y) } satisfies Pos,
-        { reliable: false },
-      ),
-    1000 / 15,
-  );
-
-  // Draw 60 times a second: me where I am, the others where their buffer says.
-  const ctx = canvas.getContext('2d')!;
-  let last = performance.now();
-  const draw = () => {
-    const now = performance.now();
-    const step = (SPEED * Math.min(100, now - last)) / 1000; // how far to move this frame
-    last = now;
-    const kx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
-    const ky = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
-    let vx = 0, vy = 0;
-    if (kx || ky) {
-      pointer.clear(); // keys win over a click target
-      [vx, vy] = [kx, ky];
-    } else if (pointer.target) {
-      // Straight to the point clicked, at the same speed in every direction.
-      [vx, vy] = [pointer.target.x - me.x, pointer.target.y - me.y];
-      if (Math.hypot(vx, vy) <= step) {
-        Object.assign(me, pointer.target);
-        pointer.clear();
-        [vx, vy] = [0, 0];
-      }
-    }
-    const len = Math.hypot(vx, vy);
-    if (len) {
-      me.x = Math.min(W - 10, Math.max(10, me.x + (vx / len) * step));
-      me.y = Math.min(H - 10, Math.max(10, me.y + (vy / len) * step));
-    }
-    ctx.fillStyle = '#0b0e14';
-    ctx.fillRect(0, 0, W, H);
-    for (const o of others.values()) {
-      const at = o.path.sample(now);
-      dot(ctx, at.x, at.y, o.look.color, o.look.name, false);
-    }
-    dot(ctx, me.x, me.y, p.color, p.name, true);
-    requestAnimationFrame(draw);
+  const pair = (more: string, less: string) => (held.has(more) ? 1 : 0) - (held.has(less) ? 1 : 0);
+  return () => {
+    const dx = pair('ArrowRight', 'ArrowLeft'), dy = pair('ArrowDown', 'ArrowUp');
+    if (dx || dy) pointer.clear(); // keys win over a click
+    return pointer.target ? { to: { x: clamp(pointer.target.x, W), y: clamp(pointer.target.y, H) } } : { dx, dy };
   };
-  draw();
-});
+}
 
-function dot(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  color: string,
-  name: string,
-  mine: boolean,
-) {
+function dot(ctx: CanvasRenderingContext2D, { x, y }: Hero, { name, color }: { name: string; color: string }, mine: boolean) {
   ctx.beginPath();
   ctx.arc(x, y, 10, 0, Math.PI * 2);
   ctx.fillStyle = color;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * Moves final receipts older than N days out of the database into a
  * compressed NDJSON file, with a Merkle root (same as `MerkleTree` in
- * @mesh2play/trust) so any row can be proven later. Holdings are not touched:
+ * @mesh2play/proof) so any row can be proven later. Holdings are not touched:
  * they were applied when the receipts became final. The receipt ids stay
  * (body replaced), so an archived receipt can never be credited again.
  *

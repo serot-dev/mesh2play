@@ -3,7 +3,7 @@
 Text chat between the players you are connected to: the room, the party, the players around you. Lines go player to player, with no server, and each player's screen protects itself.
 
 ```ts
-import { Chat } from '@mesh2play/mesh';
+import { Chat } from '@mesh2play/weave';
 
 const chat = new Chat({
   links,                                         // the same PeerLinks as the game
@@ -65,7 +65,7 @@ The rules, the same in both hubs: only to friends (anyone else answers `not_foun
 Chat never touches in-game latency: the game runs peer to peer, and chat is a few small HTTP requests to the hub on the side. What chat can do is load the hub, if every player reads the messages every few seconds. `ChatInbox` reads only when there is news:
 
 ```ts
-import { ChatInbox, HubSignaler } from '@mesh2play/mesh';
+import { ChatInbox, HubSignaler } from '@mesh2play/weave';
 
 const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, mailHints: true });
 const inbox = new ChatInbox({ hub: game.hub!, signaler, channels: ['global'], onMessages: (ms) => ui.add(ms) });

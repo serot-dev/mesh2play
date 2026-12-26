@@ -35,7 +35,7 @@ late joiner hash 74bca8fd
 All boards identical: true
 ```
 
-El mismo patrón sirve para editores compartidos, tableros kanban, encuestas en directo, formularios multijugador o herramientas de clase. Añade `@mesh2play/auth` para las cuentas y `@mesh2play/net` para el transporte y tendrás una app colaborativa en tiempo real.
+El mismo patrón sirve para editores compartidos, tableros kanban, encuestas en directo, formularios multijugador o herramientas de clase. Para las cuentas, las conexiones entre las personas y lo que se guarda, usa [`joinWorld`](/es/packages/mesh2play): la pizarra puede ser una [cosa compartida](/es/guide/open-world#una-cosa-que-llevan-unos-pocos-un-boss-la-pelota-una-puerta).
 
 ## Ejecútalo en tu ordenador
 

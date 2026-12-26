@@ -15,7 +15,7 @@ The smoke test signs up, connects with the session cookie, walks west and checks
 Position updates: 5; x went from 63 to 59
 ```
 
-What it contains, step by step, is explained in [Your first game](/guide/first-game):
+What it contains, step by step, is explained in [With a server of your own](/guide/first-game):
 
 1. Generated map, ECS world, AOI grid.
 2. A movement system whose pace is decided by the server.

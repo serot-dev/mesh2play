@@ -9,8 +9,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair } from '@mesh2play/trust';
-import { VoxelWorld } from '@mesh2play/world';
+import { generateKeyPair } from '@mesh2play/proof';
+import { VoxelWorld } from '@mesh2play/game';
 
 const STONE = 1, WOOD = 2, ROOF = 3;
 

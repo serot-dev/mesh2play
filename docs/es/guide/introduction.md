@@ -5,7 +5,7 @@ description: "Qué es Mesh2Play: una librería modular en TypeScript para desarr
 
 **Mesh2Play** es una librería para desarrollar juegos y experiencias online donde mucha gente interactúa en tiempo real: RPG de acción y MMO, shooters, juegos de carreras y deportes, arenas competitivas y también apps que no son juegos, como pizarras colaborativas o simulaciones en directo. Funciona en el navegador, en móviles, en servidores Node y en entornos edge, y está construida sobre [Anchored Mesh](/es/guide/anchored-mesh): los jugadores juegan mediante P2P verificado, Proof-of-Play hace inútil hacer trampas, [Weave](/es/guide/weave) hace que los jugadores lleven a los que no pueden conectarse directamente y un hub ancla mínimo guarda lo que debe perdurar.
 
-Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e invisibles (simulación, reglas, red, latencia, seguridad, cuentas y verificación) y deja el dibujado a lo que prefieras (Phaser, PixiJS, Three.js, Canvas, una interfaz DOM…). `@mesh2play/client` te da las piezas que todo cliente necesita, sin atarte a un motor.
+Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e invisibles (simulación, reglas, red, latencia, seguridad, cuentas y verificación) y deja el dibujado a lo que prefieras (Phaser, PixiJS, Three.js, Canvas, una interfaz DOM…). [`mesh2play`](/es/packages/mesh2play#en-la-pantalla) trae los controles y el suavizado que necesita cualquier pantalla, sea cual sea el motor.
 
 [Cómo funciona](/es/guide/how-it-works) recorre cada sistema, uno a uno: quién se conecta con quién, las cosas propias y compartidas, los comités con su líder y su suplente, los árboles que llevan a una multitud y lo que hace el hub.
 
@@ -13,21 +13,19 @@ Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e inv
 
 | Paquete | Qué hace |
 |---|---|
-| [`@mesh2play/core`](/es/packages/core) | Azar con semilla, matemáticas enteras, bucle de paso fijo, eventos tipados, hash de estado |
-| [`@mesh2play/ecs`](/es/packages/ecs) | Entidades–componentes–sistemas deterministas y serializables |
-| [`@mesh2play/world`](/es/packages/world) | Mapas de casillas, generación de terreno, área de interés, caminos, vóxeles, física en punto fijo |
-| [`@mesh2play/rules`](/es/packages/rules) | Atributos, contenido validado, inventario, equipo, combate, botín, habilidades, efectos, niveles |
-| [`@mesh2play/sync`](/es/packages/sync) | Predicción/rollback, relay de entradas, reconciliación, replicación por deltas |
-| [`@mesh2play/net`](/es/packages/net) | WebSocket, WebTransport (UDP), WebRTC (P2P), memoria; rutas validadas; tickets |
-| [`@mesh2play/trust`](/es/packages/trust) | Proof-of-Play: firmas, sorteo VRF, checkpoints, pruebas Merkle, tribunales, auditorías, disputas, fianzas |
-| [`@mesh2play/auth`](/es/packages/auth) | Login con email/contraseña y Google, sesiones, freno de intentos, cookies/CSRF |
-| [`@mesh2play/client`](/es/packages/client) | Proyección isométrica, joystick táctil, teclado, interpolación, idiomas |
+| [`mesh2play`](/es/packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
+| [`@mesh2play/verified`](/es/packages/verified) | Verified P2P: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez; rollback para juegos de uno contra uno |
+| [`@mesh2play/weave`](/es/packages/weave) | La red de los jugadores: enlaces y caminos a través de otros, quién está cerca, árboles, señalización, chat, voz, una red simulada; WebRTC, WebSocket y WebTransport |
+| [`@mesh2play/proof`](/es/packages/proof) | Proof-of-Play: firmas, recibos, sorteos privados, votos, auditorías, pruebas de Merkle, reputación |
+| [`@mesh2play/hub`](/es/packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad (y la edición PHP en `hub-php/`); cuentas, economía, moderación, la página del staff |
+| [`@mesh2play/core`](/es/packages/core) | Azar con semilla, matemáticas deterministas, bucle de paso fijo, eventos tipados, hash de estado |
+| [`@mesh2play/game`](/es/packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
 
-Cada paquete se publica por separado y solo depende de `@mesh2play/core` cuando lo necesita. Usa uno o todos.
+`npm i mesh2play` los trae todos menos `game`; cada uno se puede usar también por separado, y un juego solo lleva lo que importa.
 
 ## Principios
 
-1. **Manda la autoridad.** El cliente envía *intenciones* («quiero ir al norte»), nunca resultados («tengo 1000 de oro»). La autoridad es tu servidor o, en modo Mesh, un tribunal de nodos que se vigilan entre sí.
+1. **Cada uno manda en lo suyo, y nadie en lo que gana.** Un jugador ejecuta lo que controla y lo ve al instante; lo que vale algo lo deciden varios que se comprueban entre sí, y lo guarda el hub. Con un servidor propio, el cliente envía *intenciones* («quiero ir al norte»), nunca resultados («tengo 1000 de oro»).
 2. **Determinismo.** Mismo estado + mismas entradas = mismo resultado en cualquier máquina. Es lo que hace posibles el rollback, las repeticiones, las auditorías y la simulación por jugadores. Ver [Determinismo](/es/guide/determinism).
 3. **Datos antes que código.** Objetos, monstruos, tablas de botín y habilidades son datos validados: añadir contenido no requiere programar.
 4. **Todo o nada.** Las operaciones que mueven valor nunca se quedan a medias, así que no se pueden duplicar ni perder objetos.
@@ -37,12 +35,11 @@ Cada paquete se publica por separado y solo depende de `@mesh2play/core` cuando 
 
 Frente a cliente-servidor y otras librerías P2P, con costes y límites: [Por qué Mesh2Play](/es/guide/why).
 
-
-- **Photon Quantum** popularizó la predicción/rollback determinista para partidas en Unity. `@mesh2play/sync` lleva el mismo modelo a la web y a TypeScript, y lo combina con sectores de MMO.
-- **Croquet/Multisynq** replica computación determinista mediante reflectores sin estado. Mesh2Play añade mundos divididos, autoridad, verificación anti-trampas y reglas de rol.
-- **SpacetimeDB** une base de datos y servidor para MMOs como BitCraft. Mesh2Play es una librería, no una plataforma: trae tu propia base de datos y alojamiento, o usa modo Mesh.
+- **Photon Quantum** popularizó la predicción/rollback determinista para partidas en Unity. `@mesh2play/verified` lleva el mismo modelo a la web y a TypeScript, y lo combina con un mundo abierto sin salas.
+- **Croquet/Multisynq** replica computación determinista mediante reflectores sin estado. Mesh2Play no necesita ningún reflector en marcha, y añade economía, verificación contra las trampas y reglas de juego.
+- **SpacetimeDB** une base de datos y servidor para MMOs como BitCraft. Mesh2Play es una librería, no una plataforma: los jugadores ejecutan el juego, con tu propio alojamiento y base de datos.
 - **Colyseus / Nakama** son servidores autoritativos clásicos. Mesh2Play cubre ese modelo y añade rollback, transportes UDP y Proof-of-Play.
 
 ## Estado
 
-Versión `0.3`. La API aún puede cambiar antes de la `1.0`; cada cambio incompatible se anota en el `CHANGELOG`.
+La API aún puede cambiar antes de la `1.0`; cada cambio incompatible está en el [registro de cambios](https://github.com/serot-dev/mesh2play/blob/main/CHANGELOG.md) (en inglés).

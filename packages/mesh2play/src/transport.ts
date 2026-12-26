@@ -6,8 +6,9 @@
  * and serves every scene: a room, the open world, or neither. Any other way can be plugged in
  * (`JoinOptions.connect`).
  */
-import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient, type HubStatusView, type WitnessDraw } from '@mesh2play/hub';
-import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/mesh';
+import { DEFAULT_ICE_SERVERS, pickEdge, type AnchorInfo, type HubClient, type HubStatusView, type WitnessDraw } from '@mesh2play/hub';
+import { AREA_TAG, AnchorLink, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/weave';
+import { Anchors } from './anchors';
 import { BANS } from './bans';
 import { PUBLISHED } from './passed';
 import { WITNESS } from './witness';
@@ -25,14 +26,16 @@ export type Scene = { readonly room: string; readonly areas?: boolean } | 'world
 
 /** A player's links in its game: what `joinWorld` needs from any transport. */
 export interface GameLinks {
-  send(peer: string, msg: unknown, options?: { reliable?: boolean }): boolean;
+  send(peer: string, msg: unknown, options?: { reliable?: boolean; key?: string; urgent?: boolean }): boolean;
   /** To every player of the room (in the open world, nobody: there the areas choose). */
-  broadcast(msg: unknown, options?: { reliable?: boolean }): number;
+  broadcast(msg: unknown, options?: { reliable?: boolean; key?: string; urgent?: boolean }): number;
   onMessage(fn: (from: string, msg: unknown) => void): () => void;
   /** `open` when a player becomes reachable, `closed` when it no longer is. */
   onStatus(fn: (peer: string, status: 'connecting' | 'open' | 'closed') => void): () => void;
   /** The players of the scene this one knows of: every player of the room, or those of the open world it links with. */
   readonly peers: readonly string[];
+  /** Whether this player's upload is full: only the newest of each thing goes, when it can. */
+  readonly full?: boolean;
   route(peer: string): Route;
   /** Into a room, the open world, or neither. Resolves once the scene's players are known. */
   enter(scene: Scene): Promise<void>;
@@ -53,6 +56,8 @@ export interface GameLinks {
   readonly nat?: NatInfo | null;
   /** Its neighbours on the game's mesh, if the transport has one. */
   readonly neighbours?: readonly string[];
+  /** The anchor it is linked with, if the game has any, and the round trip to it. */
+  readonly anchor?: (AnchorInfo & { readonly rtt?: number }) | null;
   /**
    * Where a player is on the Netmap (`me`: this one, once it has measured enough), if known: the
    * round trip between two players is about the distance between their places (`estimate`).
@@ -66,8 +71,12 @@ export interface GameLinks {
    * its leader when it can be, so one outage does not take both.
    */
   sameNetwork?(peer: string): boolean;
+  /** Whether a player (`me`: this one) carries for others, as a computer does and a phone does not, if known: it counts more to keep what is shared. */
+  carries?(peer: string): boolean | undefined;
   /** Witnesses for a shared thing, drawn by the hub the game's mesh room is on (`HubClient.drawWitnesses`; without it, the home hub). */
   draw?(thing: string): Promise<WitnessDraw>;
+  /** Told how to know who is banned: one that takes links from anybody (an anchor) refuses them. */
+  lawful?(banned: (peer: string) => boolean): void;
   /** The hub's status, when it is known and each time it changes. */
   onHub?(fn: (status: HubStatusView) => void): () => void;
   close(): void;
@@ -89,10 +98,11 @@ export interface ConnectOptions {
   /**
    * Edge hubs (optional): the game's signalling rooms (its mesh, its open world, each room's
    * presence) go to the edge chosen for each room (`pickEdge`), with long-poll on a Node edge; the
-   * home hub keeps accounts, seats and saves. `live`: on Node edges, the emergency relay for live
-   * play between players nobody else can carry. An edge that cannot be reached: the home hub.
+   * home hub keeps accounts, seats and saves. An edge that cannot be reached: the home hub.
    */
-  edges?: { readonly urls: readonly string[]; readonly live?: boolean };
+  edges?: readonly string[];
+  /** The game's anchors (default: those the hub lists; `[]`: none). */
+  anchors?: readonly AnchorInfo[];
 }
 
 /** Opens a player's links in its game. */
@@ -110,17 +120,14 @@ const sceneKey = (s: Scene) => (s === null ? '' : s === 'world' ? 'w' : `r:${s.r
  * link with those their areas ask for. Each player tells the hub how it is connected (staff see all
  * of it, the other players its device, network and place), and leaves at once when the page closes.
  */
-export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }) => {
-  const iceServers = await hub.iceServers().then(
-    (r) => r.iceServers,
-    () => DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })),
-  );
+export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges, anchors: mine }) => {
+  const { iceServers, anchors: listed = [] } = await hub.iceServers().catch(() => ({ iceServers: DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })), anchors: [] }));
   const carry = bridge ?? canCarry();
   // The hub for a signalling room: its edge (the same for everyone in it), else the home hub.
   const clients = new Map<string, Promise<HubClient>>();
   const hubFor = async (room: string): Promise<HubClient> => {
-    if (!edges?.urls.length) return hub;
-    const url = pickEdge(room, edges.urls);
+    if (!edges?.length) return hub;
+    const url = pickEdge(room, edges);
     let c = clients.get(url);
     if (!c) clients.set(url, (c = hub.edge(url)));
     return c.catch(() => {
@@ -162,7 +169,15 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
   // Room for a crowd in the open world (each player links with its nearest few dozen at most).
   // The links' signals go through the mesh when a link reaches the other player (Weave decides).
   const relay = new SignalRelay(signals);
-  const links = new PeerLinks({ signaler: relay, me, rtc: { iceServers }, maxPeers: carry ? 64 : 40 });
+  const links = new PeerLinks({
+    signaler: relay, me, rtc: { iceServers }, maxPeers: carry ? 64 : 40,
+    // (An anchor proves its key, and this player its own: only with `sign`.)
+    direct: (p) => {
+      const a = sign && anchors.get(p);
+      return a ? new AnchorLink({ url: a.url, anchor: a.key, me, sign }) : undefined;
+    },
+  });
+  const anchors: Anchors = new Anchors({ list: sign ? (mine ?? listed) : [], links });
   const netmap = new Netmap();
   // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
   const nat = probeNat({ iceServers }).catch(() => null);
@@ -172,11 +187,11 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
   };
   const weave = new Weave({
     links, signaler: signals, me, nat, netmap, placeOf, bridge: carry, computer: carry, member,
-    // On Node edges that take it, the emergency relay for live play too.
-    ...(edges?.live && edges.urls.length ? { hubLane: { live: true } } : {}),
+    isAnchor: (p) => anchors.get(p) !== undefined,
     ...(sign ? { sign, relay } : {}),
     // Phones pass other players' signals on too, unless the player said not to help.
     carrySignals: bridge !== false,
+    stranger: (p) => met(p),
     // A newcomer to the open world (or a big room) asks for its place before anyone knows it; the
     // trees' messages come from players of any scene, and so do a witness's and its committee's, and what
     // the hub signs for everybody (who is banned, what the staff published).
@@ -185,11 +200,13 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       return t === TOPIC_TAG || t === WITNESS || t === BANS || t === PUBLISHED || (t === AREA_TAG && byAreas());
     },
   });
-  const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
-  void mesh.start().catch(() => {}); // the game's mesh room full, or an old hub: the scenes go on
+  const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, anchor: (p) => (anchors.get(p) ? anchors.keeps(p) : undefined), onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
+  // Linked with its anchor first, if it can be in a moment: its first links open through it.
+  const anchored = anchors.first();
+  void anchored.then(() => mesh.start()).catch(() => {}); // the game's mesh room full, or an old hub: the scenes go on
   /** Closes the links of players no longer needed (unless the mesh or a carried pair uses them). */
   const close = (peers: Iterable<string>) => {
-    for (const p of peers) if (!mesh.neighbours.includes(p) && !weave.inUse(p)) links.drop(p);
+    for (const p of peers) if (!mesh.neighbours.includes(p) && !weave.inUse(p) && !anchors.keeps(p)) links.drop(p);
   };
   const admit = (ss: HubSignaler, peers: string[]) => {
     if (ss !== sceneSignals) return; // left that scene meanwhile
@@ -202,20 +219,41 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     signals.saw('scene', peers);
     if (inRoom() && !byAreas()) weave.connectAll(peers);
   };
-  // A link that opens with someone not known as a player of the room yet (met on the mesh first, or
-  // a newcomer): the room's presence is asked again at once, so its messages are not held back.
+  // Someone not known as a player of the room yet links with this one, signals it through the mesh or
+  // sends it something through another player (met there first, or a newcomer): the room's presence is
+  // asked again at once, so its messages are not held back. (Not twice for the same one in 3 s: it may
+  // be no player of the room.)
   let asking = false;
-  const offOpen = links.onStatus((peer, s) => {
-    const ss = sceneSignals;
-    if (s !== 'open' || !inRoom() || !ss || present.has(peer) || asking) return;
+  const askedFor = new Map<string, number>();
+  const who = (peer: string) => {
+    const ss = sceneSignals, now = Date.now();
+    if (!inRoom() || !ss || present.has(peer) || asking || anchors.get(peer) || now - (askedFor.get(peer) ?? -Infinity) < 3000) return;
+    if (askedFor.size >= 64) askedFor.clear();
+    askedFor.set(peer, now);
     asking = true;
-    setTimeout(() => {
-      void ss
-        .start()
-        .then((peers) => admit(ss, peers), () => {})
-        .finally(() => (asking = false));
-    }, 300);
-  });
+    void ss
+      .start()
+      .then((peers) => admit(ss, peers), () => {})
+      // (Whoever comes next is asked about a moment later: one request for several that come together.)
+      .finally(() => setTimeout(() => {
+        asking = false;
+        const next = [...unknown].find((p) => !present.has(p));
+        unknown.clear();
+        if (next !== undefined) who(next);
+      }, 300));
+  };
+  const unknown = new Set<string>();
+  const met = (peer: string) => {
+    if (asking && unknown.size < 64) unknown.add(peer);
+    else who(peer);
+  };
+  const offs = [
+    links.onStatus((peer, s) => s === 'open' && met(peer)),
+    relay.onMessage((m) => {
+      const from = (m as { from?: unknown } | null)?.from;
+      if (typeof from === 'string' && !present.has(from)) met(from);
+    }),
+  ];
   let info = '';
   // Every 15 s: how this player is connected (for the staff view and, in part, the others), and the
   // scene's players asked again.
@@ -250,6 +288,9 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     get peers() {
       return weave.peers;
     },
+    get full() {
+      return weave.full;
+    },
     route: (peer) => weave.route(peer),
     async enter(next) {
       if (sceneKey(next) === sceneKey(scene)) return;
@@ -266,6 +307,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       if (next === null) return;
       const room = (next === 'world' ? `w:${game}` : `r:${next.room}`).slice(0, 64);
       const greeter = (n: number | undefined) => greets(me, room, n, carry);
+      await anchored;
+      if (scene !== next) return;
       let ss = await signallerFor(room, { greeter, greeterPoll: 2000 });
       if (scene !== next) return; // another scene was entered meanwhile
       sceneSignals = ss;
@@ -278,7 +321,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       try {
         const peers = await ss.start().catch(async (e: unknown) => {
           // The edge cannot be reached: the home hub instead.
-          if (!edges?.urls.length || ss !== sceneSignals || (e as { code?: string })?.code === 'room_full') throw e;
+          if (!edges?.length || ss !== sceneSignals || (e as { code?: string })?.code === 'room_full') throw e;
           offScene();
           signals.remove('scene');
           ss.stop();
@@ -331,11 +374,17 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       return weave.nat;
     },
     get neighbours() {
-      return mesh.neighbours;
+      const a = anchors.current;
+      return a ? [...mesh.neighbours, a.key] : mesh.neighbours;
+    },
+    get anchor() {
+      const a = anchors.current;
+      return a ? { ...a, ...((rtt) => (rtt === undefined ? {} : { rtt }))(weave.rttOf(a.key)) } : null;
     },
     placeOf: (peer) => (peer === me ? (netmap.error < 1 ? netmap.coord : undefined) : weave.placeOf(peer)),
     rttOf: (peer) => weave.rttOf(peer),
     sameNetwork: (peer) => weave.pathOf(peer) === 'local' || links.sameNetwork(peer) || (weave.rttOf(peer) ?? Infinity) <= 3,
+    carries: (peer) => (peer === me ? carry : weave.computer(peer)),
     onHub: (fn) => {
       hubFns.add(fn);
       if (status) fn(status);
@@ -346,7 +395,8 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       clearInterval(timer);
       g.removeEventListener?.('pagehide', hide);
       mesh.close();
-      offOpen();
+      anchors.close();
+      for (const off of offs) off();
       offScene();
       weave.close();
       relay.close();

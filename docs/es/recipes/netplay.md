@@ -27,10 +27,48 @@ class Game {
 
 Números enteros, nada de `Math.random` (usa `Rng` dentro del estado) y nada de reloj: mira [Buenas prácticas](/es/guide/best-practices).
 
-## 2. Conecta y juega
+## 2. Juégalo en una sala
 
 ```ts
-import { HubSignaler, Netplay, PeerLinks } from '@mesh2play/mesh';
+import { joinWorld, lockstep } from 'mesh2play';
+
+const world = await joinWorld({ hub: 'https://my-hub.example', game: { id: 'arena', version: '1' }, things: {}, room: { create: { type: 'party' } } });
+const arena = new Game();
+
+type Begin = { match: string; players: readonly string[]; start: number };
+function begin({ match, players, start }: Begin) {
+  const fight = lockstep<Input>(world, { match, players: [...players], start, sim: arena, emptyInput: { dx: 0, dy: 0, fire: false }, input: readControls });
+  requestAnimationFrame(function frame() { draw(arena.state, fight.alpha); requestAnimationFrame(frame); });
+}
+world.on('message', (from, msg) => { if (from === world.room?.owner) begin(msg as Begin); });
+
+// El dueño de la sala, cuando están todos: quién juega y cuándo empieza.
+const round: Begin = { match: 'round-1', players: world.room!.players, start: world.now() + 3000 };
+world.send(round);
+begin(round);
+```
+
+Todas las pantallas empiezan en ese momento del reloj del hub, leen `input` una vez por tick y van a la par por sí solas. Quien sale de la sala, o pierde la conexión, queda fuera más o menos un segundo después, en el mismo tick en todas las pantallas; `fight.leave()` es irse a propósito. `fight.play` es el `Netplay` de debajo, con todo lo que sigue.
+
+Ese es todo el netcode. Cada entrada va dos veces (un paquete rápido y redundante que aguanta las pérdidas, y una copia fiable); las que faltan se predicen, lo que se adivinó mal se rebobina, y solo se para un fotograma si alguien se queda muy atrás. Está probado con 3–6 fotogramas de latencia y un 20 % de paquetes perdidos: las dos pantallas acaban idénticas.
+
+Pasa `isInput` para comprobar lo que llega de otros jugadores (`isInput: (v): v is Input => …`): una entrada que no pasa se ignora, como si no hubiera llegado, así que alguien con un fallo o mala idea no puede dar a tu `step` algo que no espera.
+
+## Estrategia: solo viajan las órdenes
+
+Con miles de unidades, enviarlas es imposible y volver a calcularlas tras cada mala predicción es demasiado trabajo. `maxPrediction: 0` no adivina nada: cada tick espera las órdenes de todos, que salieron `inputDelay` ticks antes, así que en la práctica nadie espera. Tampoco se copia nada para poder volver atrás: una partida cuesta sus pasos y unos bytes por tick.
+
+```ts
+lockstep<Order[]>(world, { match, players, start, sim: battle, emptyInput: [], input: takeOrders, tickMs: 100, inputDelay: 2, maxPrediction: 0 });
+```
+
+Una orden se nota 0,2 s después: contesta al clic al momento con una marca o una voz, como se ha hecho siempre en el género. Todas las pantallas conocen el mapa entero, así que un cliente modificado puede quitar la niebla de guerra; ocultarlo es para la 0.6 (`secret`).
+
+## Sin `joinWorld`
+
+```ts
+import { HubSignaler, PeerLinks } from '@mesh2play/weave';
+import { Netplay } from '@mesh2play/verified';
 
 const signaler = new HubSignaler({ hub: game.hub!, room: `match:${matchId}`, peer: me });
 const { iceServers } = await game.hub!.iceServers(); // STUN/TURN del hub (ver la guía del hub)
@@ -40,15 +78,11 @@ links.connectAll(await signaler.start());
 const sim = new Game();
 const play = new Netplay<Input>({ links, me, players: matchPlayers, sim, emptyInput: { dx: 0, dy: 0, fire: false } });
 
-setInterval(() => {               // o el update fijo a 60 Hz de tu motor
-  play.tick(leerControles());
-  pintar(sim.state);
+setInterval(() => {               // o el bucle fijo de 60 Hz de tu motor
+  play.tick(readControls());
+  draw(sim.state);
 }, 1000 / 60);
 ```
-
-Ese es todo el netcode. `Netplay` envía cada entrada dos veces (un paquete rápido redundante que aguanta la pérdida de paquetes, y una copia fiable), predice las entradas que faltan, rebobina cuando se equivoca y solo se detiene un fotograma si un jugador se queda demasiado atrás. Está probado con 3–6 fotogramas de latencia y un 20 % de pérdida: las dos pantallas terminan idénticas.
-
-Pasa `isInput` para comprobar lo que llega de los demás jugadores (`isInput: (v): v is Input => …`): una entrada que no lo cumple se ignora, como si no hubiera llegado, así que un jugador con fallos u hostil no puede darle a tu `step` algo que no espera.
 
 ## Ajustes
 
@@ -122,4 +156,4 @@ const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: ()
 
 ## Cuándo no usarlo
 
-El rollback es ideal hasta ~8 jugadores con estados pequeños. Para mundos persistentes con cientos de jugadores usa el mundo abierto, donde cada jugador ejecuta sus propias cosas y los comités llevan las compartidas ([El mundo abierto](/es/guide/open-world)); para juegos por turnos basta con enviar las jugadas por `links` y validarlas con tus reglas.
+El rollback es ideal hasta ~8 jugadores con estados pequeños. Para mundos persistentes con cientos de jugadores usa el mundo abierto, donde cada jugador ejecuta sus propias cosas y los comités llevan las compartidas ([El mundo abierto](/es/guide/open-world)); para juegos por turnos, usa [`turns`](/es/guide/turns).

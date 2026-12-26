@@ -1,4 +1,6 @@
-# Your first game
+# With a server of your own
+
+For a game where one server decides everything: you want to run it, or you already do. Most games need none ([Quick start](/guide/quick-start)): each player runs its own things and what they share is kept by a few of them.
 
 In about 130 lines you will build a working multiplayer server: password accounts, an authenticated WebSocket, an ECS world with tile movement, and **delta replication** so each player only receives what changed near them.
 
@@ -7,8 +9,7 @@ The complete file is `examples/server/mini-server.ts`; `examples/server/smoke.ts
 ## 1. The world
 
 ```ts
-import { World, defineComponent } from '@mesh2play/ecs';
-import { AOIGrid, generateTerrain, stepDir } from '@mesh2play/world';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from '@mesh2play/game';
 
 const map = generateTerrain({ width: 128, height: 128, seed: 42, towns: [{ x: 58, y: 58, w: 12, h: 12 }] });
 const Position = defineComponent('position', { x: 64, y: 64, dir: 4 });
@@ -47,19 +48,20 @@ The **server** decides the movement pace. A modified client can send a thousand 
 ## 3. Accounts
 
 ```ts
-import { AuthService, MemoryAccountStore, sessionCookie } from '@mesh2play/auth';
+import { AuthService, MemoryAccountStore, sessionCookie } from '@mesh2play/hub/server';
 
 const auth = new AuthService({ store: new MemoryAccountStore(), sessionSecret: process.env.SESSION_SECRET! });
 const r = await auth.register(email, password);   // or auth.login(...)
 if (r.ok) res.setHeader('set-cookie', sessionCookie('sid', r.token, { secure: true, maxAgeSeconds: auth.sessions.ttlSeconds }));
 ```
 
-The session lives in an `HttpOnly` cookie JavaScript cannot read. Swap `MemoryAccountStore` for your database by implementing [`AccountStore`](/packages/auth#your-database).
+The session lives in an `HttpOnly` cookie JavaScript cannot read. Swap `MemoryAccountStore` for your database by implementing [`AccountStore`](/packages/hub#accounts-on-a-server-of-your-own#your-database).
 
 ## 4. Authenticated WebSocket
 
 ```ts
-import { WsServerTransport, MessageRouter, msgpackCodec } from '@mesh2play/net';
+import { WsServerTransport, MessageRouter } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
 
 const transport = new WsServerTransport(wss, {
   codec: msgpackCodec(),
@@ -74,6 +76,8 @@ const transport = new WsServerTransport(wss, {
 ## 5. Intents only, always validated
 
 ```ts
+import { z } from 'zod';
+
 const router = new MessageRouter<Meta>();
 router.on('input', z.object({ t: z.literal('input'), dir: z.number().int().min(-1).max(7) }), (conn, msg) => {
   world.get(conn.meta.entity!, Input)!.dir = msg.dir;
@@ -108,9 +112,10 @@ The cost per player depends on what is around them, not on the size of the world
 ## 7. The client
 
 ```ts
-import { connectBest, msgpackCodec } from '@mesh2play/net';
-import { ReplicaStore } from '@mesh2play/sync';
-import { IsoProjection, VirtualJoystick, KeyboardDirection, InterpolationBuffer, screenDirToIsoDir } from '@mesh2play/client';
+import { connectBest } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { ReplicaStore } from '@mesh2play/verified';
+import { IsoProjection, VirtualJoystick, KeyboardDirection, InterpolationBuffer, screenDirToIsoDir } from 'mesh2play';
 
 const net = await connectBest({ codec: msgpackCodec(), webSocket: { url: `wss://${location.host}/ws` } });
 const mirror = new ReplicaStore();
@@ -133,7 +138,7 @@ net.onMessage((m: any) => {
 
 ## Next steps
 
-- Combat, loot, skills and effects: [`@mesh2play/rules`](/packages/rules) and the [Dungeon example](/examples/dungeon).
+- Combat, loot, skills and effects: [`@mesh2play/game`](/packages/game) and the [Dungeon example](/examples/dungeon).
 - Zero-lag controls: [Hiding latency](/guide/latency) and the [playable rollback duel](/examples/duel).
 - UDP transports: [Networking & UDP](/guide/networking).
-- Let players host safely: [Mesh mode](/guide/mesh-mode).
+- The same game with no server: [Quick start](/guide/quick-start).

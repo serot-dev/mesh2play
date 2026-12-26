@@ -1,8 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson } from '@mesh2play/core';
-import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/trust';
+import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, publicKeyOf, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/proof';
 import { HubError, verifyBans, verifyPublications, verifyRevocation, verifySeat, type HubClient } from './client';
 import { bannedBy } from './justice';
+import { anchorHello } from './anchors';
 import { verifyDraw } from './witness';
 import { hmacHex } from './payments';
 import type { Publications, RoomEntry, RoomJoin, ShopEntry, WitnessDraw } from './types';
@@ -56,6 +57,8 @@ export interface ConformanceOptions {
   committeeCap?: number;
   /** The hub's `witnessedValuePerHour` (10 times `committeeCap`, say): checks what a witness it drew allows. */
   witnessedCap?: number;
+  /** An anchor the hub lists (`anchors`), and its secret key: checks how it comes in, and what it watches. */
+  anchor?: { url: string; region?: string; secret: string };
   /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
   committeeKeepMs?: number;
   /** The hub has `committeeSpaces: ['sleep']` (and `guestAccounts` on, for the guest that may not sign). */
@@ -429,7 +432,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     l = await owner.c.ledger({ after: l.cursor });
     assert(l.entries.length === 1 && l.entries[0]!.id === r.results[2]!.id, 'audited receipt appended');
     const seen = await auditor.c.ledger({ player: owner.id });
-    assert(seen.entries.length === 3, 'judges and auditors can read ledgers (tribunals rebuild state)');
+    assert(seen.entries.length === 3, 'judges and auditors can read ledgers (they rebuild state)');
     const nosy = await user();
     await expectError(nosy.c.ledger({ player: owner.id }), 'forbidden'); // an ordinary player cannot
   });
@@ -706,6 +709,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const [es, fs] = [await e.c.matchStatus(), await f.c.matchStatus()];
     assert(gm.status === 'matched' && [es, fs].filter((x) => x.status === 'waiting').length === 1, `g meets one of them ${JSON.stringify([gm, es, fs])}`);
     const left = es.status === 'waiting' ? e : f;
+    await expectError(left.c.matchRoom(left.k.publicKey, 'duel'), 'not_found'); // no match yet
     await left.c.cancelMatch();
     assert((await left.c.matchStatus()).status === 'none', 'cancelled');
     await expectError(left.c.findMatch(q2, 1), 'bad_request');
@@ -1179,6 +1183,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const node = await user(), fan = await judge(), crowd = [await user(), await user(), await user()];
     for (const c of crowd) assert((await c.c.report(node.k.publicKey, 'agree', 'sybil')).recorded === false, 'not recorded');
     assert((await fan.c.node(node.k.publicKey)).reputation === 0, 'accounts without standing move nothing');
+    assert(!(await fan.c.node(node.k.publicKey)).canJudge && (await node.c.node(fan.k.publicKey)).canJudge, 'who may judge: with standing, or marked by the operator');
     for (let i = 0; i < 5; i++) await fan.c.report(node.k.publicKey, 'agree', 'ok');
     assert((await fan.c.node(node.k.publicKey)).reputation === 1, 'one opinion per account');
     await fan.c.report(node.k.publicKey, 'fault', 'another hash');
@@ -2135,6 +2140,26 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       await expectError(a.c.call('POST', '/rooms/join', { code: 'AB', peer: a.k.publicKey }), 'bad_request');
     });
 
+    await check('rooms: the room of a match, one for all of its players and nobody else, however many ask at once', async () => {
+      const q = `conf-${uniq()}`, [a, b, out] = [await user(), await user(), await user()];
+      await a.c.findMatch(q, 2, 100);
+      assert((await b.c.findMatch(q, 2, 100)).status === 'matched', 'matched');
+      const [ra, rb] = (await Promise.all([a, b].map((u) => u.c.matchRoom(u.k.publicKey, 'duel')))).map((r) => seated(r).room);
+      assert(ra!.id === rb!.id && ra!.code === rb!.code, `the same room ${JSON.stringify([ra, rb])}`);
+      const room = (await a.c.room(ra!.id)).room;
+      assert(room.visibility === 'invite' && room.max === 2 && !room.persistent && JSON.stringify(room.members.map((m) => m.account).sort()) === JSON.stringify([a.id, b.id].sort()), 'the two of them, by invitation');
+      assert(seated(await b.c.matchRoom(b.k.publicKey, 'duel')).room.id === room.id, 'asked again: the same');
+      await expectError(out.c.matchRoom(out.k.publicKey, 'duel'), 'not_found');
+      await expectError(out.c.joinRoom(out.k.publicKey, { code: room.code }), 'forbidden');
+      await expectError(a.c.matchRoom(a.k.publicKey, 'nothing'), 'bad_request');
+      // Of another type: another room, with only whoever asked for it (kept by nobody once it is empty).
+      const other = seated(await a.c.matchRoom(a.k.publicKey, 'hall')).room;
+      assert(other.id !== room.id && !other.persistent && other.members.length === 1, 'another type, another room');
+      const many = await Promise.all([1, 2, 3].map(() => user()));
+      for (const u of many) await u.c.findMatch(`${q}-3`, 3);
+      await expectError(many[0]!.c.matchRoom(many[0]!.k.publicKey, 'duel'), 'bad_request'); // a type with fewer places than players
+    });
+
     if (o.adminToken) await check('rooms: staff list and close rooms', async () => {
       const a = await user();
       const r = (await a.c.createRoom(a.k.publicKey, { type: 'duel', visibility: 'private' })).room;
@@ -2267,7 +2292,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     }
   });
 
-  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least (that of a guest or of a retired device counts for none; nothing with a banned player), never to one of them; they never take, nor score', async () => {
+  if (o.committeeCap) await check('committees: players without standing give loot within what a player may get an hour, each signing for a whole group, two accounts at least (that of a guest or of a retired device counts for none; nothing with a banned player), never to one of them; they never take, nor score', async () => {
     const a = await user(), b = await user(), c = await user(), winner = await user();
     const fight = `fight-${uniq()}`;
     const grant = (n: number, tag: string, to = winner.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: 0, tick: 1, checkpoint: `${fight}/${tag}`, value: 1 });
@@ -2288,6 +2313,26 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(over.results[0]!.status === 'rejected', "past the hour's cap");
     const left = await a.c.submitReceipts([signed(grant(7, 'chest-5'), [b, c])]);
     assert(left.results[0]!.status === 'final', 'within it');
+    if (o.adminToken) {
+      // The staff is told, once an hour for each player: a limit too low for the game takes loot from honest ones.
+      const { flags } = await a.c.adminFlags(o.adminToken);
+      assert(flags.filter((f) => f.account === winner.id && f.kind === 'gift_over_limit').length === 1, 'the staff is told once');
+    }
+    // What a player signs for others is not what it is given: a group whose members all win as much as they may.
+    const group = await Promise.all([...Array(5).keys()].map(() => user())), most = Math.floor(o.committeeCap! / 100) - 1; // (worth less than what waits for an audit)
+    for (const [i, x] of group.entries()) {
+      const by = group.filter((y) => y !== x).slice(0, 3);
+      const all = await by[0]!.c.submitReceipts([signed(grant(most, `group-${i}`, x.k.publicKey), by)]);
+      assert(all.results[0]!.status === 'final', `player ${i} of a group gets its loot (${all.results[0]!.status})`);
+    }
+    // But only so much (20 times that an hour): then its signature counts for none, and two others are needed.
+    const [s1, s2, s3, s4] = [await user(), await user(), await user(), await user()];
+    for (let i = 0; i < Math.floor((20 * o.committeeCap!) / (most * 100)); i++) assert((await s1.c.submitReceipts([signed(grant(most, `many-${i}`, (await user()).k.publicKey), [s1, s2])])).results[0]!.status === 'final', `signs for ${i + 1}`);
+    const last = await user();
+    for (const [by, status] of [[[s1, s2], 'rejected'], [[s1, s2, s3], 'rejected'], [[s1, s3, s4], 'final']] as const) {
+      const r = (await s1.c.submitReceipts([signed(grant(most, `last-${by.length}-${status}`, last.k.publicKey), [...by])])).results[0]!;
+      assert(r.status === status, `signed by ${by.length}: ${r.status}`);
+    }
     // The first one again (another member sends it too): the same answer, nothing twice.
     const again = await b.c.submitReceipts([signed(first, [a, b])]);
     assert(again.results[0]!.status === 'final' && again.results[0]!.id === ok.results[0]!.id, 'the same receipt');
@@ -2381,6 +2426,39 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const [one, two] = [await user(), await user()];
     assert((await send(gift(1, 'j', 'boss', two.k.publicKey), undefined, [one])).status === 'rejected' && (await send(gift(1, 'j2', 'boss', two.k.publicKey), { x: seen }, [one])).status === 'final', 'one signer and a witness');
     assert((await send(gift(n, 'i'), { x: seen })).status === 'final' && (await wins.c.assets()).items.length === 2 * n, 'past what a committee gives by itself');
+  });
+
+  if (o.anchor && o.committeeCap) await check('anchors: told to the players; one comes in by its key alone, is drawn before anybody else, and what it watched is given with no limit', async () => {
+    const { secret, ...info } = o.anchor!, key = publicKeyOf(secret), hub = await o.client().hubKey();
+    const [asks, wins] = [await user(), await user()], committee = [await user(), await user()], others = [await user(), await user(), await user(), await user()];
+    assert(canonicalJson((await asks.c.iceServers()).anchors) === canonicalJson([{ ...info, key }]), 'listed as configured');
+    const now = async () => (await o.client().health()).time;
+    const c = o.client(), at = await now();
+    const hello = (k: string, when: number, sig: string) => o.client().call('POST', '/auth/anchor', { key: k, at: when, sig });
+    const stranger = generateKeyPair();
+    await expectError(hello(stranger.publicKey, at, signValue(stranger.secretKey, anchorHello(hub, at))), 'unauthorized'); // not one of its anchors
+    await expectError(hello(key, at, signValue(stranger.secretKey, anchorHello(hub, at))), 'unauthorized');
+    await expectError(hello(key, at, signValue(secret, anchorHello('f'.repeat(64), at))), 'unauthorized'); // said to another hub
+    await expectError(hello(key, at - 120_000, signValue(secret, anchorHello(hub, at - 120_000))), 'unauthorized'); // long ago
+    const first = await c.anchor(secret, key, at), again = await o.client().anchor(secret, key, at);
+    assert(first.account.id === again.account.id && first.account.keys.includes(key) && !first.account.guest && first.account.email === null, 'one account of its own');
+    // Drawn first, whoever else is there; and as anybody, only while it is there.
+    const room = `m:anchor-${uniq()}`;
+    for (const x of [asks, ...others]) await x.c.announce(room, x.k.publicKey, 'd=p;l=1');
+    assert(!(await asks.c.drawWitnesses(room, 'chest')).by.includes(key), 'not there yet');
+    await c.announce(room, key, 'd=p;l=1');
+    const draw = await asks.c.drawWitnesses(room, 'chest');
+    assert(draw.by[0] === key && draw.by.length === 3, `first (${JSON.stringify(draw.by)})`);
+    const n = Math.floor(Math.max(o.witnessedCap ?? 0, o.committeeCap!) / 100) + 1;
+    const gift: Receipt = { kind: 'grant', player: wins.k.publicKey, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: -1, tick: 0, checkpoint: `chest|${uniq()}`, value: 0 };
+    const send = async (r: Receipt, node: string, by: string) =>
+      (await committee[0]!.c.submitReceipts([{ receipt: r, members: committee.map((x) => x.k.publicKey), signatures: committee.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)), witness: { draw, node, sig: signReceipt(by, node, r).sig } }])).results[0]!.status;
+    const player = others.find((x) => draw.by.includes(x.k.publicKey))!;
+    assert((await send(gift, player.k.publicKey, player.k.secretKey)) === 'rejected', 'past what a player drawn may watch');
+    assert((await send(gift, key, stranger.secretKey)) === 'rejected', 'not signed by the anchor');
+    assert((await send(gift, key, secret)) === 'final', 'watched by the anchor: given');
+    const has = (await wins.c.assets()).items;
+    assert(has.length === n && has.every((x) => x.until === undefined), 'and not on hold');
   });
 
   if (o.guildCap) await check('guilds: a full guild refuses new members (limit_reached)', async () => {

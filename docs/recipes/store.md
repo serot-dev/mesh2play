@@ -99,7 +99,7 @@ const until = entitlements.vip && new Date(entitlements.vip);
 
 Spend premium currency in the in-game shop by pricing catalog entries in it (`price: { currency: 'gems', amount: 50 }`), see [Trading and market](/recipes/trading). Buying a membership again **extends** it from the current expiry.
 
-Tribunals and your game logic can read anyone's entitlements (`hub.assets(accountId)`) to unlock content, bonuses or cosmetics.
+Your game logic can read anyone's entitlements (`hub.assets(accountId)`) to unlock content, bonuses or cosmetics.
 
 ## Refunds and support
 

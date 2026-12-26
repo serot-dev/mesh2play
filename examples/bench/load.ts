@@ -8,7 +8,8 @@
  */
 import { performance } from 'node:perf_hooks';
 import { Rng } from '@mesh2play/core';
-import { BaseConnection, msgpackCodec, type Connection, type ServerTransport, type TransportKind } from '@mesh2play/net';
+import { BaseConnection, type Connection, type ServerTransport, type TransportKind } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
 import { createDungeon } from '../dungeon/server';
 
 const codec = msgpackCodec();

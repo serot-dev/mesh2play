@@ -16,7 +16,7 @@ Las piezas incluidas no dan nada por hecho sobre tu género: los nombres, tamañ
 | Combate | nombres de estadísticas de daño, defensa, resistencia, acierto y esquiva; ajuste del acierto | `damageType`, o no uses `attack` y escribe el tuyo |
 | Misiones, eventos, crafteo | objetivos, calendario, recetas: todo datos | `canAccept`; opciones de `craft` |
 | PvP | zonas, guerras, duelos, marcas, protección | escribe la tuya en lugar de `canHarm`: solo tiene que ser determinista |
-| Hub | catálogo, monedas (ganables, intercambiables, cambios), mercados y sus reglas, tipos y categorías de objetos, límites (objetos, dispositivos, pestañas, personajes, chat), roles | `economyPolicy`, hooks, `extraRoutes`, reglas del tribunal |
+| Hub | catálogo, monedas (ganables, intercambiables, cambios), mercados y sus reglas, tipos y categorías de objetos, límites (objetos, dispositivos, pestañas, personajes, chat), roles | `economyPolicy`, hooks, `extraRoutes` |
 
 Si una pieza no encaja, no la uses: nada más depende de ella.
 
@@ -31,16 +31,22 @@ Recipes.load(recetasJson); // { "iron_sword": { "needs": { "iron": 3 }, "gives":
 
 ## 2. Tipos de recibo propios (progreso persistente)
 
-Todo lo que confirma un tribunal puede ser un recibo con tu propio `kind`. Se guarda en el libro de cuentas y reconstruyes el estado a partir de él:
+Lo que da una [cosa compartida](/es/guide/how-it-works#lo-que-da) puede ser una nota con tu propio `kind`, firmada por quienes la llevan. El hub la guarda en el libro de cuentas del jugador y reconstruyes el estado a partir de él:
 
 ```ts
-batcher.add({ kind: 'achievement', player, data: { id: 'dragon_slayer' }, sector, tick, checkpoint, value: 0 }, now);
+const dragon = shared<Dragon, null>({
+  spawn, step,
+  gives: (before, after) => (before.hp > 0 && after.hp === 0
+    ? [{ id: `dragon-${after.fight}`, player: after.killer, kind: 'achievement', data: { id: 'dragon_slayer' } }]
+    : []),
+});
+// en cualquier sitio, más tarde:
 const logros = await game.rebuild(new Set<string>(), (s, r) => (r.kind === 'achievement' ? new Set([...s, r.data.id as string]) : s));
 ```
 
 ## 3. Mecánicas que mueven valor: `transact`
 
-Cuando una mecánica gasta algo para producir algo (crafteo, mejoras de pago, comercio con NPC, reparaciones, re-tiradas), usa **un solo** recibo `transact`, para que no se cree nada si no se paga todo:
+Cuando una mecánica gasta algo para producir algo (crafteo, mejoras de pago, comercio con NPC, reparaciones, re-tiradas), usa **un solo** recibo `transact`, para que no se cree nada si no se paga todo. Le quita algo a un jugador, así que lo firma una máquina tuya marcada como de confianza ([jueces](/es/guide/proof-of-play#jueces)), que comprueba la receta; para comprar con un precio en monedas del juego basta la [tienda](/es/recipes/trading#tienda-vende-el-juego):
 
 ```ts
 { kind: 'transact', player, data: {
@@ -105,7 +111,7 @@ links.onMessage((from, msg) => { const e = Emote.safeParse(msg); if (e.success) 
 
 ## 8. Transportes, señalizadores y almacenes propios
 
-`Signaler`, `ClientChannel`, `MeshTransport`, `KeyValueStore` y `RollbackSim` son interfaces pequeñas: conecta un relé de Steam/Epic, un broadcast LAN, un almacenamiento propio u otro motor.
+`Signaler`, `ClientChannel`, `GameLinks` (`joinWorld({ connect })`), `KeyValueStore` y `RollbackSim` son interfaces pequeñas: conecta un relé de Steam/Epic, un broadcast LAN, un almacenamiento propio u otro motor.
 
 ## Lo que requiere una contribución
 

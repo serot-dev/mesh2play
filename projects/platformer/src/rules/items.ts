@@ -4,7 +4,7 @@
 // library's DropTableSchema, and the roll uses the race's own random generator, so every screen
 // draws the same item and nobody can roll again.
 import { Rng, seedFrom } from '@mesh2play/core';
-import { DropTableSchema, rollDrops, type DropTable } from '@mesh2play/rules';
+import { DropTableSchema, rollDrops, type DropTable } from '@mesh2play/game';
 
 export const ITEM_IDS = [
   'coins',

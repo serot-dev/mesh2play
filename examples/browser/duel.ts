@@ -5,8 +5,8 @@
  * RED is a bot on the "other side" of a simulated laggy network.
  */
 import { hashState } from '@mesh2play/core';
-import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/sync';
-import { KeyboardDirection, VirtualJoystick, type DirectionState } from '@mesh2play/client';
+import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/verified';
+import { KeyboardDirection, VirtualJoystick, type DirectionState } from 'mesh2play';
 import { ARENA_H, ARENA_W, ATTACK, DOWN, DuelSim, LEFT, RIGHT, UP, botInput, type DuelState } from '../duel/game';
 import { PointerTarget, StepPlanner } from '../shared/pointer';
 

@@ -5,11 +5,10 @@
  *
  * Run: npx tsx examples/fuzz/edges.ts
  */
-import { AOIGrid } from '@mesh2play/world';
-import { DualTopic, SimNet } from '@mesh2play/mesh';
-import { RollbackSession } from '@mesh2play/sync';
-import { InterpolationBuffer } from '@mesh2play/client';
-import { Committee, committeeSize } from '@mesh2play/verified';
+import { AOIGrid } from '@mesh2play/game';
+import { DualTopic, SimNet } from '@mesh2play/weave';
+import { RollbackSession, Committee, committeeSize } from '@mesh2play/verified';
+import { InterpolationBuffer } from 'mesh2play';
 
 const problems: string[] = [];
 const check = (what: string, fn: () => void) => {

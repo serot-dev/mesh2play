@@ -99,7 +99,7 @@ const hasta = entitlements.vip && new Date(entitlements.vip);
 
 Gasta la moneda premium en la tienda del juego poniendo precios del catálogo en ella (`price: { currency: 'gems', amount: 50 }`); mira [Comercio y mercado](/es/recipes/trading). Volver a comprar una membresía la **alarga** desde su caducidad actual.
 
-Los tribunales y la lógica de tu juego pueden leer los derechos de cualquiera (`hub.assets(accountId)`) para desbloquear contenido, bonificaciones o cosméticos.
+La lógica de tu juego puede leer los derechos de cualquiera (`hub.assets(accountId)`) para desbloquear contenido, bonificaciones o cosméticos.
 
 ## Reembolsos y soporte
 

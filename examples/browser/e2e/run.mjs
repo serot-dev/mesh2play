@@ -10,12 +10,12 @@ import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sources } from '../../../scripts/sources.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
-const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk'];
 const mode = ['voice', 'outage'].includes(process.argv[2]) ? process.argv[2] : 'data';
 const which = mode === 'voice' ? 'voice.ts' : 'page.ts';
 const js = (await build({ entryPoints: [path.join(here, which)], bundle: true, format: 'esm', write: false, target: 'es2022',
-  alias: Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])) })).outputFiles[0].text;
+  alias: sources() })).outputFiles[0].text;
 const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`));
 await new Promise((r) => page.listen(Number(process.env.PAGE_PORT ?? 0), '127.0.0.1', r));
 // PAGE_HOST=game.test serves the page from a name Chrome maps to 127.0.0.1: plain HTTP that is not

@@ -8,9 +8,8 @@
  * Run: npx tsx examples/fuzz/library.ts [iterations]
  */
 import { Rng } from '@mesh2play/core';
-import { Chat, DualTopic, Netplay, TOPIC_TAG } from '@mesh2play/mesh';
-import { DeltaCodec, ReplicaStore } from '@mesh2play/sync';
-import { COMMITTEE_TAG, Committee } from '@mesh2play/verified';
+import { Chat, DualTopic, TOPIC_TAG } from '@mesh2play/weave';
+import { Netplay, DeltaCodec, ReplicaStore, COMMITTEE_TAG, Committee } from '@mesh2play/verified';
 import { MandateRoots } from '../../packages/mesh2play/src/mandates';
 
 const N = Number(process.argv[2] ?? 3000);

@@ -6,8 +6,8 @@
  * Run with the server started: npx tsx examples/server/smoke.ts
  */
 import WebSocket from 'ws';
-import { msgpackCodec } from '@mesh2play/net';
-import { ReplicaStore, type DeltaPacket } from '@mesh2play/sync';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { ReplicaStore, type DeltaPacket } from '@mesh2play/verified';
 
 const base = process.env.URL ?? 'http://localhost:3000';
 const codec = msgpackCodec();

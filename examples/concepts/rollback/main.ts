@@ -3,7 +3,7 @@
 // real ones arrive late the game rewinds and replays the few frames that changed. Both screens
 // always end up with the same state, because the game is deterministic (integers, no clock, no
 // Math.random) and only inputs travel.
-import { Netplay, type NetplayLinks } from '@mesh2play/mesh';
+import { Netplay, type NetplayLinks } from '@mesh2play/verified';
 import { playground, type Player } from '../kit';
 import { PointerTarget, StepPlanner } from '../../shared/pointer';
 
@@ -55,7 +55,7 @@ class Game {
 }
 
 playground(async (p: Player) => {
-  const links = await p.join(); // the 3 connection steps of the first example
+  const links = await p.join(); // direct links with the others
   p.view.innerHTML = `<canvas width="${W}" height="${H}" tabindex="0"></canvas>
     <label style="display:block;margin-top:6px">${p.t('Simulated lag', 'Latencia simulada')}: <b>0</b> ms
       <input type="range" min="0" max="250" step="10" value="0" style="width:100%"></label>

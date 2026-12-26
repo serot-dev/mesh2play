@@ -10,20 +10,19 @@ Dos jugadores que no pueden conectarse directamente son el caso más difícil de
 |---|---|---|---|
 | 1 | **Directo** (WebRTC, con los STUN del hub para que cada jugador sepa su dirección pública) | Nada | Casi siempre |
 | 2 | **Por un jugador conectado a ambos**: un tercero de la sala, o un vecino de la malla del juego presentado para la pareja | Nada; ese jugador envía unos KB/s más | No hay conexión directa; la directa va por TURN; o es mucho más lenta que pasar por ese jugador (un desvío) |
-| 3 | **El hub**: los mensajes de la sala siempre; también el juego en directo como relevo de emergencia, en un hub Node que lo aguante | Las peticiones del hub | Nada de lo anterior funcionó |
-| 4 | **TURN** (opcional, de un proveedor o propio) | Lo que cobre el proveedor, solo por esas parejas | Lo has configurado, y ningún jugador puede llevar a la pareja |
-| 5 | **Un mensaje claro** | — | Nada de lo anterior fue posible |
+| 3 | **Un [ancla](/es/guide/anchors)** (opcional, un servidor pequeño tuyo) | Ese servidor | La tienes, y ningún jugador igual de cercano puede llevar a la pareja |
+| 4 | **TURN** (opcional, de un proveedor o propio) | Lo que cobre el proveedor, solo por esas parejas | Lo has configurado, y nadie puede llevar a la pareja |
+| 5 | **El hub**, para los mensajes de la sala: sin juego en directo | Las peticiones del hub | Nada de lo anterior funcionó |
+| 6 | **Un mensaje claro** | — | Nada de lo anterior fue posible |
 
 - **Los mensajes de la sala** (quién está, listo, corredor, votos, chat) **llegan siempre**, por el hub si no hay otra cosa, así que dos jugadores que no pueden conectarse se siguen viendo y saben por qué no pueden jugar juntos.
-- **El juego en directo por el hub necesita un hub Node, y basta con uno.** Con un hub PHP (alojamiento compartido) el hub lleva solo los mensajes de la sala; un borde Node a su lado puede llevar el juego en directo.
-- **Lo que ningún jugador puede llevar.** Algunas redes (algunas oficinas, colegios y wifis públicas) solo dejan salir tráfico web, por TCP en el puerto 443. Las conexiones entre navegadores necesitan UDP, así que ahí solo sirve un relevo en el 443: el hub, o un TURN con TLS en el 443 (`turns:…:443`). Lo mismo para dos jugadores solos en redes difíciles sin nadie más conectado.
+- **Lo que ningún jugador puede llevar.** Algunas redes (algunas oficinas, colegios y wifis públicas) solo dejan salir tráfico web, por TCP en el puerto 443. Las conexiones entre navegadores necesitan UDP, así que ahí solo pasa algo que esté en el 443: un ancla, o un TURN con TLS en el 443 (`turns:…:443`). Lo mismo para dos jugadores solos en redes difíciles sin nadie más conectado.
 
 | Montaje | Quién se conecta para jugar en directo |
 |---|---|
 | Directo + los jugadores | La gran mayoría |
-| + un hub Node como relevo en directo | Prácticamente todos |
-| + un TURN con TLS en el 443 | Prácticamente todos, también con un hub PHP |
-| Hub PHP, sin TURN | Todos menos las redes que bloquean UDP y las parejas que nadie puede llevar, que siguen compartiendo la sala y saben por qué no pueden correr |
+| + un ancla, o un TURN con TLS en el 443 | Prácticamente todos |
+| Ninguno de los dos | Todos menos las redes que bloquean UDP y las parejas que nadie puede llevar, que siguen compartiendo la sala y saben por qué no pueden correr |
 
 Una carrera envía unos 15 KB/s por pareja de jugadores (los mandos, no vídeo), así que un ordenador lleva unas cuantas parejas sin que su jugador lo note.
 
@@ -68,8 +67,8 @@ donde `e` es lo que se han equivocado sus predicciones (se fía más del más se
 `joinWorld` (paquete `mesh2play`) lo hace todo. Por debajo, para un juego propio:
 
 ```ts
-import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
-import { signValue } from '@mesh2play/trust';
+import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/weave';
+import { signValue } from '@mesh2play/proof';
 
 const { iceServers } = await hub.iceServers();
 const room = new HubSignaler({ hub, room: `r:${roomId}`, peer: me, greeter: true, greeterPoll: 2000 });
@@ -91,13 +90,13 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 - `weave.route(peer)`: `connecting`, `direct`, `bridge` (por otro jugador), `hub` (solo mensajes de la sala) o `none`. `weave.open` lista a todos los alcanzables por cualquier camino; `weave.live`, los alcanzables para jugar en directo.
 - `onStatus` dice `open` cuando un jugador pasa a ser alcanzable y `closed` solo cuando ya no lo es por ningún camino.
-- Opciones: `bridge: false` (este jugador no lleva a nadie), `bridgeBytesPerSecond` (64.000 por pareja), `hubLane: false` o `{ live: true }` (juego en directo por el hub: solo en un hub Node con long-poll y un límite que permita unas 20 señales por segundo por jugador), `failAfterMs` (20 s), `meetAfterMs` (6 s: cuándo presentar relevos), `detours`, `turn`, `rank`; `sign`, `verify` y `relay` (conexiones abiertas por la malla), `carrySignals: false` (no pasar las señales de otros).
+- Opciones: `bridge: false` (este jugador no lleva a nadie), `bridgeBytesPerSecond` (64.000 por pareja), `hubLane: false` (sin mensajes de sala por el hub), `failAfterMs` (20 s), `meetAfterMs` (6 s: cuándo presentar relevos), `detours`, `turn`, `rank`; `sign`, `verify` y `relay` (conexiones abiertas por la malla), `carrySignals: false` (no pasar las señales de otros).
 
 [Platform Race](/es/games/platform-race) lo usa todo, con un ajuste para que su ordenador deje de llevar a otros.
 
 ## Alojamiento y capacidad
 
-**Nada nuevo que alojar.** Los relevos funcionan en los navegadores de los jugadores; el servidor solo tiene el hub. Todo menos el juego en directo por el hub funciona con el hub PHP en un alojamiento web compartido corriente. La sala de malla admite 64 jugadores por defecto (`maxRoomPeers`): súbelo con `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); un jugador que la encuentra llena juega sin malla.
+**Nada nuevo que alojar.** Los relevos funcionan en los navegadores de los jugadores; el servidor solo tiene el hub. Todo funciona con el hub PHP en un alojamiento web compartido corriente. La sala de malla admite 64 jugadores por defecto (`maxRoomPeers`): súbelo con `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); un jugador que la encuentra llena juega sin malla.
 
 **Cuántos jugadores a la vez.** Estimado con los números medidos del hub ([En un hosting de 5 €](/es/guide/hub#en-un-hosting-de-5-€-o-una-raspberry-pi)). Lo que paga un hub son peticiones:
 
@@ -107,7 +106,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 | También en la sala de malla del juego | +~2 (su presencia leída cada 30 s; sus consultas van en las de la sala) | +~2 (lo mismo; +~12 en un ordenador con un hub anterior a la 0.5) |
 
 - **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**.
-- **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**. Como relevo de emergencia en directo, cada pareja cuesta unas 40 peticiones por segundo y 30 KB/s, así que unas decenas de parejas a la vez.
+- **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**.
 
 Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contra tu hub.
 
@@ -118,6 +117,19 @@ Nada en Weave es de juegos: lleva mensajes entre navegadores. Chats, pizarras y 
 ## Qué hace un relevo
 
 Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`: ECDH sobre P-256 y AES-GCM, con el remitente y el destinatario atados a cada mensaje, así que un relevo no puede leerlos, cambiarlos, repetirlos ni falsificarlos). Las claves públicas viajan por el hub, que garantiza quién envió cada señal, o por la malla, firmadas con la clave del aparato de su jugador. Un mensaje fiable llega en orden, se confirma de extremo a extremo y se reenvía hasta que lo está: un relevo que se va, o el cambio a otro camino, no pierde nada. Cada relevo lleva como mucho 64.000 bytes por segundo por pareja y el presupuesto de cuatro parejas en total; pasadas cuatro parejas dice que está ocupado, y las nuevas buscan en otro sitio.
+
+## Cuando la subida de un jugador está llena
+
+Lo que envía un jugador sale una vez por cada uno de los demás, así que lo primero que se agota es su subida: un móvil con poca cobertura, una línea de casa con una videollamada. El navegador pone en cola lo que no cabe y nunca lo tira: cada estado llega entonces detrás de todos los anteriores, cada vez más tarde. En Chrome, en una línea donde cabe un tercio de lo que se envía, los estados tenían 9 s a los 12 s, y seguían creciendo.
+
+`PeerLinks` mira cuánto ha esperado lo que dio a cada conexión, no un presupuesto fijo, así que vale para cualquier línea y cambia con ella:
+
+- **Solo espera lo último.** Cuando algo ha esperado 25 ms, el estado más nuevo de cada cosa ocupa el sitio del anterior, y sale primero lo que más ha esperado: ninguna cosa se queda olvidada. La misma línea y la misma prueba: 80 ms en el caso medio, y tantos estados como caben.
+- **Lo que debe llegar sale siempre** (`reliable`), y lo urgente va antes que el resto: el resultado de un golpe, una entrada que cambió, un ping.
+- **Cada conexión por su cuenta.** Un jugador con mala conexión recibe más de tarde en tarde lo que los demás reciben entero.
+- **Pide menos.** Los jugadores que miran a otro lado reciben dos actualizaciones por segundo en vez de cinco, y este no hace de relevo para más parejas.
+
+Di de qué es cada mensaje con `key`, para que uno más nuevo lo sustituya (`send(peer, state, { reliable: false, key: 'door' })`): un mensaje no fiable sin `key` se tira mientras no hay sitio. `joinWorld` los nombra todos. `links.full`, `weave.full` y `world.net().full` dicen cuándo pasa. No hay nada que configurar.
 
 ## Se cura solo
 

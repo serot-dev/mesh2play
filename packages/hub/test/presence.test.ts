@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair } from '@mesh2play/trust';
+import { generateKeyPair } from '@mesh2play/proof';
 
 it('polling keeps an idle player present, so newcomers can still reach it', async () => {
   let t = 1_000_000;

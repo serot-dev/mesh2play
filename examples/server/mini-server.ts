@@ -11,11 +11,11 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { FixedLoop, runLoop } from '@mesh2play/core';
-import { World, defineComponent, type Entity } from '@mesh2play/ecs';
-import { AOIGrid, generateTerrain, stepDir } from '@mesh2play/world';
-import { MessageRouter, WsServerTransport, msgpackCodec, type Connection } from '@mesh2play/net';
-import { Replicator } from '@mesh2play/sync';
-import { AuthService, MemoryAccountStore, readCookie, sessionCookie } from '@mesh2play/auth';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir, type Entity } from '@mesh2play/game';
+import { MessageRouter, WsServerTransport, type Connection } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { Replicator } from '@mesh2play/verified';
+import { AuthService, MemoryAccountStore, readCookie, sessionCookie } from '@mesh2play/hub/server';
 
 // 1. World --------------------------------------------------------------------
 const map = generateTerrain({ width: 128, height: 128, seed: 42, towns: [{ x: 58, y: 58, w: 12, h: 12 }] });

@@ -29,7 +29,7 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 - Turn the connection off without restarting and open a chest: the game says there is no connection (fights still record, they need no network). A real game shows that and plays offline from the next start.
 - Sync twice in a row: the second time there is nothing to send.
-- Record more than actions: the state's hash (`game.record(tick, action, hash)`), so a tribunal can replay the session.
+- Record more than actions: the state's hash (`game.record(tick, action, hash)`), so a judge can replay the session.
 
 ## In your game
 

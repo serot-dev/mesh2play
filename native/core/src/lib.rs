@@ -10,7 +10,7 @@
 //! - [`sign_value`] / [`verify_value`]: Ed25519 over canonical JSON (strict).
 //! - [`receipt_id`], [`merkle_root`], [`batch_header`], [`sign_batch`]: receipts.
 //! - [`sealed_rng`], [`AttemptChain`]: sealed loot and offline anti-replay.
-//! - [`DeltaCodec`]: the same binary replication packets as `@mesh2play/sync`.
+//! - [`DeltaCodec`]: the same binary replication packets as `@mesh2play/verified`.
 //!
 //! The [`ffi`] module exposes everything through a C ABI (`include/mesh2play.h`).
 

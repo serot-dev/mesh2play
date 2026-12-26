@@ -1,4 +1,6 @@
-# Tu primer juego
+# Con un servidor tuyo
+
+Para un juego en el que un servidor lo decide todo: porque lo quieres llevar tú, o ya lo llevas. La mayoría no lo necesita ([Inicio rápido](/es/guide/quick-start)): cada jugador ejecuta sus propias cosas y lo que comparten lo llevan unos pocos de ellos.
 
 En unas 130 líneas montarás un servidor multijugador funcional: cuentas con contraseña, WebSocket autenticado, un mundo ECS con movimiento por casillas y **replicación por deltas**, para que cada jugador reciba solo lo que ha cambiado cerca de él.
 
@@ -7,8 +9,7 @@ El archivo completo es `examples/server/mini-server.ts`; `examples/server/smoke.
 ## 1. El mundo
 
 ```ts
-import { World, defineComponent } from '@mesh2play/ecs';
-import { AOIGrid, generateTerrain, stepDir } from '@mesh2play/world';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from '@mesh2play/game';
 
 const map = generateTerrain({ width: 128, height: 128, seed: 42, towns: [{ x: 58, y: 58, w: 12, h: 12 }] });
 const Position = defineComponent('position', { x: 64, y: 64, dir: 4 });
@@ -47,19 +48,20 @@ El ritmo de movimiento lo decide el **servidor**. Un cliente modificado puede en
 ## 3. Cuentas
 
 ```ts
-import { AuthService, MemoryAccountStore, sessionCookie } from '@mesh2play/auth';
+import { AuthService, MemoryAccountStore, sessionCookie } from '@mesh2play/hub/server';
 
 const auth = new AuthService({ store: new MemoryAccountStore(), sessionSecret: process.env.SESSION_SECRET! });
 const r = await auth.register(email, password);   // o auth.login(...)
 if (r.ok) res.setHeader('set-cookie', sessionCookie('sid', r.token, { secure: true, maxAgeSeconds: auth.sessions.ttlSeconds }));
 ```
 
-La sesión vive en una cookie `HttpOnly` que JavaScript no puede leer. Cambia `MemoryAccountStore` por tu base de datos implementando [`AccountStore`](/es/packages/auth#tu-base-de-datos).
+La sesión vive en una cookie `HttpOnly` que JavaScript no puede leer. Cambia `MemoryAccountStore` por tu base de datos implementando [`AccountStore`](/es/packages/hub#cuentas-en-un-servidor-propio#tu-base-de-datos).
 
 ## 4. WebSocket autenticado
 
 ```ts
-import { WsServerTransport, MessageRouter, msgpackCodec } from '@mesh2play/net';
+import { WsServerTransport, MessageRouter } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
 
 const transport = new WsServerTransport(wss, {
   codec: msgpackCodec(),
@@ -74,6 +76,8 @@ const transport = new WsServerTransport(wss, {
 ## 5. Solo intenciones, siempre validadas
 
 ```ts
+import { z } from 'zod';
+
 const router = new MessageRouter<Meta>();
 router.on('input', z.object({ t: z.literal('input'), dir: z.number().int().min(-1).max(7) }), (conn, msg) => {
   world.get(conn.meta.entity!, Input)!.dir = msg.dir;
@@ -108,9 +112,10 @@ El coste por jugador depende de lo que tiene alrededor, no del tamaño del mundo
 ## 7. El cliente
 
 ```ts
-import { connectBest, msgpackCodec } from '@mesh2play/net';
-import { ReplicaStore } from '@mesh2play/sync';
-import { IsoProjection, VirtualJoystick, KeyboardDirection, InterpolationBuffer, screenDirToIsoDir } from '@mesh2play/client';
+import { connectBest } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
+import { ReplicaStore } from '@mesh2play/verified';
+import { IsoProjection, VirtualJoystick, KeyboardDirection, InterpolationBuffer, screenDirToIsoDir } from 'mesh2play';
 
 const net = await connectBest({ codec: msgpackCodec(), webSocket: { url: `wss://${location.host}/ws` } });
 const mirror = new ReplicaStore();
@@ -133,7 +138,7 @@ net.onMessage((m: any) => {
 
 ## Siguientes pasos
 
-- Combate, botín, habilidades y efectos: [`@mesh2play/rules`](/es/packages/rules) y el [ejemplo de la mazmorra](/es/examples/dungeon).
+- Combate, botín, habilidades y efectos: [`@mesh2play/game`](/es/packages/game) y el [ejemplo de la mazmorra](/es/examples/dungeon).
 - Controles sin lag: [Ocultar la latencia](/es/guide/latency) y el [duelo jugable con rollback](/es/examples/duel).
 - Transportes UDP: [Red y UDP](/es/guide/networking).
-- Que los jugadores alojen el mundo de forma segura: [modo Mesh](/es/guide/mesh-mode).
+- El mismo juego sin servidor: [Inicio rápido](/es/guide/quick-start).

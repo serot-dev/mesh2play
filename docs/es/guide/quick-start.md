@@ -1,97 +1,121 @@
 ---
-description: "Inicio rápido: dos jugadores conectados de igual a igual con Mesh2Play en unos 15 minutos, en TypeScript."
+description: "Inicio rápido: dos jugadores en una sala, cada uno mueve a su personaje y los dos van a por el mismo cofre, sin servidor de juego, en unos quince minutos."
 ---
 # Inicio rápido
 
-De cero a dos jugadores hablando de igual a igual en unos 15 minutos. Todo lo de esta página se ejecuta en CI como `examples/quick-start/run.ts`.
-
-## Elige tu camino
+Dos jugadores en una sala, cada uno moviendo a su personaje al momento, y un cofre que solo uno puede abrir. Sin servidor de juego. Todo lo de esta página se ejecuta en CI como `examples/quick-start/run.ts`.
 
 | Quieres… | Camino |
 |---|---|
-| Un juego online con cuentas, mundos y anti-trampas | **Esta página** (hub + SDK) |
-| Dos jugadores sin ninguna infraestructura | [Juegos sin servidor](/es/recipes/serverless) |
-| Un servidor autoritativo clásico que gestionas tú | [Tu primer juego](/es/guide/first-game) |
+| Un juego o una app online: cuentas, salas o un mundo abierto, sin que nadie espere a nadie | **Esta página** |
+| Dos jugadores y nada tuyo en internet | [Juegos sin servidor](/es/recipes/serverless) |
+| Un servidor tuyo que lo decida todo | [Con un servidor tuyo](/es/guide/first-game) |
 
 ## 1. Instalar
 
 ```bash
-npm i @mesh2play/sdk @mesh2play/mesh @mesh2play/net @mesh2play/core
+npm i mesh2play @mesh2play/hub
 ```
 
-En tu bundle solo acaba lo que importas; los ejemplos y la documentación **no** forman parte de los paquetes de npm ([tamaños](/es/guide/installation#que-se-instala)).
+Un juego lleva solo lo que importa, y el hub nunca va dentro ([tamaños](/es/guide/installation#que-se-instala)).
 
 ## 2. Arrancar un hub
 
-**En local** (para desarrollar; añade `restore` y `snapshot()` para conservar los datos entre reinicios):
+El hub es lo único que alojas: cuentas, salas y lo que se guarda. El juego en sí corre entre los jugadores.
+
+**En tu ordenador:**
 
 ```ts
-// dev-hub.ts — ejecútalo con: npx tsx dev-hub.ts
+// hub.ts — ejecútalo con: npx tsx hub.ts
 import { createServer } from 'node:http';
 import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const hub = createHub({
   secret: 'dev-only-secret-change-me-0123456789abcdef',
   allowedOrigins: ['http://localhost:5173'],
-  worlds: [{ id: 'global', name: 'Global' }, { id: 'eu1', name: 'Europa 1', region: 'eu' }],
+  guests: { ttlDays: 7 },                                             // jugar sin cuenta
+  roomTypes: { party: { max: 4, visibility: ['private', 'public'] } },
 });
 createServer(toNodeHandler(hub.fetch)).listen(8080);
 ```
 
-En este repositorio basta con `npm run hub:dev`.
+**De verdad:** sube `hub-php/` a cualquier alojamiento con PHP 8.3 o posterior y abre `install.php` ([en cinco minutos](/es/guide/hub#instalar-en-cpanel-en-5-minutos)), o pon el de Node en un servidor.
 
-**En producción**: sube `hub-php/` a cualquier hosting con PHP ≥ 8.3, abre `install.php` y listo ([guía completa](/es/guide/hub#instalar-en-cpanel-en-5-minutos)).
-
-## 3. Iniciar sesión y elegir mundo
+## 3. Di qué es cada cosa
 
 ```ts
-import { Mesh2Play } from '@mesh2play/sdk';
+import { joinWorld, own, shared } from 'mesh2play';
 
-const game = await Mesh2Play.create({ hubUrl: 'http://localhost:8080', store: localStorage });
-if (!game.account) await game.login(email, password);   // o register / loginWithGoogle
-const me = (await game.deviceKey()).publicKey;           // la clave de firma de este dispositivo
+type Hero = { x: number; y: number };
+type Move = { dx: number; dy: number };
+type Chest = { owner: string | null };
 
-const worlds = await game.worlds();                      // muestra un selector de servidor
-const room = `${worlds[0].id}:town`;                     // "eu1:town"
+// Lo que controla un jugador: lo ejecuta él, al momento. Los demás lo predicen con exactitud.
+const hero = own<Hero, Move>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0 }),
+  step: (h, m) => ({ x: h.x + m.dx, y: h.y + m.dy }),
+});
+
+// Lo que es de todos: lo llevan entre unos cuantos jugadores, y sigue se vaya quien se vaya.
+const chest = shared<Chest, null>({
+  spawn: () => ({ owner: null }),
+  step: (c, actions, _near, ctx) => {
+    for (const a of actions) {
+      if (c.owner) ctx.refuse(a);     // alguien llegó antes
+      else c = { owner: a.by };
+    }
+    return c;
+  },
+});
 ```
 
-## 4. Encontrar jugadores y conectar directamente
+`step` son las reglas de tu juego, tick a tick. Corre en varias pantallas y tiene que dar lo mismo en todas: nada de fuera (`Math.random`, la fecha), y un estado nuevo en lugar de cambiar el que recibe ([Determinismo](/es/guide/determinism)).
+
+## 4. Jugar
 
 ```ts
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
+const world = await joinWorld({
+  hub: 'http://localhost:8080',
+  game: { id: 'my-game', version: '1' },
+  things: { hero, chest },
+  room: { create: { type: 'party', visibility: 'private' } }, // o { join: code }
+});
+show(world.room!.code);                                        // seis caracteres para mandar a un amigo
 
-const signaler = new HubSignaler({ hub: game.hub!, room, peer: me });
-const { iceServers } = await game.hub!.iceServers();    // STUN/TURN del hub, para que jugadores de redes distintas se encuentren
-const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
-links.connectAll(await signaler.start());                // jugadores que ya están; los nuevos entran solos
+onkeydown = () => world.move({ dx: 1, dy: 0 });                // el tuyo se mueve al momento
+onkeyup = () => world.move({ dx: 0, dy: 0 });
 
-links.onMessage((from, msg) => console.log(from, msg));
-links.onStatus((peer, s) => s === 'open' && links.send(peer, { t: 'hola' }));
+const box = world.shared<Chest, null>('chest');
+button.onclick = async () => {
+  const { outcome } = box.attempt('open', null);
+  if ((await outcome) === 'conflict') toast('Alguien llegó antes');
+};
 
-links.broadcast({ t: 'chat', text: 'hola a todos' });    // canal fiable
-links.broadcast({ t: 'pos', x, y }, { reliable: false }); // canal rápido, tipo UDP
+requestAnimationFrame(function draw() {
+  for (const h of world.view<Hero>('hero').values()) drawHero(h.state, h.owner === world.me);
+  drawChest(box.state.owner);
+  requestAnimationFrame(draw);
+});
 ```
 
-`PeerLinks` resuelve lo delicado: solo un lado inicia cada apretón de manos WebRTC, los recién llegados se aceptan solos y los enlaces caídos se reconectan.
+Eso es todo. `joinWorld` inicia sesión (aquí, como invitado), toma la hora del hub, enlaza a los jugadores entre sí y mantiene esos enlaces: si dos no pueden enlazarse, otro jugador lleva sus mensajes, y si uno se queda callado nadie se para.
 
-## 5. Escribir el juego de forma determinista
+## 5. Qué sigue
 
-```ts
-import { Rng, seedFrom } from '@mesh2play/core';
+| Para | Mira |
+|---|---|
+| Un mundo sin salas, donde cada jugador se encuentra con los que tiene cerca | [El mundo abierto](/es/guide/open-world) |
+| Ajedrez, cartas, un concurso, una votación | [Por turnos](/es/guide/turns) |
+| Lucha, deportes, estrategia: una partida que cada pantalla ejecuta entera | [Online tan fácil como en local](/es/recipes/netplay) |
+| Enlaces de invitación, salas públicas, amigos | [Salas con amigos](/es/recipes/rooms) |
+| Cuentas, partidas guardadas, oro y objetos que nadie puede inventarse | [Cuentas y sesiones](/es/guide/sdk), [Economía fiable](/es/recipes/economy) |
+| Qué pasa por debajo | [Cómo funciona](/es/guide/how-it-works) |
+| Qué piezas necesita tu juego | [Qué piezas para cada juego](/es/guide/game-types) |
 
-const rng = new Rng(seedFrom(matchId, tick));            // todos los jugadores calculan las mismas tiradas
-const loot = await game.loot(`cofre:${chestId}`);        // sellado por el hub: sin repetir tiradas
-```
+## Antes de publicar
 
-Para acción en tiempo real envuelve los enlaces en `Netplay` ([Online tan fácil como en local](/es/recipes/netplay)); para mundos tipo MMO, `joinWorld` con el mundo abierto: cada jugador ejecuta sus propias cosas y los comités llevan las compartidas ([El mundo abierto](/es/guide/open-world)). ¿No sabes cuál? Mira [Qué piezas para cada juego](/es/guide/game-types).
-
-## 6. Proteger lo que tiene valor
-
-El oro, los objetos y la experiencia salen de recibos firmados y se reconstruyen con `game.rebuild(…)`, nunca del guardado en la nube. Mira [Economía fiable](/es/recipes/economy).
-
-## 7. Antes de publicar
-
-- `secret` real (64 caracteres hex aleatorios), `allowed_origins` configurado y HTTPS en todo.
-- Cloudflare (o similar) delante del hub: mira [DDoS y abusos](/es/guide/security#ddos-y-abusos).
-- STUN (y, si quieres, TURN) configurados en el hub: por defecto trae servidores STUN públicos y gratuitos; ver [Conectar jugadores por internet](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn).
-- Lee [Buenas prácticas](/es/guide/best-practices).
+- Un `secret` de verdad (64 caracteres hexadecimales al azar), tu página en `allowed_origins` y HTTPS en todo.
+- Cloudflare o similar delante del hub ([DDoS y abusos](/es/guide/security#ddos-y-abusos)).
+- El STUN viene de serie, gratis; añade un TURN o un [ancla](/es/guide/anchors) si algunos de tus jugadores están en redes que bloquean UDP ([conectar jugadores por internet](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+- [Buenas prácticas](/es/guide/best-practices).

@@ -6,7 +6,7 @@
  * term, every member keeps showing the thing (the tick due by the clock), one leader again
  * after it, and every hit counted once. `M2P_FAULT_SEEDS=1000` runs a thousand seeds of each.
  */
-import { SimNet } from '@mesh2play/mesh';
+import { SimNet } from '@mesh2play/weave';
 import { Committee, type CommitteeSpec } from '@mesh2play/verified';
 import { describe, expect, it } from 'vitest';
 

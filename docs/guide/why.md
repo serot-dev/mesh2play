@@ -8,7 +8,7 @@ Mesh2Play mixes two models. The game runs between the players, as in P2P. What h
 ## In 30 seconds
 
 - **An online game on any low-cost web hosting.** The players run the game between them over [Anchored Mesh](/guide/anchored-mesh); a small anchor hub (PHP on any web hosting, or Node) keeps what matters. About 1,000–1,500 players online on an entry-level plan, thousands on a slightly bigger one.
-- **Cheating on value is caught without your own servers.** Tribunals drawn in private sign what players earn, a sample is audited, and offline play is checked for replays — while honest players are never flagged for clearing their browser or playing on two devices.
+- **Cheating on value is caught without your own servers.** What players earn is signed by those that saw it, up to a limit, and past it by somebody they did not choose; offline play is checked for replays — while honest players are never flagged for clearing their browser or playing on two devices.
 - **Everything around the game is in the box.** Accounts, characters, friends, guilds, parties, chat, voice, matchmaking, inventory, trades with escrow, an auction house with categories, a real-money store, leaderboards, a world that stays.
 - **Any genre.** Kahoot-style quizzes, card and board games, racing, fighting, sports and shooters (rollback or lag compensation), co-op, survival, building and crafting, block worlds, MMOs with rooms and dungeons, and thousands of players around one boss.
 - **Easy to run.** A browser update is an upload: nobody downloads anything. The PHP hub updates by copying files, with no restart. Staff roles (admin, GM, moderator, tester…), maintenance with a message and an allow-list, notices for everyone, mutes, kicks, temporary bans and a staff log are built in. See [Running the game](/guide/operations).
@@ -21,7 +21,7 @@ Mesh2Play mixes two models. The game runs between the players, as in P2P. What h
 | Who runs the game | Your servers | One player (the host) | Each player its own things; a few keep what they share, checking each other |
 | Monthly cost for ~1,500 players online | ~100–300 € (dedicated) to over 1,000 € (big cloud, with traffic) | Almost 0 € | ~5 € (one small hub) |
 | Latency | Player → server → player | Direct between players | Direct between players in the same zone |
-| Cheating on value (gold, items, ranking) | Hard: the server decides | Easy: the host decides | Hard: tribunals sign receipts, random audits |
+| Cheating on value (gold, items, ranking) | Hard: the server decides | Easy: the host decides | Hard: several sign each receipt, up to a limit; past it, somebody the hub draws |
 | Cheating in real time (aim, speed) | Hardest to cheat | Easy | Peers validate inputs and detect desyncs; weaker than a server that decides every shot |
 | The host leaves or is attacked | — (the server stays) | The match ends or stalls | There is no host: a shared thing's next member takes over (0.5–1 s measured) |
 | Accounts, friends, guilds, chat, store | Built or bought apart | Not included | Included (two hubs, one API) |
@@ -73,9 +73,9 @@ What each one gives you out of the box, as published by their makers (November 2
 | What it is | P2P game library + small hub | your own dedicated servers | game backend server | authoritative room server | hosted netcode | hosted backend services | database that runs your server logic | serverless WebRTC rooms |
 | Licence | MIT | whatever you build or buy | Apache 2.0 (Hiro: paid licence) | MIT | proprietary | proprietary | own licence, hosted or self-run | MIT |
 | Runs on €5 PHP hosting or a Raspberry Pi | yes | — | — | — | — (their cloud) | — (their cloud) | — | no server at all |
-| Who runs the game | the players, checked by tribunals | your servers | your server | your server | their cloud | — (no netcode) | the database | the players, unchecked |
+| Who runs the game | the players, checked by each other | your servers | your server | your server | their cloud | — (no netcode) | the database | the players, unchecked |
 | Rollback netcode | yes (`Netplay`) | you build it | — | — | yes (Quantum) | — | — | — |
-| Anti-cheat without your own servers | tribunals, signed receipts, audits | — (strongest anti-cheat, but it needs the servers) | — | — | — | — | — | — |
+| Anti-cheat without your own servers | signed receipts, witnesses, audits, undoing | — (strongest anti-cheat, but it needs the servers) | — | — | — | — | — | — |
 | Accounts, friends, guilds, parties, chat | yes | built or bought apart | yes | — | chat as a separate product | yes | — | — |
 | Inventory, trades with escrow, auctions, markets per zone, premium currency rules | yes | built or bought apart | with Hiro | — | — | inventory, catalog and stores | — | — |
 | Staff roles, maintenance mode, notices, temporary bans | yes | built apart | some (admin console) | — | — | some (Game Manager) | — | — |
@@ -101,7 +101,7 @@ Mesh2Play does not decide what your game is. Every package works on its own, so 
 | You write | Mesh2Play does |
 |---|---|
 | The rules: movement, combat, spells, crafting recipes, AI, quests | Runs them in step on every machine, hides latency, rewinds and re-simulates |
-| What can be earned and traded (your tribunal rules) | Draws judges, signs receipts, audits, keeps the ledger |
+| What can be earned and traded, and how much an hour | Signs receipts, draws witnesses, audits, keeps the ledger, undoes |
 | Your items, their `attrs`, your catalog | Inventory, escrow, market, shop, store, with no double spending |
 | Your own endpoints and hooks, if you need them | Accounts, sessions, limits, rooms, matchmaking, chat, voice |
 
@@ -126,7 +126,7 @@ Writing the game is close to writing it offline: a deterministic `step(state, in
 
 Most P2P libraries solve one piece: connecting two browsers (WebRTC wrappers), or keeping a match in step (rollback netcode). Mesh2Play adds:
 
-- **Trust without a server:** tribunals drawn in private (VRF), signed receipts, audits, disputes. Value comes from receipts, never from one player's word.
+- **Trust without a server:** receipts signed by those that saw it, witnesses the hub draws, audits, and a cheat undone with all it caused. Value comes from receipts, never from one player's word.
 - **Worlds, not only matches:** an open world where each player links with those near it, shared things kept by committees, crowds following them through trees, 3D and voxels.
 - **No host to lose:** a shared thing's next member takes over from the last confirmed tick, and a screen that drifted is put back in step.
 - **Protection of players' addresses at no cost:** few learn them, nobody runs the game for the others, attackers are traced ([Security](/guide/security#players-ip-addresses-at-no-cost)).

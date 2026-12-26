@@ -3,7 +3,7 @@
 Chat de texto entre los jugadores a los que estás conectado: la sala, el grupo, los jugadores de alrededor. Las líneas van de jugador a jugador, sin servidor, y la pantalla de cada jugador se protege sola.
 
 ```ts
-import { Chat } from '@mesh2play/mesh';
+import { Chat } from '@mesh2play/weave';
 
 const chat = new Chat({
   links,                                         // los mismos PeerLinks que el juego
@@ -65,7 +65,7 @@ Las reglas, iguales en los dos hubs: solo a amigos (cualquier otro responde `not
 El chat nunca toca la latencia del juego: el juego va de igual a igual, y el chat son unas pocas peticiones HTTP pequeñas al hub, aparte. Lo que sí puede hacer el chat es cargar el hub, si cada jugador lee los mensajes cada pocos segundos. `ChatInbox` lee solo cuando hay novedades:
 
 ```ts
-import { ChatInbox, HubSignaler } from '@mesh2play/mesh';
+import { ChatInbox, HubSignaler } from '@mesh2play/weave';
 
 const signaler = new HubSignaler({ hub: game.hub!, room, peer: yo, mailHints: true });
 const buzon = new ChatInbox({ hub: game.hub!, signaler, channels: ['global'], onMessages: (ms) => ui.add(ms) });

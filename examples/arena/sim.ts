@@ -5,12 +5,12 @@
  * simulated network (60 ± 20 ms, 2 % of the fast messages lost, a link open 300 ms after it is
  * asked for when a player linked to both passes its signals on, 1.5 s when they go through the hub)
  * and a simulated clock. Each player's device key comes from a seed, so a run can be repeated.
- * `examples/arena` and `examples/worldboss` use it.
+ * `examples/arena`, `examples/worldboss` and `examples/storm` use it.
  */
 import { Rng } from '@mesh2play/core';
 import { createHub, withClientIp } from '@mesh2play/hub/server';
-import { publicKeyOf } from '@mesh2play/trust';
-import { Mesh2Play, joinWorld, type AnyKind, type Connect, type GameLinks, type World } from 'mesh2play';
+import { publicKeyOf } from '@mesh2play/proof';
+import { Mesh2Play, joinWorld, type AnyKind, type Connect, type GameLinks, type SharedKind, type World } from 'mesh2play';
 
 type Member = { scene: string; asks: Map<string, number>; held: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
 
@@ -32,10 +32,16 @@ export class SimWorldNet {
   /** Packets: the messages one player sends another in one frame go together (`PeerLinks` packs them). */
   packets = 0;
   private readonly inFrame = new Set<string>();
+  /** Per pair and way: when the last message that must arrive does. */
+  private readonly lastAt = new Map<string, number>();
   /** Per pair: how long its link takes to open (signalled through a player linked to both, or the hub). */
   private readonly delays = new Map<string, number>();
   throughMesh = 0;
   throughHub = 0;
+  /** How long a message takes between two players, one way (default 60 ms, give or take 20). */
+  delayOf: (a: string, b: string) => number = () => 60;
+  /** Players that cannot reach each other now, though their links do not know it yet: a network split. */
+  apart: ((a: string, b: string) => boolean) | undefined;
 
   /** Called for each message sent (to measure what an example wants: what reaches a boss, what goes beyond a fog). */
   constructor(private readonly onSend?: (from: string, to: string, msg: unknown) => void) {}
@@ -93,8 +99,11 @@ export class SimWorldNet {
           this.inFrame.add(pk);
           this.packets++;
         }
-        if (o?.reliable === false && this.rng.float() < 0.02) return true;
-        this.queue.push({ at: this.t + 60 + (this.rng.float() * 2 - 1) * 20, from: me, to, msg: structuredClone(msg) });
+        if ((o?.reliable === false && this.rng.float() < 0.02) || this.apart?.(me, to)) return true;
+        let at = this.t + this.delayOf(me, to) + (this.rng.float() * 2 - 1) * 20;
+        // What must arrive does so in the order it was sent, as on a real link.
+        if (o?.reliable !== false) this.lastAt.set(`${me}>${to}`, (at = Math.max(at, this.lastAt.get(`${me}>${to}`) ?? 0)));
+        this.queue.push({ at, from: me, to, msg: structuredClone(msg) });
         return true;
       },
       broadcast: () => 0, // no rooms here
@@ -128,8 +137,9 @@ export class SimWorldNet {
 /**
  * `players` players in one open world on the simulated network, with a real hub in memory whose
  * clock is the simulated one; each one's device key comes from `seed` (the same run every time).
+ * `things` as a function: each player's own (a cheat's rules).
  */
-export async function simPlayers(net: SimWorldNet, o: { players: number; seed: number; game: string; things: Record<string, AnyKind>; sight: number }): Promise<World[]> {
+export async function simPlayers(net: SimWorldNet, o: { players: number; seed: number; game: string; things: Record<string, AnyKind | SharedKind> | ((i: number) => Record<string, AnyKind | SharedKind>); sight: number }): Promise<World[]> {
   const hub = createHub({ secret: `${o.game}-example-secret-0123456789abcdefgh`, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 }, now: () => Date.UTC(2026, 0, 1) + net.t });
   const keys = new Rng(o.seed);
   /** A device key from the seed, in a store of its own (the session reads it as this device's key). */
@@ -142,7 +152,7 @@ export async function simPlayers(net: SimWorldNet, o: { players: number; seed: n
   const worlds: World[] = [];
   for (let i = 0; i < o.players; i++) {
     const session = await Mesh2Play.create({ hubUrl: `http://${o.game}.test`, fetch, store: seededStore() });
-    worlds.push(await joinWorld({ hub: session, game: { id: o.game, version: '1' }, things: o.things, sight: o.sight, connect: net.connect, run: false, now: () => net.t }));
+    worlds.push(await joinWorld({ hub: session, game: { id: o.game, version: '1' }, things: typeof o.things === 'function' ? o.things(i) : o.things, sight: o.sight, connect: net.connect, run: false, now: () => net.t }));
   }
   return worlds;
 }

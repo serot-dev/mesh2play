@@ -32,7 +32,7 @@ How the other square moves while its input is still on the way. Measured with 20
 
 ## The code
 
-`Game` is the whole game. The connection is `p.join()` (the three steps of the [first example](/examples/concepts/move)). Both players start with the same sorted list of players, and every 1/60 s each one calls `play.tick(input)` and draws. The `slow` object only adds the lag of the slider; `predict` and `settled` are the selector, `draw(…, shown)` the smoothing.
+`Game` is the whole game. `p.join()` links the players; with `joinWorld` a room does it, and [`lockstep`](/recipes/netplay) is all of this in one call: here `Netplay`, underneath, shows how it works. Both players start with the same sorted list of players, and every 1/60 s each one calls `play.tick(input)` and draws. The `slow` object only adds the lag of the slider; `predict` and `settled` are the selector, `draw(…, shown)` the smoothing.
 
 <<< @/../examples/concepts/rollback/main.ts
 
@@ -46,4 +46,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Your game class only needs `snapshot`, `restore` and `step`. Read [Online as easy as local](/recipes/netplay) for the options (`inputDelay`, `dropAfter`, `onDesync`…) and what happens when a player leaves.
+Your game class only needs `snapshot`, `restore` and `step`. Call `lockstep(world, { … })` in a room: read [Online as easy as local](/recipes/netplay) for the options (`inputDelay`, `dropAfter`, `onDesync`…) and what happens when a player leaves.

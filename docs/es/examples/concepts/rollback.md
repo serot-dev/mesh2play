@@ -32,7 +32,7 @@ Cómo se mueve el otro cuadrado mientras su entrada aún está en camino. Medido
 
 ## El código
 
-`Game` es el juego entero. La conexión es `p.join()` (los tres pasos del [primer ejemplo](/es/examples/concepts/move)). Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control; `predict` y `settled` son el selector, `draw(…, shown)` el suavizado.
+`Game` es el juego entero. `p.join()` enlaza a los jugadores; con `joinWorld` lo hace una sala, y [`lockstep`](/es/recipes/netplay) es todo esto en una llamada: aquí `Netplay`, que va por debajo, enseña cómo funciona. Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control; `predict` y `settled` son el selector, `draw(…, shown)` el suavizado.
 
 <<< @/../examples/concepts/rollback/main.ts
 

@@ -55,6 +55,7 @@ A Mesh2Play game runs on the players' devices, linked with each other. The hub k
 | **Each player's device** | Runs its own things, shows the others', keeps shared things with other players, passes things on for others | The browser, a native app, a bot | Yes |
 | **The hub** | Accounts, saves, inventories, the economy, the final word on every receipt; introduces players (signalling) and hands out STUN and TURN. Never in the game loop: the game goes on while it is down | PHP on any web hosting, or Node, Bun, Deno, Cloudflare Workers | Yes, for anything that must last |
 | **Edge hubs** | Signalling near the players: faster first links, less load on the home hub | A small Node (or PHP) server per region | No ([when it is worth it](#optional-servers)) |
+| **Anchors** | Players that are always there: they introduce, carry, and watch what things give | A small server of yours per region | No ([what they buy](/guide/anchors)) |
 | **TURN** | Relays the few pairs no player can carry | A provider or your own | No |
 
 ## 1. Players link with each other
@@ -72,7 +73,7 @@ Everything in the game is one of these. Pick by who should run it.
 | Kind | Who runs it | For | |
 |---|---|---|---|
 | **Own** (`own`) | Its owner, on its own device; the others predict it exactly | A character, a car, a bullet | [below](#_3-own-things-one-owner) |
-| **Shared** (`world.shared`) | A small committee of the players near it | A boss, the ball, a door, a chest, a capture point | [below](#_4-shared-things-a-committee) |
+| **Shared** (`world.shared`) | A small committee of the players near it | A boss, the ball, a door, a chest, a capture point; [in turns](/guide/turns), a board, a vote | [below](#_4-shared-things-a-committee) |
 | **Ambient** (`world.ambient`) | Nobody: every screen works it out from the shared clock | Day and night, the weather, a patrol's route | [below](#_6-ambient-things-nobody) |
 
 And for something many follow from one player (a scoreboard, a document), a **topic** (`world.topic`): a fixed root publishes down two trees ([section 5](#_5-crowds-two-trees)).
@@ -130,12 +131,13 @@ A thing that belongs to nobody would stop when its owner left. A shared thing is
 ### Who is in it
 
 - **Those that may keep it.** The players near the thing that the game's `keep` allows (near it, alive). Players farther away follow it but never keep it.
-- **The same list on every screen.** A hash of the thing and each candidate, weighted by what each can carry (a computer before a phone), so every screen works out the same committee without voting. Once a second the leader chooses again, so the committee follows who is near.
+- **The same list on every screen.** A hash of the thing and each candidate, weighted by what each can carry (a computer before a phone; each says which it is once linked), so every screen works out the same committee without voting. Once a second the leader chooses again, so the committee follows who is near.
 - **How many.** `importance` sets it: `normal` two, `high` three, `critical` five (`committeeSize`). With fewer players there it plays with those it has and says it is `provisional`.
 - **Not all on one Wi-Fi.** The other members are players on other networks than the leader's while there are enough, so the leader's network going takes only the leader.
-- **The first leader.** In the open world a new committee waits up to 4 s to see who is near. Then its members stand in turn, a lease apart, in the order of the list; two that stood in the same term anyway each try again after their own share of half a lease, so one is elected (they never keep telling each other so).
+- **The first leader.** The members stand in turn, in the order of the list, a lease (1.5 s) apart; the votes of most of them make one the leader, usually the first at once. Two that stood in the same term each try again after their own share of half a lease. In the open world a thing with too few players near waits up to 4 s for more.
+- **In a crowd, nobody sees everybody,** and each would work out another list. So before one stands it asks the best it knows whom *they* know, a round trip or two; a voter that knows of a better one says so and gives its vote to that one, unless its turn passed; and whoever asked is told who leads as soon as it is known.
 - **Two that meet.** Two groups far apart can each start a committee for the same thing. When they meet, only the two leaders settle which goes on, on what each signed: the one that read what the thing [slept with](#sleep-and-wake), if the other has not yet; else the one of the older thing; else the one most of the committee stayed in, the larger, the higher term, the lower id. The other gives way: it passes on what was done with it (each action once), and its members and followers go on to the one that stays with its signed word.
-- **Who leads.** The member nearest the others on the Netmap: the lead goes to another member once it is nearer by 20 ms and a fifth, for 3 s running, past the leader's first 10 s, so it does not change back and forth. With `lead` (the ball), the player the state says, so what it does waits for nobody.
+- **Who leads.** The member nearest the others on the Netmap: the lead goes to another member once it is nearer by 20 ms and a fifth, for 3 s running, past the leader's first 10 s, so it does not change back and forth. A phone that leads hands it to a computer in the same way, unless that one is much farther. With `lead` (the ball), the player the state says, so what it does waits for nobody.
 
 ### What each one does
 
@@ -158,7 +160,8 @@ A thing that belongs to nobody would stop when its owner left. A shared thing is
 ### Nobody waits
 
 - **Members show the tick due by the clock.** Past the leader's last tick, a member predicts the next from the actions it has; the leader's tick replaces the prediction when it comes, and nothing shown goes back. A player just chosen as a member goes on showing what it saw from outside until the leader's state gets to it (their link may have to open first), and one that stops being a member goes on from the last it showed.
-- **Players outside** show the newest state they got and run it on by themselves while the next is late; meanwhile the substitute sends what it predicts.
+- **Players outside** show the newest state they got and run it on by themselves while the next is late; meanwhile the substitute sends what it predicts. In the open world, where they may not see those that keep it, they ask the players in sight who does as soon as its leader is late.
+- **For 13 s.** That is how far a screen goes on without word from a leader: longer than another takes to lead, whoever went.
 - **Measured.** With ticks of 100 ms, no member showed the same thing for more than 170 ms, whatever failed (leader, substitute, both, a member; crash, silent, slow, cut off, gone elsewhere), over a thousand seeds of each.
 
 ### When the leader goes
@@ -226,10 +229,10 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | The substitute goes | Nothing | Another member is the substitute within half a second |
 | A member goes without a word | Nothing | Taken out after two leases of silence and replaced |
 | A member's links with the others go, and it is taken out without knowing | Nothing: once nothing comes from its leader for a lease, it goes on with what the crowd (or the room) shows it | Its screen never stopped for 700 ms |
-| The network splits | The side with most of the committee goes on; after 10 s the other too, on its own | Never two leaders of one term; back together, the larger side goes on, with everything done on either, once |
+| The network splits, or one player's goes | The side with most of the committee goes on; on the other, each screen goes on with its prediction, and after 10 s its players go on on their own | Never two leaders of one term; no screen stopped for 200 ms, the one that led and was cut off included. Back together, the larger side goes on, with everything done on either, once |
 | Two committees formed apart meet (two groups that walk towards each other) | One gives way, by the same rule on both sides (above), and tells its players, signed, whom to follow | One committee, followed by everyone, about 2 s later; no screen stopped 700 ms |
-| Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
-| Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
+| Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s, and the players outside hear from it in 2 s, their screens going on meanwhile; with all three gone, those that were only shown it take it over in about 3 s |
+| Of three, two crash at the same moment | It goes on, predicted on every screen, until the one left is sure that it is not the one cut off (10 s) and leads alone | No screen stopped for 200 ms |
 | Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
 | The leader is found at fault: a tick comes out otherwise for most of the committee, or it cannot show whose a total or an action is, or it leaves a player out, or says the players are where they are not | Its members elect another; what it made up is undone; it is left out of that thing for ten minutes. [Nothing else happens to it](#nobody-is-a-cheat-because-somebody-says-so) | Replaced within a second (a hash), three (an action), six (a total), five (places) or nine (a player left out) |
 
@@ -239,7 +242,7 @@ Every leader leads one **term**, a number that only grows. Its mandate is that t
 
 ### A leader found at fault
 
-Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is found at once: a member that gets another hash tells the others what it got, and most of the committee saying the same replace it (they stop following it, elect another and leave it out for ten minutes). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signatures of a few it counted; one it has no signature of is a total it made up.
+Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is found at once: a member that gets another hash tells the others what it got, and most of the committee saying the same replace it (they stop following it, elect another and leave it out for ten minutes). A member alone in what it got is the one that missed something, and asks for the whole state. In a committee short of members for a moment (some just left) it is one word against another: the member waits up to 5 s for the next one to say who is right, so a cheat left alone with the leader does not take the lead. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signatures of a few it counted; one it has no signature of is a total it made up.
 
 ### Nobody is a cheat because somebody says so
 
@@ -271,6 +274,10 @@ Each player signs what it does to a shared thing, once, and it runs at once: nob
 | Only in the leader's tick, half a second later still | Asks the leader for the signature |
 
 A leader that cannot show one made it up. It is replaced as above, and what it made up is **undone**: the new leader runs the last ticks again without it, so the chest it took in your name is yours again and every real hit stays. A leader that never runs what a player does (it leaves them out) is caught the same way: the members have those actions too, send them again, and replace it. Meanwhile, no loot is signed that such a tick gave.
+
+### One move at a time
+
+What is played in turns (chess, cards, a quiz, a vote) is a shared thing too, with the rules given move by move: `turns` says whose turn it is, whether a move is valid, what it leaves and how long a turn lasts. Moves run one by one, in the order they were made; the player sees its own at once, and one that another got before is taken back. See [In turns](/guide/turns).
 
 ### Each place has its own
 
@@ -309,7 +316,7 @@ Within a tick actions go in the order they were made, not the order they arrived
 
 ### What it gives
 
-`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, each within what it may vouch for an hour; players without standing only give and note, never take, move or score.
+`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, up to what a player may be given with them an hour; players without standing only give and note, never take, move or score.
 
 ### Who watches the committee
 
@@ -320,7 +327,7 @@ A committee finds out a leader that lies, but not three friends that agree on th
 3. It signs only once it knows the state is true: from when the thing is as new (`fresh`: a boss above nine tenths of its health, a chest closed), with every tick since run by itself. If one tick came out otherwise, it signs nothing until the thing is new again. No accusation: what the thing gives just goes on without a witness.
 4. Every ten minutes another takes over, and hears from the one before, signed, that the state is true.
 
-| What signs it | What it may give an hour | On hold |
+| What signs it | What a player may be given an hour | On hold |
 |---|---|---|
 | Two players at least of the committee | `committeeValuePerHour` | `committeeHoldSeconds` (a minute) |
 | One player of the committee at least and a witness the hub drew | `witnessedValuePerHour` | No |
@@ -436,13 +443,30 @@ A liar in the middle can only say nothing: it cannot sign, and what is older tha
 
 Detail: [The hub](/guide/hub), [Economy you can trust](/recipes/economy).
 
+## On a bad night, measured
+
+`examples/storm` plays a whole open world while everything goes wrong, and checks what every honest player sees. Two towns in two continents (30 ms inside one, 110 between them, 2 % of the fast messages lost), each with a monster everybody hits, chests many go for at once, and doors. In turn: the leaders of both monsters crash, a town's network splits in two for 6 s, one player in ten slows to a frame every 0.9 s, one in ten closes the page. One in ten cheats all along: its monster dies ten times faster, its chests are always its own.
+
+| | 40 players, 45 s | 120 players, 60 s | 300 players, 60 s |
+|---|---|---|---|
+| The longest a monster stood still on any screen (it changes every 100 ms) | 0.27 s | 0.25 s | 0.27 s |
+| The same on the screens the split cut off | 0.2 s | 0.22 s | 0.15 s |
+| A change is on the other screens after: half of them, 99 %, the last | 0.1, 0.2, 0.8 s | 0.08, 0.2, 0.8 s | 0.15, 0.4, 1.1 s |
+| Hits counted, of those made | 3,095 of 3,095 | 13,911 of 13,911 | 35,070 of 35,070 |
+| Chests opened; by two at once | 22; none | 92; none | 438; none |
+| Honest players told to the hub as odd | none | none | none |
+| Messages each player sends a second | 180 | 270 | 380 |
+
+With 300, each thing is followed by 150 players and its leader still sends to each one by one; `crowd` is for that, and [a thousand round one boss](/guide/big-matches) see each change within half a second. Run it: `npx tsx examples/storm/run.ts 120 60` (`STORM_SEED=7`: another night, the same each time).
+
 ## Optional servers
 
 Every game works with the home hub alone. Add servers only for what they buy:
 
 | | What it buys | What it costs | When |
 |---|---|---|---|
-| **Edge hub** | Signalling near the players: first links in a few hundred ms instead of 1 to 2 s on PHP, and the home hub freed of polls (~10,000 players per small Node edge) | A server to run (about 5 € a month), sharing the home hub's secret; bandwidth if it also relays live play | When the home hub's polls are what limits you, or first links must open faster ([detail](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it)) |
+| **Edge hub** | Signalling near the players: first links in a few hundred ms instead of 1 to 2 s on PHP, and the home hub freed of polls (~10,000 players per small Node edge) | A server to run (about 5 € a month), sharing the home hub's secret | When the home hub's polls are what limits you, or first links must open faster ([detail](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it)) |
+| **[Anchor](/guide/anchors)** | A player that is always there: live play for those whose networks block UDP, first links in a moment, and no limit on what the things it watches give | A small server of yours, and the bandwidth of the pairs it carries | When some of your players cannot reach each other, or what your things give is worth more than a committee may give ([when not](/guide/anchors#when-you-do-not-need-one)) |
 | **TURN** | Live play for the few pairs no player can carry (networks that block UDP) | The provider's price, for those pairs only | When those players must play live, not only see the room |
 
 ## What it does not do yet
@@ -450,7 +474,7 @@ Every game works with the home hub alone. Add servers only for what they buy:
 - Where the players near a shared thing are, as its step sees it (`near`), comes from the leader; its members check it, but a lie about one player among many is not caught.
 - When two committees meet, how old each one's thing is and whether it read what it slept with are its leader's word: a cheat near it can say its own is older and take it over. What it gives then has no witness (theirs did not see that state) until the thing is new again.
 - Two accounts that agree can write what a thing slept with, without being near it (30 writes a minute at most each).
-- Two of three lying together (the leader and a member) are not caught by their committee. What they win is what a committee may give with no witness, or judges with standing decide ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
+- Two of three lying together (the leader and a member) are not caught by their committee. What they win is what a committee may give with no witness, or judges with standing decide ([Proof-of-Play](/guide/proof-of-play)).
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).
 - Each player says where it is: a cheater can claim to be elsewhere to see there.
 

@@ -12,10 +12,10 @@ import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sources } from '../../../scripts/sources.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
-const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'client', 'sdk', 'verified'];
 const js = (await build({ entryPoints: [path.join(here, 'world.ts')], bundle: true, format: 'esm', write: false, target: 'es2022',
-  alias: { ...Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])), mesh2play: path.join(root, 'packages/mesh2play/src/index.ts') } })).outputFiles[0].text;
+  alias: sources() })).outputFiles[0].text;
 const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`));
 await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
@@ -63,7 +63,8 @@ const open = async (name, x, extra = '') => {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   // (The browser logs a 404 when a signal is for a player who left a moment before: expected.)
-  p.on('console', (m) => m.type() === 'error' && !(m.text().includes('404') && m.location().url?.endsWith('/v1/signal/send')) && errors.push(`${name}: ${m.text()} ${m.location().url ?? ''}`));
+  // (Nor what the console says of a coin the hub refused: here two keep the chest, and before a witness comes nobody else signs it.)
+  p.on('console', (m) => m.type() === 'error' && !m.text().includes('the hub did not take something') && !(m.text().includes('404') && m.location().url?.endsWith('/v1/signal/send')) && errors.push(`${name}: ${m.text()} ${m.location().url ?? ''}`));
   await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&edge=${encodeURIComponent(edgeUrl)}&run=${run}&x=${x}${extra}`);
   return p;
 };

@@ -7,26 +7,10 @@
 // (an https address) is the hub the built game plays on; without it the game looks for a hub on its
 // own address, or the one a link names with ?hub=.
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
-const packages = fileURLToPath(new URL('../../packages', import.meta.url));
-const inRepo = existsSync(`${packages}/core/src/index.ts`);
-const names = [
-  'core',
-  'ecs',
-  'world',
-  'rules',
-  'sync',
-  'net',
-  'trust',
-  'auth',
-  'hub',
-  'mesh',
-  'verified',
-  'client',
-  'sdk',
-];
+const source = new URL('../../scripts/sources.mjs', import.meta.url);
+const inRepo = existsSync(source);
 
 const hub = process.env.PLATFORMER_HUB ?? '';
 if (hub && !/^https:\/\/[^\s"<>]+$/.test(hub))
@@ -45,16 +29,7 @@ export default defineConfig({
   base: './',
   plugins: [builtHub()],
   resolve: {
-    alias: inRepo
-      ? [
-          ...names.map((n) => ({
-            find: new RegExp(`^@mesh2play/${n}$`),
-            replacement: `${packages}/${n}/src/index.ts`,
-          })),
-          { find: '@mesh2play/hub/server', replacement: `${packages}/hub/src/server.ts` },
-          { find: /^mesh2play$/, replacement: `${packages}/mesh2play/src/index.ts` },
-        ]
-      : [],
+    alias: inRepo ? (await import(source.href)).viteAliases() : [],
   },
   // `host`: reachable from phones and other computers on your network. `/v1` goes to the hub of
   // `npm run hub`, so the page and the hub share one address; `xfwd` passes on each player's address

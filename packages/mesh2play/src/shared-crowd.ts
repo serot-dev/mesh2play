@@ -11,7 +11,7 @@
  * follows a new root, the trees stay, and each player sends its total again, so no hit is lost or
  * counted twice. `World` uses it; tests run it on `SimNet`.
  */
-import { DualTopic, TOPIC_TAG, type TopicLinks } from '@mesh2play/mesh';
+import { DualTopic, TOPIC_TAG, type TopicLinks } from '@mesh2play/weave';
 import { COMMITTEE_TAG, Committee, type CommitteeOptions, type Outcome } from '@mesh2play/verified';
 import { MandateRoots } from './mandates';
 
@@ -78,7 +78,7 @@ export class Following {
 
 /** What a shared crowd thing needs of the links: sending, holding a link to join under a player, and who is linked now. */
 export interface CrowdLinks {
-  send(peer: string, msg: unknown, options?: { reliable?: boolean }): boolean;
+  send(peer: string, msg: unknown, options?: { reliable?: boolean; key?: string; urgent?: boolean }): boolean;
   connect(peer: string): void;
   readonly peers: readonly string[];
 }
@@ -131,6 +131,10 @@ export class SharedCrowd<S, A> {
       links: { send: (p, m, x) => o.links.send(p, m, x) },
       settleMs: SETTLE_MS,
       shown: () => this.following.last,
+      proof: () => {
+        const m = this.roots?.current?.proof;
+        return m && [m];
+      },
       // Totals that came up the trees are signed as the trees sign them: their signatures show a member they are real.
       totalsAs: this.name,
       // And so is what players do: one signature, made once, whichever way it goes.
@@ -267,7 +271,7 @@ export class SharedCrowd<S, A> {
     this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(c.awake ? {} : { w: 0 as const }), ...(tr.tried.length ? { o: tr.tried, os: tr.since } : {}) });
     const sub = c.substitute;
     const msg = this.trees.messageOf(mine);
-    if (sub && sub !== this.o.me && msg && this.trees.rootOf((1 - mine) as 0 | 1) === sub) this.o.links.send(sub, { t: COMMITTEE_TAG, i: this.o.id, k: 'f', f: msg }, { reliable: false });
+    if (sub && sub !== this.o.me && msg && this.trees.rootOf((1 - mine) as 0 | 1) === sub) this.o.links.send(sub, { t: COMMITTEE_TAG, i: this.o.id, k: 'f', f: msg }, { reliable: false, urgent: true, key: `f:${this.o.id}` });
   }
 
   /** A message of its committee or of its trees: true when it was one. */
@@ -276,6 +280,9 @@ export class SharedCrowd<S, A> {
     if (m && typeof m === 'object' && m.t === COMMITTEE_TAG) {
       if (m.i !== this.o.id) return false;
       if (m.k === 'f') return this.relayed(from, m.f), true;
+      // Told who keeps it, and this player knows none: that one, its mandate right (in a crowd its members may be nobody this player sees).
+      const md = (m as { md?: unknown }).md;
+      if (m.k === 'x' && !this.roots.current && Array.isArray(md)) this.roots.take(md.slice(-1));
       return this.committee.receive(from, msg);
     }
     if (m && typeof m === 'object' && m.t === TOPIC_TAG) return this.trees.receive(from, msg);

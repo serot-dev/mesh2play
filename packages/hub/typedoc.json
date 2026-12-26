@@ -1,3 +1,7 @@
 {
-  "entryPoints": ["src/index.ts", "src/server.ts"]
+  "entryPoints": [
+    "src/index.ts",
+    "src/server.ts",
+    "src/iap.ts"
+  ]
 }

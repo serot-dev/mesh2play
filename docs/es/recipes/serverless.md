@@ -21,19 +21,20 @@ Si más adelante añades un hub, `game.sync()` sube la cadena de intentos y las 
 WebRTC necesita que los dos navegadores intercambien unos pocos mensajes antes de conectarse. `ManualSignaler` los convierte en un código corto que los jugadores se pasan copiando y pegando, con un QR o por chat. Sin hosting ni cuentas: ideal para game jams, LAN parties o jugar con un amigo.
 
 ```ts
-import { ManualSignaler, RtcPeer } from '@mesh2play/net';
+import { ManualSignaler, RtcPeer } from '@mesh2play/weave';
+import { RollbackSession } from '@mesh2play/verified';
 
-// Anfitrión
-const sig = new ManualSignaler('host');
-const peer = new RtcPeer({ signaler: sig, remote: 'guest', initiator: true, iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+// Quien invita
+const sig = new ManualSignaler('ana');
+const peer = new RtcPeer({ signaler: sig, remote: 'ben', initiator: true, iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
 await sig.settled();
 mostrarCodigo(sig.export());          // "m2p1.eyJ0Ijoi…"
 sig.import(await pedirRespuesta());   // el código del invitado
 
 // Invitado
-const sig = new ManualSignaler('guest');
-const peer = new RtcPeer({ signaler: sig, remote: 'host', initiator: false, iceServers });
-sig.import(await pedirCodigoDelAnfitrion());
+const sig = new ManualSignaler('ben');
+const peer = new RtcPeer({ signaler: sig, remote: 'ana', initiator: false, iceServers });
+sig.import(await pedirCodigoDeQuienInvita());
 await sig.settled();
 mostrarCodigo(sig.export());
 

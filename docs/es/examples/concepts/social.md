@@ -12,7 +12,7 @@ Solicitudes de amistad, bloqueos, un grupo con su chat y su sala, y un gremio co
 
 - **Amigos** (`requestFriend`, `friends`, `removeFriend`): una solicitud espera como `pending_in` hasta que se acepta (pedirla de vuelta la acepta) o se rechaza. Solo los amigos pueden enviarte mensajes o invitarte.
 - **Bloquear** (`blockFriend`): un jugador bloqueado te ve exactamente como una cuenta desconocida (`not_found`), así que no puede saber que lo bloqueaste; sus mensajes no aparecen en los tuyos.
-- **Un grupo** (`createParty`, `inviteToParty`, `joinParty`): un líder 👑, hasta 4 aquí, su propio chat y su propia `room` para conectarse (los 3 pasos del primer ejemplo) y para entrar juntos en la cola de una partida (`findMatch(…, { party: true })`).
+- **Un grupo** (`createParty`, `inviteToParty`, `joinParty`): un líder 👑, hasta 4 aquí, su propio chat, y entra junto en una partida (`world.rooms.match({ …, party: true })`).
 - **Un gremio** (`createGuild`, `joinGuild`): un club duradero con un nombre único (3–24 letras, números, espacios) y su propio chat. Aquí la invitación es un mensaje privado con el id del gremio.
 - **Mensajes** (`sendMessage`, `sendPartyMessage`, `sendGuildMessage`, `messages`): se guardan hasta que se leen (30 días), 500 caracteres, 30 por minuto; se leen con un cursor para que cada uno llegue una vez.
 

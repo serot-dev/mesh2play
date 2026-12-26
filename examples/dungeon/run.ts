@@ -6,8 +6,8 @@
  *
  * Run: npx tsx examples/dungeon/run.ts
  */
-import { MemoryTransport } from '@mesh2play/net';
-import { ReplicaStore, type DeltaPacket } from '@mesh2play/sync';
+import { MemoryTransport } from '@mesh2play/weave';
+import { ReplicaStore, type DeltaPacket } from '@mesh2play/verified';
 import { createDungeon } from './server';
 
 const transport = new MemoryTransport<{ name: string }>();

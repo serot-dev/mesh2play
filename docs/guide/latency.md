@@ -1,25 +1,27 @@
 # Hiding latency
 
-Light needs time to travel; servers and players are far apart. Mesh2Play gives you five complementary techniques (in `@mesh2play/sync` and `@mesh2play/client`). Pick per game, or combine.
+Light needs time to travel, and players are far apart. The rule behind everything here: **your own input never waits** (you see it at once, and it is corrected if it must be), and **the others are shown from what really happened**, or guessed only for as long as a guess is likely to be right.
 
-| Technique | Model | Best for | Feel |
-|---|---|---|---|
-| **Predict / rollback** | everyone simulates from inputs | duels, arenas, small fast matches, co-op dungeons | your actions are instant; remote mistakes are fixed silently |
-| **Reconciliation** | server sends state; client predicts itself | MMOs, large worlds | your own character is instant; others are interpolated |
-| **Delta replication** | server sends only changes, by priority | any server-authoritative game | saves bandwidth; combine with interpolation |
-| **Entity interpolation** | others drawn a little in the past, between two real positions | showing every other player, in any model | smooth, never wrong; others are ~100 ms behind |
-| **Lag compensation** | the host checks a shot against the world the shooter saw | shooters with a host | a hit on screen is a hit |
+With [`joinWorld`](/guide/quick-start) all of this is already working:
+
+| | What you see | How |
+|---|---|---|
+| **What you control** (`own`) | At once | Your device runs it; nobody has to agree first |
+| **The other players** | Where they are, not a guess | They send their input when it changes, and your screen runs the same rules with it; a late change is smoothed in over 120 ms. The wait before showing theirs follows how their connection is doing |
+| **What everybody shares** (`shared`: a boss, a chest, a ball) | Your hits and picks at once, nothing frozen if its leader leaves | Predicted from the actions already here, corrected by the committee's tick; a pick that lost is taken back (`attempt`) |
+| **A shot** (`affect`) | A hit on screen is a hit | Its target checks it against where it was when the shooter saw it, 250 ms back at most |
+| **A match of a few** (`lockstep`) | Fighting game controls | Rollback: everyone runs the match from everyone's input |
 
 ### What the best games do, and the piece for each
 
-| Kind of game | Your own character | The other players | Pieces |
+| Kind of game | Your own character | The other players | Piece |
 |---|---|---|---|
-| Fighting, platformer, small arena (up to ~8) | instant (prediction) | predicted, corrected by rollback; guess a little then assume a stop | `Netplay` with `predict` (`ahead`) |
-| Shooter with a host | instant (prediction), corrected by the host | interpolated ~100 ms behind, short extrapolation on a lost packet | `Reconciler`, `InterpolationBuffer` with `extrapolateMs`, `History` |
-| MMO / big world | instant: each player runs its own things | interpolated, only those in your area of interest | `Reconciler`, `Replicator`, `InterpolationBuffer` |
-| Racing | instant | predicted (keep doing the same: nobody brakes at once) | `Netplay` with the default `predict` |
+| Fighting, platformer, small arena (up to about 8) | At once | Predicted, corrected by rollback | [`lockstep`](/recipes/netplay) |
+| Shooter, racing, action, MMO | At once | From their input, those in sight | `own`, with [shots fair to both](/guide/open-world#shots-fair-to-both) |
+| Something everybody fights over | Your action at once | The thing goes on whoever leaves | [`shared`](/guide/how-it-works#_4-shared-things-a-committee) |
+| [With a server of your own](/guide/first-game) | Predicted, corrected by the server | Between two real positions, about 100 ms behind | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
 
-The rule behind all of them: **your own input never waits** (you see it at once and the authority corrects it if needed), and **the others are shown from real data**: interpolated between positions that really happened, or predicted only for as long as a guess is likely to be right.
+The rest of this page is those pieces one by one, for a game that puts them together itself. They are in [`@mesh2play/verified`](/packages/verified) and [`mesh2play`](/packages/mesh2play).
 
 ## Predict / rollback (GGPO / Photon Quantum style)
 
@@ -42,7 +44,7 @@ How it works:
 3. When the real input arrives and differs, the session restores the last correct snapshot and re-simulates up to now — in one frame, invisible to the player.
 4. If the prediction runs too far ahead (`maxPrediction`), the session briefly stalls instead of diverging.
 
-The simulation must be [deterministic](/guide/determinism) and implement `snapshot()`, `restore()` and `step(inputs)` — an `@mesh2play/ecs` `World` does all three.
+The simulation must be [deterministic](/guide/determinism) and implement `snapshot()`, `restore()` and `step(inputs)` — a `World` of `@mesh2play/game` does all three.
 
 ### The relay
 
@@ -50,7 +52,7 @@ The simulation must be [deterministic](/guide/determinism) and implement `snapsh
 
 Try it: the [playable rollback duel](/examples/duel) lets you compare rollback, rollback with a small input delay (what fighting games do) and classic delay-based netcode at the same latency.
 
-## Reconciliation (server-authoritative MMOs)
+## Reconciliation (with a server that decides)
 
 ```ts
 const me = new Reconciler(initialState, (s, dir) => moveOneTile(s, dir)); // same rule as the server
@@ -77,24 +79,24 @@ if (packet) conn.send({ t: 'delta', ...packet });
 Draw every other player a little in the past, between two positions that really arrived: it never jumps and never guesses. Set the delay to about two of their updates (at 15 a second, ~130 ms). When an update is late or lost, `extrapolateMs` keeps them moving at their last speed for a short while instead of freezing:
 
 ```ts
-import { InterpolationBuffer } from '@mesh2play/client';
+import { InterpolationBuffer } from 'mesh2play';
 
 const path = new InterpolationBuffer(130, { extrapolateMs: 150 });
 path.push(performance.now(), 10, 20); // when a position arrives
 const at = path.sample(performance.now()); // every frame: where to draw them
 ```
 
-In the [first concept example](/examples/concepts/move), with 60% of the packets lost, the other player froze for up to 7 frames in a row without `extrapolateMs` and never with it.
+With 60% of the packets lost, the other player froze for up to 7 frames in a row without `extrapolateMs` and never with it.
 
 ## Lag compensation (shooters)
 
-A player aims at what is on their screen: the world a little in the past. In a host-authoritative shooter the host keeps the last snapshots and checks each shot against the world the shooter saw, so a hit on screen is a hit. `maxRewind` caps how far back a shot may reach, so a cheater cannot claim an old tick to hit someone who already took cover.
+A player aims at what is on their screen: the world a little in the past. With `own` this is done for you (`affect`). A server that decides the shots keeps the last snapshots and checks each one against the world the shooter saw, so a hit on screen is a hit. `maxRewind` caps how far back a shot may reach, so a cheater cannot claim an old tick to hit someone who already took cover.
 
 ```ts
-import { History } from '@mesh2play/sync';
+import { History } from '@mesh2play/verified';
 
 const history = new History<Map<string, { x: number; y: number }>>({ keep: 30, maxRewind: 15 }); // 500 ms at 30 Hz
-// every host tick, after simulating:
+// every tick of the server, after simulating:
 history.record(tick, new Map(players.map((p) => [p.id, { x: p.x, y: p.y }])));
 // a shot { seenTick, target } arrives:
 const seen = history.at(tick, shot.seenTick);
@@ -105,6 +107,6 @@ The client sends `seenTick` = the tick it was drawing (its interpolation buffer 
 
 ## Other levers
 
-- **Region-local hosting**: virtual servers per region, and in Mesh mode `latencyWeight()` favours nodes near the players.
+- **Regions**: a world for each one (`joinWorld({ world })`), so players meet those near them.
 - **UDP lanes**: positions over WebTransport datagrams or WebRTC's fast channel ([Networking](/guide/networking)).
 - **Prediction culling**: only predict what is near the local player; let the rest arrive confirmed.

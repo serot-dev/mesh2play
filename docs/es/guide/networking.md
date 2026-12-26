@@ -23,7 +23,8 @@ En TCP un solo paquete perdido congela todo lo que viene detrás (*head-of-line 
 ## El mejor transporte, automáticamente
 
 ```ts
-import { connectBest, msgpackCodec } from '@mesh2play/net';
+import { connectBest } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
 
 const net = await connectBest({
   codec: msgpackCodec(),
@@ -72,7 +73,7 @@ Necesitas un certificado TLS para tu dominio (Let's Encrypt sirve). En desarroll
 
 ```ts
 // Servidor: un hub de señalización que solo reenvía ofertas/respuestas/candidatos y marca el remitente real.
-const relay = new SignalingRelay((from, to) => sameTribunal(from, to));
+const relay = new SignalingRelay((from, to) => sameRoom(from, to));
 transport.onConnection((c) => relay.register(c.meta.peerId, c));
 router.on('rtc', RtcSignalSchema, (c, m) => relay.relay(c.meta.peerId, m));
 
@@ -90,4 +91,4 @@ WebRTC directo muestra a cada par la IP del otro. Según el RGPD es un dato pers
 
 ## Validación y límites
 
-Sea cual sea el transporte, conecta la conexión a un `MessageRouter`: validación con Zod, cubo de fichas por conexión, faltas y expulsión automática. Ver [`@mesh2play/net`](/es/packages/net).
+Sea cual sea el transporte, conecta la conexión a un `MessageRouter`: validación con Zod, cubo de fichas por conexión, faltas y expulsión automática. Ver [`@mesh2play/weave`](/es/packages/weave).

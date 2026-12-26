@@ -4,7 +4,7 @@
  * Positions are integers in 1/100 of a tile, so every machine computes the
  * exact same result.
  */
-import type { RollbackSim } from '@mesh2play/sync';
+import type { RollbackSim } from '@mesh2play/verified';
 
 /** Input bitmask. */
 export const UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, ATTACK = 16;

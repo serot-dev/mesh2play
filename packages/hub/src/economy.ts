@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson } from '@mesh2play/core';
-import type { Receipt } from '@mesh2play/trust';
+import type { Receipt } from '@mesh2play/proof';
 import { refill } from './persist';
 import type {
   AssetsView, Bundle, CatalogEntry, ContentEntry, ContentsView, HubErrorCode, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,

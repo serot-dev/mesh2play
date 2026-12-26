@@ -4,7 +4,7 @@
  * reference, the PHP one for cPanel, or yours — speaks exactly this.
  * All bodies are JSON. Authenticated calls send `Authorization: Bearer <token>`.
  */
-import type { Receipt, ReceiptSignature } from '@mesh2play/trust';
+import type { Receipt, ReceiptSignature } from '@mesh2play/proof';
 
 /** Version of the hub HTTP API, the prefix of every route (`/v1/...`). */
 export const HUB_API_VERSION = 'v1';
@@ -106,6 +106,8 @@ export interface HubStatusView {
   clientVersion: string;
   /** When something was last published, changed or withdrawn (`GET /v1/publications`; 0: never). */
   published: number;
+  /** When somebody was last banned, or a ban lifted (`GET /v1/bans`; 0: never). */
+  bans: number;
 }
 
 /** Answer to a successful login or registration: the session token and the account. */
@@ -132,11 +134,11 @@ export interface SaveView<T = Record<string, unknown>> {
 /** Status of a submitted Proof-of-Play receipt. */
 export type ReceiptStatus = 'final' | 'pending_audit' | 'rejected' | 'disputed' | 'undone';
 
-/** A Proof-of-Play receipt sent to the hub with its tribunal signatures. */
+/** A Proof-of-Play receipt sent to the hub with its signatures. */
 export interface ReceiptSubmission {
   receipt: Receipt;
   signatures: ReceiptSignature[];
-  /** Tribunal members (public keys). All must be registered, non-banned keys. */
+  /** Those that sign it (public keys). All must be registered, non-banned keys. */
   members: string[];
   /** For what a shared thing gave (`checkpoint`: `<draw.thing>|<gift>`): a witness the hub drew, and its signature of the receipt. */
   witness?: { draw: WitnessDraw; node: string; sig: string };
@@ -173,11 +175,11 @@ export interface ReceiptResult {
   status: ReceiptStatus;
 }
 
-/** A mesh node (device key) as the hub sees it: reputation and whether it may host. */
+/** A mesh node (device key) as the hub sees it: its reputation, and whether what it signs counts as a judge's. */
 export interface NodeView {
   key: string;
   reputation: number;
-  canHost: boolean;
+  canJudge: boolean;
 }
 
 /**
@@ -282,7 +284,7 @@ export interface OfflineSyncResult {
   branches: number;
 }
 
-/** Current random beacon of the hub (used to pick tribunals nobody can predict). */
+/** Current random beacon of the hub (to draw judges nobody can predict). */
 export interface BeaconView {
   epoch: number;
   value: string;

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import type { Receipt } from '@mesh2play/trust';
+import type { Receipt } from '@mesh2play/proof';
 import { Economy, type Applied } from '../src/economy';
 import type { UndoReport } from '../src/types';
 

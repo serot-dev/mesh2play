@@ -1,13 +1,13 @@
-# SDK en 5 minutos
+# Cuentas y sesiones
 
-`@mesh2play/sdk` es la puerta de entrada única: cuentas, claves de dispositivo, guardados, loot sellado y cadenas de intentos offline, conectados con valores seguros por defecto. Todo lo que hace también está disponible pieza a pieza en los demás paquetes.
+`Mesh2Play` es la sesión del jugador: cuenta, clave del dispositivo, guardados, loot sellado y lo que se juega sin conexión, con valores seguros por defecto. [`joinWorld`](/es/packages/mesh2play) crea una por sí solo con la dirección del hub; crea la tuya para que el jugador entre antes con su cuenta (`joinWorld({ hub: game, … })`), o para un juego sin mundo.
 
 ```bash
-npm i @mesh2play/sdk
+npm i mesh2play
 ```
 
 ```ts
-import { Mesh2Play } from '@mesh2play/sdk';
+import { Mesh2Play } from 'mesh2play';
 
 const game = await Mesh2Play.create({
   hubUrl: 'https://api.mijuego.com', // omítelo para un juego totalmente offline
@@ -30,7 +30,7 @@ await game.sync();                                 // detección de repeticiones
 
 ## Sesiones que duran, y volver a conectar
 
-- **La sesión se renueva sola.** Cada vez que el juego arranca con una sesión guardada, y una vez al día mientras sigue abierto, el SDK la renueva (`POST /v1/auth/renew`). A quien juega cada pocos días no se le vuelve a pedir la contraseña; una sesión sin usar durante toda su vida (7 días por defecto) sigue caducando, y `logoutEverywhere()` o un cambio de contraseña la terminan al momento.
+- **La sesión se renueva sola.** Cada vez que el juego arranca con una sesión guardada, y una vez al día mientras sigue abierto, el juego la renueva (`POST /v1/auth/renew`). A quien juega cada pocos días no se le vuelve a pedir la contraseña; una sesión sin usar durante toda su vida (7 días por defecto) sigue caducando, y `logoutEverywhere()` o un cambio de contraseña la terminan al momento.
 - **¿Arrancó sin red?** El juego funciona sin conexión con la sesión guardada (`game.account` es `null`, el botín y las acciones van al registro offline). Cuando vuelve la red, llama a `game.reconnect()` (p. ej. en el evento `online` del navegador); `game.sync()` lo hace por ti.
 
 - **Dos pestañas del mismo juego.** Solo una pestaña escribe el registro offline a la vez (`record()` y el `loot()` sin conexión de la otra lanzan "being played … in another tab"; muestra "el juego está abierto en otra ventana"). El bloqueo caduca 15 s después de la última acción de esa pestaña. Dos pestañas jugando sin conexión a la vez son, para el hub, exactamente como un jugador repitiendo un combate en dos ventanas, así que sin esto un jugador honrado quedaba marcado.
@@ -43,14 +43,14 @@ window.addEventListener('online', async () => {
 
 ## Mantenimiento, avisos y versiones nuevas
 
-El `onStatus` de `HubSignaler` avisa a un juego en marcha del mantenimiento, de un aviso para todos o de una versión nueva del cliente; `needsUpdate(GAME_VERSION, status.clientVersion)` dice si ofrecer recargar. Durante el mantenimiento la sesión se conserva (un `503 maintenance` nunca cierra la sesión del jugador), así que el juego vuelve solo. Mira [Gestionar el juego](/es/guide/operations).
+`world.on('status')` (o, sin `joinWorld`, el `onStatus` de `HubSignaler`) avisa a un juego en marcha del mantenimiento o de una versión nueva del cliente, y `world.published`, de lo que publica tu staff; `needsUpdate(GAME_VERSION, status.clientVersion)` dice si ofrecer recargar. Durante el mantenimiento la sesión se conserva (un `503 maintenance` nunca cierra la sesión del jugador), así que el juego vuelve solo. Mira [Gestionar el juego](/es/guide/operations).
 
 ## Assets con integridad
 
 Genera en el build un manifiesto direccionado por contenido, sirve los ficheros desde un CDN con `Cache-Control: immutable` y cárgalos con comprobación de integridad y espejos de respaldo:
 
 ```ts
-import { buildManifest, AssetLoader } from '@mesh2play/sdk';
+import { buildManifest, AssetLoader } from 'mesh2play';
 
 // paso de build (Node)
 const manifest = buildManifest('1.4.0', { 'sprites/hero.webp': bytes, /* … */ });

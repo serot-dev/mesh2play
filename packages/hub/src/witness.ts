@@ -5,7 +5,7 @@
  * near a thing choose nothing: two friends that agree on a lie do not know who will watch them. The
  * PHP hub draws the same way (checked by the conformance suite).
  */
-import { verifyValue } from '@mesh2play/trust';
+import { verifyValue } from '@mesh2play/proof';
 import type { WitnessDraw } from './types';
 
 /** Limits shared with the PHP hub. */

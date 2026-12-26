@@ -11,6 +11,7 @@ export { HubClock, type HubTimeSource } from './clock';
 export { ECONOMY_RULES, type EconomyAction, type MarketRule } from './economy';
 export { ROOM_RULES } from './rooms';
 export { JUSTICE_RULES, banMark, bannedBy } from './justice';
+export type { AnchorInfo } from './anchors';
 export { WITNESS_RULES, verifyDraw } from './witness';
 export { PUBLICATION_RULES, isFor, textIn, type Reader } from './publications';
 export { Published, type PublishedOptions, type Shown } from './published';

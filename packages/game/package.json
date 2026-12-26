@@ -1,0 +1,56 @@
+{
+  "name": "@mesh2play/game",
+  "version": "0.4.0",
+  "description": "Optional helpers for games with Mesh2Play, with no network inside: rules (stats, items, inventory, combat, loot, quests), maps, paths, voxels, fixed-point physics and an entity-component-system.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/game",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/game"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "gamedev",
+    "game",
+    "mesh2play",
+    "deterministic",
+    "rpg",
+    "inventory",
+    "loot",
+    "tilemap",
+    "pathfinding",
+    "a-star",
+    "physics",
+    "ecs"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "@mesh2play/core": "0.4.0",
+    "zod": "^4.6.0"
+  }
+}

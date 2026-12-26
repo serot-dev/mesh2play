@@ -11,7 +11,7 @@
  * The thing's two trees have their own roots (`tree`): its leader of one, its substitute of the
  * other, as the leader signed it in its committee (`treeRoots`).
  */
-import type { TopicRoots } from '@mesh2play/mesh';
+import type { TopicRoots } from '@mesh2play/weave';
 import { checkMandate, handedOver, joinHandovers, treeRoots, type Handover, type Mandate } from '@mesh2play/verified';
 
 /** Mandates kept (the newest last), and given to a player that missed some. */

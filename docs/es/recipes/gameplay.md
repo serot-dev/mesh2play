@@ -1,8 +1,8 @@
 # Jugabilidad: objetos, efectos, crafteo, misiones, eventos y PvP
 
-Piezas pequeñas de `@mesh2play/rules` para las reglas que acaban escribiendo la mayoría de juegos. Son funciones y estado JSON: deterministas, así que cada par y cada tribunal las ejecutan igual, y opcionales, así que usas una, varias o ninguna, y cambias cualquiera por la tuya.
+Piezas pequeñas de `@mesh2play/game` para las reglas que acaban escribiendo la mayoría de juegos. Son funciones y estado JSON: deterministas, así que todos los dispositivos las ejecutan igual, y opcionales, así que usas una, varias o ninguna, y cambias cualquiera por la tuya.
 
-Nada de esto da por hecho un RPG. Los huecos son nombres que eliges (`weapon` y `ring1`, o `driver`, `body`, `wheels` y `glider`), las estadísticas son los números que nombres (`speed`, `accel`, `handling`), un inventario tiene los huecos que digas (40, o 2), y requisitos como el nivel o la clase solo se aplican si tus objetos los usan. [Un juego de karts](#ejemplo-un-juego-de-karts), más abajo, está hecho con las mismas piezas que los ejemplos de RPG.
+Nada de esto da por hecho un RPG. Los huecos son nombres que eliges (`weapon` y `ring1`, o `driver`, `body`, `wheels` y `wing`), las estadísticas son los números que nombres (`speed`, `accel`, `handling`), un inventario tiene los huecos que digas (40, o 2), y requisitos como el nivel o la clase solo se aplican si tus objetos los usan. [Un juego de karts](#ejemplo-un-juego-de-karts), más abajo, está hecho con las mismas piezas que los ejemplos de RPG.
 
 | Necesitas | Pieza |
 |---|---|
@@ -20,7 +20,7 @@ Nada de esto da por hecho un RPG. Los huecos son nombres que eliges (`weapon` y 
 ## Inventario y equipo
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   ring: { type: 'ring', slot: 'ring1', slots: ['ring2'], stats: { luck: 2 } },   // dos huecos de anillo
@@ -54,7 +54,7 @@ Un inventario es lo que tu juego diga:
 | Pestañas y un botón de "ordenar" | `inv.list((stack, def) => def.tags?.includes('quest'))`, `inv.sort()` (determinista, junta pilas) |
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   gold: { type: 'currency', stack: 9_999_999 },
@@ -79,7 +79,7 @@ El hub tiene su propio límite por cuenta, mucho mayor, para los objetos que gua
 ## Estados alterados
 
 ```ts
-import { EffectBook, type ActiveEffect } from '@mesh2play/rules';
+import { EffectBook, type ActiveEffect } from '@mesh2play/game';
 
 const fx = new EffectBook<{ hp: number }>()
   .define({ id: 'stun', duration: 40, tags: ['cc'], prevents: ['act'] })            // nada de nada
@@ -101,7 +101,7 @@ Mejoras, penalizaciones, daño y curación en el tiempo, escudos, acumulaciones,
 ## Crafteo
 
 ```ts
-import { craft, craftable, type CraftRecipe } from '@mesh2play/rules';
+import { craft, craftable, type CraftRecipe } from '@mesh2play/game';
 
 const ironSword: CraftRecipe = { needs: { iron: 3, wood: 1 }, gives: { iron_sword: 1 }, tools: ['hammer'], reqLevel: 5 };
 const enchant: CraftRecipe = { needs: { iron_sword: 1, rune: 1 }, gives: { fire_sword: 1 }, chanceBp: 7000 }; // 70 %
@@ -111,12 +111,12 @@ const err = craft(bag, ironSword, { level: hero.level }); // null, o 'missing', 
 const r = craft(bag, enchant, { rng: world.rng });        // 'failed' gasta los materiales y no hace nada
 ```
 
-`craft` es todo o nada: si el resultado no cabe, la bolsa queda exactamente como estaba. Las recetas son datos (cárgalas con `Registry` para que los diseñadores las añadan sin código). Cuando el resultado tiene valor en un mundo compartido, el crafteo es un recibo `transact` (quitar los materiales, añadir el resultado), para que lo confirme un tribunal y no se pueda falsear ni hacer dos veces.
+`craft` es todo o nada: si el resultado no cabe, la bolsa queda exactamente como estaba. Las recetas son datos (cárgalas con `Registry` para que los diseñadores las añadan sin código). Cuando los materiales y el resultado son objetos que guarda el hub, el crafteo es un recibo `transact` (quitar los materiales, añadir el resultado) firmado por una máquina tuya, para que no se pueda falsear ni hacer dos veces ([Añadir mecánicas nuevas](/es/guide/extending#_3-mecanicas-que-mueven-valor-transact)).
 
 ## Misiones
 
 ```ts
-import { QuestBook, createQuestState } from '@mesh2play/rules';
+import { QuestBook, createQuestState } from '@mesh2play/game';
 
 const quests = new QuestBook()
   .define({ id: 'wolves', objectives: [{ event: 'kill', target: 'wolf', count: 5 }, { event: 'talk', target: 'smith' }], meta: { gold: 50 } })
@@ -130,12 +130,12 @@ if (finished.length) ui.toast('Misión lista para entregar');
 if (!quests.complete(state, 'wolves', tick)) ui.toast('Recompensa en camino');
 ```
 
-Los eventos son tuyos (`kill`, `collect`, `craft`, `win`…), así que una misión puede contar cualquier cosa que haga tu juego; `canAccept` añade tus propias condiciones (una facción, la hora del día). La recompensa es un recibo: `kind: 'quest_done'` para el libro contable, o `transact` cuando da oro u objetos, para que la confirme un tribunal y no se pueda cobrar dos veces.
+Los eventos son tuyos (`kill`, `collect`, `craft`, `win`…), así que una misión puede contar cualquier cosa que haga tu juego; `canAccept` añade tus propias condiciones (una facción, la hora del día). Cuando la recompensa vale algo, cada paso es una nota que firma su comité (`gives` con `kind: 'quest'`) y la recompensa es un regalo aparte cuando se confirma el último: no depende de lo que diga una pantalla y no se puede cobrar dos veces ([lo que da una cosa](/es/guide/how-it-works#lo-que-da)).
 
 ## Eventos del mundo
 
 ```ts
-import { EventCalendar } from '@mesh2play/rules';
+import { EventCalendar } from '@mesh2play/game';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const calendar = new EventCalendar([
@@ -149,12 +149,12 @@ const exp = calendar.isOn('double_xp', now) ? 2 * baseExp : baseExp;
 const nextBoss = calendar.next('world_boss', now);     // para la cuenta atrás
 ```
 
-El calendario son datos: publícalo con el juego o guárdalo en los datos compartidos del hub para cambiarlo sin actualizar. Usa la hora de la partida (su inicio más el tick), no el reloj de cada jugador, para que un tribunal que repite un recibo vea los mismos eventos que vieron los jugadores. Fuera de una partida, usa la hora del hub (`HubClock`): el reloj de un jugador puede estar mal. Pruébalo en [Eventos de mundo con la hora del hub](/es/examples/concepts/events).
+El calendario son datos: publícalo con el juego o guárdalo en los datos compartidos del hub para cambiarlo sin actualizar. Usa la hora de la partida (su inicio más el tick), no el reloj de cada jugador, para que todas las pantallas vean los mismos eventos en el mismo tick. Fuera de una partida, usa la hora del hub (`HubClock`): el reloj de un jugador puede estar mal. Pruébalo en [Eventos de mundo con la hora del hub](/es/examples/concepts/events).
 
 ## Consumibles
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   potion: { type: 'potion', stack: 20, heal: { hp: 50 } },
@@ -173,7 +173,7 @@ Cuando la poción es un objeto del hub (comprada en la tienda, intercambiada), u
 ## Habilidades activas y pasivas
 
 ```ts
-import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/rules';
+import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/game';
 
 const skills = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'fireball', cost: 10, cooldown: 40, range: 6, target: 'enemy', cast: (ctx, lvl) => { ctx.target.hp -= 30 + lvl * 5; } })
@@ -192,7 +192,7 @@ La clase, el nivel y un recurso solo cuentan si tu juego los tiene: `learn(state
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack, damageType } from '@mesh2play/rules';
+import { attack, damageType } from '@mesh2play/game';
 
 const FIRE = damageType('fire');                        // fireMin, fireMax contra fireRes
 const ICE = damageType('ice', { canMiss: true });
@@ -205,9 +205,9 @@ La resistencia va en puntos básicos (2500 = 25 %), con un máximo del 100 %; un
 ## Zonas PvP
 
 ```ts
-import { canHarm, type ZoneRule } from '@mesh2play/rules';
+import { canHarm, type ZoneRule } from '@mesh2play/game';
 
-const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpSectors.has(sectorOf(x, y)) ? 'pvp' : 'pve');
+const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpAreas.has(areaOf(x, y)) ? 'pvp' : 'pve');
 const ok = canHarm(
   { id: 'a', kind: 'player', guild: 'red', level: 30 },
   { id: 'b', kind: 'player', guild: 'blue', level: 28 },
@@ -223,7 +223,7 @@ const ok = canHarm(
 | `pvp` | sí | sí (o solo jugadores marcados, con `pvpNeedsFlag`) |
 | `arena` | sí | sí, sin protección de nivel bajo |
 
-Los miembros del mismo grupo o gremio no se hacen daño salvo con `friendlyFire` (o en un duelo). Cada par y cada tribunal ejecutan el mismo `canHarm`, así que un golpe en una ciudad simplemente se descarta, y una muerte en una zona PvP que sigue las reglas nunca se toma por trampa.
+Los miembros del mismo grupo o gremio no se hacen daño salvo con `friendlyFire` (o en un duelo). Todas las pantallas ejecutan el mismo `canHarm`, así que un golpe en una ciudad simplemente se descarta, y una muerte en una zona PvP que sigue las reglas nunca se toma por trampa.
 
 ## Ejemplo: un juego de karts
 
@@ -231,33 +231,33 @@ Las mismas piezas con otra forma: el "equipo" es el kart, que se elige una vez a
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/rules';
+import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/game';
 
 // Piezas: cada una con sus estadísticas; los nombres de los huecos son tuyos.
 const parts = createItemRegistry().load({
   rookie: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
   tube_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
   slick: { type: 'wheels', slot: 'wheels', stats: { speed: 2, handling: -1 } },
-  cloud: { type: 'glider', slot: 'glider', stats: { air: 2 } },
+  sail: { type: 'wing', slot: 'wing', stats: { air: 2 } },
 });
 
 // Antes de la carrera: elige las piezas (de lo que el jugador tiene o ha desbloqueado) y bloquéalas.
 const kart: EquipmentData = {};
-for (const id of ['rookie', 'tube_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
+for (const id of ['rookie', 'tube_frame', 'slick', 'sail']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
 const stats = equipmentStats(parts, kart);                 // { speed: 6, accel: 6, handling: 1, weight: 3, air: 2 }
 
 // Cada par comprueba el kart que anuncia cada corredor: huecos correctos, nada vacío, y que sea suyo.
-const problems = checkLoadout(parts, {}, kart, { required: ['driver', 'body', 'wheels', 'glider'], owns: (id) => unlocked.has(id) });
+const problems = checkLoadout(parts, {}, kart, { required: ['driver', 'body', 'wheels', 'wing'], owns: (id) => unlocked.has(id) });
 
 // Durante la carrera: dos huecos de objeto, que se llenan en cajas que dependen de tu posición.
 const pickups = createItemRegistry().load({
-  banana: { type: 'pickup', consumable: true },
-  mushroom: { type: 'pickup', consumable: true, effect: 'boost' },
-  triple_shell: { type: 'pickup', consumable: true, stack: 3 },   // tres usos en un hueco
+  oil: { type: 'pickup', consumable: true },
+  turbo: { type: 'pickup', consumable: true, effect: 'boost' },
+  triple_bolt: { type: 'pickup', consumable: true, stack: 3 },   // tres usos en un hueco
 });
 const box = (place: number) => DropTableSchema.parse([{ chance: 10000, oneOf: place <= 2
-  ? [{ item: 'banana', weight: 5 }, { item: 'triple_shell', weight: 1, qty: 3 }]
-  : [{ item: 'mushroom', weight: 4 }, { item: 'triple_shell', weight: 2, qty: 3 }] }]);
+  ? [{ item: 'oil', weight: 5 }, { item: 'triple_bolt', weight: 1, qty: 3 }]
+  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }]);
 
 const rng = new Rng(raceSeed);                                     // la semilla compartida de la partida
 const held = new Inventory(createInventory(2), pickups, counterUid('me-'));
@@ -270,12 +270,12 @@ function onUseButton() {
   const front = held.slots[0];
   if (!front) return;
   const r = useItem(held, pickups.get(front.id), undefined, { slot: 0 });
-  if (r.ok && r.effect) ui.toast(`aplica ${r.effect}`);            // un acelerón; un plátano lo creas tú
+  if (r.ok && r.effect) ui.toast(`aplica ${r.effect}`);            // un acelerón; el aceite lo derramas tú
   held.compact();                                                  // el segundo objeto pasa delante
 }
 ```
 
-Lo que decides tú, no la librería: cuántos huecos, qué piezas existen y sus estadísticas, si se pueden cambiar a mitad de carrera (aquí no: simplemente dejas de llamar a `equipItem` cuando empieza), qué hace cada objeto y cómo dependen las probabilidades de la posición. El resultado de una carrera es un recibo `score`, y desbloquear una pieza es un objeto en el hub, como en cualquier otro juego.
+Lo que decides tú, no la librería: cuántos huecos, qué piezas existen y sus estadísticas, si se pueden cambiar a mitad de carrera (aquí no: simplemente dejas de llamar a `equipItem` cuando empieza), qué hace cada objeto y cómo dependen las probabilidades de la posición. El resultado de una carrera es un recibo `score` (firmado por [jueces](/es/guide/proof-of-play#jueces)), y desbloquear una pieza es un objeto en el hub, como en cualquier otro juego.
 
 ## Hazlo tuyo
 

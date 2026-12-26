@@ -19,7 +19,7 @@ Cada versión se comprueba con estas preguntas, cada una desde un ángulo distin
 ## 3. Concurrencia
 
 9. Con 20 peticiones simultáneas, ¿se puede comprar dos veces un anuncio, aceptar dos veces un intercambio, reclamar dos veces un botín, canjear dos veces una compra o gastar más saldo del que hay?
-10. ¿Pueden dos hosts o dos pestañas del mismo jugador estropearse entre sí (partidas, sesiones, long-polls)?
+10. ¿Pueden dos dispositivos o dos pestañas del mismo jugador estropearse entre sí (partidas, sesiones, long-polls)?
 
 ## 4. Tiempo
 
@@ -52,9 +52,9 @@ Cada versión se comprueba con estas preguntas, cada una desde un ángulo distin
 ## 9. Un juego real, de principio a fin
 
 24. ¿Se puede derrotar a un jefe hasta el final con jugadores de conexiones muy distintas, con pérdidas, un corte, una caída del líder y un jugador que vuelve, y coinciden el comité y los jueces en cada tick? (`examples/raid`)
-25. ¿La latencia de cada jugador es solo su viaje de ida y vuelta al host más un tick, sean cuales sean las conexiones de los demás?
-26. ¿Puede un juego dar botín personal, compartido o mixto con la asignación que quiera, y llega cada premio al hub exactamente una vez, incluso tras un cambio de host?
+25. ¿La latencia de cada jugador es solo su viaje de ida y vuelta a su líder más un tick, sean cuales sean las conexiones de los demás?
+26. ¿Puede un juego dar botín personal, compartido o mixto con la asignación que quiera, y llega cada premio al hub exactamente una vez, aunque se vaya su líder?
 27. ¿Pueden miles de jugadores luchar contra un jefe en el mismo sitio, con un dueño por héroe, cada golpe contado una vez y la misma latencia que un grupo pequeño? (`examples/worldboss`)
 28. ¿Lo que ve cada jugador coincide con la realidad (posiciones, el jefe, los cofres en el suelo)? Comprobado con capturas: la realidad junto a lo que ven jugadores concretos.
 29. ¿Qué puede saber un jugador de otro a través del hub, del flujo de replicación o de la red (correo, saldos, libro de cuentas, dirección IP, posiciones lejanas)?
-30. Cuando cae un host, ¿cuánto se congela el juego y se pierde algún héroe o alguna acción confirmada?
+30. Cuando cae un líder, ¿cuánto se congela el juego y se pierde algún héroe o alguna acción confirmada?

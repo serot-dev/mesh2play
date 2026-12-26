@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient, HubError, verifyRevocation, verifySeat, type RoomEntry, type RoomJoin } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair } from '@mesh2play/trust';
+import { generateKeyPair } from '@mesh2play/proof';
 
 /** A hub in memory with these room limits, and a way to make signed-in players with a key. */
 const make = (o: { maxRoomPeers?: number; roomLimits?: Record<string, number> }) => {

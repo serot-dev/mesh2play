@@ -1,7 +1,7 @@
 {
   "name": "@mesh2play/verified",
   "version": "0.4.0",
-  "description": "Verified P2P for Mesh2Play: every player runs what it controls, nobody waits; others predicted exactly, Echoes for whoever drops.",
+  "description": "Verified P2P for Mesh2Play: every player runs what it controls and sees it at once; nobody waits for anybody. Echoes, committees for what many share, and rollback for one-on-one games.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/verified",
   "repository": {
@@ -31,16 +31,17 @@
     "README.md"
   ],
   "keywords": [
+    "multiplayer",
+    "p2p",
+    "webrtc",
     "gamedev",
-    "netcode",
-    "prediction",
-    "dead-reckoning",
     "mesh2play",
     "anchored-mesh",
     "verified-p2p",
-    "p2p",
-    "multiplayer",
-    "game"
+    "netcode",
+    "rollback",
+    "prediction",
+    "proof-of-play"
   ],
   "scripts": {
     "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
@@ -48,6 +49,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.4.0"
+    "@mesh2play/core": "0.4.0",
+    "@mesh2play/weave": "0.4.0"
   }
 }

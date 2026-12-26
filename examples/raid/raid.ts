@@ -8,7 +8,7 @@
  *   latency, jitter, loss, duplicates and reordering (virtual time).
  * - The fight is kept by a committee of two players (`Committee`): the
  *   leader is the player with the lowest latency to the others (measured by
- *   the others, `rankHosts`), the other runs every tick too and confirms it.
+ *   the others, `rankByRtt`), the other runs every tick too and confirms it.
  *   Players send intentions (`act`), never results; the leader sends each
  *   player only what changed (`Replicator` in acks mode + `DeltaCodec`, on
  *   the unreliable channel).
@@ -21,14 +21,13 @@
  *   receipt batch for the hub.
  *
  * `runRaid()` returns a report (latency per player, bandwidth, loot, hub
- * balances); `examples/raid/run.ts` prints it and `packages/mesh/test/raid.test.ts`
+ * balances); `examples/raid/run.ts` prints it and `packages/weave/test/raid.test.ts`
  * checks it.
  */
 import { Rng, canonicalJson, hashState, seedFrom } from '@mesh2play/core';
-import { DropTableSchema, distributeLoot, lootGrants, type LootResult } from '@mesh2play/rules';
-import { DeltaCodec, ReplicaStore, Replicator, type EntityState } from '@mesh2play/sync';
-import { generateKeyPair, rankHosts, signBatch, type KeyPair, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, type Action, type CommitteeSpec } from '@mesh2play/verified';
+import { DropTableSchema, distributeLoot, lootGrants, type LootResult } from '@mesh2play/game';
+import { DeltaCodec, ReplicaStore, Replicator, COMMITTEE_TAG, Committee, type EntityState, type Action, type CommitteeSpec } from '@mesh2play/verified';
+import { generateKeyPair, rankByRtt, signBatch, type KeyPair, type Receipt } from '@mesh2play/proof';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 
@@ -347,7 +346,7 @@ export async function runRaid(o: {
 
   // --- The committee: two players, the best ranked by the round trip the others measured to them
   // (the leader is the one closest to everyone); the judges audit it from outside.
-  const byLatency = rankHosts(Object.fromEntries(ids.map((c) => [c, ids.filter((x) => x !== c).map((x) => 2 * net.oneWay(c, x))])));
+  const byLatency = rankByRtt(Object.fromEntries(ids.map((c) => [c, ids.filter((x) => x !== c).map((x) => 2 * net.oneWay(c, x))])));
   const roles = profiles.map((p) => ({ id: p.name, role: p.role }));
   const sim0 = () => new RaidSim(seed, roles, o.difficulty ?? 1);
   const spec = raidSpec(sim0);

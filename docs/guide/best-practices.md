@@ -30,7 +30,7 @@ src/
   hub/        only configuration — the hub never contains game logic
 ```
 
-- Keep `sim/` importable from Node: tribunals, bots, tests and replays run the same code.
+- Keep `sim/` importable from Node: anchors, bots, tests and replays run the same code.
 - One schema file for all messages; version them (`{ v: 2, t: 'move', … }`).
 - Content (items, monsters, skills) as data validated by `Registry` + Zod, not code.
 

@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-//! Sealed loot and attempt chains (solo/offline anti-replay), as in `@mesh2play/trust`.
+//! Sealed loot and attempt chains (solo/offline anti-replay), as in `@mesh2play/proof`.
 
 use crate::crypto::hash_value;
 use crate::json::JsonError;

@@ -130,7 +130,7 @@ jobs:
         env:
           M2P_PHP_HUB: http://127.0.0.1:8787
       - name: Lifecycle, hostile parameters and a full raid against the PHP hub
-        run: npx vitest run packages/hub/test/lifecycle.test.ts packages/hub/test/paths.test.ts packages/hub/test/privacy.test.ts packages/mesh/test/raid.test.ts
+        run: npx vitest run packages/hub/test/lifecycle.test.ts packages/hub/test/paths.test.ts packages/hub/test/privacy.test.ts packages/weave/test/raid.test.ts
         env:
           M2P_PHP_HUB: http://127.0.0.1:8787
       - name: Node and PHP hubs answer identically (differential)

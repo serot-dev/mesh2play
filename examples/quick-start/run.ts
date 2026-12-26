@@ -1,73 +1,77 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * Quick start, end to end and for real: a hub over HTTP, two players that log
- * in, pick a world, find each other and open a direct WebRTC channel.
- * The browser code is the same; in Node we use node-datachannel for WebRTC.
+ * The quick start, for real: a hub over HTTP and two players in a room, linked over WebRTC. Each
+ * moves its own character, both see the other move, and they go for the same chest: one gets it.
+ * In a browser the code is the same; in Node, node-datachannel gives WebRTC.
  *
  * Run: npx tsx examples/quick-start/run.ts
  */
 import { createServer } from 'node:http';
 import { createHub, toNodeHandler } from '@mesh2play/hub/server';
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
-import { MemoryStore, Mesh2Play } from '@mesh2play/sdk';
+import { MemoryStore, joinWorld, own, shared, type RoomChoice } from 'mesh2play';
 
-// ---------- 1. The hub (in production: upload hub-php/ to your hosting instead) ----------
+// ---------- 1. The hub (for a real game: upload hub-php/ to your hosting, or run it on a server) ----------
 const hub = createHub({
   secret: process.env.HUB_SECRET ?? 'dev-only-secret-change-me-0123456789abcdef',
-  worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu' }, { id: 'global', name: 'Global' }],
-  bcryptCost: 4, // dev only: keep the default (12) in production
+  guests: { ttlDays: 1 }, // plays with no account
+  roomTypes: { party: { max: 4, visibility: ['private', 'public'] } },
 });
 const server = createServer(toNodeHandler(hub.fetch)).listen(0);
 await new Promise((r) => server.once('listening', r));
 const hubUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-console.log('hub on', hubUrl);
 
-// WebRTC: browsers have RTCPeerConnection built in; Node needs a polyfill.
+// WebRTC: browsers have it built in.
 const { RTCPeerConnection } = await import('node-datachannel/polyfill');
+Object.assign(globalThis, { RTCPeerConnection });
 
-// ---------- 2. A player: what your game client does ----------
-async function player(name: string) {
-  const game = await Mesh2Play.create({ hubUrl, store: new MemoryStore() }); // browser: store = localStorage
-  await game.register(`${name}@example.com`, 'a-good-password');             // or game.login / loginWithGoogle
-  const me = (await game.deviceKey()).publicKey;
+// ---------- 2. The game: what each thing is, and its rules ----------
+type Hero = { x: number; y: number };
+type Move = { dx: number; dy: number };
+type Chest = { owner: string | null };
 
-  const worlds = await game.worlds();                                         // server picker
-  const world = worlds.find((w) => w.id === 'eu1')!;
-  const room = `${world.id}:town`;
+const hero = own<Hero, Move>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0 }),
+  step: (h, m) => ({ x: h.x + m.dx, y: h.y + m.dy }),
+});
+const chest = shared<Chest, null>({
+  spawn: () => ({ owner: null }),
+  step: (c, actions, _near, ctx) => {
+    for (const a of actions) {
+      if (c.owner) ctx.refuse(a); // somebody got there first
+      else c = { owner: a.by };
+    }
+    return c;
+  },
+});
 
-  const signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 200 });
-  const peers = await signaler.start();                                       // who is already here
-  return { name, game, me, room, signaler, peers };
-}
+// ---------- 3. A player: this is what your page does ----------
+const join = (room: RoomChoice) =>
+  joinWorld({ hub: hubUrl, game: { id: 'quick-start', version: '1' }, things: { hero, chest }, room, store: new MemoryStore() }); // (no `store` in a browser: it uses localStorage)
 
-// ---------- 3. Direct connections ----------
-const rtc = {
-  RTCPeerConnectionImpl: RTCPeerConnection as unknown as typeof globalThis.RTCPeerConnection,
-  // browsers: iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] (+ a TURN server for strict NATs)
+const ana = await join({ create: { type: 'party', visibility: 'private' } });
+console.log('ana opened a room; its code to share:', ana.room!.code);
+const ben = await join({ join: ana.room!.code });
+
+const until = async (what: string, ok: () => boolean) => {
+  for (const end = Date.now() + 20_000; !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error(`waited for: ${what}`);
 };
+await until('ana and ben see each other', () => ana.players.includes(ben.me) && ben.players.includes(ana.me));
 
-const ana = await player('ana');
-const anaLinks = new PeerLinks({ signaler: ana.signaler, me: ana.me, rtc });
-anaLinks.connectAll(ana.peers);                  // nobody yet; newcomers are accepted automatically
+// ---------- 4. Your own thing: at once ----------
+ana.move({ dx: 1, dy: 0 });
+await until('ben sees ana move', () => (ben.view<Hero>('hero').get(ana.me)?.state.x ?? 0) > 5);
+ana.move({ dx: 0, dy: 0 });
+console.log('ben sees ana move; waits:', ben.net().waits, '· way:', ben.net().links[0]!.route);
 
-const ben = await player('ben');
-console.log(`ben joined ${ben.room} and sees ${ben.peers.length} player(s)`);
-const benLinks = new PeerLinks({ signaler: ben.signaler, me: ben.me, rtc });
-benLinks.connectAll(ben.peers);                  // ana
+// ---------- 5. A thing of both: one gets it ----------
+const [a, b] = [ana, ben].map((w) => w.shared<Chest, null>('chest'));
+await until('somebody keeps the chest', () => !!a!.leader && a!.leader === b!.leader);
+const tries = await Promise.all([a!.attempt('open', null).outcome, b!.attempt('open', null).outcome]);
+await until('both see whose it is', () => !!a!.state.owner && a!.state.owner === b!.state.owner);
+console.log('both went for the chest:', [...tries].sort().join(' and '));
 
-const got = new Promise<unknown>((resolve) => anaLinks.onMessage((_from, msg) => resolve(msg)));
-await new Promise<void>((resolve) => benLinks.onStatus((_p, s) => s === 'open' && resolve()));
-benLinks.broadcast({ t: 'hello', from: 'ben' });                  // reliable lane
-benLinks.broadcast({ t: 'pos', x: 10, y: 4 }, { reliable: false }); // fast lane (UDP-like)
-console.log('ana received over WebRTC:', await got);
-
-// ---------- 4. Fair randomness ----------
-const rng = await ana.game.loot('chest:town:1');
-console.log('ana opens a chest (same result on every retry):', rng.int(1, 100));
-
-// ---------- 5. Clean up ----------
-anaLinks.close();
-benLinks.close();
-for (const p of [ana, ben]) p.signaler.stop();
+await Promise.all([ana.leave(), ben.leave()]);
 server.close();
 console.log('done');
+process.exit(0);

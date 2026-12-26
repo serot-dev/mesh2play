@@ -80,7 +80,7 @@ canonicalJson({ b: 1, a: 2 }); // '{"a":2,"b":1}' (claves ordenadas)
 hashState(world.snapshot());   // huella FNV-1a de 32 bits
 ```
 
-Para huellas criptográficas usa `hashValue` de [`@mesh2play/trust`](/es/packages/trust).
+Para huellas criptográficas usa `hashValue` de [`@mesh2play/proof`](/es/packages/proof).
 
 ## Lo que varios dispositivos corren a la vez
 

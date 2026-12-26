@@ -48,7 +48,7 @@ export function fnv1a(text: string): number {
 
 /**
  * Fast fingerprint of any serializable state.
- * For cryptographic proofs use `hashValue` from `@mesh2play/trust`.
+ * For cryptographic proofs use `hashValue` from `@mesh2play/proof`.
  */
 export function hashState(value: unknown): number {
   return fnv1a(canonicalJson(value));

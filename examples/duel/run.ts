@@ -9,7 +9,7 @@
  * Run: npx tsx examples/duel/run.ts
  */
 import { hashState } from '@mesh2play/core';
-import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/sync';
+import { InputRelay, RollbackSession, type ConfirmedFrame } from '@mesh2play/verified';
 import { DuelSim, botInput } from './game';
 
 const LATENCY = { a: 3, b: 6 }; // one-way latency in ticks (20 Hz → 150 ms and 300 ms)

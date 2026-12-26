@@ -2,23 +2,18 @@
 /**
  * Dungeon: a server-authoritative MMO slice built only with Mesh2Play packages.
  *
- * - ECS world with players and monsters on a generated map   (@mesh2play/ecs, @mesh2play/world)
- * - Combat, loot, inventory, levels, skills and timed effects (@mesh2play/rules)
- * - Area of interest + delta replication per client          (@mesh2play/world, @mesh2play/sync)
- * - Validated, rate-limited intents only                      (@mesh2play/net)
+ * - Entities with players and monsters on a generated map, combat, loot, inventory, levels,
+ *   skills, timed effects and who is near whom                (@mesh2play/game)
+ * - What changed near each client, and nothing else           (@mesh2play/verified)
+ * - Validated, rate-limited intents only                      (@mesh2play/weave)
  *
  * The client never sends results, only intentions. Used by `run.ts` and the
  * load benchmark.
  */
 import { z } from 'zod';
-import { World, defineComponent, type Entity } from '@mesh2play/ecs';
-import { AOIGrid, generateTerrain, greedyStep, stepDir, tileDist, type TileMap } from '@mesh2play/world';
-import {
-  DropTableSchema, EffectBook, ExpTable, Inventory, SkillBook, applyModifiers, attack, createInventory,
-  createItemRegistry, createSkillState, rollDrops, statsAtLevel, type ActiveEffect, type SkillState, type Stats,
-} from '@mesh2play/rules';
-import { MessageRouter, type Connection, type ServerTransport } from '@mesh2play/net';
-import { Replicator, type EntityState } from '@mesh2play/sync';
+import { World, defineComponent, AOIGrid, generateTerrain, greedyStep, stepDir, tileDist, DropTableSchema, EffectBook, ExpTable, Inventory, SkillBook, applyModifiers, attack, createInventory, createItemRegistry, createSkillState, rollDrops, statsAtLevel, type Entity, type TileMap, type ActiveEffect, type SkillState, type Stats } from '@mesh2play/game';
+import { MessageRouter, type Connection, type ServerTransport } from '@mesh2play/weave';
+import { Replicator, type EntityState } from '@mesh2play/verified';
 
 // ---------- Content (normally JSON files) ----------
 export const items = createItemRegistry().load({

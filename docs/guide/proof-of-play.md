@@ -1,0 +1,61 @@
+---
+description: "Proof-of-Play: how what players win is trusted with no game server. Who signs it, who watches, what waits for a second look, and what happens when a cheat is found later."
+---
+# Proof-of-Play
+
+**What a player wins never comes from what its screen says.** It comes from a **receipt**: a line that says who gets what and why, signed by the players that saw it happen, which the [hub](/guide/hub) keeps once. This page is about who may sign, up to how much, and what happens when somebody lies. How a shared thing is kept, tick by tick, is in [How it works](/guide/how-it-works#_4-shared-things-a-committee).
+
+It costs no waiting: players see their loot at once, and the signing goes on behind it.
+
+## From a kill to the player's bag
+
+1. A boss dies in a tick that most of its committee ran and agreed on (`confirmed`). A prediction gives nothing.
+2. [`gives`](/guide/how-it-works#what-it-gives) says what that tick gives. Every member works it out by itself and signs a receipt; the one that gets the loot does not sign its own.
+3. Its leader sends the receipt to the hub, with the signature of whoever watched from outside, if anybody did.
+4. The hub checks the signatures, that this gift was never given before, and how much those that signed may still give this hour. Then it is in the player's holdings.
+5. If a cheat is found later, the staff [undoes](/guide/hub#undoing-what-a-cheat-caused) what it won and everything that came of it.
+
+## Who may sign, and how much
+
+Three friends alone with a boss can agree on a lie, and nothing they send tells it from the truth. So what counts is who else was looking:
+
+| Signed by | What a player may be given, an hour | Before it can go to another player | You set |
+|---|---|---|---|
+| Two players at least of the committee | `committeeValuePerHour` | A minute (`committeeHoldSeconds`) | That number: `0`, the default, takes nothing |
+| A player of the committee and a [**witness**](/guide/how-it-works#who-watches-the-committee): somebody far away that the hub drew, who ran the same ticks | `witnessedValuePerHour` | At once | That number |
+| A player of the committee and an [**anchor**](/guide/anchors#so-that-it-watches-what-things-give) of yours that watched | No limit | At once | A small server |
+| **Judges** with standing | No limit | At once | Your own machines at first |
+
+Whoever signs it, unless an anchor watched, a receipt worth `auditAboveValue` or more waits for a second look (an **audit**) before it counts.
+
+Start with the first row and a low number: what a good player wins in an hour, not worth cheating for. Count what a whole kill gives to one player, not to the group: each may sign for the others up to 20 times that. Past the limit the hub refuses the gift, the console of whoever sent it says so, and `/admin` shows `gift_over_limit` once an hour for each player: if honest ones appear there, the number is too low. Add the next rows when what your game gives is worth more. The game's code is the same in all four.
+
+Players without standing only **give**: a `grant`, or a note in the ledger (a quest step). What takes or changes what a player has (`consume`, `modify`, `transact`) and what goes on a leaderboard (`score`) needs judges, or a [route of your hub](/guide/extending).
+
+## Judges
+
+A judge is an account the hub trusts to say what happened: a machine of yours marked with `POST /v1/admin/trust`, or a player that earned `judgeMinReputation`. Reputation comes only from those that already have it, outward from your own machines, so a crowd of new accounts cannot raise anyone. Each judge of a receipt is another account, and none of them gets what it gives.
+
+Judges follow a thing without being near it: a committee with `auditors` sends them its ticks, and they run them (`audit: true`). `examples/raid` has three. For games that want to draw them among many players and settle what they disagree on, `@mesh2play/proof` has the pieces:
+
+| Piece | What it does |
+|---|---|
+| `sortitionTicket`, `resolveSortition` | A private draw ([VRF](/packages/proof#vrf)): nobody knows who judges until the tickets are shown, so nobody can be bribed or attacked before |
+| `signInput`, `InputLedger` | Each action signed by its player: nobody makes one up or plays an old one again |
+| `seedFrom` with the hub's beacon | Drops nobody could know before the tick |
+| `signCheckpoint`, `tallyVotes` | Every so many ticks each judge signs the Merkle root of the state; those that differ stand out |
+| `findDivergence`, `arbitrateStep` | The first tick two judges disagree on, found by halves (about 7 questions for 100 ticks), and only that tick run again |
+| `blindAuditTask`, `commitAudit`, `judgeAudit` | A second look by somebody else, who is not told the answer expected; tasks with a known answer catch the lazy |
+| `BondLedger`, `ReputationBook` | What a judge loses when it is caught |
+
+[Judges, step by step](/examples/judges) runs them all, with one that lies.
+
+## What it does not stop
+
+- **A program that plays.** It proves the rules were followed, not that a person played.
+- **A whole committee of friends, up to its limit.** That is what the limit is for.
+- **Those who control many judges.** The private draw and the audits make it expensive, not impossible. For what is worth real money, let only your own machines audit (`trustedAuditorsOnly`).
+- **A cheat, before it is found.** What it won is undone afterwards, with everything it was passed on to; the minute on hold makes that easy.
+- **Few players online.** There may be nobody to draw as a witness: the first row's limit holds.
+
+What each attack meets: [Security](/guide/security) and the [threat model](/guide/threat-model). The receipts themselves: [Economy you can trust](/recipes/economy).

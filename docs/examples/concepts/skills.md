@@ -1,24 +1,24 @@
 ---
-description: "Active and passive skills with SkillBook and a stun with EffectBook, in a small duel where the host checks mana, cooldowns and control effects on every cast."
+description: "Active and passive skills with SkillBook and a stun with EffectBook, in a small duel both players run: mana, cooldowns and control effects checked on every cast."
 ---
 
-# Skills and effects, checked by an authority
+# Skills and effects, checked by both players
 
-A small duel with a fireball, a stun, a heal and a passive that adds health. The host runs the fight 20 times a second and checks every cast, so the buttons are only a hint.
+A small duel with a fireball, a stun, a heal and a passive that adds health. The fight is a shared thing: both players run it 20 times a second with the same rules, so the buttons are only a hint.
 
-<Demo src="/demos/concepts/skills.html" code="examples/concepts/skills/main.ts" title="Skills and effects, checked by an authority" :height="520" />
+<Demo src="/demos/concepts/skills.html" code="examples/concepts/skills/main.ts" title="Skills and effects, checked by both players" :height="520" />
 
 ## What it shows
 
 - **`SkillBook`**: skills as data with cost and cooldown; `learn`, and `cast`, which checks everything and starts the cooldown.
 - **A passive** (`toughness`, +20% health) read with `passives` and `applyModifiers`.
 - **`EffectBook`**: a stun that `prevents` acting for 2 seconds, updated every tick.
-- **The authority checks, the buttons only help**: the cheat button sends five fireballs at once and four are refused by the cooldown.
-- **State and answers as data**: the host sends the fight 20 times a second (`reliable: false`) and each answer as `{ skill, error }`.
+- **The rules check, the buttons only help**: the cheat button asks for five fireballs at once and four are refused by the cooldown, on both sides.
+- **Knowing how it went** (`attempt`): `confirmed`, or `conflict` when the rules refused it (`ctx.refuse`). Why not is asked of the same rules, on this screen's copy.
 
 ## The code
 
-`effects` and `skills` are the rules. `newFighter` learns the skills and applies the passive. On the host, `decide` checks a request (stunned? `skills.cast` says why not) and the 20 Hz loop updates effects and mana and sends the state; the other player only sends `cast` requests and draws.
+`effects` and `skills` are the rules, and `cast` applies them. `duel` is the shared thing: its `step` runs what each player asked for, then the effects and the mana. The rest sends casts and draws the state.
 
 <<< @/../examples/concepts/skills/main.ts
 
@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-The same checks run on a tribunal in a shared world, or on every screen with rollback (the skills are deterministic). See [Items, effects, crafting, quests and PvP](/recipes/gameplay#active-and-passive-skills) and [Mounts, pets and skills](/recipes/companions#skills).
+The same rules work in a boss fight kept by a few of its players, or in a match with rollback. See [Items, effects, crafting, quests and PvP](/recipes/gameplay#active-and-passive-skills) and [Mounts, pets and skills](/recipes/companions#skills).

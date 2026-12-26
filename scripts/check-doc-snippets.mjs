@@ -10,25 +10,26 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sources } from './sources.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** Every package from its source: the hub's server is a way in of its own. */
-const paths = { '@mesh2play/hub/server': [join(root, 'packages/hub/src/server.ts')], '@mesh2play/hub/iap': [join(root, 'packages/hub/src/iap.ts')], '@mesh2play/*': [join(root, 'packages/*/src/index.ts')] };
+/** Every way into the packages, from its source. */
+const ways = sources();
+const paths = Object.fromEntries(Object.entries(ways).map(([name, file]) => [name, [file]]));
 const walk = (d) => readdirSync(d).flatMap((f) => {
   const p = join(d, f);
   if (f === 'api' || f === 'node_modules' || f.startsWith('.')) return [];
   return statSync(p).isDirectory() ? walk(p) : p.endsWith('.md') ? [p] : [];
 });
-const files = [...walk(join(root, 'docs')), join(root, 'README.md'), join(root, 'README.es.md')];
+const files = [...walk(join(root, 'docs')), join(root, 'README.md'), join(root, 'README.es.md'), ...readdirSync(join(root, 'packages')).map((d) => join(root, 'packages', d, 'README.md'))];
 
 // Every exported value/type of every package, for automatic imports.
 const exportsOf = new Map();
-for (const pkg of readdirSync(join(root, 'packages'))) {
-  const idx = join(root, 'packages', pkg, 'src', 'index.ts');
+for (const [name, idx] of Object.entries(ways)) {
   const prog = ts.createProgram([idx], { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true, paths });
   const checker = prog.getTypeChecker();
   const sym = checker.getSymbolAtLocation(prog.getSourceFile(idx));
-  for (const e of checker.getExportsOfModule(sym)) if (!exportsOf.has(e.name)) exportsOf.set(e.name, pkg);
+  for (const e of checker.getExportsOfModule(sym)) if (!exportsOf.has(e.name)) exportsOf.set(e.name, name);
 }
 
 const snippets = [];
@@ -55,7 +56,7 @@ const MISSING = new Set([2304, 2552, 2582, 18004, 2749, 2867, 2868]); // 2867/28
 
 function build(sn, declared) {
   const imported = new Set();
-  for (const m of sn.code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'@mesh2play\/\w+'/g))
+  for (const m of sn.code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'(?:@mesh2play\/[\w/]+|mesh2play)'/g))
     for (const n of m[1].split(',')) imported.add(n.replace(/\btype\b/, '').split(' as ').pop().trim());
   const used = new Set(sn.code.match(/\b[A-Za-z_]\w*\b/g) ?? []);
   const auto = new Map();
@@ -64,7 +65,7 @@ function build(sn, declared) {
     const p = exportsOf.get(n);
     auto.set(p, [...(auto.get(p) ?? []), n]);
   }
-  const head = [...auto].map(([p, ns]) => `import { ${ns.join(', ')} } from '@mesh2play/${p}';`).join('\n');
+  const head = [...auto].map(([p, ns]) => `import { ${ns.join(', ')} } from '${p}';`).join('\n');
   const decl = [...declared].map((n) => `declare let ${n}: any; type ${n} = any;`).join('\n');
   const lines = sn.code.split('\n');
   const imports = lines.filter((l) => /^\s*import\b/.test(l)).join('\n');

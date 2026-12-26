@@ -38,7 +38,7 @@ The hub API is plain HTTP + JSON ([reference](/guide/hub#api-v1)). Use `UnityWeb
 
 ## Replication packets
 
-The native core writes the same `DeltaCodec` bytes as `@mesh2play/sync`, so an engine client and a browser client can share the same packets.
+The native core writes the same `DeltaCodec` bytes as `@mesh2play/verified`, so an engine client and a browser client can share the same packets.
 
 ```csharp
 using var codec = new DeltaCodec("[[\"x\",{\"step\":0.25}],[\"y\",{\"step\":0.25}],[\"hp\",\"int\"]]"); // same order as in TypeScript

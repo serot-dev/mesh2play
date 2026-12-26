@@ -4,15 +4,15 @@ Building blocks, combined as your design needs:
 
 | Piece | Gives you |
 |---|---|
-| `DropTableSchema` + `rollDrops` (`@mesh2play/rules`) | loot tables as data, rolled deterministically |
+| `DropTableSchema` + `rollDrops` (`@mesh2play/game`) | loot tables as data, rolled deterministically |
 | `Rng` / `sealedRng` | the same roll on every device, or a roll nobody can repeat |
-| `grant` receipts | the drop becomes a real, owned item |
-| `distributeLoot` + `lootGrants` (`@mesh2play/rules`) | who gets what in a group: personal, shared or both |
+| `distributeLoot` + `lootGrants` (`@mesh2play/game`) | who gets what in a group: personal, shared or both |
+| `gives`, on a `shared` thing | the drop becomes a real item of its player, [signed by those that saw it](/guide/proof-of-play) and kept by the hub |
 
 ## 1. Loot tables as data
 
 ```ts
-import { DropTableSchema, rollDrops } from '@mesh2play/rules';
+import { DropTableSchema, rollDrops } from '@mesh2play/game';
 
 const wolf = DropTableSchema.parse([
   { item: 'gold', chance: 7000, min: 10, max: 40 },
@@ -23,13 +23,7 @@ const wolf = DropTableSchema.parse([
 
 ## 2. Roll it
 
-**In a shared world (tribunal):** use the world's `Rng`, so every judge rolls the same thing and the result can be audited.
-
-```ts
-const drops = rollDrops(wolf, world.rng, player.luckBp);   // [{ item: 'gold', qty: 23 }, …]
-```
-
-**Personal loot (solo, boss chests):** use a sealed seed, so reloading or retrying gives the same result.
+**Playing alone (a chest, a boss of your own):** with a seed the hub seals, so reloading or trying again gives the same.
 
 ```ts
 game.loot(`boss:${bossId}`);                                   // on pull: fetch the sealed seed early
@@ -40,37 +34,62 @@ void game.claimLoot(`boss:${bossId}`); // in the background: the next kill rolls
 
 The seed does not change until it is claimed, so fetching it at the pull costs nothing and keeps the network out of the kill.
 
-## 3. Ground drops: who gets it?
-
-The drop lives in the simulation (an entity on the floor). Picking it up is an input like any other; the tribunal decides who reached it first, deterministically. Then it emits one receipt:
+**Playing together:** inside the thing's rules, with numbers that are the same on every screen: `ctx.random()`, or `new Rng(seedFrom(…))`.
 
 ```ts
-const uid = `drop:${sector}:${tick}:${n}`;   // deterministic: the same drop can never be granted twice
-batcher.add({ kind: 'grant', player: picker, data: { add: { gold: 23 }, items: [{ uid, kind: 'ring.jade', attrs: { quality: 2 } }] }, sector, tick, checkpoint, value: 50 }, now);
+const drops = rollDrops(wolf, new Rng(seedFrom('wolf', wolfId, fight)));   // [{ item: 'gold', qty: 23 }, …]
 ```
 
-Valuable drops (`value ≥ auditAboveValue`) wait for an audit before they count.
+Everybody could work that roll out, so a modified client can know it a moment before. For a prize where that matters, give each player its sealed seed (`seed` of each participant, below).
 
-## 4. Group loot: personal, shared or both
+## 3. Give it: a boss for a group
 
-`distributeLoot` decides who gets what after a kill. Give it a `personal` table (each player rolls their own), a `shared` table (one roll for the group, each item to one player), or both.
+The boss is a [shared thing](/guide/how-it-works#_4-shared-things-a-committee): the players there keep it, whoever leaves. `gives` says what the tick that kills it gives, and the hub keeps it once.
 
 ```ts
-import { DropTableSchema, distributeLoot, lootGrants } from '@mesh2play/rules';
 import { seedFrom } from '@mesh2play/core';
+import { DropTableSchema, distributeLoot, lootGrants } from '@mesh2play/game';
+import { shared } from 'mesh2play';
 
-const result = distributeLoot({
-  id: `boss:${bossInstance}:${killTick}`,                   // unique forever (the boss instance, not just its type): item uids come from it
-  seed: seedFrom(beaconValue, bossId, killTick),            // nobody knew it before the kill
-  participants: raid.map((p) => ({ id: p.account, contribution: p.damage + p.healing, need: p.needs })),
-  personal: DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 200, max: 400 }]),          // everyone
-  shared: DropTableSchema.parse([{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }]), // one for the raid
-  assign: 'contribution',  // or 'random', 'round-robin', 'need-greed', 'leader', 'last-hit', 'top', 'free'
-  minShareBp: 300,         // at least 3% of the total contribution to get anything
+type Boss = { fight: number; hp: number; damage: Record<string, number> };
+
+const forEach = DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 200, max: 400 }]);                                  // everyone
+const forOne = DropTableSchema.parse([{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }]);  // one for the group
+
+const boss = shared<Boss, null>({
+  importance: 'high',
+  spawn: () => ({ fight: 1, hp: 5000, damage: {} }),
+  step: (b, _actions, _near, ctx) => {
+    let hp = b.hp;
+    const damage = { ...b.damage };
+    for (const [player, n] of ctx.added) if (hp > 0) {      // each player's hits, exact
+      hp = Math.max(0, hp - n);
+      damage[player] = (damage[player] ?? 0) + n;
+    }
+    return { ...b, hp, damage };
+  },
+  gives: (before, after) => {
+    if (before.hp <= 0 || after.hp > 0) return [];          // only the tick that kills it
+    const loot = distributeLoot({
+      id: `boss-7:${after.fight}`,                          // unique for good: nothing is given twice
+      seed: seedFrom('boss-7', after.fight),
+      participants: Object.entries(after.damage).map(([id, contribution]) => ({ id, contribution })),
+      personal: forEach,
+      shared: forOne,
+      assign: 'contribution',  // or 'random', 'round-robin', 'need-greed', 'leader', 'last-hit', 'top', 'free'
+      minShareBp: 300,         // at least 3% of the damage to get anything
+    });
+    return lootGrants(loot, { currencies: ['gold'] })
+      .map((g) => ({ id: `boss-7:${after.fight}:${g.player}`, player: g.player, ...g.data }));
+  },
 });
-for (const g of lootGrants(result, { currencies: ['gold'] }))
-  batcher.add({ kind: 'grant', player: g.player, data: g.data, sector, tick: killTick, checkpoint, value: 50 }, now);
 ```
+
+Each player hits with `raid.add(damage)`. Every member of the committee works out the same loot whatever the order of the players, so a leader that leaves right after the kill changes nothing: the next one sends the same receipts, and the hub keeps each once. How much a committee may give an hour is yours to say ([who may sign, and how much](/guide/proof-of-play#who-may-sign-and-how-much)).
+
+## 4. Personal, shared or both
+
+`distributeLoot` decides who gets what. Give it a `personal` table (each player rolls their own), a `shared` table (one roll for the group, each item to one player), or both.
 
 | You want | Use |
 |---|---|
@@ -86,34 +105,45 @@ for (const g of lootGrants(result, { currencies: ['gold'] }))
 | Only the top contributor | `assign: 'top'` |
 | Any condition of your game | `assign: (item, eligible, rng) => id`, `personal: (player) => table` |
 | On the ground, reserved for its owner | `onGround: true` (personal items are also private) |
-| First to pick it up | `assign: 'free'`: items in `result.ground`, your simulation decides |
+| First to pick it up | `assign: 'free'`: items in `result.ground`, the thing's rules decide |
 | Split a pot of gold | `split: ['gold']` (equal parts, the remainder by lot) |
 | No loot for players who did nothing | `minShareBp` |
 | A roll nobody can repeat, per player | each participant's `seed` from `game.loot(boxId)` |
 
-Every judge with the same plan gets the same result, whatever the order of the players. The uids are derived from `id`, so a retry or a host failover can never grant anything twice. The whole flow runs in `examples/raid` (`npx tsx examples/raid/run.ts`): a boss fought to the end by six players on different connections, kept by a committee whose leader crashes, and the loot reaches the hub exactly once.
+`examples/raid` (`npx tsx examples/raid/run.ts`) does it at the other end of the scale: a boss fought to the end by six players on different connections, its leader crashing, and three judges of yours that work out the loot and sign it.
 
-## 5. On the ground: who sees it, who may pick it up
+## 5. On the ground: who may pick it up
 
-With `onGround: true` nothing is handed over: every item lands in `result.ground` as a `GroundDrop` with its `owner`. Personal items are `private`: only their owner sees them, so with a 50% chance about half the players see a drop and the other half see nothing. Shared items are seen by everyone and reserved for their owner (the killing blow with `assign: 'last-hit'`); with `assign: 'free'` they have no owner.
-
-The authority (host or tribunal) uses three functions, and never trusts the client:
+With `onGround: true` nothing is handed over: every item lands in `result.ground` as a `GroundDrop`. A personal one is its owner's and `private`; a shared one is seen by all and reserved for its owner (the killing blow, with `assign: 'last-hit'`), or anybody's with `assign: 'free'`. Keep them in the thing's state, and let its rules say who takes what:
 
 ```ts
-import { canSee, pickUpError, pickedUp } from '@mesh2play/rules';
+import { distributeLoot, lootGrants, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/game';
 
-const visible = drops.filter((d) => canSee(d, player));     // what to send this client: nothing else ever leaves
-const error = pickUpError(drops.find((d) => d.uid === uid), player); // 'not_found' | 'reserved' | null
-if (!error && near(player, drop)) award(pickedUp(drop, player)); // then lootGrants → a grant receipt
+type Boss = { hp: number; ground: GroundDrop[]; taken: LootAward[] /* … */ };
+
+// step: a player asked for one with raid.attempt('pick', uid)
+for (const a of actions) {
+  const drop = ground.find((d) => d.uid === a.data);
+  if (pickUpError(drop, a.by)) ctx.refuse(a);                // not there, already taken, or somebody else's
+  else {
+    taken = [...taken, pickedUp(drop!, a.by)];
+    ground = ground.filter((d) => d !== drop);
+  }
+}
+
+// gives: what was picked up this tick
+gives: (before, after) => after.taken.slice(before.taken.length).map((t) => ({
+  id: t.uid, player: t.player, ...lootGrants({ awards: [t] }, { currencies: ['gold'] })[0]!.data,
+})),
 ```
 
-`pickUpError` answers `'not_found'` for someone else's private drop, exactly as for one that does not exist: item uids can be guessed, and a different answer would tell a cheater who got what. To free a reserved drop for everyone after a while, drop its `owner` in your simulation.
+Two players that reach for the same item at once hear `confirmed` and `conflict` ([attempts](/guide/how-it-works#what-players-do-to-it)). To free a reserved drop for everyone after a while, take its `owner` off in `step`.
 
-`examples/loot` runs it with four clients, one of them modified to cheat (it walks to anything, asks for the chest from afar, guesses the others' uids, picks twice):
+`canSee(drop, player)` says which drops a screen should draw. It is only that: a shared thing's state is on every device that follows it, so a modified client can read what fell for another. It cannot take it. When not even that may be seen, a server of yours sends each player only what `canSee` says; `examples/loot` runs that with four clients, one of them modified to cheat (it walks to anything, asks for the chest from afar, guesses the others' uids, picks twice):
 
-<Shot src="/frames/loot-ground.png" alt="Left: what the authority has. Then each screen: every player sees only its own private drops (dashed) and the chest reserved for cai, who landed the killing blow. Below: everything picked up by its owner; the cheater got only its own gold">
+<Shot src="/frames/loot-ground.png" alt="Left: what the server has. Then each screen: every player sees only its own private drops (dashed) and the chest reserved for cai, who landed the killing blow. Below: everything picked up by its owner; the cheater got only its own gold">
 
-**What you see:** a slime killed by cai. Top row, the moment after: what the authority has and what each of the four players sees. Bottom row, later: everything picked up.
+**What you see:** a slime killed by cai. Top row, the moment after: what the server has and what each of the four players sees. Bottom row, later: everything picked up.
 
 **Legend:** dots, players (the one with a white ring is the owner of that screen); small squares, drops; the big square, the chest; yellow fill, gold. The colour of a drop says who may pick it up; a dashed border means it is private, only its owner sees it. *eve* is a modified client that cheats.
 
@@ -129,7 +159,7 @@ if (!error && near(player, drop)) award(pickedUp(drop, player)); // then lootGra
 type Hero = { id: string; contribution: number; team?: string; usedKey?: boolean };
 
 const result = distributeLoot<Hero>({
-  id: `vault:${vaultId}:${tick}`, seed, participants: heroes, onGround: true,
+  id: `vault:${vaultId}:${opened}`, seed, participants: heroes, onGround: true,
   // Shared: the relic belongs to whoever opened the vault; everyone sees it, only they can take it.
   shared: relicTable,
   assign: (item, eligible, rng) => eligible.find((p) => p.usedKey)?.id, // undefined: free for anyone
@@ -138,7 +168,7 @@ const result = distributeLoot<Hero>({
 });
 ```
 
-The function gets the eligible players sorted by id and a seeded `rng` for draws. It must be deterministic (no `Math.random`, no clock) so every judge gets the same answer, and it can only pick an eligible player. A shared drop that only happens under a condition ("only if the boss died in under 2 minutes") is simpler still: pass a different `shared` table.
+The function gets the eligible players sorted by id and a seeded `rng` for draws. It must be deterministic (no `Math.random`, no clock) so every member of the committee gets the same answer, and it can only pick an eligible player. A shared drop that only happens under a condition ("only if the boss died in under 2 minutes") is simpler still: pass a different `shared` table.
 
 ## Variations
 

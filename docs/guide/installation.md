@@ -9,23 +9,17 @@ Start with the [Quick start](/guide/quick-start): hub + SDK + two players connec
 Install only what you use:
 
 ```bash
-# Everything for a hub-based online game (accounts, worlds, P2P, anti-cheat)
-npm i @mesh2play/sdk @mesh2play/mesh @mesh2play/net @mesh2play/core
+# An online game or app: worlds, rooms, shared things, accounts, saves
+npm i mesh2play
 
-# The hub on Node/edge (production on shared hosting: upload hub-php/ instead)
+# Its hub on Node or an edge runtime (on shared hosting: upload hub-php/ instead)
 npm i @mesh2play/hub
 
-# Simulation (server, nodes and rollback clients)
-npm i @mesh2play/core @mesh2play/ecs @mesh2play/world @mesh2play/rules @mesh2play/sync
+# Optional: rules, inventory, loot, maps, paths, physics, entities
+npm i @mesh2play/game
 
-# Networking and accounts (server)
-npm i @mesh2play/net @mesh2play/auth ws
-
-# Mesh mode (optional)
-npm i @mesh2play/trust
-
-# Browser client
-npm i @mesh2play/client @mesh2play/net @mesh2play/sync
+# A game with a server of your own
+npm i @mesh2play/weave @mesh2play/verified ws
 ```
 
 `ws` is only needed on the server: browsers bring their own `WebSocket`, `WebTransport` and `RTCPeerConnection`.
@@ -43,22 +37,19 @@ Mesh2Play's tests run against both of them for real.
 
 Each npm package contains only its compiled code, type definitions, source map and README. **Examples, docs, tests, benchmarks, the PHP hub and the Rust core are not installed** — they live in the repository and on this site.
 
-| Package | Download (gzip) | Unpacked |
-|---|---|---|
-| `@mesh2play/core` | 8.5 KB | 31 KB |
-| `@mesh2play/ecs` | 6.0 KB | 23 KB |
-| `@mesh2play/world` | 17.9 KB | 67 KB |
-| `@mesh2play/rules` | 22.0 KB | 79 KB |
-| `@mesh2play/sync` | 11.8 KB | 50 KB |
-| `@mesh2play/net` | 34.8 KB | 127 KB |
-| `@mesh2play/trust` | 36.0 KB | 118 KB |
-| `@mesh2play/auth` | 11.2 KB | 46 KB |
-| `@mesh2play/hub` | 39.9 KB | 149 KB |
-| `@mesh2play/mesh` | 28.2 KB | 98 KB |
-| `@mesh2play/client` | 9.8 KB | 38 KB |
-| `@mesh2play/sdk` | 9.5 KB | 37 KB |
+**What the players download is far less**: the smallest online game (`joinWorld`, with a thing of its own) is 333 KiB, 111 KiB compressed. A game carries only what it uses: an inventory alone, 9 KiB. The hub's own code is in `@mesh2play/hub/server`, so no game carries it, and what is heavy is apart too (`@mesh2play/weave/msgpack`, `mesh2play/i18n`).
 
-Unpacked sizes include source maps (about half). Packages are ESM and side-effect free, so bundlers (Vite, esbuild, webpack) keep only the functions you import.
+| Package | Download from npm | On disk |
+|---|---|---|
+| `mesh2play` | 190 KB | 674 KB |
+| `@mesh2play/verified` | 215 KB | 800 KB |
+| `@mesh2play/weave` | 243 KB | 908 KB |
+| `@mesh2play/proof` | 47 KB | 149 KB |
+| `@mesh2play/hub` | 438 KB | 1680 KB |
+| `@mesh2play/core` | 28 KB | 88 KB |
+| `@mesh2play/game` | 93 KB | 314 KB |
+
+Two thirds of what is on disk are source maps. Packages are ESM and free of side effects, so any bundler (Vite, esbuild, webpack) leaves out what is not used.
 
 ## TypeScript
 
@@ -79,7 +70,7 @@ Unpacked sizes include source maps (about half). Packages are ESM and side-effec
 git clone <repo> mesh2play && cd mesh2play
 npm install
 npm run check       # types + lint + tests + build + examples
-npm run examples    # rollback duel, dungeon, whiteboard, Mesh mode, recipes, quick start
+npm run examples    # rollback duel, dungeon, whiteboard, judges, recipes, quick start
 npm run hub:dev     # local hub on :8080 (keeps its state in hub-state.json)
 npm run native:test # Rust core + C + C# against the TypeScript vectors
 npm run bench       # load benchmark (250 / 1000 / 2000 players)

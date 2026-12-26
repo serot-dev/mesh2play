@@ -19,7 +19,7 @@ Text chat between the players you are connected to, without a chat server. Each 
 
 ## The code
 
-`p.join()` connects (see the [first example](/examples/concepts/move)); `new Chat({ links, filter })` does the rest. `filter` also counts the strikes and calls `autoMute`. `chat.onLine` gives the lines that passed every check; `chat.say` returns `false` when a line is not sent (too long, too fast, nobody connected).
+`p.join()` links the players directly; `new Chat({ links, filter })` does the rest. `filter` also counts the strikes and calls `autoMute`. `chat.onLine` gives the lines that passed every check; `chat.say` returns `false` when a line is not sent (too long, too fast, nobody connected).
 
 <<< @/../examples/concepts/chat/main.ts
 

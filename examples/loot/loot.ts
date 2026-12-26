@@ -1,25 +1,25 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * Loot on the ground, with four clients and one authority: personal drops that
+ * Loot on the ground, with a server that sends each of four clients only what it may see: personal drops that
  * only their owner sees, a shared chest reserved for the killing blow, and a
  * cheating client that tries to see and take what is not its own.
  *
  * Run: npx tsx examples/loot/loot.ts (frames in examples/loot/frames/)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { DropTableSchema, canPickUp, canSee, distributeLoot, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/rules';
+import { DropTableSchema, canPickUp, canSee, distributeLoot, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/game';
 
 const players = ['ana', 'ben', 'cai', 'eve'] as const; // eve runs a modified client
 type Id = (typeof players)[number];
 interface Spot { drop: GroundDrop; x: number; y: number }
 
 export function runLoot(shots: number[] = []) {
-  // The authority (a host or tribunal): positions, the ground, and who got what.
+  // The server: positions, the ground, and who got what.
   const pos: Record<Id, [number, number]> = { ana: [20, 20], ben: [80, 20], cai: [20, 80], eve: [80, 80] };
   const ground = new Map<string, Spot>();
   const got: LootAward[] = [];
   const refused: string[] = [];
-  /** What each client has received: the authority only ever sends what that player may see. */
+  /** What each client has received: the server only ever sends what that player may see. */
   const seen: Record<Id, Map<string, Spot>> = { ana: new Map(), ben: new Map(), cai: new Map(), eve: new Map() };
   const frames: { at: number; svg: string }[] = [];
   const KILL = 10;
@@ -80,7 +80,7 @@ function render(tick: number, pos: Record<Id, [number, number]>, ground: Map<str
   };
   const panel = (title: string, i: number, body: string) =>
     `<g transform="translate(${10 + i * (P + 14)},44)"><rect width="${P}" height="${P}" fill="#10141c"/><text x="0" y="-8" fill="#e8e8e8" font-size="13" font-family="sans-serif">${title}</text>${body}</g>`;
-  const panels = [panel(`Authority · tick ${tick} · ${ground.size} drops`, 0, draw(ground.values())), ...players.map((p, i) => panel(`Screen of ${p}${p === 'eve' ? ' (cheater)' : ''} · ${seen[p].size} drops`, i + 1, draw(seen[p].values(), p)))];
+  const panels = [panel(`The server · tick ${tick} · ${ground.size} drops`, 0, draw(ground.values())), ...players.map((p, i) => panel(`Screen of ${p}${p === 'eve' ? ' (cheater)' : ''} · ${seen[p].size} drops`, i + 1, draw(seen[p].values(), p)))];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${10 + 5 * (P + 14)}" height="${P + 54}"><rect width="100%" height="100%" fill="#0b0e14"/>` +
     `<text x="10" y="18" fill="#e8e8e8" font-size="14" font-family="sans-serif">Slime killed by cai at tick 10 · dashed = private (only its owner sees it) · colour = who may pick it up</text>${panels.join('')}</svg>`;
 }

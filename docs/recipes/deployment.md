@@ -36,7 +36,7 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 - 3–4 home hub servers (PHP) behind a load balancer; they are stateless.
 - A managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB).
 - ~16 edge processes across regions.
-- Tribunals batch receipts (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.
+- Your judges send receipts in batches (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.
 
 ## Checklist before launch
 

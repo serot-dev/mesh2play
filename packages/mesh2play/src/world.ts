@@ -6,10 +6,10 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { Rng, engineMark, fnv1a, hashState } from '@mesh2play/core';
-import { HubClock, HubError, Published, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
-import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type TopicValue } from '@mesh2play/mesh';
-import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
-import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/trust';
+import { HubClock, HubError, Published, type AnchorInfo, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
+import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type SendOptions, type TopicValue } from '@mesh2play/weave';
+import { Mesh2Play, type StoreLike } from './session/game';
+import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/proof';
 import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Fault, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { LawfulLinks } from './bans';
@@ -17,6 +17,7 @@ import { Passed, PUBLISHED } from './passed';
 import { WITNESS, Watched, Watches, giftReceipt, thingName } from './witness';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
+import type { TurnsKind, WorldTurns } from './turns';
 import { Following, SharedCrowd, type SharedDown } from './shared-crowd';
 import { MandateRoots } from './mandates';
 
@@ -74,16 +75,20 @@ export interface JoinOptions {
   bridge?: boolean;
   /**
    * Edge hubs (optional, for large games): the signalling goes to them instead of the home hub,
-   * each room to one edge (`pickEdge`). Node edges answer at once (long-poll) and, with `live`,
-   * carry live play between players nobody else can. See the hub guide: what they cost and when
-   * they are worth it.
+   * each room to one edge (`pickEdge`). Node edges answer at once (long-poll). See the hub guide:
+   * what they cost and when they are worth it.
    */
-  edges?: readonly string[] | { readonly urls: readonly string[]; readonly live?: boolean };
+  edges?: readonly string[];
   /**
-   * Whether this player watches the shared things of others when the hub draws it (two at once at
-   * most, a few KB a second each; default: on computers, and never as a guest).
+   * Anchors (optional): servers of the game's owner that are always there on its mesh. Default:
+   * those the hub lists, so a game needs to say nothing; `false`: none.
    */
-  witness?: boolean;
+  anchors?: false | readonly AnchorInfo[];
+  /**
+   * Whether this player watches the shared things of others when the hub draws it (a few KB a second
+   * each; default: on computers, and never as a guest), and how many at once at most (default 2).
+   */
+  witness?: boolean | number;
   /** Milliseconds without news before a player's things move as Echoes, and before it is gone. */
   silence?: number;
   dropAfter?: number;
@@ -100,6 +105,14 @@ export interface JoinOptions {
 export interface PresenceHandle<T> {
   set(value: T): void;
   readonly others: ReadonlyMap<string, T>;
+}
+
+/** Messages to and from the players of a room: see `World.channel`. */
+export interface RoomChannel {
+  /** To every player in it; how many got it sent. `reliable: false`: at once or never (an input, a state). */
+  broadcast(msg: unknown, options?: SendOptions): number;
+  send(player: string, msg: unknown, options?: SendOptions): boolean;
+  onMessage(fn: (from: string, msg: unknown) => void): () => void;
 }
 
 /** One link as the `?net` readout shows it. */
@@ -121,12 +134,18 @@ export interface NetReport {
   readonly received: number;
   /** This player's network (`probeNat`): null until known, or with a transport that does not tell. */
   readonly nat: NatInfo | null;
-  /** How many neighbours it has on the game's mesh (0 with a transport that has none). */
+  /** How many neighbours it has on the game's mesh, its anchor too (0 with a transport that has none). */
   readonly neighbours: number;
+  /** The anchor it is linked with (its address, where it is, and the round trip), if the game has any. */
+  readonly anchor: { readonly url: string; readonly region?: string; readonly rtt?: number } | null;
   /** How many players it sees in the open world (0 elsewhere). */
   readonly nearby: number;
   /** How many more it sees in the crowd, through its neighbours (`World.crowd`). */
   readonly crowd: number;
+  /** How many shared things of others it watches now, as a witness the hub drew. */
+  readonly watching: number;
+  /** Whether its upload is full now: only the newest of each thing goes, as it can. */
+  readonly full: boolean;
 }
 
 /** A player in sight beyond those seen closely, as the neighbours see it (`World.crowd`). */
@@ -182,7 +201,7 @@ export interface WorldSharedOptions<S, A> {
    * and `data`), from the state before it and after it. Once the tick is confirmed, the members
    * sign a receipt for each gift (not the one that gets it) and its leader sends it to the hub,
    * which keeps it once: the hub needs judges with standing among them, or `committeeValuePerHour`
-   * (two signers at least, within what each may vouch for an hour; they only give and note).
+   * (two signers at least, within what a player may get with them an hour; they only give and note).
    * `Gift.id` must be unique for good (`fight-12/chest-3`).
    */
   gives?(before: S, after: S, tick: number): readonly Gift[];
@@ -449,6 +468,11 @@ export interface World {
    */
   shared<S, A = unknown>(id: string, options?: WorldSharedOptions<S, A>): WorldShared<S, A>;
   /**
+   * Something played in turns, or one move at a time (chess, cards, a quiz, a vote), of a kind
+   * declared in `things` with `turns`, or given here. Every player opens it with the same id.
+   */
+  turns<S, M>(id: string, kind?: TurnsKind<S, M>): WorldTurns<S, M>;
+  /**
    * A thing nobody owns and nobody keeps (day and night, the weather, a patrol's route, a market's
    * prices): every screen works out its state from the hub's time with `at`, the same everywhere,
    * with no committee and no message. Every player calls this with the same id and `at`.
@@ -468,6 +492,12 @@ export interface World {
   match(id: string, options?: { start?: number; config?: Readonly<Record<string, unknown>>; spawn?: boolean }): void;
   /** Runs the ticks that are due (the world's timer does it too). */
   frame(): void;
+  /**
+   * The room's players, linked one by one with this one and their seats checked: for a piece of
+   * your own over them (`Netplay`, `lockstep`). Null out of a room, and in one whose players do not
+   * all link with each other (more than 16 seats).
+   */
+  readonly channel: RoomChannel | null;
   /** A message to the room's players, or to the players that see this one in the open world (or to one player): chat, a vote. */
   send(msg: unknown, to?: string): void;
   /** The players in the room with a valid seat now, or those this one sees in the open world. */
@@ -506,12 +536,40 @@ export interface World {
 const APP = 'm2p.m';
 /** A shared thing's state, from its leader (or, predicted, its substitute) to the players not in its committee. */
 const SHARED = 'm2p.sh';
-/** A player outside a committee asks its leader for its mandates (it is shown them with its next states). */
+/** A player outside a committee asks its leader for its mandates (it is shown them with its next states), or for its states (`f`: it follows it). */
 const SHARED_MD = 'm2p.sm';
-/** A leader shows its mandates to each player outside its committee with this many of its first states of a term. */
+/**
+ * In a crowded place the leader sees only the players nearest it, and one it does not see may be
+ * right by the thing: it goes on getting the states this long after it was last seen or asked, and
+ * asks this often. Past `FOLLOW_MANY`, the console tells the game that `crowd` is for that; past
+ * `FOLLOW_TICK`, each gets one of every two, of every three… (the one that waits longest first), so
+ * that nobody is left without them and its leader's upload stays as it was.
+ */
+const FOLLOW_KEEP_MS = 3000;
+const FOLLOW_ASK_MS = 1000;
+/** What a phone weighs to keep what is shared, against a computer's 1. */
+const PHONE_WEIGHT = 0.3;
+const FOLLOW_MANY = 32;
+const FOLLOW_TICK = 64;
+const FOLLOW_MOST = 1024;
+/**
+ * In the open world, who keeps each thing here, told to one player in sight this often, each time
+ * another: two committees that started apart, in a place so crowded that neither sees the other,
+ * are found so (`SHARED_MD` with `q` shows the mandates), and a newcomer finds the one there is.
+ * What is news (a thing it has just come to, or whose leader it has just heard of) goes sooner, for a
+ * while: a hundred that come at once all know who keeps it in a few seconds.
+ */
+const SHARED_WHO = 'm2p.sg';
+const WHO_MS = 2000;
+const WHO_NEWS_MS = 250;
+const WHO_NEWS_FOR_MS = 4000;
+/** One nobody is known to keep, for this long (there may be nobody). */
+const WHO_NONE_FOR_MS = 12_000;
+const WHO_MOST = 64;
+/** A leader (or its substitute) shows the mandates to each player outside its committee with this many of its first states of a term. */
 const MD_SENDS = 5;
 /** A player outside a committee whose leader has been silent this long takes another chain of mandates that holds together (the committee gave way to another). */
-const ROOTS_QUIET_MS = 2000;
+const ROOTS_QUIET_MS = 1500;
 /** Signatures of a committee's receipts, to its leader; and, from it, which ones the hub has. */
 const GIFT = 'm2p.gf';
 /** A receipt not taken by the hub within this long is let go (its gift is lost: a member keeps trying meanwhile). */
@@ -562,12 +620,18 @@ type SharedEntry = {
   seen?: SharedDown;
   /** Outside the committee: what this screen shows, run on from `seen` (`d`) to tick `n`; when `seen` came, and how many ticks behind the clock its states usually come. */
   shown?: { d: SharedDown; n: number; s: unknown };
+  /** In the committee: the last real tick here (`d`) and what this screen shows (tick `n`), to go on from if it is taken out. */
+  kept?: { d: SharedDown; n: number; s: unknown };
   seenAt?: number;
   lag?: number;
   follow: Following;
+  /** When it last ran through those it sends the states to (the leader, or its substitute). */
   sentAt: number;
-  /** The tick it last sent (the leader), and what it sent. */
-  sentN?: number;
+  sentTo?: Map<string, Follower>;
+  /** When this player last asked each of those that keep it for them (its leader, its substitute). */
+  followAt?: Map<string, number>;
+  /** Who leads it as this player last told the others (`SHARED_WHO`), and since when. */
+  who?: { l: string | undefined; since: number };
   tickMs: number;
   fns: Set<(state: unknown, tick: number, confirmed: boolean) => void>;
   /** Followed by a crowd: its committee and trees together (`SharedCrowd`). */
@@ -579,17 +643,25 @@ type SharedEntry = {
   /** It gives something: whoever watches it from outside its committee, and the name the hub keeps its gifts by. */
   valued?: boolean;
   watched?: { thing: string; w: Watched };
-  /** Outside the committee (in a room): who leads it, by the mandates its leaders showed; when that one was last heard, and when they were last asked for. */
+  /** Outside the committee (in a room): who leads it, by the mandates its leaders showed; when that one was last heard (and which it was), and when they were last asked for. */
   roots?: MandateRoots;
   rootAt?: number;
+  rootWas?: string;
+  /** How long its states usually take from one to the next; since when this player follows that leader; when it last asked others who keeps it. */
+  every?: number;
+  rootSince?: number;
+  aroundAt?: number;
   mdAskedAt?: number;
-  /** At the leader: to whom it showed its mandates in this term (with its first few states). */
-  mdTo?: Map<string, { term: number; n: number }>;
+  /** To whom it showed the mandates of this term, with how many states, and of which committee. */
+  mdTo?: Map<string, { term: number; r: number | undefined; n: number }>;
   /** Kept on the hub while nobody keeps it (`sleep`): where, its version there, what it last kept, and the signatures being gathered. */
   sleep?: { space: string; key: string; sv: number; version?: number; kept?: string; at: number; acted: number; newer?: boolean; renew?: boolean; dirty?: number; asking?: { v: number; h: string; at: number; n: number; data: SleepData; sigs: Map<string, string>; sent?: boolean } };
 };
+/** Who gets a thing's states from its leader: when it was last `seen`, or last asked; when one last went to it, of what tick, and how many times more the same goes. */
+type Follower = { seen: number; at: number; n: number; again: number };
+const follower = (seen: number): Follower => ({ seen, at: -Infinity, n: -1, again: 0 });
 type GiftReceipt = { receipt: Receipt; members: string[]; sigs: Map<string, string>; at: number; done: boolean; sending: boolean; triedAt: number };
-/** When the hub says something newer was published, each player asks for it within this long, unless a neighbour brings it first; on the way in, it waits this long for it. */
+/** When the hub says something newer was published, or somebody banned, each player asks for it within this long, unless a neighbour brings it first; on the way in, it waits this long for it. */
 const PUBLISHED_MS = 5000, PUBLISHED_WAIT_MS = 1500;
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
 /** A shared thing whose ticks change nothing is sent to those outside its committee this often. */
@@ -668,6 +740,10 @@ class WorldImpl implements World, RoomHost {
   /** Things nobody owns (`ambient`): each tells its listeners when its tick changes. */
   private readonly ambients = new Map<string, { frame(): void }>();
   private topicsAt = -Infinity;
+  /** When this player last told one in sight who keeps each thing, and whose turn it is. */
+  private whoAt = -Infinity;
+  private whoAllAt = -Infinity;
+  private whoTurn = 0;
   /** The links the trees need now (kept for them, let go when none does). */
   private readonly topicLinks = new Set<string>();
   /** What was said on the console already (`say`). */
@@ -771,6 +847,7 @@ class WorldImpl implements World, RoomHost {
     links.onHub?.((s) => {
       this.status = s;
       if (s.published > (this.published.document?.at ?? 0)) this.passing.soon(PUBLISHED_MS);
+      this.lawful.newer(s.bans, PUBLISHED_MS);
       this.emit('status', s);
     });
     this.rooms = new RoomsImpl(this);
@@ -782,7 +859,8 @@ class WorldImpl implements World, RoomHost {
     this.watches = new Watches({
       me, secret, hubKey, now: clock,
       send: (to, m) => void links.send(to, m, { reliable: true }),
-      may: () => (o.witness ?? canCarry()) && !this.stopped && session.account?.guest !== true,
+      most: typeof o.witness === 'number' ? o.witness : 2,
+      may: () => !!(o.witness ?? canCarry()) && !this.stopped && session.account?.guest !== true,
       open: (id, place, wire, members) => this.watch(id, place, wire, members),
     });
     const own = (k: string) => (o.things[k]!.kind === 'own' ? (o.things[k]!.spec as OwnSpec<unknown, unknown>) : undefined);
@@ -807,7 +885,11 @@ class WorldImpl implements World, RoomHost {
     links.onStatus((peer, st) => {
       if (st !== 'closed') return;
       for (const t of this.topics.values()) t.gone(peer);
-      for (const e of this.sharedThings.values()) e.watched?.w.gone(peer);
+      for (const e of this.sharedThings.values()) {
+        e.watched?.w.gone(peer);
+        // The leader this player follows is gone: whoever goes on is taken as soon as somebody shows it (`overdue`).
+        if (e.rootWas === peer && !e.c.keeping) e.rootAt = e.rootSince = undefined;
+      }
     });
     this.match('solo', { spawn: o.spawn });
   }
@@ -866,11 +948,13 @@ class WorldImpl implements World, RoomHost {
       this.timer = setInterval(() => this.frame(), 1000 / (this.o.hz ?? 60));
       (this.timer as { unref?: () => void }).unref?.();
     }
-    // The hub's clock drifts from this device's: measured again every 5 minutes.
-    if (hubClock) {
-      this.resync = setInterval(() => void hubClock.sync().catch(() => {}), 300_000);
-      (this.resync as { unref?: () => void }).unref?.();
-    }
+    // The hub's clock drifts from this device's: measured again every 5 minutes. And a world left
+    // open for days (a board nobody closes, an anchor) keeps its session.
+    this.resync = setInterval(() => {
+      void hubClock?.sync().catch(() => {});
+      this.session.keepSession();
+    }, 300_000);
+    (this.resync as { unref?: () => void }).unref?.();
   }
 
   // ---------- the match ----------
@@ -1169,6 +1253,16 @@ class WorldImpl implements World, RoomHost {
     };
   }
 
+  turns<S, M>(id: string, kind = this.declared(id) as TurnsKind<S, M> | undefined): WorldTurns<S, M> {
+    if (!kind?.open) throw new Error(`turns ${id}: give its kind, or declare '${id.split(':')[0]}' in \`things\` with \`turns\``);
+    const config = this.settings();
+    return kind.open(this.shared(id, kind.spec), this.me, () => (typeof config === 'function' ? config(this.clock()) : config));
+  }
+
+  get channel(): RoomChannel | null {
+    return this.big ? null : this.seated;
+  }
+
   /** The shared things of the place left stop here (its other players go on with them). */
   private stopSharedThings(): void {
     for (const a of this.sharedAsked.values()) a.stop();
@@ -1195,9 +1289,13 @@ class WorldImpl implements World, RoomHost {
   }
 
   /** The rules of a thing by its id, if its kind is declared in `things`. */
-  private kindOf(id: string): WorldSharedOptions<unknown, unknown> | undefined {
+  private declared(id: string): SharedKind | undefined {
     const name = id.split(':', 1)[0]!, kind = Object.hasOwn(this.o.things, name) ? this.o.things[name] : undefined;
-    return kind?.kind === 'shared' ? (kind.spec as WorldSharedOptions<unknown, unknown>) : undefined;
+    return kind?.kind === 'shared' ? kind : undefined;
+  }
+
+  private kindOf(id: string): WorldSharedOptions<unknown, unknown> | undefined {
+    return this.declared(id)?.spec;
   }
 
   /** What a committee, and whoever watches one from outside, runs a thing by. */
@@ -1269,21 +1367,22 @@ class WorldImpl implements World, RoomHost {
     const sleep = this.room ? undefined : o.sleep;
     const tickMs = o.tickMs ?? 100;
     // Who may keep it: this player (if it may) and those here (the room's players, or those it
-    // sees, and the members it is linked with); a phone counts less. In the open world, also those
-    // its neighbours see near it (the crowd): in a packed crowd those that may keep it are seldom
-    // among one's nearest few, and a committee that lost a member must find another (it links with
-    // them when it takes them).
+    // sees, and the members it is linked with); a phone counts less (each says what it is once
+    // linked, so all choose the same ones). In the open world, also those its neighbours see near
+    // it (the crowd): in a packed crowd those that may keep it are seldom among one's nearest few,
+    // and a committee that lost a member must find another (it links with them when it takes them).
     // (One that plays another version has its own.)
     const may = (p: string) => !this.otherVersions.has(p) && (o.keep?.(p) ?? true);
     const candidates = () => {
-      const out: { id: string; weight?: number; far?: boolean }[] = may(this.me) ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : [];
+      const weight = (p: string) => ((this.links.carries?.(p) ?? (p !== this.me || canCarry())) ? 1 : PHONE_WEIGHT);
+      const out: { id: string; weight: number; far?: boolean }[] = may(this.me) ? [{ id: this.me, weight: weight(this.me) }] : [];
       const here = new Set(this.players);
       const linked = new Set(this.links.peers);
       for (const p of this.sharedThings.get(wire)?.c.members ?? []) if (p !== this.me && linked.has(p)) here.add(p);
-      for (const p of here) if (may(p)) out.push({ id: p });
+      for (const p of here) if (may(p)) out.push({ id: p, weight: weight(p) });
       if (this.byAreas) {
         const now = this.clock();
-        for (const [p, c] of this.crowdSeen) if (now - c.at <= CROWD_KEEP && !here.has(p) && p !== this.me && may(p)) out.push({ id: p, far: true });
+        for (const [p, c] of this.crowdSeen) if (now - c.at <= CROWD_KEEP && !here.has(p) && p !== this.me && may(p)) out.push({ id: p, weight: weight(p), far: true });
       }
       return out;
     };
@@ -1353,7 +1452,11 @@ class WorldImpl implements World, RoomHost {
         })
       : undefined;
     const follow = crowd ? crowd.following : new Following(tickMs);
-    const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, shown: () => follow.last, links: { send } });
+    const proof = () => {
+      const m = entry.roots?.current?.proof;
+      return m && [m];
+    };
+    const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, shown: () => follow.last, proof, links: { send } });
     // (Here again a moment after leaving: what it gave then is still to be signed and sent.)
     const gifts = this.sharedThings.get(wire)?.gifts ?? new Map<string, GiftReceipt>();
     const entry: SharedEntry = { id, c: c as unknown as Committee<unknown, unknown>, follow, sentAt: -Infinity, tickMs, fns: fns as unknown as SharedEntry['fns'], gifts, ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
@@ -1371,9 +1474,21 @@ class WorldImpl implements World, RoomHost {
         // It led, and gave way to another committee's leader: those following it are shown that one, with what this one signed.
         if (m.l === passed || !m.g?.some((h) => h.from === this.me)) return;
         passed = m.l;
-        for (const p of this.players) if (!c.members.includes(p)) this.links.send(p, { t: SHARED_MD, i: wire, md: [m] }, { reliable: true });
+        for (const p of new Set([...this.players, ...(entry.sentTo?.keys() ?? [])])) if (!c.members.includes(p)) this.links.send(p, { t: SHARED_MD, i: wire, md: [m] }, { reliable: true });
       });
       c.onGiveWay((h) => roots.gaveWay(h));
+      // Whom it follows now, known at once to its part in the committee too (it may be one of that one's members already).
+      roots.onRoot(() => {
+        const m = roots.current?.proof;
+        if (m) c.observe(m.term, m.r?.m ?? m.m);
+        entry.rootSince = this.clock();
+      });
+      // Another committee for the same thing (two that started apart, neither seeing the other): the leader this player follows judges it.
+      roots.onRival((m) => {
+        const l = c.leader;
+        if (l === this.me || c.members.includes(this.me)) c.met([m]);
+        else if (l) this.links.send(l, { t: COMMITTEE_TAG, i: wire, k: 'r', md: [m] }, { reliable: true });
+      });
     }
     if (sleep) entry.sleep = { space: sleep.space ?? 'sleep', key: this.sleepsAt(id), sv: sleep.version ?? 1, at: -Infinity, acted: 0 };
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
@@ -1404,6 +1519,7 @@ class WorldImpl implements World, RoomHost {
   /** The committees tick; a leader sends each new state to the players here that are not in its committee. */
   private tickShared(): void {
     const now = this.clock();
+    if (this.byAreas) this.tellWho(now);
     for (const [id, e] of this.sharedThings) {
       // Left for another place: only what it gave is still signed and sent, a minute at most.
       if (e.over) {
@@ -1413,6 +1529,7 @@ class WorldImpl implements World, RoomHost {
       }
       // Outside the committee: what it shows runs on while the leader's states are late.
       this.followed(e);
+      if (this.byAreas && !e.crowd && !e.c.keeping) this.overdue(id, e, now);
       if (e.valued) this.watchedTick(id, e);
       if (e.gifts.size) this.giftsTick(id, e, now);
       // Kept on the hub while nobody keeps it: its leader keeps it there each time it settles.
@@ -1426,25 +1543,37 @@ class WorldImpl implements World, RoomHost {
       // The leader sends each state; its substitute, while the leader's ticks are late, what it predicts.
       const lead = e.c.isLeader, sub = !lead && e.c.substitute === this.me && e.c.late && e.c.predicted;
       if ((!lead && !sub) || now - e.sentAt < e.tickMs) continue;
-      // Nothing changed since the last it sent (a chest nobody opens): once a second.
-      if (lead && e.c.changedAt <= (e.sentN ?? -1) && now - e.sentAt < QUIET_SEND_MS) continue;
       e.sentAt = now;
-      e.sentN = e.c.viewAt;
+      // Those in sight, and those that asked. To each: what changed since the last it got, at once (and
+      // twice more, a tick and three ticks later: what is lost on the way would not be seen until the
+      // next); while nothing does (a chest nobody opens), once a second.
+      const to = (e.sentTo ??= new Map<string, Follower>()), due: [string, Follower][] = [];
+      for (const p of this.players) (to.get(p) ?? to.set(p, follower(now)).get(p)!).seen = now;
+      for (const [p, x] of to) {
+        if (now - x.seen > FOLLOW_KEEP_MS) to.delete(p);
+        else if (!e.c.members.includes(p) && (sub || e.c.changedAt > x.n || (x.again && now - x.at > (x.again > 1 ? 0 : 2.5) * e.tickMs) || now - x.at >= QUIET_SEND_MS)) due.push([p, x]);
+      }
+      if (!due.length) continue;
+      if (due.length > FOLLOW_TICK) due.sort(([, x], [, y]) => x.at - y.at).splice(FOLLOW_TICK);
+      if (to.size > FOLLOW_MANY) this.say(`${e.id}|many`, `'${e.id}' is followed by ${to.size} players, each sent its state one by one: declare it with \`crowd: true\``);
       const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}), ...(e.c.awake ? {} : { w: 0 }) };
-      const term = e.c.currentTerm;
-      for (const p of this.players) {
-        if (e.c.members.includes(p)) continue;
-        // With the leader's state, how each one's attempts went (its own only), and its mandates
-        // with its first few states of a term (or when asked): nobody follows a leader without them.
+      const term = e.c.currentTerm, roster = e.c.mandate?.r?.n;
+      for (const [p, x] of due) {
+        x.again = e.c.changedAt > x.n ? 2 : Math.max(0, x.again - 1);
+        x.n = e.c.viewAt;
+        x.at = now;
+        // With the leader's state, how each one's attempts went (its own only). And its mandates, with
+        // its first few states of a term, twice when its committee changes, or when asked: nobody
+        // follows a leader, or takes what a substitute predicts, without them.
         const tr = lead ? e.c.triedBy(p) : undefined;
-        const shown = e.mdTo?.get(p);
-        const md = lead && (!shown || shown.term !== term || shown.n < MD_SENDS);
+        const was = e.mdTo?.get(p), shown = was?.term === term ? (was.r === roster ? was.n : Math.min(was.n, MD_SENDS - 2)) : 0;
+        const md = shown < MD_SENDS;
         if (md) {
-          const to = (e.mdTo ??= new Map());
-          to.set(p, { term, n: shown?.term === term ? shown.n + 1 : 1 });
-          if (to.size > 256) to.delete(to.keys().next().value!);
+          const told = (e.mdTo ??= new Map());
+          told.set(p, { term, r: roster, n: shown + 1 });
+          if (told.size > 256) told.delete(told.keys().next().value!);
         }
-        this.links.send(p, { ...msg, ...(tr && tr.tried.length ? { o: tr.tried, os: tr.since } : {}), ...(md ? { md: e.c.mandates.slice(-2) } : {}) }, { reliable: false });
+        this.links.send(p, { ...msg, ...(tr && tr.tried.length ? { o: tr.tried, os: tr.since } : {}), ...(md ? { md: e.c.mandates.slice(-2) } : {}), ...(x.seen < now ? { f: 1 } : {}) }, { reliable: false, key: `s:${id}` });
       }
     }
   }
@@ -1468,10 +1597,20 @@ class WorldImpl implements World, RoomHost {
         if (now - (e.mdAskedAt ?? -Infinity) >= 1000 && (!cur || term >= cur.run)) {
           e.mdAskedAt = now;
           this.links.send(from, { t: SHARED_MD, i: msg.i }, { reliable: true });
+          // Another committee's leader: shown the one this player follows, so that the two become one.
+          if (cur && b === undefined && cur.root !== from) this.links.send(from, { t: COMMITTEE_TAG, i: msg.i, k: 'r', md: [cur.proof] }, { reliable: true });
         }
         return;
       }
-      e.rootAt = this.clock();
+      // (What its substitute predicts is not word from it.)
+      if (b === undefined) {
+        const at = this.clock();
+        if (e.rootWas === cur.root && e.rootAt !== undefined) e.every = ((e.every ?? at - e.rootAt) + at - e.rootAt) / 2;
+        e.rootAt = at;
+        e.rootWas = cur.root;
+      }
+      // Its leader does not see this player (a crowded place): it goes on sending to those that ask.
+      if (msg.f === 1) this.followOn(msg.i as string, e);
     }
     const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}), ...(msg.w === 0 ? { w: 0 as const } : {}) };
     // How this player's attempts went (from the leader, with its state).
@@ -1480,6 +1619,67 @@ class WorldImpl implements World, RoomHost {
     e.seen = e.follow.shown;
     if (b === undefined) e.c.observe(term, members);
     this.followed(e);
+  }
+
+  /** The committee of a thing this player follows from outside: as its mandates show it. */
+  private keepersOf(e: SharedEntry): readonly string[] {
+    const p = e.roots?.current?.proof;
+    return p ? (p.r?.m ?? p.m) : e.c.members;
+  }
+
+  /** Who keeps each thing here, to one of the players in sight (`SHARED_WHO`). */
+  private tellWho(now: number): void {
+    if (now - this.whoAt < WHO_NEWS_MS) return;
+    const all = now - this.whoAllAt >= WHO_MS, d: [string, string?][] = [];
+    for (const [id, e] of this.sharedThings) {
+      if (e.over || !e.roots || d.length >= WHO_MOST) continue;
+      const l = e.roots.current?.root;
+      if (!e.who || e.who.l !== l) e.who = { l, since: now };
+      if (all || now - e.who.since < (l ? WHO_NEWS_FOR_MS : WHO_NONE_FOR_MS)) d.push(l ? [id, l.slice(0, 16)] : [id]);
+    }
+    this.whoAt = now;
+    if (all) this.whoAllAt = now;
+    const near = this.players, to = near[this.whoTurn++ % near.length];
+    if (to && d.length) this.links.send(to, { t: SHARED_WHO, d }, { reliable: false, key: SHARED_WHO });
+  }
+
+  /** What another player says of who keeps each thing: where this one knows another leader, it shows it, and is shown the other. */
+  private whoIn(from: string, d: unknown): void {
+    if (!Array.isArray(d)) return;
+    for (const x of d.slice(0, WHO_MOST)) {
+      const e = Array.isArray(x) ? this.sharedThings.get(x[0] as string) : undefined, cur = e?.roots?.current;
+      if (!e || e.over || !e.roots) continue;
+      if (cur ? cur.root.slice(0, 16) !== x[1] : x[1] !== undefined) this.links.send(from, { t: SHARED_MD, i: x[0], q: x[1] === undefined ? 0 : 1, md: cur ? [cur.proof] : [] }, { reliable: true });
+    }
+  }
+
+  /**
+   * Outside a committee, in the open world: its leader's states do not come. Nothing yet, or for
+   * longer than a quiet one takes: it may not see this player, and is asked for them (`followOn`).
+   * Late for how often they come, or its link closed: it may have gone with those that would tell,
+   * and three of those in sight are asked who keeps it now (one that knows of another shows it).
+   */
+  private overdue(wire: string, e: SharedEntry, now: number): void {
+    const l = this.keepersOf(e)[0];
+    if (l === undefined) return;
+    const heard = e.rootWas === l ? (e.rootAt ?? -Infinity) : -Infinity;
+    if (now - Math.max(heard, e.followAt?.get(l) ?? -Infinity) > 1.5 * QUIET_SEND_MS) this.followOn(wire, e);
+    const late = Math.min(1.5 * QUIET_SEND_MS, Math.max(5 * e.tickMs, 3 * (e.every ?? 0)));
+    if (now - Math.max(heard, e.rootSince ?? -Infinity) <= late || now - (e.aroundAt ?? -Infinity) < WHO_NEWS_MS) return;
+    e.aroundAt = now;
+    const near = this.players, root = e.roots?.current?.root.slice(0, 16);
+    for (let i = 0; i < Math.min(3, near.length); i++) this.links.send(near[this.whoTurn++ % near.length]!, { t: SHARED_WHO, d: [root === undefined ? [wire] : [wire, root]] }, { reliable: false });
+  }
+
+  /** Asks a thing's leader for its states, and its substitute for what it predicts, once a second at most: they send them for a while to whoever does. */
+  private followOn(wire: string, e: SharedEntry): void {
+    const now = this.clock();
+    const asked = (e.followAt ??= new Map<string, number>());
+    // (Its link with one of them may be opening: that one is asked as soon as it is.)
+    for (const p of this.keepersOf(e).slice(0, 2)) if (p !== this.me && now - (asked.get(p) ?? -Infinity) >= FOLLOW_ASK_MS && this.links.send(p, { t: SHARED_MD, i: wire, f: 1 }, { reliable: true })) {
+      if (asked.size >= 8) asked.clear();
+      asked.set(p, now);
+    }
   }
 
   /** A gift of a confirmed tick: its receipt, signed here unless this player gets it, to the leader (or counted, at the leader). */
@@ -1515,7 +1715,8 @@ class WorldImpl implements World, RoomHost {
     r.triedAt = this.clock();
     const signatures = [...r.sigs].map(([node, sig]) => ({ node, sig }));
     void this.hub.submitReceipts([{ receipt: r.receipt, signatures, members: r.members, ...(witness ? { witness } : {}) }]).then(
-      () => {
+      ({ results }) => {
+        if (results[0]?.status === 'rejected') this.say(`${e.id}|refused`, `the hub did not take something '${e.id}' gave: fewer than two others signed it (and no witness), more than a player may get an hour (\`committeeValuePerHour\`), for a guest, or given already`);
         // The hub has it (kept, waiting for an audit, or refused): its members stop sending it.
         r.done = true;
         for (const m of r.members) if (m !== this.me) this.links.send(m, { t: GIFT, i: id, k: 'd', r: [rid] }, { reliable: true });
@@ -1686,13 +1887,32 @@ class WorldImpl implements World, RoomHost {
    * Outside a shared thing's committee: what this screen shows. The newest state it got; while the
    * next is late (half a tick past how far behind the clock the leader's states usually come here),
    * that state run on by itself, as far behind the clock as usual (what the thing does on its own,
-   * a second's worth at most); and never a tick older than the one it showed of the same term. Told
+   * as far as a member would predict: `Committee.ahead`); and never a tick older than the one it showed of the same term. Told
    * when it changes.
    */
   private followed(e: SharedEntry): void {
+    const now = this.clock(), kept = e.kept;
+    if (e.c.keeping) {
+      const c = e.c;
+      e.kept = { d: { term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(c.awake ? {} : { w: 0 as const }) }, n: c.viewAt, s: c.view };
+      return;
+    }
+    // Out of the committee (it goes on without this player): on from what it showed, until the leader's states come.
+    if (kept) {
+      e.kept = undefined;
+      const [l = null, sub = null] = kept.d.m;
+      if (l !== null) e.follow.take(kept.d, l, l, sub, now);
+      const d = e.follow.shown;
+      // (Unless a newer leader's state is here already.)
+      if (d && d.term === kept.d.term && d.m[0] === l && d.n <= kept.n) {
+        e.seen = d;
+        e.shown = { d, n: kept.n, s: kept.s };
+        e.seenAt = now;
+        e.lag = Math.max(0, (now - kept.d.z!) / e.tickMs - kept.n);
+      }
+    }
     const d = e.seen;
-    if (!d || e.c.keeping) return;
-    const now = this.clock();
+    if (!d) return;
     const was = e.shown, same = was?.d === d;
     if (!same) e.seenAt = now;
     // (Another committee's, which goes on instead of the one it followed: its ticks are counted apart.)
@@ -1705,7 +1925,7 @@ class WorldImpl implements World, RoomHost {
       if (e.lag !== undefined) top = Math.min(Math.floor(clock - e.lag - 0.5), Math.floor(clock));
     } else if (now - (e.seenAt ?? now) >= 2 * e.tickMs) top = d.n + Math.floor((now - e.seenAt!) / e.tickMs);
     if (was && was.d.term === d.term && was.d.m[0] === d.m[0]) top = Math.max(top, was.n);
-    top = Math.max(d.n, Math.min(top, d.n + Math.max(2, Math.round(1000 / e.tickMs))));
+    top = Math.max(d.n, Math.min(top, d.n + e.c.ahead));
     if (same && top <= was!.n) return;
     if (top <= d.n) {
       e.shown = { d, n: d.n, s: d.s };
@@ -1753,6 +1973,8 @@ class WorldImpl implements World, RoomHost {
     for (const t of this.topics.values()) for (const p of t.peers) need.add(p);
     // The other members of each committee this player is in: kept linked, whoever it sees.
     for (const e of this.sharedThings.values()) if (!e.over && e.c.members.includes(this.me)) for (const p of e.c.members) if (p !== this.me) need.add(p);
+    // Those that keep one this player follows without seeing them (a crowded place): its states come from them.
+    if (this.byAreas) for (const e of this.sharedThings.values()) if (!e.over && !e.crowd && !e.c.keeping) for (const p of this.keepersOf(e).slice(0, 2)) if (p !== this.me) need.add(p);
     // And whoever watches one, or is asked to; and those whose thing this player watches.
     for (const e of this.sharedThings.values()) if (!e.over && e.watched) for (const p of [...e.watched.w.witnesses, e.watched.w.calling]) if (p !== undefined) need.add(p);
     for (const p of this.watches.peers()) need.add(p);
@@ -2078,21 +2300,22 @@ class WorldImpl implements World, RoomHost {
     this.here = null;
   }
 
-  /** To the players that see this one (seated, in a room): at once to those that look at it, the rest every 200 ms per thing. */
+  /** To the players that see this one (seated, in a room): at once to those that look at it, the rest every 200 ms per thing (600 while the upload is full). */
   private toWatchers(msg: unknown, o?: { reliable?: boolean; urgent?: boolean; key?: string }): number {
     const reliable = o?.reliable !== false;
     const urgent = reliable || !!o?.urgent;
     const now = this.clock();
+    const low = this.links.full ? LOW_MS * 3 : LOW_MS;
     let n = 0;
     for (const w of this.areas.audience()) {
       if (this.big && !this.seated?.players.has(w.id)) continue;
       if (!this.allowed(w.id, msg)) continue;
       if (!urgent && !w.full) {
         const k = `${w.id}|${o?.key ?? ''}`;
-        if (now - (this.lowAt.get(k) ?? -Infinity) < LOW_MS) continue;
+        if (now - (this.lowAt.get(k) ?? -Infinity) < low) continue;
         this.lowAt.set(k, now);
       }
-      if (this.links.send(w.id, msg, { reliable })) n++;
+      if (this.links.send(w.id, msg, { reliable, ...(urgent ? { urgent } : {}), ...(o?.key !== undefined ? { key: o.key } : {}) })) n++;
     }
     return n;
   }
@@ -2117,6 +2340,8 @@ class WorldImpl implements World, RoomHost {
     if (isMsg(msg) && msg.t === COMMITTEE_TAG) {
       const e = this.sharedThings.get(msg.i as string);
       if (e?.over) return;
+      // Told who keeps it, and this player knows none: that one, its mandate right (in a crowd its members may be nobody this player sees).
+      if (e?.roots && !e.roots.current && msg.k === 'x' && Array.isArray(msg.md)) e.roots.take(msg.md.slice(-1));
       return void (e?.crowd ? e.crowd.receive(from, msg) : e?.c.receive(from, msg));
     }
     if (isMsg(msg) && msg.t === WITNESS) return this.witnessIn(from, msg);
@@ -2125,10 +2350,31 @@ class WorldImpl implements World, RoomHost {
     // Asked for its mandates: shown with its next states.
     if (isMsg(msg) && msg.t === SHARED_MD) {
       const e = this.sharedThings.get(msg.i as string);
+      // Who keeps it as another player knows it (`tellWho`): a newcomer takes it; another committee than the one this player follows is for the leaders to settle (`onRival`).
+      if (msg.q !== undefined) {
+        const cur = e?.roots?.current, l = (Array.isArray(msg.md) ? (msg.md[0] as Mandate | undefined) : undefined)?.l;
+        if (!e?.roots || e.over) return;
+        if (l !== undefined && l !== cur?.root) e.roots.take((msg.md as unknown[]).slice(0, 1));
+        if (msg.q === 1 && cur && cur.root !== l) this.links.send(from, { t: SHARED_MD, i: msg.i, q: 0, md: [cur.proof] }, { reliable: true });
+        return;
+      }
       // The leader it followed gave way to another committee's: that one's mandate; else, a player that asks for this one's.
       if (Array.isArray(msg.md)) return void (msg.md.length === 1 && Array.isArray((msg.md[0] as Mandate | null)?.g) && (msg.md[0] as Mandate).g!.some((h) => h?.from === from) && e?.roots?.take(msg.md));
+      if (msg.f === 1) {
+        // It keeps it no more (it gave way, or was taken out, as this was asked): told who does, not left to wait.
+        const cur = e?.roots?.current;
+        if (e && !e.over && cur && !this.keepersOf(e).slice(0, 2).includes(this.me)) return void this.links.send(from, { t: SHARED_MD, i: msg.i, q: 0, md: [cur.proof] }, { reliable: true });
+        const to = e && (e.sentTo ??= new Map<string, Follower>()), was = to?.get(from);
+        if (was) was.seen = this.clock();
+        else if (to && to.size < FOLLOW_MOST) to.set(from, follower(this.clock()));
+        return;
+      }
+      // Its mandates, with a state now and not the next that is due.
+      const x = e?.sentTo?.get(from);
+      if (x) x.at = -Infinity;
       return void e?.mdTo?.delete(from);
     }
+    if (isMsg(msg) && msg.t === SHARED_WHO) return this.whoIn(from, msg.d);
     if (isMsg(msg) && msg.t === GIFT) return this.giftIn(from, msg);
     if (isMsg(msg) && msg.t === SLEEP) return this.sleepIn(from, msg);
     if (this.areas.receive(from, msg)) return;
@@ -2263,8 +2509,11 @@ class WorldImpl implements World, RoomHost {
       received: s.received,
       nat: this.links.nat ?? null,
       neighbours: this.links.neighbours?.length ?? 0,
+      anchor: ((a) => (a ? { url: a.url, ...(a.region ? { region: a.region } : {}), ...(a.rtt === undefined ? {} : { rtt: a.rtt }) } : null))(this.links.anchor),
       nearby: this.byAreas ? this.announced.size : 0,
       crowd: this.crowd().size,
+      watching: this.watches.size,
+      full: !!this.links.full,
     };
   }
 
@@ -2333,9 +2582,8 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   const published = hub.publications().catch(() => undefined);
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
-  const edges = o.edges === undefined ? undefined : 'urls' in o.edges ? o.edges : { urls: o.edges };
   if (o.world !== undefined && !/^[\w.-]{1,24}$/.test(o.world)) throw new Error('world: letters, digits, `_`, `.` or `-`, 24 at most');
-  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.world ? `${o.world}:${o.game.id}` : o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}), ...(edges?.urls.length ? { edges } : {}) });
+  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.world ? `${o.world}:${o.game.id}` : o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}), ...(o.edges?.length ? { edges: o.edges } : {}), ...(o.anchors === undefined ? {} : { anchors: o.anchors || [] }) });
   const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
   let slow: ReturnType<typeof setTimeout> | undefined;
   world.published.take(await Promise.race([published, new Promise<undefined>((r) => (slow = setTimeout(() => r(undefined), PUBLISHED_WAIT_MS)))]));

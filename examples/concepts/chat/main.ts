@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Text chat player to player: no chat server. Each screen checks every line it receives
 // (real sender, length, flood, hidden characters, your filter) before showing it.
-import { Chat } from '@mesh2play/mesh';
+import { Chat } from '@mesh2play/weave';
 import { playground, type Player } from '../kit';
 
 const BAD = /\b(idiot|tonto)\b/gi; // stand-in for your game's word list (g: replace every one)
@@ -18,7 +18,7 @@ const isMutedNotice = (m: unknown): m is MutedNotice =>
   (m as MutedNotice).seconds <= 3600;
 
 playground(async (p: Player) => {
-  const links = await p.join(); // the 3 connection steps of the first example
+  const links = await p.join(); // direct links with the others
   // Automatic moderation, on each screen: every line with a bad word is a strike for its sender;
   // at three, this screen mutes them for a minute and tells them.
   const strikes = new Map<string, number>();

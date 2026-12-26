@@ -1,6 +1,6 @@
 # La red de jugadores
 
-`@mesh2play/mesh` conecta a los jugadores entre sí, y el mundo de `mesh2play` mantiene en marcha lo que comparten cuando algunos se van. En los navegadores funciona sobre canales de datos WebRTC; en las pruebas, sobre `SimNet`, una red simulada que mete los fallos de una real igual cada vez.
+`@mesh2play/weave` conecta a los jugadores entre sí, y el mundo de `mesh2play` mantiene en marcha lo que comparten cuando algunos se van. En los navegadores funciona sobre canales de datos WebRTC; en las pruebas, sobre `SimNet`, una red simulada que mete los fallos de una real igual cada vez.
 
 ```bash
 npm i mesh2play
@@ -19,7 +19,7 @@ import { joinWorld } from 'mesh2play';
 const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
 ```
 
-`joinWorld` hace todo esto. Las piezas de debajo (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) están en [@mesh2play/mesh](/es/packages/mesh), para un juego que quiera las suyas.
+`joinWorld` hace todo esto. Las piezas de debajo (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) están en [@mesh2play/weave](/es/packages/weave), para un juego que quiera las suyas.
 
 ## Enlaces, porteadores y quién sigue ahí
 
@@ -39,7 +39,7 @@ No hay anfitriones ni sectores: cada jugador ejecuta solo sus propias cosas, y l
 
 ## La latencia en la práctica: una banda hasta el final
 
-`examples/raid` (`npx tsx examples/raid/run.ts`, y un test en CI) enfrenta a un jefe con seis jugadores con conexiones distintas. El combate lo lleva un comité de dos jugadores ([`Committee`](/es/packages/verified#committee)): lo dirige el jugador que los demás midieron más cerca (`rankHosts`, dado como el `rank` de cada candidato), el otro también ejecuta cada tick y lo confirma, y tres jueces del operador lo auditan desde fuera. El combate va a 20 Hz y el estado sale del líder con `Replicator` (acks) y `DeltaCodec` por el canal no fiable.
+`examples/raid` (`npx tsx examples/raid/run.ts`, y un test en CI) enfrenta a un jefe con seis jugadores con conexiones distintas. El combate lo lleva un comité de dos jugadores ([`Committee`](/es/packages/verified#committee-una-cosa-compartida-que-llevan-unos-pocos)): lo dirige el jugador que los demás midieron más cerca (`rankByRtt`, dado como el `rank` de cada candidato), el otro también ejecuta cada tick y lo confirma, y tres jueces del operador lo auditan desde fuera. El combate va a 20 Hz y el estado sale del líder con `Replicator` (acks) y `DeltaCodec` por el canal no fiable.
 
 | Jugador | RTT al líder | Pulsar → verlo (mediana) | Bajada |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Pulsar → verlo es el viaje de ida y vuelta al líder, más la espera hasta el 
 
 - **Tus propias acciones:** predícelas en el cliente (`Reconciler`) para que el jugador las vea al instante; la respuesta del líder solo corrige.
 - **La espera del tick:** pon el combate a 30 o 60 Hz (la espera media es medio tick).
-- **El líder:** `rankHosts` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, así una caída cuesta un parón de unos 0,5–1 s y no el combate (`leaseMs: 500` con un tick cada 50 ms; medido en `examples/raid`, sin perder ninguna acción).
+- **El líder:** `rankByRtt` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, así una caída cuesta un parón de unos 0,5–1 s y no el combate (`leaseMs: 500` con un tick cada 50 ms; medido en `examples/raid`, sin perder ninguna acción).
 
 ## Miles en un mismo sitio: un jefe de mundo
 
@@ -92,4 +92,4 @@ Lo que añade Mesh2Play: una multitud que solo sigue a un líder con un mandato 
 
 ## Desde la 0.4
 
-La 0.4 llevaba el mundo en anfitriones jugadores: sectores (`ElasticSectors`, `SectorGrid`, `SectorHandoff`), tribunales con relevo (`TribunalSession`), fragmentos para las multitudes (`CrowdShards`), dilatación del tiempo y una malla de cotilleo (`MeshNode`). La 0.5 los quita: ningún jugador simula las cosas de otro, así que no hay nada que traspasar en una frontera ni anfitrión que sobrecargar. Lo que sustituye a cada uno está en la [hoja de ruta](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.es.md#lo-que-cambia-la-05-respecto-a-la-04).
+En la 0.4 unos jugadores llevaban el mundo para otros (sectores, tribunales, fragmentos de multitud). En la 0.5 ningún jugador ejecuta las cosas de otro, así que no hay nada que traspasar en una frontera ni anfitrión que sobrecargar: [De la 0.4 a la 0.5](/es/guide/migration) dice qué hace el trabajo de cada pieza.

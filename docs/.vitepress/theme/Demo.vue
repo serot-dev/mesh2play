@@ -1,7 +1,7 @@
 <!-- Mesh2Play — developed by Serot.Dev — MIT License -->
 <!--
   A live demo in the page, with a toolbar: full screen (and back), open in a new tab, view the
-  code on GitHub, restart. Usage: <Demo src="/demos/mesh.html" code="examples/mesh/run.ts" title="Mesh mode" />
+  code on GitHub, restart. Usage: <Demo src="/demos/judges.html" code="examples/judges/run.ts" title="Judges" />
   The demo opens in the page's language (?lang=en or ?lang=es) unless `src` already chooses: without
   it a demo would follow the browser's language, and a Spanish browser would see the English pages'
   demos in Spanish.

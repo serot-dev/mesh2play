@@ -6,7 +6,7 @@
 // in front, behind; best with headphones), and push-to-talk is `voice.mute`. So that the demo works
 // without a microphone, each player's "voice" is a tone made in the page; the microphone is one
 // option away, with the browser's three voice filters to switch on and off.
-import { VoiceChat, proximityVolume } from '@mesh2play/net';
+import { VoiceChat, proximityVolume } from '@mesh2play/weave';
 import { PointerTarget } from '../../shared/pointer';
 import { playground, type Player } from '../kit';
 
@@ -44,7 +44,7 @@ playground(async (p: Player) => {
   const me = { x: p.name === 'Ana' ? 120 : 200, y: 100 }; // close enough to hear each other at first
   let other: { x: number; y: number } | null = null;
   const pointer = new PointerTarget(canvas, W, H);
-  const links = await p.join(); // the 3 connection steps of the first example
+  const links = await p.join(); // direct links with the others
   links.onMessage((_from, m) => {
     const v = m as { t?: string; x?: unknown; y?: unknown };
     if (v?.t === 'pos' && Number.isFinite(v.x) && Number.isFinite(v.y)) other = { x: Number(v.x), y: Number(v.y) };

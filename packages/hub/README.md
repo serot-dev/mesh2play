@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read The hub for installation and the full endpoint list.
+The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read [The hub](https://serot-dev.github.io/mesh2play/guide/hub) for installation and the full endpoint list.
 
 ```bash
 npm i @mesh2play/hub
@@ -56,34 +56,11 @@ createHub({ secret, edgeOnly: true });                       // an edge hub: hea
 
 `HubClientOptions.refreshToken` lets any client renew its token once on `401` and retry.
 
-## Worlds and ledger
+## What else it keeps
 
-```ts
-await hub.worlds();                              // { worlds: [{ id, name, region, capacity, online, full }] }
-await hub.ledger({ player, after, limit });      // { entries: [{ seq, id, receipt }], cursor }
-createHub({ secret, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }] });
-```
+Accounts and devices, saves, characters, rooms with seats, matchmaking, parties, guilds and friends, messages, an economy (balances, items, shop, trades, auctions, a real-money store with Stripe, App Store and Google Play), shared data, news and events published by the staff, reports, verdicts and appeals, and the page they are run from. Each has its method in `HubClient` and its page in the docs. For a server of your own with no hub, `AuthService` (in `@mesh2play/hub/server`) does the accounts.
 
-## Economy
-
-```ts
-await hub.assets(account?);                       // { balances, items }
-await hub.shop(); await hub.buy(sku);
-await hub.offerTrade({ to, give, get, ttlMs }); await hub.acceptTrade(id); await hub.cancelTrade(id); await hub.trades();
-await hub.sell(uid, { currency, amount }); await hub.market({ kind }); await hub.buyListing(id); await hub.cancelListing(id);
-await hub.contents(containerUid); await hub.setContents(containerUid, version, entries);   // houses, cars, bases, chests…
-await hub.store(); await hub.checkout(productId, 'stripe'); await hub.orders();          // real-money store
-await hub.adminGrant(adminToken, accountId, { add, items, entitle });
-createHub({ secret, catalog: [...], marketFeeBp: 500, tradeTtlMs: 600_000, store: { products, stripe, webhookSecret } });
-```
-
-Final `grant` / `consume` / `modify` receipts update balances, items, attributes and entitlements automatically. See the recipes Trading and market, Building, housing and upgrades, and Real-money store.
-
-## License
-
-MIT
-
-Docs: [English](https://serot-dev.github.io/mesh2play/packages/hub) · [Español](https://serot-dev.github.io/mesh2play/es/packages/hub) · [GitHub](https://github.com/serot-dev/mesh2play)
+Docs: [English](https://serot-dev.github.io/mesh2play/packages/hub) · [Español](https://serot-dev.github.io/mesh2play/es/packages/hub) · [GitHub](https://github.com/serot-dev/mesh2play) · MIT
 
 ---
 

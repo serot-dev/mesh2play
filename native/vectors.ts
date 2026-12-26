@@ -6,10 +6,8 @@
  */
 import { writeFileSync } from 'node:fs';
 import { Rng, canonicalJson, fnv1a, hashState, seedFrom } from '@mesh2play/core';
-import { DeltaCodec, type DeltaPacket } from '@mesh2play/sync';
-import {
-  AttemptChain, MerkleTree, batchHeader, hashValue, publicKeyOf, receiptId, sealedRng, signBatch, signValue, type Receipt,
-} from '@mesh2play/trust';
+import { DeltaCodec, type DeltaPacket } from '@mesh2play/verified';
+import { AttemptChain, MerkleTree, batchHeader, hashValue, publicKeyOf, receiptId, sealedRng, signBatch, signValue, type Receipt } from '@mesh2play/proof';
 
 const rng = [0, 1, 42, 123456789, 4294967295].map((seed) => {
   const r = new Rng(seed);

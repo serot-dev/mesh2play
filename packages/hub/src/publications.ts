@@ -9,7 +9,7 @@
  * takes effect a minute later at the earliest, and until then the version before it goes on. The
  * PHP hub (`Publications.php`) has the same rules, checked by the conformance suite.
  */
-import { sha256 } from '@mesh2play/trust';
+import { sha256 } from '@mesh2play/proof';
 import type { Audience, Publication, PublicationType, Texts } from './types';
 
 /** Limits shared with the PHP hub. */

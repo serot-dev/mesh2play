@@ -36,7 +36,7 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 - 3–4 servidores de hub principal (PHP) tras un balanceador; no guardan estado.
 - MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB).
 - ~16 procesos edge repartidos por regiones.
-- Los tribunales agrupan recibos (`ReceiptBatcher`): ~17.000 recibos/s caben en unos pocos servidores de hub.
+- Tus jueces envían los recibos por lotes (`ReceiptBatcher`): ~17.000 recibos/s caben en unos pocos servidores de hub.
 
 ## Lista antes del lanzamiento
 

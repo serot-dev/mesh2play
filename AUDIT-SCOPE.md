@@ -9,16 +9,18 @@ Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but neve
 1. **Value paths in both hubs** (they must behave identically):
    - `packages/hub/src/create-hub.ts` and `economy.ts`.
    - `hub-php/src/App.php`, `Economy.php` and `Db.php`.
+   - `justice.ts` (reports, verdicts, bans, appeals), `witness.ts` and `publications.ts`, with `Justice.php`, `Witness.php` and `Publications.php`.
    - Receipts and batches, `decide`, audits, `transact`, trades, market, store, IAP (`iap.ts`, `Iap.php`), GDPR erase.
-2. **Signature and canonical JSON compatibility.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. A difference between implementations is a vulnerability: something accepted by one may be rejected by another.
+2. **Signature and canonical JSON compatibility.** `@mesh2play/proof`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. A difference between implementations is a vulnerability: something accepted by one may be rejected by another.
 3. **Third-party input.**
    - Apple JWS chain verification (`iap.ts`, `Iap.php`).
    - Stripe and custom webhooks (`payments.ts`, `Payments.php`).
-   - Google OAuth/JWKS (`@mesh2play/auth`, `Jwt.php`).
+   - Google OAuth/JWKS (`packages/hub/src/auth/google.ts`, `Jwt.php`).
 4. **Untrusted network input.**
    - `DeltaCodec` (TypeScript and Rust).
    - `Committee` messages, votes and mandates (`@mesh2play/verified`), `MandateRoots`.
    - Trees (`Topic`, `DualTopic`): totals, signed paths, probes.
+   - What players pass on signed by others: the ban list and what the staff publishes (`packages/mesh2play/src/passed.ts`), actions on far players.
    - `Weave` relays and `PeerLinks` pieces.
    - `InputRelay` and `RollbackSession`.
    - `HubSignaler`.
@@ -58,16 +60,18 @@ Mesh2Play ha pasado 263 pasadas de revisión interna (consulta `AUDIT.es.md`), p
 1. **Caminos del valor en los dos hubs** (deben comportarse igual):
    - `packages/hub/src/create-hub.ts` y `economy.ts`.
    - `hub-php/src/App.php`, `Economy.php` y `Db.php`.
+   - `justice.ts` (denuncias, veredictos, vetos, apelaciones), `witness.ts` y `publications.ts`, con `Justice.php`, `Witness.php` y `Publications.php`.
    - Recibos y lotes, `decide`, auditorías, `transact`, intercambios, mercado, tienda, compras dentro de la app (`iap.ts`, `Iap.php`), borrado RGPD.
-2. **Compatibilidad de firmas y JSON canónico.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. Cualquier diferencia entre implementaciones es una vulnerabilidad: algo que una acepta puede rechazarlo otra.
+2. **Compatibilidad de firmas y JSON canónico.** `@mesh2play/proof`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. Cualquier diferencia entre implementaciones es una vulnerabilidad: algo que una acepta puede rechazarlo otra.
 3. **Entradas de terceros.**
    - Verificación de la cadena JWS de Apple (`iap.ts`, `Iap.php`).
    - Webhooks de Stripe y genérico (`payments.ts`, `Payments.php`).
-   - OAuth/JWKS de Google (`@mesh2play/auth`, `Jwt.php`).
+   - OAuth/JWKS de Google (`packages/hub/src/auth/google.ts`, `Jwt.php`).
 4. **Entradas de red no fiables.**
    - `DeltaCodec` (TypeScript y Rust).
    - Mensajes, votos y mandatos de `Committee` (`@mesh2play/verified`), `MandateRoots`.
    - Árboles (`Topic`, `DualTopic`): totales, caminos firmados, sondas.
+   - Lo que los jugadores pasan firmado por otros: la lista de vetos y lo que publica el staff (`packages/mesh2play/src/passed.ts`), acciones sobre jugadores lejanos.
    - Relevos de `Weave` y trozos de `PeerLinks`.
    - `InputRelay` y `RollbackSession`.
    - `HubSignaler`.

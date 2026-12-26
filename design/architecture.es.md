@@ -113,7 +113,7 @@ console.log(await hit.settled);                           // 'confirmed', 'confl
 | `presence` | Lo que solo importa ahora | Cursores, quién escribe, emotes | No se verifica: no vale nada |
 | `secret` | Oculto hasta revelarse | Cartas en la mano, niebla de guerra, respuestas de un quiz | Compromiso y revelación; se verifica al revelar |
 
-**Modo lockstep.** Para cuando todas las pantallas deben coincidir tick a tick: lucha de 2 a 4 jugadores (con rollback) y estrategia en tiempo real con miles de unidades (solo viajan las órdenes). Es una opción de la partida, `match: { lockstep: true }`, no otra pieza.
+**Modo lockstep.** Para cuando todas las pantallas deben coincidir tick a tick: lucha de 2 a 4 jugadores (con rollback) y estrategia en tiempo real con miles de unidades (solo viajan las órdenes). Es una forma de llevar la partida de una sala, `lockstep(world, { match, players, start, sim })`, no otro tipo de cosa.
 
 ```ts
 import { joinWorld, turns, secret, doc, presence } from 'mesh2play';
@@ -464,19 +464,19 @@ async function inGame(world: World): Promise<void> {
 
 ## Paquetes
 
-De 12 paquetes se pasa a 6 de red (uno por pieza, más el núcleo y la entrada) y uno opcional de ayudas de juego. Cada uno lleva el nombre de su concepto.
+Seis paquetes de red (uno por pieza, más el núcleo y la entrada) y uno opcional de ayudas de juego, donde la 0.4 tenía doce. Cada uno lleva el nombre de su concepto. Lo que solo usa un servidor, o pesa, tiene su propia entrada (`@mesh2play/hub/server`, `@mesh2play/weave/msgpack`, `mesh2play/i18n`), así que un juego solo lleva lo que usa: la publicación lo comprueba.
 
 | Paquete | Contiene | Viene de |
 |---|---|---|
-| `mesh2play` | `joinWorld`, los seis tipos, salas, publicaciones, lectura `?net` | `sdk`, `client` |
-| `@mesh2play/core` | Hash, azar con semilla, matemática determinista, relojes, codec, versiones, resúmenes que se suman | `core`, parte de `net` |
-| `@mesh2play/weave` | Conexión, señalización, Netmap, vecinos, difusión, reenvío, chat, voz, red simulada | `net`, `mesh` |
-| `@mesh2play/verified` | Verified P2P: los seis tipos por dentro, Echoes, comités, agregación, lockstep | `sync`, `mesh` netplay |
-| `@mesh2play/proof` | Proof-of-Play: firmas, registros, testigos, auditorías, veredictos, deshacer, reputación | `trust` |
+| `mesh2play` | `joinWorld`, los seis tipos, salas, publicaciones, lectura `?net`; la sesión del jugador, controles y suavizado | `sdk`, `client` |
+| `@mesh2play/core` | Hash, azar con semilla, matemática determinista, bucle de paso fijo, versiones, resúmenes que se suman | `core` |
+| `@mesh2play/weave` | Transportes, señalización, Netmap, vecinos, áreas, árboles, reenvío, chat, voz, red simulada | `net`, `mesh` |
+| `@mesh2play/verified` | Verified P2P: los seis tipos por dentro, Echoes, comités, agregación, rollback y lockstep, replicación por cambios | `sync`, `mesh` netplay |
+| `@mesh2play/proof` | Proof-of-Play: firmas, sorteos, checkpoints, recibos, votos, auditorías, disputas, reputación | `trust` |
 | `@mesh2play/hub` (+ `hub-php`) | Anchor hub: cuentas, plazas, guardado, economía, publicaciones, panel, conformidad | `hub`, `auth` |
 | `@mesh2play/game` (opcional) | Reglas de juego, mundo, físicas, caminos, mapas, vóxeles, ECS | `rules`, `world`, `ecs` |
 
-Las dependencias van en una sola dirección: `core` ← `weave` ← `verified` ← `proof` ← `mesh2play`. El hub depende de `core` y `proof` (para repetir pruebas en Node). `@mesh2play/game` no depende de la red, así que sirve también para juegos de un jugador.
+Las dependencias van en una sola dirección: `core` ← `proof` ← `hub` ← `weave` ← `verified` ← `mesh2play`. Proof-of-Play está debajo de la red, porque los enlaces y los árboles firman lo que llevan; `weave` señaliza con el cliente del hub. `@mesh2play/game` no depende de la red, así que sirve también para juegos de un jugador.
 
 ## Fases
 

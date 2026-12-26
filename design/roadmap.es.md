@@ -42,11 +42,11 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Saludar sin inundar el hub | hecho | El hub dice cuántos hay en una sala (`announce` da `n`); en una sala grande saludan unos 16 de sus ordenadores (los mismos durante una hora, luego otros), nunca un móvil; el mundo abierto no se vuelve a anunciar cada 15 s pasados 50 jugadores. 2.000 jugadores en un mundo abierto: unas 250 peticiones por segundo en vez de unas 1.400 |
 | Menos peticiones al hub para un jugador de un mundo grande | hecho | Una consulta para la sala de malla y la escena (`also`, los dos hubs; `HubSignaler.carry`), y en una malla de más de 50 su presencia leída cada 2 minutos mientras todos los vecinos están conectados: unas 3 peticiones por minuto en lugar de 7 |
 | Mensajes grandes en trozos | hecho | Cualquier mensaje WebRTC de más de 16 KiB (el estado entero de un comité, miles de totales) va en trozos numerados por el carril fiable, hasta 8 MiB; los incompletos están acotados y se descartan a los 15 s; `send` nunca lanza (AUDIT #442). El estado de un comité se comprueba con su hash una vez juntado |
-| **Anclas** (`@mesh2play/anchor`, un proceso Node opcional en un servidor barato) | por hacer | Señalización (lo que hace un edge), relé en lugar de TURN, un miembro con hueco cerca de la raíz de los árboles, un miembro preferido de los comités, conexiones entre anclas de regiones distintas. Opcional, explicando lo que cuesta y lo que da, como con los edges. Una conexión WebSocket o WebTransport se une a WebRTC en `PeerLinks`. Un ancla que se va es un jugador que se va |
-| Presupuesto de subida | por hacer | Lo que puede enviar cada aparato por segundo (un móvil menos); va primero lo que importa y está cerca; nada espera para siempre |
-| Regiones | por hacer | Los jugadores lejanos en el mundo nunca se conectan; las anclas de cada región conectan las regiones |
-| El paquete `@mesh2play/weave` | por hacer | `net` y `mesh` pasan a ser uno; ver la tabla del final |
-| Escenarios simulados grandes | por hacer | Miles en un sitio, muchas regiones, particiones, anclas que se caen, mentirosos, jugadores lentos: latencia, datos perdidos o falsos, jugadores congelados. Los pequeños en la CI, los grandes a mano con sus números en la documentación |
+| **Anclas** (`@mesh2play/anchor`, opcional: un proceso de Node en un servidor barato) | hecho | Un jugador que siempre está, en la lista del hub, que los jugadores encuentran al entrar: un WebSocket en el que cada lado demuestra su clave (`AnchorDoor`, `AnchorLink`). Abre enlaces (ninguna de sus señales pasa por el hub), lleva a las parejas que no pueden enlazarse (sellado: no puede leerlo), pasa lo que publica el staff y quién está vetado, y se la sortea la primera para vigilar lo que dan las cosas, que el hub acepta entonces sin límite. En Chrome con el UDP bloqueado, dos jugadores juegan 0,6 s después de abrirse la página del segundo. Si una se va: la siguiente, en uno o dos segundos; si no queda ninguna: como si nunca hubiera habido. A los vetados se les suelta; a quien la inunda, se le frena y se le suelta. 1.000 jugadores enlazados: un 3 % de un núcleo; 200 parejas jugando a través de ella: dos tercios. [Qué cuesta y cuándo no usarla](../docs/es/guide/anchors.md). No se hace, porque no aporta nada que no haya ya: miembro de comités (su líder ya es el más cercano, y nadie espera cuando se va), enlaces entre anclas (una pareja se encuentra en la de cualquiera de los dos). Cerca de la raíz de los árboles: 0.6 |
+| Subida llena | hecho | Medida, no un presupuesto fijo: cuando algo espera 25 ms, solo sale lo último de cada cosa, primero lo que más ha esperado y antes lo urgente |
+| Regiones | hecho | Los jugadores lejanos en el mundo nunca se enlazan (`Areas`); mundos por región (`joinWorld({ world })`); anclas por región, cada jugador en la más cercana, medida |
+| El paquete `@mesh2play/weave` | hecho | `net` y `mesh` son uno; ver la tabla del final |
+| Escenarios simulados grandes | hecho | `examples/storm`: un mundo abierto de 40 (en la CI) a 300 jugadores en dos continentes con líderes que se caen, una partición, pantallas lentas, tramposos y jugadores que se van; comprueba pantallas paradas, golpes perdidos o contados dos veces y honestos acusados; sus números, en Cómo funciona. `examples/arena` y `examples/worldboss`: mil en un sitio. Un ancla que se va: sus propios tests |
 
 ### 2 · Estado (Verified P2P)
 
@@ -62,8 +62,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Pocos candidatos | hecho | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional` (menos de los que pide su importancia, haya quien haya); lo que da de valor queda, como en cualquier comité, dentro del límite bajo y en espera, salvo que lo firme un testigo de fuera |
 | Dormir y despertar | hecho | `sleep` (en el mundo abierto): después de que los jugadores le hagan algo, cuando paran 2 s (cada 30 s si siguen; lo que el tiempo solo le hace nunca se guarda), su comité firma su estado y cuándo (cada miembro comprueba la hora con su propio reloj) y su líder lo guarda en el hub (`committeeSpaces`, los dos hubs: firmas de dos cuentas, ninguna invitada, baneada ni de un dispositivo retirado, una versión cada vez, 30 escrituras por minuto como mucho para cada firmante). El siguiente comité que empieza desde `spawn` lo lee, con lo que hacen los jugadores esperando 1,5 s como mucho (si el hub tarda más o está caído, sigue como recién creada mientras tanto, sin dar nada y sin guardarse nunca encima, y todo lo que hicieron los jugadores corre sobre lo que se guardó cuando se lee); lo que el tiempo le hizo es cosa del juego (`wake(state, sleptMs)`: curado, movido, botín desaparecido, o undefined: ya no es válida), lo mismo en cada miembro, que lee el hub y corre él mismo el tick en que despierta el líder (un líder que la despierta de otra forma es sustituido). Guardado por otra `version`: no se despierta. Dos que la despiertan a la vez se encuentran y uno cede; el hub guarda cada versión una vez. Un comité de uno no guarda nada. Caduca a los 90 días sin escribirse (`committeeKeepDays`) |
 | Quieto mientras nada cambia | hecho | Tras tres ticks que no cambian nada, el líder de un comité envía a sus miembros un tick solo cada medio arriendo (los de en medio no cambiaron nada) y los demás reciben el estado una vez por segundo; la primera acción lo despierta. Un comité de tres que nadie tocaba: 10 mensajes por segundo en vez de 42; una puerta en una sala de seis: de 10 a 12 en vez de 39. Un líder que se va estando quieto se sustituye en menos de dos arriendos |
-| `turns`, en directo | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas (partidas asíncronas, guardadas en el hub: 0.6) |
-| Lockstep para la partida (`match: { lockstep }`) | por hacer | Rollback para juegos de lucha sobre `RollbackSession`; solo órdenes para estrategia en tiempo real |
+| `turns`, en vivo | hecho | Una capa fina sobre una cosa compartida (sin protocolo nuevo): jugadas de una en una en el orden en que se hicieron, cada una comprobada con las reglas sobre lo que dejó la anterior, y solo para el turno en que se hizo; la propia se ve al momento y se quita si se rechaza; tiempo por turno con medio segundo para lo que está en camino; dados iguales sea cual sea el tick en que salen. Una jugada hostil con la que falla el código de las reglas se rechaza sola. Un cliente modificado puede saber su próxima tirada justo antes de jugar (azar sellado cuando importa). Partidas asíncronas, guardadas en el hub: 0.6 |
+| Lockstep para la partida (`lockstep(world, …)`) | hecho | Rollback sobre las plazas de una sala, que empieza en un momento del reloj del hub; solo órdenes para estrategia (`maxPrediction: 0`: no se adivina nada ni se hacen copias, salvo las de las comprobaciones). Una pantalla que se para un momento ejecuta lo que se perdió; quien se va queda fuera en el mismo tick para todos. Solo lo carga el juego que lo importa. La niebla de guerra contra un cliente modificado: 0.6 (`secret`) |
 | Cosas ambientales (`world.ambient`) | hecho | Sin dueño y sin mensajes: cada pantalla calcula el estado a partir de la hora del hub con `at(tick, ctx)`, con números aleatorios iguales en todas para el mismo tick; una cosa `shared` de importancia `ambient` se rechaza |
 
 ### 3 · Confianza (Proof-of-Play, fase 4)
@@ -77,7 +77,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Un líder de comité que falla | hecho | Un miembro al que le sale otro hash lo dice a los demás; si la mayoría del comité dice lo mismo, lo sustituyen (no se le sigue en ese mandato, se elige otro al momento, queda fuera diez minutos, se le dice al hub como pista); uno solo pide el estado. Totales: cada 2 s cada miembro pide la firma de uno contado; uno del que el líder no tiene firma, dicho y pedido por los demás, lo sustituye. Dos de tres que mienten juntos: la auditoría de fuera |
 | Estados firmados por el comité | hecho | Un jugador de fuera de un comité solo sigue a un líder que muestran sus mandatos (firmados por la mayoría del comité anterior), con multitud o en una sala: el líder los enseña con sus primeros estados de un mandato y a quien se los pide; al que solo dice que dirige no se le sigue. Cada estado es la palabra del propio líder por su conexión (a uno que miente lo destituyen sus miembros); firmar cada estado entre todos se descartó (una firma por miembro y tick) |
 | Recibos de los comités (`gives`) | hecho | Lo que da de valor un tick confirmado pasa a un recibo `grant` firmado por el comité menos quien lo recibe, que su líder envía al hub (y el siguiente si se va), guardado una vez. El beneficiario de un recibo puede ser una clave de dispositivo: va a su cuenta (AUDIT #443, #444) |
-| El valor que puede dar un comité | hecho | `committeeValuePerHour` (0 por defecto: solo jueces con reputación): los recibos firmados por jugadores sin reputación necesitan dos cuentas firmantes, ninguna invitada, y cada firmante y el beneficiario dentro de ese valor por hora (los dos hubs); un comité de dos cuyo otro miembro recibe el botín no da nada |
+| El valor que puede dar un comité | hecho | `committeeValuePerHour` (0 por defecto: solo jueces con reputación): los recibos firmados por jugadores sin reputación necesitan dos cuentas firmantes, ninguna invitada, y un jugador recibe así ese valor por hora como mucho, firmando cada uno para los demás hasta 20 veces eso (un boss da a todo un grupo: contado junto, quien firmaba se quedaba sin cupo y los últimos perdían su botín sin aviso; ahora lo ve el equipo) (los dos hubs); un comité de dos cuyo otro miembro recibe el botín no da nada |
 | Misiones y drops en comités | hecho | Drops y recompensas: `gives`, solo de ticks confirmados; el paso de una misión (una muerte, una recogida, una entrega) es un regalo con un `kind` y `data`, una nota firmada por el comité en el libro de cuentas del jugador, nunca lo que dice una pantalla; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan (los dos hubs) |
 | Acciones firmadas por su jugador | hecho | Firmada una vez por quien la hace y corrida al momento; se comprueba solo donde no llegó directamente de su jugador, fuera del hilo de la página (0,001 ms de él en vez de 0,44 en Chrome). A un líder que corrió una que no puede enseñar, o que deja fuera a un jugador, se le sustituye, y lo que se inventó se deshace (sus últimos 8 s corren otra vez sin ello); no se firma ningún botín de un tick así. Las firmas son de una cosa, un juego y un mundo. Nunca un líder honrado en 16 minutos simulados de caídas, líneas lentas y jugadores que van y vienen |
 | Posiciones que da un líder (`near`) | hecho | Cada miembro compara los sitios de los ticks de su líder con los de su propia pantalla: más de la mitad mal durante 3 s, para la mayoría de tres miembros o más, y el líder se sustituye (`places`), sin culpa. Con margen para lo que difieren las pantallas (tarde, redondeado, otros jugadores vistos): en los tests los honrados con 1,2 s de retraso y un quinto de los jugadores sin ver nunca se sustituyeron. Un juego que da a cada pantalla otros sitios cambia de líder una vez cada dos minutos como mucho. Una mentira sobre un jugador entre muchos no se descubre |
@@ -93,18 +93,19 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Publicaciones: noticias, eventos, configuración y avisos firmados por el hub, con un id, una versión y un calendario | hecho | Un documento firmado que los jugadores se pasan (también de sala en sala, como ahora la lista de baneados); cada pantalla activa cada cosa a su hora con el reloj compartido, sin tareas programadas en el servidor. Lo que dice un documento del próximo minuto no cambia nunca, así que ningún comité corre un tick con dos configuraciones (publicando, cambiando y retirando al azar: nunca dos pantallas distintas); a un líder incomunicado más tiempo se le sustituye como `stale`, sin culparle. Los regalos, una vez por cuenta. Los dos hubs, iguales en 3.600 operaciones al azar |
 | El panel completo | hecho | `/admin` en los dos hubs: avisos, veredictos y apelaciones, deshacer y devolver, publicaciones, un jugador, salas, mantenimiento, actividad; cada miembro del staff ve lo que permiten sus roles. Usado entero en Chrome, con pantalla de móvil, contra los dos hubs (telemetría: 0.6) |
 | Rankings de suma en los dos hubs | hecho | `sumBoards` (`sum_boards`): cada recibo `score` final suma su puntuación una vez, un número entero de 1 a 10^12; un total nunca pasa de 2^53 − 1; conformidad: un recibo enviado otra vez, cero, negativo, con decimales, demasiado grande o un texto no suman nada |
+| Partidas con jugadores de nivel parecido, con `joinWorld` (`world.rooms.match`) | hecho | La cola del hub daba el nombre de una sala de señalización, en la que un juego con `joinWorld` no podía entrar. Ahora el primero de los emparejados que pregunta hace una sala solo para ellos y los demás la encuentran, pregunten cuantos pregunten a la vez (los dos hubs, también con PostgreSQL); una búsqueda sobrevive a un móvil que se duerme, a un hub que se reinicia y a un grupo que cambia |
 | Mundos (el selector de servidor) con `joinWorld` | hecho | `joinWorld({ world })`: sus jugadores tienen su propia malla y su propio mundo abierto (`m:<mundo>:<juego>`, `w:<mundo>:<juego>`), contados como jugadores del mundo en los dos hubs |
 
 ### 5 · Paquetes, código viejo y documentación
 
 | Parte | Estado |
 |---|---|
-| Siete paquetes en lugar de catorce (tabla del final) | por hacer |
+| Siete paquetes en lugar de catorce (tabla del final) | hecho: un juego solo lleva lo que usa, comprobado antes de cada versión (el juego online más pequeño 333 KiB, 111 comprimido; un inventario 9, de 97) |
 | Quitar el código viejo (el modelo de anfitrión de la 0.4: sectores, `CrowdShards`, `WorldLinks`, `TribunalSession` y el resto de la tabla del final), cuando las piezas nuevas lo superen en los mismos tests | hecho: el boss de mundo con 60 a 300 jugadores alrededor, el raid y el boss de la arena sobre comités y árboles |
 | Ejemplos reescritos sobre las piezas nuevas (boss del mundo, multitud, raid, fuzzing, benchmarks) | hecho: el boss de mundo (una multitud alrededor de un boss cuyo líder se cae, y una carrera por cofres), el raid (un comité con jueces que lo auditan), el boss de la arena, fuzzing de comités, árboles y mandatos |
-| Guía de migración de la 0.4 a la 0.5, en inglés y en español | por hacer |
-| Documentación completa; ninguna exportación sin documentar, ningún código sin usar; cada sistema explicado en orden (Cómo funciona: conexiones, tipos de cosas, comités, árboles, hub, servidores opcionales), al día con cada parte | en parte |
-| Recetas reescritas para comités (drops, economía, gameplay, intercambios, compañeros, personajes), y una que no es un juego: un tablero de tareas con una votación, llevado como una cosa compartida; las guías dan ejemplos de aplicaciones junto a los de juegos | por hacer |
+| Guía de migración de la 0.4 a la 0.5, en inglés y en español | hecho |
+| Documentación completa; ninguna exportación sin documentar, ningún código sin usar; cada sistema explicado en orden (Cómo funciona: conexiones, tipos de cosas, comités, árboles, hub, servidores opcionales), al día con cada parte | hecho: lo que quedaba del modelo con anfitrión (tribunales, sectores, hosts) está fuera de las guías, las recetas y los ejemplos, y de los nombres (`judgeMinReputation`, `canJudge`, `rankByRtt`) |
+| Recetas reescritas para comités (drops, economía, gameplay, intercambios, compañeros, personajes), y una que no es un juego: un tablero de tareas con una votación, llevado como una cosa compartida; las guías dan ejemplos de aplicaciones junto a los de juegos | hecho: el código de la receta de botín es un test, el tablero se ejecuta en la CI |
 
 ### 6 · Platform Race
 
@@ -116,7 +117,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Fase 5: un resultado de carrera firmado por el grupo, monedas a oro con un máximo; las monedas de la tienda desde resultados firmados | por hacer |
 | Fase 5: rankings de mejor tiempo y de victorias | por hacer |
 | Fase 5: el nombre de corredor ligado a la cuenta; la misma cuenta en dos aparatos | por hacer |
-| Fase 6: el juego como zip descargable; nombres genéricos en la receta del kart | por hacer |
+| Fase 6: el juego como zip descargable | por hacer |
+| Fase 6: nombres genéricos en la receta del kart | hecho |
 | La licencia de la música (`projects/platformer/public/music/*.mp3`) | hecho: es del autor, o se usa con licencia; se queda, fuera de la licencia MIT del código (dicho en el README del juego) |
 
 ### 7 · Publicación
@@ -132,9 +134,11 @@ Traído aquí desde la 0.5: funciones nuevas que se pueden añadir después sin 
 | `doc` | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
 | `secret` | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
 | Partidas asíncronas y documentos guardados en el hub (los dos hubs) | Para `turns` y `doc` |
+| Crafteos y mejoras que hace el hub por sí solo, con un catálogo de recetas (`hub.craft`) | Hoy lo que quita objetos a un jugador necesita la firma de una máquina del dueño del juego; todo o nada, una vez, igual en los dos hubs |
 | Telemetría, y su parte del panel | Voluntaria, sin datos personales |
 | Web Push; webhooks de veredictos, baneos y apelaciones | |
 | Correo del staff a un jugador (un buzón en el hub) | Lo lee solo esa cuenta; lo que trae se reclama una vez |
+| Anclas cerca de la raíz de los árboles de una multitud, y enlaces con ellas por WebTransport (UDP) | Solo en uno de los dos árboles, para que si una se va el otro siga entero; un mentiroso no puede ponerla bajo una raíz falsa |
 
 La red de hubs:
 
@@ -154,13 +158,14 @@ Aquí está cada nombre público de la 0.4: se queda, se mueve, cambia de nombre
 
 | Paquete de la 0.4 | En la 0.5 |
 |---|---|
-| `@mesh2play/core` | `@mesh2play/core` (con lo que tiene `net` de codecs y relojes) |
-| `@mesh2play/net` | `@mesh2play/weave` |
-| `@mesh2play/mesh` | `@mesh2play/weave`, salvo el modelo de anfitrión de abajo |
+| `@mesh2play/core` | `@mesh2play/core` |
+| `@mesh2play/net` | `@mesh2play/weave` (`msgpackCodec` en `@mesh2play/weave/msgpack`) |
+| `@mesh2play/mesh` | `@mesh2play/weave`, salvo `Netplay` (`@mesh2play/verified`), `ReceiptBatcher` (`@mesh2play/proof`) y el modelo de anfitrión de abajo |
 | `@mesh2play/sync` | `@mesh2play/verified` (rollback y lockstep) |
 | `@mesh2play/trust` | `@mesh2play/proof` |
-| `@mesh2play/hub`, `@mesh2play/auth` | `@mesh2play/hub` |
-| `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` |
+| `@mesh2play/hub` | `@mesh2play/hub` para un juego, `@mesh2play/hub/server` para quien monta un hub |
+| `@mesh2play/auth` | `@mesh2play/hub/server` |
+| `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` (`createI18n` en `mesh2play/i18n`) |
 | `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | `@mesh2play/game` (opcional) |
 
 Se quitan en la 0.5, con lo que los sustituye:
@@ -176,5 +181,4 @@ Se quitan en la 0.5, con lo que los sustituye:
 | `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy` (la escalera de modos), `Game.observe` y `Game.mode` en `@mesh2play/sdk` | Sin escalera: el juego va igual con los jugadores que haya, y un comité con menos de los que pide es `provisional`; jugar sin conexión mantiene su cadena de intentos (`attempts`, `record`) |
 | `SectorGrid`, `SectorHandoff`, `RemoteActions` (`@mesh2play/world`) y las funciones nativas de sectores (`m2p_sector_*`, `SectorGrid` en C#) | Nadie es dueño de las cosas de otro: `own` para lo que controla un jugador, `act` sobre una cosa compartida a todo su comité |
 | `examples/crowd`, `examples/few`, `npm run bench:sectors` | `examples/worldboss`, `examples/raid`, el boss de la arena |
-| `ReceiptBatcher`, `PendingBatch` | Por decidir: pasa a `@mesh2play/proof` si el hub sigue agrupando recibos |
 | `WorldLinks` (añadido después de la 0.4, nunca publicado) | `joinWorld` |

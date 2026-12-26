@@ -8,9 +8,9 @@
 //   runs inside this page. Nothing to install, nothing online.
 // - With `?hub=https://your-hub` the page is ONE player connected to that hub: open the same link on
 //   two devices to play between them. `&room=name` picks the room (the link shares it).
-import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
+import { Mesh2Play, MemoryStore, joinWorld, type JoinOptions, type World } from 'mesh2play';
 import { createHub, type HubOptions } from '@mesh2play/hub/server';
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
+import { HubSignaler, PeerLinks } from '@mesh2play/weave';
 
 /** One player of the playground: everything a concept example needs, already logged in. */
 export interface Player {
@@ -31,14 +31,13 @@ export interface Player {
   /** Picks the English or Spanish text, following the page language. */
   t: (en: string, es: string) => string;
   /**
-   * Joins a room (the page's room by default) and connects directly to everyone in it: the 3 steps
-   * of the first example ("Move a player and see it on another screen"), so the other examples can
-   * skip them. Joining another room leaves the previous one.
+   * The game's world: `joinWorld`, for this player and the others of this page only. What a game
+   * uses; `join`, below, is for the examples that show one piece on its own.
    */
-  join: (room?: string) => Promise<PeerLinks>;
-  /** Leaves the room joined last (closes its connections). */
-  leave: () => void;
-  /** The signaling of the room joined last (voice can share it: its signals are kept apart). */
+  world: (o: Omit<JoinOptions, 'hub' | 'game'>) => Promise<World>;
+  /** Direct links with everyone in the page's room, and nothing else (`HubSignaler` and `PeerLinks`). */
+  join: () => Promise<PeerLinks>;
+  /** The signaling of `join` (voice can share it: its signals are kept apart). */
   signaler: () => HubSignaler | null;
   /**
    * Cuts or restores this player's connection to the hub, like turning the Wi-Fi off (requests
@@ -51,7 +50,7 @@ export interface Player {
   info: (text: string) => void;
   /** Replaces the short status at the top right of the panel ("in the hub", "connected to 1"…). */
   status: (text: string) => void;
-  /** Name and colour of another player in the room (known once `join` has connected to it). */
+  /** Name and colour of another player (known a moment after meeting it). */
   who: (id: string) => { name: string; color: string };
 }
 
@@ -168,40 +167,47 @@ export function playground(
       // Players introduce themselves (name and colour) when a link opens, so every screen can label them.
       const names = new Map<string, { name: string; color: string }>();
       const who = (id: string) => names.get(id) ?? { name: id.slice(0, 6), color: '#aaa' };
-      let current: { signaler: HubSignaler; links: PeerLinks; timer: ReturnType<typeof setInterval> } | null =
-        null;
-      const leave = () => {
-        if (!current) return;
-        clearInterval(current.timer);
-        current.links.close();
-        current.signaler.stop();
-        current = null;
-        stateEl.textContent = t('in the hub', 'en el hub');
+      const hello = { t: 'hello', name, color: COLORS[n]! };
+      const learn = (from: string, m: unknown) => {
+        const h = m as Partial<typeof hello> | null;
+        if (h?.t === 'hello' && typeof h.name === 'string' && typeof h.color === 'string')
+          names.set(from, { name: h.name.slice(0, 16), color: h.color.slice(0, 16) });
       };
-      const join = async (where = room) => {
-        leave();
-        const signaler = new HubSignaler({ hub: game.hub!, room: where, peer: me, fastPoll: 300 });
-        const links = new PeerLinks({ signaler, me });
-        links.connectAll(await signaler.start());
+      const met = (count: number) => {
+        stateEl.textContent = count ? `${t('connected to', 'conectado con')} ${count}` : t('in the hub', 'en el hub');
+      };
+      const world = async (options: Omit<JoinOptions, 'hub' | 'game'>) => {
+        // (Each page is a game of its own: nobody else is in it.)
+        const w = await joinWorld({ hub: game, game: { id: `concept-${room.replace(/[^\w-]/g, '')}`, version: '1' }, ...options });
+        w.on('message', learn);
+        w.on('join', (player) => {
+          w.send(hello, player);
+          met(w.players.filter((x) => x !== me).length);
+        });
+        w.on('leave', () => met(w.players.filter((x) => x !== me).length));
+        for (const player of w.players) if (player !== me) w.send(hello, player);
+        met(w.players.filter((x) => x !== me).length);
+        return w;
+      };
+      let signaler: HubSignaler | null = null;
+      const join = async () => {
+        const s = (signaler = new HubSignaler({ hub: game.hub!, room, peer: me, fastPoll: 300 }));
+        const links = new PeerLinks({ signaler: s, me });
+        links.connectAll(await s.start());
         // The other player may arrive later: look for newcomers every couple of seconds.
-        const timer = setInterval(
+        setInterval(
           () =>
-            void signaler.start().then(
+            void s.start().then(
               (peers) => links.connectAll(peers),
               () => {},
             ),
           2000,
         );
-        current = { signaler, links, timer };
         links.onStatus((peer, status) => {
-          if (status === 'open') links.send(peer, { t: 'hello', name, color: COLORS[n]! });
-          stateEl.textContent = `${t('connected to', 'conectado con')} ${links.open.length}`;
+          if (status === 'open') links.send(peer, hello);
+          met(links.open.length);
         });
-        links.onMessage((from, m) => {
-          const h = m as { t?: string; name?: unknown; color?: unknown };
-          if (h?.t === 'hello' && typeof h.name === 'string' && typeof h.color === 'string')
-            names.set(from, { name: h.name.slice(0, 16), color: h.color.slice(0, 16) });
-        });
+        links.onMessage(learn);
         return links;
       };
       await play({
@@ -215,9 +221,9 @@ export function playground(
         info: (text) => (infoEl.textContent = text),
         status: (text) => (stateEl.textContent = text),
         t,
+        world,
         join,
-        leave,
-        signaler: () => current?.signaler ?? null,
+        signaler: () => signaler,
         online: (on) => (connected = on),
         hubAccess: { url: hub.url, fetch: playerFetch },
         who,

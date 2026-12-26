@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // A circuit is data: a grid of characters, one per tile, read through a legend, plus the things that
 // move (platforms, enemies) and the pipes. Adding a circuit never touches the engine.
-import { TileMap, type TileLegend } from '@mesh2play/world';
+import { TileMap, type TileLegend } from '@mesh2play/game';
 
 /** World units per tile. Positions are integers in hundredths of a tile, so every machine computes the same. */
 export const TILE = 100;

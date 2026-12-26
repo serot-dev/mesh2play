@@ -7,7 +7,7 @@
  */
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair } from '@mesh2play/trust';
+import { generateKeyPair } from '@mesh2play/proof';
 let t = 1_000_000_000;
 const hub = createHub({ secret: 's'.repeat(40), adminToken: 'A', bcryptCost: 4, ratePerMinute: 1e12, now: () => t });
 const mk = async (i: number) => {

@@ -1,6 +1,6 @@
 # The player mesh
 
-`@mesh2play/mesh` connects players to each other, and `mesh2play`'s world keeps what they share running when some of them leave. In browsers it runs over WebRTC data channels; in tests over `SimNet`, a simulated network that injects the faults of a real one the same way every time.
+`@mesh2play/weave` connects players to each other, and `mesh2play`'s world keeps what they share running when some of them leave. In browsers it runs over WebRTC data channels; in tests over `SimNet`, a simulated network that injects the faults of a real one the same way every time.
 
 ```bash
 npm i mesh2play
@@ -19,7 +19,7 @@ import { joinWorld } from 'mesh2play';
 const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
 ```
 
-`joinWorld` does all of this. The pieces underneath (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) are in [@mesh2play/mesh](/packages/mesh), for a game that wants its own.
+`joinWorld` does all of this. The pieces underneath (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) are in [@mesh2play/weave](/packages/weave), for a game that wants its own.
 
 ## Links, carriers and who is still there
 
@@ -39,7 +39,7 @@ There are no hosts and no sectors: each player runs only its own things, and wha
 
 ## Latency in practice: a raid fought to the end
 
-`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The fight is kept by a committee of two players ([`Committee`](/packages/verified#committee)): it is led by the player the others measured closest (`rankHosts`, given as each candidate's `rank`), the other runs every tick too and confirms it, and three operator judges audit it from outside. The fight runs at 20 Hz, and the state travels from the leader with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
+`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The fight is kept by a committee of two players ([`Committee`](/packages/verified#committee-a-shared-thing-kept-by-a-few)): it is led by the player the others measured closest (`rankByRtt`, given as each candidate's `rank`), the other runs every tick too and confirms it, and three operator judges audit it from outside. The fight runs at 20 Hz, and the state travels from the leader with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
 
 | Player | RTT to the leader | Press → seen (median) | Down |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Press → seen is the round trip to the leader, plus waiting for the next tick, 
 
 - **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the leader's answer only corrects.
 - **The tick wait:** run the fight at 30 or 60 Hz (the wait averages half a tick).
-- **The leader:** `rankHosts` puts the closest player first; the other member takes over when it crashes, so a crash costs a freeze of about 0.5–1 s, not the fight (`leaseMs: 500` with a tick every 50 ms; measured in `examples/raid`, no action lost).
+- **The leader:** `rankByRtt` puts the closest player first; the other member takes over when it crashes, so a crash costs a freeze of about 0.5–1 s, not the fight (`leaseMs: 500` with a tick every 50 ms; measured in `examples/raid`, no action lost).
 
 ## Thousands in one place: a world boss
 
@@ -92,4 +92,4 @@ What Mesh2Play adds on top: a crowd that follows a leader only with a mandate si
 
 ## From 0.4
 
-0.4 ran the world on player hosts: sectors (`ElasticSectors`, `SectorGrid`, `SectorHandoff`), tribunals that failed over (`TribunalSession`), shards for crowds (`CrowdShards`), time dilation and a gossip overlay (`MeshNode`). 0.5 removes them: no player simulates anyone else's things, so there is nothing to hand over at a border and no host to overload. What replaced each one is in the [roadmap](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.md#what-05-changes-from-04).
+In 0.4 some players ran the world for others (sectors, tribunals, crowd shards). In 0.5 no player runs anyone else's things, so there is nothing to hand over at a border and no host to overload: [From 0.4 to 0.5](/guide/migration) says what does the work of each.

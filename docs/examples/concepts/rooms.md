@@ -1,23 +1,24 @@
 ---
-description: "Rooms and matchmaking with Mesh2Play: the hub's queue pairs players close in skill, a private room is a code you share, and the game then runs between the players."
+description: "Rooms and matchmaking with Mesh2Play: the hub's queue puts players close in skill in a room of their own, a private room is a six-letter code, and the game then runs between the players."
 ---
 
 # Rooms and matchmaking
 
-A room is only a name: everyone who joins the same name connects to each other. The hub's queue puts players close in skill in the same match room; a private room is a code you give to your friends.
+The hub's queue puts players close in skill together, in a room for them alone; a private room is a code you give to your friends. The hub gives the seats; the game then runs between the players.
 
 <Demo src="/demos/concepts/rooms.html" code="examples/concepts/rooms/main.ts" title="Rooms and matchmaking" :height="880" />
 
 ## What it shows
 
-- **Matchmaking** (`findMatch`, `matchStatus`, `cancelMatch`): each player queues with a skill; the hub pairs Ana (1000) with Ben (1040) and Cai (1500) with Dan (1560), and gives each pair its own room. Polling the status also keeps the ticket alive.
-- **The window widens with time**: a ticket takes others within 100 of its skill, and 10 more per second it waits, so nobody waits forever. Queue only Ana and Cai and they meet after about 40 seconds.
-- **A private room**: 8 random hexadecimal characters nobody can guess. Whoever has the code joins with `p.join(room)`, the same 3 connection steps as every example.
-- **The hub only introduces players**: once in the room they talk directly (the wave goes player to player).
+- **Matchmaking** (`world.rooms.match`): each player looks for a match with its skill; the hub pairs Ana (1000) with Ben (1040) and Cai (1500) with Dan (1560), and each pair ends in a room nobody else can enter. `waiting` is how many are in the queue, and `cancel()` leaves it.
+- **The window widens with time**: a player meets others within 100 of its skill, and 10 more per second it waits, so nobody waits forever. Queue only Ana and Cai and they meet after about 40 seconds.
+- **A private room** (`world.rooms.create`, `join`): six letters to type or say.
+- **Room types are the hub's** (`roomTypes`): how many places, who may see them. A player cannot make a room of ten thousand.
+- **The hub only introduces players**: once in the room they talk directly (the wave goes from player to player).
 
 ## The code
 
-`SKILL` is each player's rating (your game decides it: Elo, level, gear). `enter` joins a room and lists who is in it. The matchmaking part queues, polls once a second and joins the room the hub gives; the private part makes a code or reads one.
+`SKILL` is each player's rating (your game decides it: Elo, level, gear). `world` starts in no room; entering one leaves the one before. The hub's room types for this page are at the end.
 
 <<< @/../examples/concepts/rooms/main.ts
 
@@ -25,10 +26,10 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## Try it yourself
 
-- Make it 2v2: `findMatch('duel-2v2', 4, skill)`. The four meet in one room.
+- Make it 2v2: `size: 4`, and a room type with four places. The four meet in one room.
 - Give Cai a skill of 1100: now Ana, Ben and Cai are close, and who meets whom depends on who queued first.
-- Use the queue name for the region or the map: `'duel-1v1:eu'`. Players only meet those in the same queue.
+- Add `queue: 'duel-1v1:eu'`: players only meet those in the same queue.
 
 ## In your game
 
-Read [Rooms with friends](/recipes/rooms) (invites between friends, which only friends can send) and [Matchmaking](/recipes/matchmaking) (parties that queue together, blocks respected). In the match room, use [`Netplay`](/recipes/netplay) for action games or messages for turn-based ones.
+Read [Rooms with friends](/recipes/rooms) (links, invites between friends) and [Matchmaking](/recipes/matchmaking) (parties that go in together, blocks respected). In the room, [`lockstep`](/recipes/netplay) for fighting games, [`turns`](/guide/turns) for chess or cards.

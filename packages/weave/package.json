@@ -1,0 +1,72 @@
+{
+  "name": "@mesh2play/weave",
+  "version": "0.4.0",
+  "description": "The network of the players for Mesh2Play: direct links and ways through others, areas of an open world, trees many follow, signalling, chat, voice, a simulated network, and transports with reliable and unreliable lanes.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/weave",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/weave"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./msgpack": {
+      "types": "./dist/msgpack.d.ts",
+      "import": "./dist/msgpack.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "multiplayer",
+    "p2p",
+    "webrtc",
+    "gamedev",
+    "mesh2play",
+    "anchored-mesh",
+    "verified-p2p",
+    "mesh",
+    "gossip",
+    "netcode",
+    "websocket",
+    "webtransport",
+    "voice-chat",
+    "matchmaking"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts src/msgpack.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "dependencies": {
+    "@mesh2play/core": "0.4.0",
+    "@mesh2play/proof": "0.4.0",
+    "@mesh2play/hub": "0.4.0",
+    "msgpackr": "^2.1.0"
+  },
+  "peerDependencies": {
+    "ws": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
+  }
+}

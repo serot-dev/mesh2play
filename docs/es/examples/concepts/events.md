@@ -31,4 +31,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Eventos del mundo](/es/recipes/gameplay#eventos-del-mundo). En una partida o un mundo compartido, usa la hora de la partida (su inicio en el `HubClock` más el tick), para que un tribunal que repite un resultado vea los mismos eventos que vieron los jugadores.
+Lee [Eventos del mundo](/es/recipes/gameplay#eventos-del-mundo). En una partida, usa la hora de la partida (su inicio en el `HubClock` más el tick), para que todas las pantallas enciendan cada evento en el mismo tick. Para eventos que publica tu equipo sin una versión nueva, mira [Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion).

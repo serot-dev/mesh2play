@@ -21,7 +21,7 @@ El audio va directo de un jugador al otro por WebRTC, con la misma señalizació
 
 ## El código
 
-Las posiciones viajan como en el primer ejemplo (`pos`). *Activar voz* crea el audio tras un clic (los navegadores lo exigen), la voz y `VoiceChat`. Cada voz que llega pasa por una ganancia (distancia), un panoramizador 3D (posición) y un medidor (Web Audio); en cada fotograma los dos se deslizan a los valores de donde están los jugadores. *Parar voz* lo cierra todo, para poder empezar otra vez con otros filtros.
+Cada jugador envía su posición (`pos`). *Activar voz* crea el audio tras un clic (los navegadores lo exigen), la voz y `VoiceChat`. Cada voz que llega pasa por una ganancia (distancia), un panoramizador 3D (posición) y un medidor (Web Audio); en cada fotograma los dos se deslizan a los valores de donde están los jugadores. *Parar voz* lo cierra todo, para poder empezar otra vez con otros filtros.
 
 <<< @/../examples/concepts/voice/main.ts
 

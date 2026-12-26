@@ -12,20 +12,13 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 | Paquete | Qué hace |
 |---|---|
-| [`mesh2play`](packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas compartidas que llevan comités, árboles que siguen muchos |
-| [`@mesh2play/verified`](packages/verified) | P2P verificado: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez, mandatos |
-| [`@mesh2play/core`](packages/core) | Azar con semilla, matemáticas enteras, bucle de paso fijo, eventos, hash de estado |
-| [`@mesh2play/ecs`](packages/ecs) | Entidades–componentes–sistemas deterministas y serializables |
-| [`@mesh2play/world`](packages/world) | Mapas, terreno, área de interés, caminos, vóxeles, física en punto fijo |
-| [`@mesh2play/rules`](packages/rules) | Atributos, contenido validado, inventario, equipo (anillos, dos manos), estados alterados, crafteo, combate y tipos de daño, botín, habilidades activas y pasivas, efectos, niveles, misiones, eventos del mundo, reglas PvP |
-| [`@mesh2play/sync`](packages/sync) | Predicción/rollback, relay de entradas, reconciliación, replicación por deltas, compensación de latencia |
-| [`@mesh2play/net`](packages/net) | WebSocket, WebTransport (HTTP/3, UDP), WebRTC (P2P), memoria; rutas validadas; tickets |
-| [`@mesh2play/trust`](packages/trust) | Proof-of-Play: sorteo VRF, faro, checkpoints Merkle, tribunales, auditorías, disputas por bisección, fianzas |
-| [`@mesh2play/auth`](packages/auth) | Login con email/contraseña y Google, sesiones revocables, freno de intentos, cookies/CSRF |
-| [`@mesh2play/hub`](packages/hub) | El servidor opcional: API HTTP, cliente, hub de referencia, suite de conformidad (+ edición PHP en `hub-php/`); roles de staff, mantenimiento, avisos, moderación |
-| [`@mesh2play/mesh`](packages/mesh) | Red de jugadores: enlaces y relevos (Weave), áreas de interés, árboles que siguen muchos, netplay, chat, simulador de red |
-| [`@mesh2play/sdk`](packages/sdk) | Una sola entrada con valores seguros, integridad de assets |
-| [`@mesh2play/client`](packages/client) | Proyección isométrica, joystick táctil, teclado, interpolación, idiomas |
+| [`mesh2play`](packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
+| [`@mesh2play/verified`](packages/verified) | Verified P2P: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez; rollback para juegos de uno contra uno |
+| [`@mesh2play/weave`](packages/weave) | La red de los jugadores: enlaces y caminos a través de otros, quién está cerca, árboles, señalización, chat, voz, una red simulada; WebRTC, WebSocket y WebTransport |
+| [`@mesh2play/proof`](packages/proof) | Proof-of-Play: firmas, recibos, sorteos privados, votos, auditorías, pruebas de Merkle, reputación |
+| [`@mesh2play/hub`](packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad (y la edición PHP en `hub-php/`); cuentas, economía, moderación, la página del staff |
+| [`@mesh2play/core`](packages/core) | Azar con semilla, matemáticas deterministas, bucle de paso fijo, eventos tipados, hash de estado |
+| [`@mesh2play/game`](packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
 
 ## Empezar
 
@@ -36,7 +29,7 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 ```bash
 npm install
 npm run check       # tipos + lint + más de 500 tests + build + ejemplos
-npm run examples    # duelo con rollback, mazmorra MMO, pizarra, Mesh mode, recetas
+npm run examples    # duelo con rollback, mazmorra MMO, pizarra, jueces, recetas
 npm run bench       # prueba de carga: 250 / 1000 / 2000 jugadores en un proceso
 npm run native:test # núcleo Rust contra los vectores de TypeScript, ABI de C, bindings de C#
 npm run e2e:browser # dos páginas reales de Chrome: login, señalización, datos y voz por WebRTC, caída del hub (necesita Chrome)
@@ -64,8 +57,7 @@ cd projects/platformer && npm run dev         # terminal 2: el juego, en http://
 ## Una muestra
 
 ```ts
-import { World, defineComponent } from '@mesh2play/ecs';
-import { attack } from '@mesh2play/rules';
+import { World, defineComponent, attack } from '@mesh2play/game';
 
 const Health = defineComponent('health', { hp: 45 });
 const world = new World({ seed: 1 });
@@ -102,7 +94,7 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 
 1. **Target WebAssembly** del mismo crate (`wasm-bindgen`), publicado como backend opcional de los paquetes TypeScript.
 2. **Paquetes para motores**: paquete UPM de Unity y `.uplugin` de Unreal con binarios precompilados para Windows, macOS, Linux, Android e iOS; una **GDExtension** de Godot para GDScript.
-3. **Capa de simulación en Rust**: versiones de `@mesh2play/ecs` (snapshot/restore/hash), la física en punto fijo y las fórmulas de `rules`, verificadas con el mismo sistema de vectores, para que clientes nativos y web compartan tribunales.
+3. **Capa de simulación en Rust**: versiones de `@mesh2play/game`: su `World` (snapshot/restore/hash), la física en punto fijo y las fórmulas de combate, verificadas con el mismo sistema de vectores, para que jugadores nativos y web compartan mundo.
 4. **Runtime de la red en Rust**: overlay (gossip, relés, relevo) sobre WebRTC nativo (`webrtc-rs`/libdatachannel) y un cliente tipado del hub.
 5. **Sorteo VRF y verificación drand** en Rust.
 6. **Publicación automática**: artefactos en crates.io, NuGet y GitHub Releases generados por CI en cada versión.

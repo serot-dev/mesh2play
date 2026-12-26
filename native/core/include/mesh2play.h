@@ -65,7 +65,7 @@ char *m2p_attempt_head(const M2pAttemptChain *chain);
 char *m2p_attempt_to_json(const M2pAttemptChain *chain);
 char *m2p_attempt_sync_request(const M2pAttemptChain *chain);
 
-/* Binary delta packets (same bytes as DeltaCodec in @mesh2play/sync) */
+/* Binary delta packets (same bytes as DeltaCodec in @mesh2play/verified) */
 typedef struct M2pDeltaCodec M2pDeltaCodec;
 M2pDeltaCodec *m2p_delta_codec_new(const char *schema_json);  /* ordered: [["x",{"step":0.25}],["hp","int"]] */
 void m2p_delta_codec_free(M2pDeltaCodec *codec);

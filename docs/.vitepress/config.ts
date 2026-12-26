@@ -21,7 +21,13 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['mesh2play', 'core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
+const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'game', 'anchor'];
+/** Pages before 0.5, which npm and old links still point to: each sends to where it is now. */
+const moved = {
+  ...Object.fromEntries(Object.entries({ net: 'weave', mesh: 'weave', sync: 'verified', trust: 'proof', auth: 'hub', sdk: 'mesh2play', client: 'mesh2play', rules: 'game', world: 'game', ecs: 'game' }).map(([old, now]) => [`packages/${old}`, `packages/${now}`])),
+  'guide/mesh-mode': 'guide/proof-of-play',
+  'examples/mesh': 'examples/judges',
+};
 
 function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
   const p = lang === 'en' ? '' : '/es';
@@ -38,8 +44,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Where each piece runs', 'Dónde se ejecuta cada pieza'), link: `${p}/guide/platforms` },
         { text: t('Installation', 'Instalación'), link: `${p}/guide/installation` },
         { text: t('Quick start', 'Inicio rápido'), link: `${p}/guide/quick-start` },
-        { text: t('SDK quick start', 'SDK en 5 minutos'), link: `${p}/guide/sdk` },
-        { text: t('Your first game', 'Tu primer juego'), link: `${p}/guide/first-game` },
+        { text: t('Accounts and sessions', 'Cuentas y sesiones'), link: `${p}/guide/sdk` },
         { text: t('Which pieces for which game', 'Qué piezas para cada juego'), link: `${p}/guide/game-types` },
       ],
     },
@@ -53,12 +58,14 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },
         { text: t('Weave', 'Weave'), link: `${p}/guide/weave` },
         { text: t('The open world', 'El mundo abierto'), link: `${p}/guide/open-world` },
+        { text: t('In turns', 'Por turnos'), link: `${p}/guide/turns` },
         { text: t('Hiding latency', 'Ocultar la latencia'), link: `${p}/guide/latency` },
-        { text: t('Mesh mode & Proof-of-Play', 'Modo Mesh y Proof-of-Play'), link: `${p}/guide/mesh-mode` },
+        { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/guide/proof-of-play` },
         { text: t('The player mesh', 'La red de jugadores'), link: `${p}/guide/mesh-network` },
         { text: t('Big matches', 'Partidas grandes'), link: `${p}/guide/big-matches` },
         { text: t('3D games', 'Juegos 3D'), link: `${p}/guide/3d` },
         { text: t('Few players, solo & offline', 'Pocos jugadores, solo y offline'), link: `${p}/guide/offline` },
+        { text: t('With a server of your own', 'Con un servidor tuyo'), link: `${p}/guide/first-game` },
       ],
     },
     {
@@ -76,6 +83,8 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
       items: [
         { text: t('The hub (PHP / cPanel)', 'El hub (PHP / cPanel)'), link: `${p}/guide/hub` },
         { text: t('Running the game', 'Gestionar el juego'), link: `${p}/guide/operations` },
+        { text: t('From 0.4 to 0.5', 'De la 0.4 a la 0.5'), link: `${p}/guide/migration` },
+        { text: t('Anchors (optional)', 'Anclas (opcionales)'), link: `${p}/guide/anchors` },
         { text: t('Deployment and scaling', 'Despliegue y escalado'), link: `${p}/recipes/deployment` },
         { text: t('Scaling to millions', 'Escalar a millones'), link: `${p}/guide/scaling` },
         { text: t('Native engines', 'Motores nativos'), link: `${p}/recipes/engines` },
@@ -96,6 +105,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Overview', 'Resumen'), link: `${p}/recipes/` },
         { text: t('Online as easy as local', 'Online como en local'), link: `${p}/recipes/netplay` },
         { text: t('Games without a server', 'Juegos sin servidor'), link: `${p}/recipes/serverless` },
+        { text: t('A board a team shares', 'Un tablero que comparte un equipo'), link: `${p}/recipes/board` },
         { text: t('Randomness', 'Azar'), link: `${p}/recipes/randomness` },
       ],
     },
@@ -167,7 +177,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Rollback duel (playable)', 'Duelo con rollback (jugable)'), link: `${p}/examples/duel` },
         { text: t('Dungeon MMO slice', 'Mazmorra MMO'), link: `${p}/examples/dungeon` },
         { text: t('Collaborative whiteboard', 'Pizarra colaborativa'), link: `${p}/examples/whiteboard` },
-        { text: t('Mesh mode', 'Modo Mesh'), link: `${p}/examples/mesh` },
+        { text: t('Judges, step by step', 'Jueces, paso a paso'), link: `${p}/examples/judges` },
         { text: t('World boss', 'Jefe de mundo'), link: `${p}/examples/worldboss` },
         { text: t('Minimal real server', 'Servidor real mínimo'), link: `${p}/examples/server` },
         { text: t('Load benchmark', 'Prueba de carga'), link: `${p}/examples/benchmark` },
@@ -259,6 +269,12 @@ export default defineConfig({
     ];
   },
   buildEnd({ outDir }) {
+    for (const p of ['', 'es/']) {
+      for (const [old, now] of Object.entries(moved)) {
+        const to = `${base}${p}${now}`;
+        fs.writeFileSync(`${outDir}/${p}${old}.html`, `<!doctype html><meta charset="utf-8"><title>${now}</title><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url=${to}"><a href="${to}">${now}</a>\n`);
+      }
+    }
     // robots.txt only counts at the root of a domain (not under /<repository>/ on GitHub Pages).
     if (siteUrl && base === '/') fs.writeFileSync(`${outDir}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`);
   },

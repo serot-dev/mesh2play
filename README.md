@@ -12,20 +12,13 @@ A modular TypeScript library for **developing online multiplayer games and real-
 
 | Package | What it does |
 |---|---|
-| [`mesh2play`](packages/mesh2play) | The one entry point: `joinWorld`, rooms and the open world, shared things kept by committees, trees many follow |
-| [`@mesh2play/verified`](packages/verified) | Verified P2P: each player runs what it controls (`own`, `presence`), committees for shared things, totals counted once, mandates |
-| [`@mesh2play/core`](packages/core) | Seeded RNG, integer math, fixed-step loop, typed events, state hashing |
-| [`@mesh2play/ecs`](packages/ecs) | Deterministic, serializable entities–components–systems |
-| [`@mesh2play/world`](packages/world) | Tile maps, terrain, area of interest, pathfinding, voxels, fixed-point physics |
-| [`@mesh2play/rules`](packages/rules) | Stats, validated content, inventory, equipment (rings, two-handed), status effects, crafting, combat and damage types, loot, active and passive skills, effects, levels, quests, world events, PvP rules |
-| [`@mesh2play/sync`](packages/sync) | Predict/rollback, input relay, reconciliation, delta replication, lag compensation |
-| [`@mesh2play/net`](packages/net) | WebSocket, WebTransport (HTTP/3, UDP), WebRTC (P2P), memory; validated routing; tickets |
-| [`@mesh2play/trust`](packages/trust) | Proof-of-Play: VRF sortition, beacon, Merkle checkpoints, tribunals, audits, bisection disputes, bonds |
-| [`@mesh2play/auth`](packages/auth) | Email/password and Google sign-in, revocable sessions, throttling, cookies/CSRF |
-| [`@mesh2play/hub`](packages/hub) | The optional server: HTTP API, client, reference hub, conformance suite (+ PHP edition in `hub-php/`); staff roles, maintenance, notices, moderation |
-| [`@mesh2play/mesh`](packages/mesh) | Player mesh: links and relays (Weave), areas of interest, trees many follow, netplay, chat, network simulator |
-| [`@mesh2play/sdk`](packages/sdk) | One entry point with safe defaults, asset integrity |
-| [`@mesh2play/client`](packages/client) | Isometric projection, touch joystick, keyboard, interpolation, i18n |
+| [`mesh2play`](packages/mesh2play) | The one way in: `joinWorld`, rooms and the open world, things kept by a few, trees many follow; the player's session, saves and controls |
+| [`@mesh2play/verified`](packages/verified) | Verified P2P: each player runs what it controls (`own`, `presence`), committees for shared things, totals counted once; rollback for one-on-one games |
+| [`@mesh2play/weave`](packages/weave) | The network of the players: links and ways through others, who is near, trees, signalling, chat, voice, a simulated network; WebRTC, WebSocket and WebTransport |
+| [`@mesh2play/proof`](packages/proof) | Proof-of-Play: signatures, receipts, private draws, votes, audits, Merkle proofs, reputation |
+| [`@mesh2play/hub`](packages/hub) | The minimal server: HTTP API, typed client, reference hub and conformance suite (and the PHP edition in `hub-php/`); accounts, economy, moderation, the staff page |
+| [`@mesh2play/core`](packages/core) | Seeded random, deterministic math, fixed-step loop, typed events, state hashes |
+| [`@mesh2play/game`](packages/game) | Optional, with no network inside: rules (items, inventory, combat, loot, skills, quests), maps, paths, voxels, fixed-point physics, entities and systems |
 
 ## Quick start
 
@@ -36,7 +29,7 @@ A modular TypeScript library for **developing online multiplayer games and real-
 ```bash
 npm install
 npm run check       # types + lint + 500+ tests + build + examples
-npm run examples    # rollback duel, dungeon MMO slice, whiteboard, Mesh mode, recipes
+npm run examples    # rollback duel, dungeon MMO slice, whiteboard, judges, recipes
 npm run bench       # load benchmark: 250 / 1000 / 2000 players in one process
 npm run native:test # Rust core vs TypeScript vectors, C ABI, C# bindings
 npm run e2e:browser # two real Chrome pages: login, signalling, WebRTC data and voice, a hub outage (needs Chrome)
@@ -64,8 +57,7 @@ cd projects/platformer && npm run dev         # terminal 2: the game, on http://
 ## A taste
 
 ```ts
-import { World, defineComponent } from '@mesh2play/ecs';
-import { attack } from '@mesh2play/rules';
+import { World, defineComponent, attack } from '@mesh2play/game';
 
 const Health = defineComponent('health', { hp: 45 });
 const world = new World({ seed: 1 });
@@ -104,7 +96,7 @@ How it compares with client-server and other P2P libraries, with costs and limit
 
 1. **WebAssembly target** of the same crate (`wasm-bindgen`), published as an optional backend for the TypeScript packages.
 2. **Engine packages**: Unity UPM package and Unreal `.uplugin` with prebuilt binaries for Windows, macOS, Linux, Android and iOS; a Godot **GDExtension** for GDScript.
-3. **Simulation layer in Rust**: ports of `@mesh2play/ecs` (snapshot/restore/hash), fixed-point physics and the `rules` formulas, verified with the same vector approach, so native and web clients can share tribunals.
+3. **Simulation layer in Rust**: ports of `@mesh2play/game`: its `World` (snapshot/restore/hash), fixed-point physics and combat formulas, verified with the same vector approach, so native and web players can share a world.
 4. **Mesh runtime in Rust**: overlay (gossip, relays, failover) on native WebRTC (`webrtc-rs`/libdatachannel) and a typed hub client.
 5. **VRF sortition and drand verification** in Rust.
 6. **Release pipeline**: crates.io, NuGet and GitHub Releases artifacts built by CI for every tag.

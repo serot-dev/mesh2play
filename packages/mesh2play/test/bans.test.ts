@@ -1,8 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { generateKeyPair, signValue } from '@mesh2play/trust';
+import { generateKeyPair, signValue } from '@mesh2play/proof';
 import { banMark, type BanList } from '@mesh2play/hub';
-import { SimNet } from '@mesh2play/mesh';
+import { SimNet } from '@mesh2play/weave';
 import { LawfulLinks } from '../src/bans';
 import type { GameLinks } from '../src/transport';
 

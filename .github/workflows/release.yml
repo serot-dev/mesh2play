@@ -2,7 +2,7 @@
 #   git tag v0.4.0
 #   git push origin v0.4.0
 #  1. checks that the tag matches the version in package.json and runs the checks,
-#  2. publishes the 12 @mesh2play/* packages on npm with provenance, without any stored token
+#  2. publishes the packages (`mesh2play` and `@mesh2play/*`) on npm with provenance, without any stored token
 #     (npm trusted publishing: each package trusts this repository and this file, release.yml),
 #  3. creates the GitHub release (its notes from CHANGELOG.md) with the PHP hub attached, ready to
 #     upload to any web hosting.

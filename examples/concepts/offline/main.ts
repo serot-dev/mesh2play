@@ -10,8 +10,8 @@
 // The copy brings back an old starting point; a second, different session from that same point
 // can only be a replay, and the hub flags it. Honest cases (a second device, cleared data, a lost
 // answer, two tabs) are tested never to be flagged.
-import { Mesh2Play, type KeyValueStore } from '@mesh2play/sdk';
-import { DropTableSchema, rollDrops } from '@mesh2play/rules';
+import { Mesh2Play, type KeyValueStore } from 'mesh2play';
+import { DropTableSchema, rollDrops } from '@mesh2play/game';
 import { playground, type Player } from '../kit';
 
 /** The device's storage, which this demo can copy and restore (as a player copying the save folder). */

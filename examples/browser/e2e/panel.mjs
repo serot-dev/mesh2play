@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const { HubClient } = await import(path.join(root, 'packages/hub/dist/index.js'));
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
-const { generateKeyPair, signReceipt } = await import(path.join(root, 'packages/trust/dist/index.js'));
+const { generateKeyPair, signReceipt } = await import(path.join(root, 'packages/proof/dist/index.js'));
 const TOKEN = process.env.M2P_PHP_ADMIN ?? 'an-admin-token', run = Date.now().toString(36);
 let url = process.argv[2], srv;
 if (!url) {

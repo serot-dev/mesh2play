@@ -27,17 +27,17 @@ Reglas que aplica el hub:
 - Solo el dueño cambia un contenedor, y solo con objetos suyos; `version` impide que dos dispositivos se pisen.
 - Los objetos contenidos quedan bloqueados (`in:<contenedor>`): no se pueden vender ni intercambiar mientras están montados. Quítalos para liberarlos.
 - Un contenedor con contenido no se puede vender ni intercambiar hasta vaciarlo (nada de «vender una casa con el sofá de otro dentro»).
-- Los nombres de `slot` son únicos en cada contenedor; qué slots existen (`engine`, `wheels`…) es una regla de tu juego, que comprueban tu cliente y tu tribunal.
+- Los nombres de `slot` son únicos en cada contenedor; qué slots existen (`engine`, `wheels`…) es una regla de tu juego.
 - Hasta 500 entradas; coordenadas enteras en tus unidades; `rot` de 0 a 359.
 
 Cualquiera puede leer un contenedor (`hub.contents(uid)`), así que visitar una casa o mirar el coche de un rival no necesita nada más.
 
 ## Mejoras: cambiar los atributos de un objeto
 
-Subir de nivel una montura, tunear un motor, reparar un arma o encantar una armadura es un recibo `modify` firmado por el tribunal que lo vio ocurrir:
+Subir de nivel una montura, tunear un motor, reparar un arma o encantar una armadura es un recibo `modify` firmado por una máquina tuya (un [juez](/es/guide/proof-of-play#jueces)): cambia lo que tiene un jugador, así que los propios jugadores no pueden firmarlo.
 
 ```ts
-batcher.add({ kind: 'modify', player: accountId, data: { items: [{ uid: engineUid, attrs: { level: 3, tuned: true, broken: null } }] }, … }, now);
+{ kind: 'modify', player: accountId, data: { items: [{ uid: engineUid, attrs: { level: 3, tuned: true, broken: null } }] }, … }
 // fusión: se añaden claves nuevas, se sustituyen las existentes, null borra una clave; todo o nada
 ```
 
@@ -45,4 +45,4 @@ Las piezas montadas (`in:<contenedor>`) se pueden mejorar; los objetos en un int
 
 ## Visitar y construir juntos
 
-Cada contenedor puede ser su propia sala en la red (`house:<uid>`, `base:<uid>`). Para construir en cooperativo, deja que un tribunal simule la sala y convierta las colocaciones en recibos, o que el dueño aplique los cambios con `setContents` mientras sus amigos miran.
+Cada contenedor puede ser su propia sala en la red (`house:<uid>`, `base:<uid>`). Para construir juntos, lleva la casa como una [cosa compartida](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) a la que va lo que coloca cada uno (`act`), y que su dueño la guarde con `setContents`.

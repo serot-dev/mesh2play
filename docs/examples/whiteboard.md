@@ -35,7 +35,7 @@ late joiner hash 74bca8fd
 All boards identical: true
 ```
 
-The same pattern fits shared editors, kanban boards, live polls, multiplayer forms or classroom tools. Add `@mesh2play/auth` for accounts and `@mesh2play/net` for transport, and you have a real-time collaborative app.
+The same pattern fits shared editors, kanban boards, live polls, multiplayer forms or classroom tools. For accounts, links between the people and what is kept, use [`joinWorld`](/packages/mesh2play): the board can be a [shared thing](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door).
 
 ## Run it yourself
 

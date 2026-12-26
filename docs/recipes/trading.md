@@ -148,7 +148,7 @@ await hub.economyConfig();               // public: currencies, exchanges, marke
 
 | Rule | What it stops |
 |---|---|
-| `earnable: false` | receipts never add it (a cheating tribunal cannot mint gems); the store, staff grants and exchanges still can |
+| `earnable: false` | receipts never add it (cheats that sign for each other cannot mint gems); the store, staff grants and exchanges still can |
 | `tradeable: false` | trades, market prices and bids in it (`not_accepted`) |
 | a market's `currencies` | prices in other currencies on that market (`not_accepted`) |
 
@@ -159,7 +159,7 @@ Regional money is the same idea: a currency per region (`eu_coin`, `us_coin`), s
 Bronze, silver and gold can be three currencies with exchanges, or one currency shown in three units, which is simpler (no exchange needed, never "not enough silver" while holding gold). Store the smallest unit and show it as you like:
 
 ```ts
-import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/rules';
+import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/game';
 
 const coins: MoneyFormat = { units: [{ size: 10_000, short: 'g' }, { size: 100, short: 's' }, { size: 1, short: 'b' }] };
 formatMoney(1_234_567, coins);           // "123g 45s 67b"
@@ -182,12 +182,12 @@ Nothing about the shop is fixed in the library:
 - **Your own fields.** Catalog entries and items carry `attrs` you define (`rarity`, `icon`, `level`, `featured`, `season`…); filter or sort by them in your UI, or show a "featured" row.
 - **Your own catalog.** It is hub configuration: change prices, add seasonal entries or unique house plots without a client update.
 - **Your own endpoints.** `extraRoutes` (Node) / `extra_routes` (PHP) add routes under `/v1` with the signed-in account and the database: daily deals, bundles, a search over `attrs`, a store for one guild.
-- **Your own rules.** What a receipt may grant, what a crafting step consumes and produces, and what is tradeable are your tribunal's rules, not the hub's.
+- **Your own rules.** What a receipt may grant, what a crafting step consumes and produces, and what is tradeable are your game's rules, not the hub's.
 - **Real money.** Products, memberships and unlocks sold through Stripe, the App Store, Google Play or any signed provider: see [Real-money store](/recipes/store).
 
 ## Good practices
 
 - Show both sides of a trade before accepting (`hub.assets(otherId)` to preview).
 - Use short `ttlMs` for in-person trades (e.g. 60 000) so abandoned offers release quickly.
-- Keep valuable items **non-tradeable** with an attribute (`attrs: { bound: true }`) and refuse them in your UI and tribunal rules if your design needs soulbound items.
+- Keep valuable items **non-tradeable** with an attribute (`attrs: { bound: true }`) and refuse them in your UI and your game's rules if your design needs soulbound items.
 - Watch `GET /v1/admin/flags` for `economy_*` entries (invalid or failed receipts).

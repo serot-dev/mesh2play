@@ -312,14 +312,14 @@ Accounts and runner names (one per account, unique), the remembered session, the
 | Package | Pieces | What the game does with them |
 |---|---|---|
 | [`mesh2play`](/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | This player's world: rooms with seats (quick race, public list, private rooms with a code and an invite link, the queue of a full room), the links to the others (WebRTC with the hub's STUN, through another player or a bridge when there is no direct link), each runner as an `own` thing, Echoes, the network readout |
-| [`@mesh2play/sdk`](/packages/sdk) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
+| [`mesh2play`](/packages/mesh2play) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
 | [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubError` | The local hub (`scripts/hub.ts`, with the `race` room type); readable errors (a taken name, a full room, an expired link) |
 | Hub services | rooms with seats signed by the hub (`roomTypes`), STUN/TURN (`iceServers`), signalling, guests, characters | Players finding each other across networks, rooms, eight runners per room, runner names |
-| [`@mesh2play/mesh`](/packages/mesh) | `canCarry` | Whether this device is a computer: computers host the votes before phones, and carry for others |
+| [`@mesh2play/weave`](/packages/weave) | `canCarry` | Whether this device is a computer: computers host the votes before phones, and carry for others |
 | [`@mesh2play/core`](/packages/core) | `Rng`, `seedFrom`, `hashState` | Randomness that is the same on every screen; state hashes in the tests |
-| [`@mesh2play/rules`](/packages/rules) | `rollDrops`, `DropTableSchema` | The item tables by place |
-| `@mesh2play/world` | `TileMap` | The circuits' tiles and collisions |
-| [`@mesh2play/client`](/packages/client) | `ActionInput` | Keyboard, gamepad and touch buttons as four actions, with rebinding |
+| [`@mesh2play/game`](/packages/game) | `rollDrops`, `DropTableSchema` | The item tables by place |
+| [`@mesh2play/game`](/packages/game) | `TileMap` | The circuits' tiles and collisions |
+| [`mesh2play`](/packages/mesh2play) | `ActionInput` | Keyboard, gamepad and touch buttons as four actions, with rebinding |
 
 Further reading: [Determinism](/guide/determinism), [`mesh2play`](/packages/mesh2play), [Verified P2P](/packages/verified), [Rooms with friends](/recipes/rooms) and [The hub](/guide/hub).
 

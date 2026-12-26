@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // The player's controls: keyboard, gamepad and on-screen buttons through ActionInput, and the screen
 // to change them.
-import { ActionInput } from '@mesh2play/client';
+import { ActionInput } from 'mesh2play';
 import { ACTIONS } from '../rules/race';
 import { navigable } from './ui';
 import { t } from './i18n';

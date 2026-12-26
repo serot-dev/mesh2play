@@ -7,7 +7,7 @@ Mounts, pets and skills differ in every game: a horse in an MMO, a hoverboard in
 | A mount or pet that belongs to someone, can be traded and cannot be faked | a hub item (`kind: 'mount.horse'`, `'pet.wolf'`) | ownership, trading with escrow, the market (`category: 'mount'`), the ledger |
 | Riding faster | an item with an equipment slot + an effect | stats from equipment, buffs that stack or refresh, removal by tag |
 | A pet that follows and fights | an entity with an owner, `greedyStep`, `attack` | deterministic movement and combat, replicated like any entity |
-| Taming, hatching, capture chances | sealed loot + a receipt | no rerolling the capture, the new pet confirmed by a tribunal |
+| Taming, hatching, capture chances | sealed loot + a receipt | no rerolling the capture; the hub creates the pet once |
 | Skills, cooldowns, training | `SkillBook` | learning rules, cooldowns, global cooldown, classic MMORPG training |
 
 ## Mounts
@@ -15,7 +15,7 @@ Mounts, pets and skills differ in every game: a horse in an MMO, a hoverboard in
 A mount is an item with a `mount` slot. Equipping it puts the horse in that slot; riding is an effect, so getting hit can throw you off:
 
 ```ts
-import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from '@mesh2play/rules';
+import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   horse: { type: 'mount', slot: 'mount', meta: { icon: 'horse.png' } },
@@ -42,8 +42,7 @@ A pet is an entity with an owner. Each tick it steps toward its owner (or its ta
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack } from '@mesh2play/rules';
-import { greedyStep } from '@mesh2play/world';
+import { attack, greedyStep } from '@mesh2play/game';
 
 const pet = { owner: 'p1', x: 4, y: 4, stats: { dcMin: 2, dcMax: 5, acc: 10 } };
 const owner = { x: 9, y: 4 };
@@ -71,7 +70,7 @@ const wolf = roll.chance(2500);                  // 25%
 `SkillBook` holds the rules: who may learn a skill, cooldowns, a global cooldown, and training by use, as in classic MMORPGs. What a skill does is your code, run deterministically by every peer:
 
 ```ts
-import { SkillBook, createSkillState } from '@mesh2play/rules';
+import { SkillBook, createSkillState } from '@mesh2play/game';
 
 const skills = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'firebolt', classes: ['mage'], reqLevel: 7, cooldown: 30, cost: 10, trainingTable: [100, 300, 900], cast: (ctx, level) => { ctx.target.hp -= 20 + 10 * level; } });
@@ -86,4 +85,4 @@ Mounts and pets can have skills too: give the pet its own `SkillState`.
 
 ## Why not a ready-made pet system
 
-Every game that ships one ends up fighting it. What is hard (ownership that cannot be faked, trading, deterministic combat, simulation that follows its owner across hosts) is in the library; what makes your pets yours (how they look, what they do, how they level) stays in your code, in a few dozen lines.
+Every game that ships one ends up fighting it. What is hard (ownership that cannot be faked, trading, deterministic combat, a pet its owner's device runs and everybody sees) is in the library; what makes your pets yours (how they look, what they do, how they level) stays in your code, in a few dozen lines.

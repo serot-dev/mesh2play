@@ -211,7 +211,7 @@ const checks = {
       const bags = [...document.querySelectorAll('.bag')];
       return bags.length === 2 && bags.every((b) => b.textContent.includes('🔨')); // [].every() is true: count first
     };
-    if (!(await until(page, ready))) return 'the host never sent the bags';
+    if (!(await until(page, ready))) return 'the bags never came';
     const click = (i, c) =>
       page.evaluate((i, c) => document.querySelectorAll('.player')[i].querySelector(c).click(), i, c);
     for (const i of [0, 1]) {
@@ -229,23 +229,21 @@ const checks = {
     )
       return `no sword was made: ${JSON.stringify(await texts(page, '.bag'))}`;
     await click(1, '.cheat'); // 99 fire swords on this screen only…
-    await click(1, '[data-g=wood]'); // …until the host answers
+    if (!(await until(page, () => document.querySelectorAll('.bag')[1].textContent.includes('×99'), 1000))) return 'the cheat was not painted';
     const truth = await until(
       page,
       () => !document.querySelectorAll('.bag')[1].textContent.includes('×99'),
       5000,
     );
-    return truth || 'the cheat stayed on screen after the host answered';
+    return truth || 'the cheat stayed on screen';
   },
   async skills(page) {
-    const both = () =>
-      document.querySelectorAll('.bars')[0]?.textContent &&
-      document.querySelectorAll('.bars')[1]?.textContent;
+    const both = () => document.querySelectorAll('.bars b').length === 4; // each screen shows the two of them
     if (!(await until(page, both))) return 'the fight never started';
     const click = (i, c) =>
       page.evaluate((i, c) => document.querySelectorAll('.player')[i].querySelector(c).click(), i, c);
     await click(1, '.spam'); // 5 fireballs at once: the cooldown lets one through
-    // The host's answers come back over the network: wait for them (a busy machine is slower), then
+    // How each went is known once both have run it: wait for that (a busy machine is slower), then
     // a moment more, so a fifth refusal would be seen too.
     await until(page, () => (document.querySelectorAll('.log')[1].textContent.match(/refused, still recharging/g) ?? []).length >= 4, 8000);
     await sleep(500);
@@ -279,7 +277,7 @@ const checks = {
       return `players close in skill were not paired: Ana ${ra}, Cai ${rc}`;
     // A private room: Ana opens it, Cai types the code.
     await (await ana.$('.open')).click();
-    if (!(await until(page, () => /^[0-9a-f]{8}$/.test(document.querySelectorAll('.code')[0].value))))
+    if (!(await until(page, () => /^[A-Z0-9]{6}$/.test(document.querySelectorAll('.code')[0].value))))
       return 'no room code';
     const code = await page.evaluate(() => document.querySelectorAll('.code')[0].value);
     await (await cai.$('.code')).type(code);

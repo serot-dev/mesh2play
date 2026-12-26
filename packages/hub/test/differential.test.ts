@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { HubClient, HubError } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair, receiptId, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
+import { generateKeyPair, receiptId, signBatch, signReceipt, type Receipt } from '@mesh2play/proof';
 
 const PHP = process.env.M2P_PHP_HUB;
 const ADMIN = process.env.M2P_PHP_ADMIN ?? 'admin-token-123';

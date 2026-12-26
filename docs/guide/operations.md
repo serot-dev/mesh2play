@@ -10,7 +10,7 @@ What day-to-day work looks like once the game is out, and the tools the hub give
 | Shipping a browser update | upload the client, restart and redeploy every game server, often with downtime | upload the new files; players get them on their next load |
 | Updating the hub (PHP) | — | upload the files; nothing to restart, PHP reads them on the next request; the database migrates itself once |
 | Updating the hub (Node) | — | restart the process; it reloads its snapshot; sessions stay valid |
-| A server crashes | its players drop | running matches go on between players; a host that falls is replaced in about 0.5 s |
+| A server crashes | its players drop | running matches go on between players; whoever kept a shared thing and falls is replaced in about 0.5 s |
 | Moderation and support | your own tools | roles, mute, kick, temporary bans, grants and a staff log in both hubs |
 
 ## Shipping an update
@@ -19,7 +19,7 @@ What day-to-day work looks like once the game is out, and the tools the hub give
 
 ```ts
 import { HubClient } from '@mesh2play/hub';
-import { needsUpdate } from '@mesh2play/sdk';
+import { needsUpdate } from 'mesh2play';
 
 const GAME_VERSION = '1.4.0';
 const hub = new HubClient({ url: 'https://api.mygame.com' });
@@ -182,7 +182,7 @@ In code, `adminOnline(t)` (`flags`), a page at a time.
 |---|---|
 | Player | Account (guest or not) |
 | Device | Phone, tablet or PC, and its network: easy or hard NAT, UDP blocked, IPv6 |
-| Role | What the game says (`host`, `client`) |
+| Role | What the game says (`player`, `spectator`) |
 | Connections | How many players of its room it reaches directly (local network, internet, TURN), through another player, through the hub, still connecting, or with no way |
 | Carrying | Pairs it carries for others, its neighbours on the game's mesh, and whether it reaches players on hard NATs without TURN |
 

@@ -37,7 +37,7 @@ await game.record(tick, { attack: targetId });
 const r = await game.sync();   // { accepted, flagged, branches }
 ```
 
-Only the head hash is sent. If the same checkpoint ever produces **two different heads**, the player replayed a session — retried a boss until the drop was good, or restored a backup — and the account is flagged for review. The full log can be replayed by a tribunal to validate offline results, and `AttemptChain.fromJSON` refuses a log whose links were edited.
+Only the head hash is sent. If the same checkpoint ever produces **two different heads**, the player replayed a session — retried a boss until the drop was good, or restored a backup — and the account is flagged for review. The full log can be replayed by a judge to validate offline results, and `AttemptChain.fromJSON` refuses a log whose links were edited.
 
 Record the moments that matter (a fight's start, a hit, a drop), not every frame: the log is kept in the browser's storage, which has a limit (about 5 MB for `localStorage`), and starts again after each successful `sync()`. It is stored in pieces of 64 entries, so each `record()` rewrites only the last piece however long the session. If the browser refuses a write (storage full or disabled), the game goes on, `game.storageFailed` turns `true` and the console says so once: the entries since then are kept in memory and written again on the next `record()`, but a reload before that loses them, so `sync()` or tell the player.
 
@@ -63,7 +63,7 @@ An offline game runs on hardware the player controls. Results stay **provisional
 For sortition seeds that nobody — not even you — can bias, use the League of Entropy's drand network. Values are verified offline with the chain's public key:
 
 ```ts
-import { DrandVerifier } from '@mesh2play/trust';
+import { DrandVerifier } from '@mesh2play/proof';
 const drand = new DrandVerifier();            // quicknet: a value every 3 s
 const randomness = drand.verify(round);       // null if forged
 ```

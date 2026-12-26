@@ -24,8 +24,9 @@ Golden rule: **everything that comes from a client is hostile**.
 | Stolen sessions | Global revocation with `sessionVersion` | `revokeAllSessions` |
 | Forged player actions in P2P | Every action signed with the player's key, sequence numbers | `signInput`, `InputLedger` |
 | Rigged randomness | Sealed beacon values seed drops and hits | `HashChainBeacon`, `seedFrom` |
-| Lying hosts | Tribunals, audits, bisection disputes, slashing | `@mesh2play/trust` |
-| Bribing / DDoS-ing known hosts | Private VRF sortition: nobody knows the tribunal in advance | `sortitionTicket` |
+| A player that lies about a shared thing it leads | The others run every tick too: one that comes out otherwise, or an action nobody signed, and it is replaced at once | [`Committee`](/packages/verified#committee-a-shared-thing-kept-by-a-few) |
+| A whole committee that agrees on a lie | What it may give an hour is limited; a witness the hub draws, an anchor or judges for more; undone with all it caused once found | [Proof-of-Play](/guide/proof-of-play) |
+| Bribing or attacking those that judge | Drawn in private: nobody knows who until they show their tickets | `sortitionTicket` |
 | Sybil judges minting value (fresh alt accounts) | Judges need reputation or operator trust, distinct accounts, never the beneficiary | hub `decide` |
 | Declaring a tiny value to skip audits | Value floor computed from what the receipt moves | `economyValues` |
 | Lazy or colluding auditors | Auditors need standing, count once; `trustedAuditorsOnly` for operator-run auditors | hub audits |
@@ -42,7 +43,7 @@ Golden rule: **everything that comes from a client is hostile**.
 | A relay forging totals on the way up | Each total is checked against its player's key at the root; the child it came from checks every total from then on; one that forges again is let go and refused for 10 minutes | `Topic.add` |
 | A false leader for a shared thing | A crowd follows a leader only with a mandate signed by most of the committee before it | `MandateRoots`, `checkMandate` |
 | Eclipse (Sybils take all your links) | A quarter of the slots is kept for links you open; a link not open after 20 s frees its slot | `PeerLinks({ reserveOutbound, openTimeoutMs })` |
-| Faking a low ping to lead | Round trips measured by each player's own WebRTC stack; ranks use the median measured by players | `PeerLinks.stats`, `measuredRtt`, `rankHosts` |
+| Faking a low ping to lead | Round trips measured by each player's own WebRTC stack; ranks use the median measured by players | `PeerLinks.stats`, `measuredRtt`, `rankByRtt` |
 | Two committees for one boss, to split it | Committees that started apart meet through the crowd and become one; a leader that gives way signs it | `Committee.met`, `MandateRoots.onRival` |
 
 ## DDoS and abuse
@@ -56,7 +57,7 @@ Mesh2Play reduces the attack surface by design, but a public service still needs
 | Login brute force | bcrypt, constant-time answers, exponential lockout per account | CAPTCHA (e.g. Turnstile) on sign-up if you see bots |
 | Expensive requests | Batches capped (500 receipts), signal inbox capped (200 msgs, 2 min), payloads capped (16 KB signals, 64 KB saves) | Keep these limits; raise them only with measurements |
 | Signalling spam | Only registered keys can signal; messages only to peers present in the room; sender identity stamped by the hub | Edge hubs per region spread the load |
-| Attacks on players that keep shared things | Private VRF sortition: nobody knows the judges in advance; a committee's next member takes over from the last confirmed tick (`leaseMs`) | Attacker attribution and `FloodWatch` step-down (free, below); a **TURN** relay with `privacy: 'relay'` hides IPs entirely |
+| Attacks on players that keep shared things | A committee's next member takes over from the last confirmed tick (`leaseMs`) | Finding the attacker (free, below); a **TURN** relay with `privacy: 'relay'` hides IPs entirely |
 | Single point of failure | Stateless hubs; edges need no database; players keep playing offline with attempt chains | Several hub instances behind a load balancer; database backups |
 
 ### Players' IP addresses at no cost
@@ -64,15 +65,15 @@ Mesh2Play reduces the attack surface by design, but a public service still needs
 A direct connection always shows the sender's IP address; only a relay hides it, and a relay costs bandwidth or latency. Mesh2Play's default is to make knowing an address useless instead, which costs nothing:
 
 1. **Few people learn it.** Only authenticated players present in the same room can signal a player, so an address reaches the players near it, not the internet.
-2. **Nobody knows whom to hit.** No player runs the game for the others; judges come from a private draw (VRF) and rotate.
+2. **Nobody knows whom to hit.** No player runs the game for the others, and what they share changes hands.
 3. **Hitting one achieves little.** Its own things stop; a shared thing it kept goes on with its committee's next member, whose address the attacker may not have.
 4. **The hub finds the attacker.** The hub remembers which account signalled which player, for 10 minutes, with no addresses. A player that detects a flood calls `hub.reportAttacked(myKey)`. When three players, reported by three different accounts with standing, were all signalled by the same account, the hub flags it as `ddos_suspect` in `/admin/flags`, for the operator to review and ban (with edge hubs, in the `/admin/flags` of the edge that carried the signalling). Fresh accounts' reports are ignored, so nobody can frame another player.
-5. **Leaders step down before falling.** `FloodWatch` (in `@mesh2play/net`) trips when most peers lose half their packets for two seconds in a row; one peer on bad wifi never trips it. Hand what it leads to another member, then report:
+5. **A game can report it by itself.** `FloodWatch` (in `@mesh2play/weave`) trips when most peers lose half their packets for two seconds in a row; one peer on bad wifi never trips it. What this player leads needs nothing: a committee replaces a leader whose ticks come late.
 
 ```ts
 const watch = new FloodWatch();
 setInterval(() => {
-  if (watch.sample(peerStats())) { handOverToAnotherMember(); void hub.reportAttacked(myKey); }
+  if (watch.sample(peerStats())) void hub.reportAttacked(myKey);
 }, 1000);
 ```
 
@@ -100,7 +101,6 @@ For games where that is not enough, `privacy: 'relay'` with a TURN server hides 
 - [ ] Audit log of rare items (uid, origin, owners).
 - [ ] Automatic database backups.
 - [ ] Privacy policy that explains data export/erasure (`/v1/me/export`, `DELETE /v1/me`) and what is kept for fraud/accounting.
-- [ ] `requireSigned` gossip on every node when gossip carries checkpoints, reports or beacon values.
 - [ ] TURN relay if peers connect directly (IP privacy).
 
 ### Before going live

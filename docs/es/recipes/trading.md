@@ -148,7 +148,7 @@ await hub.economyConfig();               // público: monedas, cambios y mercado
 
 | Regla | Lo que impide |
 |---|---|
-| `earnable: false` | que un recibo la añada (un tribunal tramposo no puede crear gemas); la tienda, las concesiones del staff y los cambios sí pueden |
+| `earnable: false` | que un recibo la añada (unos tramposos que se firman entre ellos no pueden crear gemas); la tienda, las concesiones del staff y los cambios sí pueden |
 | `tradeable: false` | intercambios, precios del mercado y pujas en ella (`not_accepted`) |
 | `currencies` de un mercado | precios en otras monedas en ese mercado (`not_accepted`) |
 
@@ -159,7 +159,7 @@ El dinero por regiones es la misma idea: una moneda por región (`eu_coin`, `us_
 Bronce, plata y oro pueden ser tres monedas con cambios, o una sola moneda mostrada en tres unidades, que es más sencillo (sin cambios, y nunca "no tienes plata suficiente" teniendo oro). Guarda la unidad más pequeña y muéstrala como quieras:
 
 ```ts
-import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/rules';
+import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/game';
 
 const coins: MoneyFormat = { units: [{ size: 10_000, short: 'o' }, { size: 100, short: 'p' }, { size: 1, short: 'b' }] };
 formatMoney(1_234_567, coins);           // "123o 45p 67b"
@@ -182,12 +182,12 @@ La librería no fija nada de la tienda:
 - **Tus propios campos.** Las entradas del catálogo y los objetos llevan los `attrs` que definas (`rarity`, `icon`, `level`, `featured`, `season`…); filtra u ordena por ellos en tu interfaz, o muestra una fila de "destacados".
 - **Tu propio catálogo.** Es configuración del hub: cambia precios, añade entradas de temporada o parcelas únicas sin actualizar el cliente.
 - **Tus propias rutas.** `extraRoutes` (Node) / `extra_routes` (PHP) añaden rutas bajo `/v1` con la cuenta que ha iniciado sesión y la base de datos: ofertas del día, lotes, una búsqueda por `attrs`, una tienda solo para un gremio.
-- **Tus propias reglas.** Lo que puede conceder un recibo, lo que consume y produce un paso de fabricación y lo que se puede intercambiar son reglas de tu tribunal, no del hub.
+- **Tus propias reglas.** Lo que puede conceder un recibo, lo que consume y produce un paso de fabricación y lo que se puede intercambiar son reglas de tu juego, no del hub.
 - **Dinero real.** Productos, membresías y desbloqueos vendidos con Stripe, App Store, Google Play o cualquier proveedor firmado: mira [Tienda con dinero real](/es/recipes/store).
 
 ## Buenas prácticas
 
 - Enseña los dos lados del intercambio antes de aceptar (`hub.assets(otroId)` para previsualizar).
 - Usa un `ttlMs` corto para intercambios en persona (por ejemplo 60 000), para que las ofertas abandonadas se liberen rápido.
-- Si tu diseño necesita objetos ligados al alma, márcalos con un atributo (`attrs: { bound: true }`) y recházalos en tu interfaz y en las reglas del tribunal.
+- Si tu diseño necesita objetos ligados al alma, márcalos con un atributo (`attrs: { bound: true }`) y recházalos en tu interfaz y en las reglas de tu juego.
 - Vigila `GET /v1/admin/flags` por si aparecen entradas `economy_*` (recibos inválidos o fallidos).

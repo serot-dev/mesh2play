@@ -6,7 +6,7 @@
 // (`HubClock`): measured once, then moved forward by the device's monotonic clock, which changing
 // the date does not touch.
 import { HubClock } from '@mesh2play/hub';
-import { EventCalendar } from '@mesh2play/rules';
+import { EventCalendar } from '@mesh2play/game';
 import { playground, type Player } from '../kit';
 
 // Real dates, as a game ships them; the periods are short so the demo moves (hours and days in a game).

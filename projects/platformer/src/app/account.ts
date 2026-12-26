@@ -3,7 +3,7 @@
 // the runner name (the account's one character, unique on the hub) and the profile in the cloud save.
 // A guest plays online the same way, but the hub keeps nothing it earns: its profile stays on this
 // device until it adds an email and a password, and is then uploaded to the cloud save.
-import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
+import { Mesh2Play, MemoryStore } from 'mesh2play';
 import { HubError } from '@mesh2play/hub';
 import { addRace, merge, readProfile, type Profile, type RaceOutcome } from './profile';
 import { t } from './i18n';

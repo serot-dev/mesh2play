@@ -1,0 +1,60 @@
+{
+  "name": "@mesh2play/anchor",
+  "version": "0.4.0",
+  "description": "An anchor for Mesh2Play (optional): a server of yours that is always there on the players' mesh. It introduces players to each other in a moment, carries for those that cannot link, and watches what shared things give.",
+  "author": "Serot.Dev",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/anchor",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serot-dev/mesh2play.git",
+    "directory": "packages/anchor"
+  },
+  "bugs": {
+    "url": "https://github.com/serot-dev/mesh2play/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "multiplayer",
+    "p2p",
+    "webrtc",
+    "websocket",
+    "relay",
+    "turn",
+    "gamedev",
+    "mesh2play",
+    "anchored-mesh"
+  ],
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts src/cli.ts --format esm --dts --clean --sourcemap",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
+  },
+  "bin": {
+    "mesh2play-anchor": "./dist/cli.js"
+  },
+  "dependencies": {
+    "@mesh2play/core": "0.4.0",
+    "@mesh2play/hub": "0.4.0",
+    "@mesh2play/proof": "0.4.0",
+    "@mesh2play/weave": "0.4.0",
+    "mesh2play": "0.4.0",
+    "ws": "^8.23.0"
+  }
+}

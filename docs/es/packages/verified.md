@@ -1,6 +1,6 @@
 # @mesh2play/verified
 
-Verified P2P: cada jugador ejecuta lo que controla y lo ve al instante; nadie espera a nadie. A los demás se les predice exactamente entre sus cambios de entrada, las correcciones se suavizan y quien se corta sigue moviéndose como un Echo. Forma parte de la arquitectura de la 0.5 ([diseño](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.es.md)); esta versión trae los tipos `own` y `presence` y los comités para las cosas compartidas (`Committee`, que usa `world.shared`); después llegan `turns`, `doc` y `secret`.
+Verified P2P: cada jugador ejecuta lo que controla y lo ve al instante; nadie espera a nadie. A los demás se les predice exactamente entre sus cambios de entrada, las correcciones se suavizan y quien se corta sigue moviéndose como un Echo. [`joinWorld`](/es/packages/mesh2play) lo usa por ti; aquí están sus piezas: cosas de un solo dueño (`own`), valores que solo se muestran (`presence`), cosas que llevan unos pocos (`Committee`), y [rollback](#rollback) para juegos de uno contra uno.
 
 ```bash
 npm i @mesh2play/verified
@@ -67,7 +67,9 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 
 ## Committee: una cosa compartida que llevan unos pocos
 
-Una cosa compartida (un boss, la pelota, una puerta) que lleva un comité pequeño en lugar de un solo dueño. Un miembro dirige: reúne las acciones enviadas a la cosa, ejecuta un tick con ellas y envía el tick (sus acciones y el hash del estado después) a los demás, que también lo ejecutan y contestan si les salió lo mismo. Un tick que tiene la mayoría del comité (con el líder) queda confirmado: quien dirija después también lo tiene.
+Una cosa compartida (un boss, la pelota, una puerta, un tablero) que lleva un comité pequeño en lugar de un solo dueño. Un miembro dirige: reúne las acciones enviadas a la cosa, ejecuta un tick con ellas y envía el tick (sus acciones, y el hash del estado después) a los demás, que también lo ejecutan y contestan si les salió lo mismo. Un tick que tiene la mayoría del comité queda confirmado: quien dirija después también lo tiene.
+
+`world.shared` usa uno para cada cosa. [Cómo funciona](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) cuenta, con diagramas, qué hace cada miembro y qué pasa cuando el líder se va, miente o se queda aislado; esto es la referencia, para un comité tuyo.
 
 ```ts
 const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
@@ -76,41 +78,75 @@ boss.act({ name: 'hit', data: { damage: 12 } });     // a cada miembro, ejecutad
 setInterval(() => boss.tick(), 50);
 ```
 
-- **Quién la lleva.** Hashing de encuentro sobre los candidatos que da el juego (los que tienen la cosa cerca), con peso según lo que puede llevar cada uno: todas las pantallas llegan a la misma lista sin votar. Una vez por segundo el líder vuelve a elegir, así que el comité sigue a quien está cerca; un miembro que entra recibe el estado entero. Con `latency(member)` (lo lejos que está de los jugadores de cerca de la cosa, en ms: `World` da la ida y vuelta media en el Netmap), el suplente es el más cercano de los que llevan lo mismo, y el mando pasa a él, con un traspaso (nadie espera), cuando está más cerca que el líder por 20 ms y una quinta parte durante 3 s seguidos, pasados los primeros 10 s del líder: los miembros se quedan donde los puso el hash (cada cosa en otros jugadores), y los líderes no cambian de un lado a otro. `World` no toma por cercano a un miembro cuyo sitio no encaja con la ida y vuelta que este jugador le midió; un líder que miente sobre su propio sitio conserva el mando que tiene (igualmente podría negarse a pasarlo).
-- **Intentos** (`attempt(action)`: `{ id, outcome }`): una acción cuyo resultado importa. Corre en un tick que toca en los 3 s siguientes a cuando se hizo (`at`, el tiempo de quien actúa) o nunca, igual en cada miembro, así `undone` es definitivo. Cuando se confirma el tick en que corrió, `outcome` es `confirmed` o, si el paso la rechazó (`ctx.refuse(action)`), `conflict`; una que no corrió cuando está confirmado cada tick en que podía correr es `undone`. Cada miembro guarda los intentos de los últimos 6 s (`triedBy(player)`, `triedAll(max)`; también en la foto del estado), y un jugador de fuera del comité oye los suyos con el estado (`heard(tried, since, confirmed, origin)`; lo hacen `World` y los árboles de la multitud). Esperan ocho como mucho: uno más es `undone` al momento.
-- **Orden justo** (`fair`, ms, 0 por defecto): dentro de un tick las acciones van en el orden en que se hicieron (el `at` de cada una, con `REWIND_MS`, 250, hacia atrás como mucho desde que llegó; con `rttOf(player)`, la ida y vuelta a un jugador con el que este está enlazado, la mitad y 30 ms como mucho para una que llegó directamente de su autor; las de un jugador siguen su orden). Con `fair`, una acción corre solo cuando ha pasado ese tiempo desde que se hizo: en los tests un jugador 150 ms más lejos del líder que cogió un cofre 60 ms antes que un miembro se lo llevó con `fair: 250` en 8 semillas de 8, y lo perdió con el miembro en algunas sin él; con `rttOf`, se lo llevó en 8 de 8 frente a un jugador cercano que decía haber actuado 260 ms antes de lo que lo hizo, y lo perdió con ese jugador en algunas sin ello.
-- **Fuera de la red del líder** (`sameNetwork(member)`: si un miembro está en la red de este jugador, preguntado en el líder; `World` lo dice cuando la conexión va por la red local, los dos lados se vieron en una misma dirección pública o está a 3 ms como mucho): los demás miembros son jugadores de otras redes mientras haya suficientes, el suplente entre ellos, así que si se va el Wi-Fi del líder solo cae el líder. En los tests, de cinco jugadores en tres casas, con los dos mejor clasificados en una casa, al irse esa casa (los dos a la vez) había líder otra vez en 1,5 s; sin ello, el comité eran esos dos y uno más, y nadie podía tomar el relevo.
-- **Un líder que falla se sustituye, y no se llama tramposo a nadie por eso.** Un miembro al que un tick le da otro hash que al líder (desde el mismo estado) deja de correr sus ticks y dice a los demás miembros lo que le salió (`term`, el tick, su hash antes y después, el del líder). Si la mayoría del comité dice lo mismo, ningún miembro lo sigue en ese mandato, eligen a otro al momento (primero su suplente) y lo dejan fuera (nunca votado ni elegido) diez minutos (`faulty`). Que lo sustituyan no le cuesta nada a un jugador honrado, así que no hace falta prueba; `onFault(leader, term, tick, what)` dice qué fue: `hash`, `total` y `action` (lo que un líder honrado casi nunca hace: `World` avisa al hub, `report(leader, 'fault', …)`, una pista para el staff que no le quita nada a nadie), o `engine` (su navegador redondea `Math.sin` y parecidos de otra manera, `engine: engineMark()`), `stale` (despertó la cosa desde una copia más vieja que la que leyeron los demás), `silent` (no responde a nada de lo que se le pregunta), `left out` (no corre lo que hace un jugador) y `places` (abajo), que también les pasan a los honrados. Un miembro solo en lo que le salió es el raro: en 300 ms pide en cambio el estado entero (`mismatches`). Los totales que cuenta un tick no llevan firmas (harían cada tick diez veces más grande), así que cada dos segundos cada miembro pide a su líder las firmas de unos pocos que contó y de los que el miembro no tiene ninguna (ocho como mucho; `offer(player, total, proof)` las guarda; también las que suben por los árboles de una multitud, `totalsAs`): uno del que dice no tener firma, o del que enseña una mala, se dice a los demás, cada uno lo pide también, y si la mayoría encuentra lo mismo se destituye al líder. A un líder lento se le da el tiempo que tardan sus respuestas (un lease, y el doble de lo que va atrasado). En los tests un líder con hashes falsos se sustituyó en menos de un segundo, cada golpe contó una vez; uno que contó un total que nadie firmó, en menos de seis segundos; y a uno honrado nunca se le encontró culpable de `hash`, `total` ni `action`, por lento, aislado o inundado que estuviera.
-- **Dónde están los jugadores** (`near`, `nearSlack`): los sitios que ve el paso van con cada tick del líder, y cada miembro los compara con lo que ve en su propia pantalla, dos veces por segundo. Un líder que dice que no hay nadie cerca (para que un jefe no ataque a nadie), o que están en otra parte, falso para la mayoría de tres miembros o más durante 3 s, se sustituye. Las pantallas ven a jugadores distintos, tarde y redondeados: solo cuenta que más de la mitad esté mal, con margen para lo que se mueven y lo ancha que es la pelea, y `nearSlack` como mínimo. Una mentira sobre un jugador entre muchos no se descubre.
-- **Un paso que falla no para nada** (`onError(what, error)`): los estados son simples y están congelados (`plain`). Un paso que lanza un error, o da algo que no es JSON simple, corre otra vez sin las acciones de los jugadores con las que falla, igual en todos los miembros; si falla sin ninguna, el tick no cambia nada. Las acciones que quedan fuera son `conflict` para quien las intentó. `World` escribe el error en la consola, una vez cada uno.
-- **Quién la corre** se pregunta antes de contar con nadie: un candidato que no dice nada en un momento (tiene la cosa cerca pero no la ha empezado, o juega otra versión) se queda fuera del primer comité, y entra en cuanto dice algo. Así una cosa empieza en unos 0,4 s, no cuando se ha esperado a alguien callado; lo que hacen los jugadores mientras se guarda y se manda al líder.
-- **Cada acción es de su jugador.** Con `sign`, `act` firma cada acción una vez, y corre sin esperar a nada. Un miembro que la recibió directamente de su jugador (por su propio enlace) no tiene nada que comprobar. Lo que pasa otro se comprueba antes de tomarlo, fuera del hilo de la página con `verifyLater`; un líder solo corre aquello cuya firma puede enseñar; y lo que corrió el tick de un líder y medio segundo después no le ha llegado a un miembro de su jugador, se lo pide al líder. Una que no puede enseñar en un lease, se la inventó: se le destituye como arriba, y se **deshace**: el siguiente líder corre otra vez los ticks desde entonces (hasta ocho segundos) sin ella, con cada acción y cada total de verdad (lo mismo con un total inventado). Un líder que **deja fuera a un jugador** también se sustituye: lo que tiene un miembro y su líder no corre se le envía otra vez a los 1,5 s, y a los 4,5 s, si la mayoría de los miembros lo tiene, el líder lo hizo a propósito. Lo que da un tick (`onGift`) no lo firma un miembro hasta saber que las acciones de ese tick son de verdad, y también los totales contados hasta entonces (o pasan 2,5 s sin que nadie encuentre uno que no lo sea). Nada firmado para una cosa, un juego o un mundo vale en otro, ni mucho después (una acción que pasa otro y se hizo diez minutos antes del primer tick de la cosa se rechaza).
-- **Despertada con lo que guardó al dormirse** (`slept()`: una promesa de lo que guardó, `{ v, at, s, c }`: su versión donde se guardó, cuándo, qué, y lo que ya había corrido y se había contado (`counts(bytes)`), así una acción o un total enviados otra vez no cuentan dos veces; undefined solo si no había nada guardado, y falla si no se pudo leer; `wake(kept, sleptMs)`: la cosa tras ese tiempo dormida, o undefined si ya no es válida; `World` lo lee del hub): lo lee cada miembro de un comité que empieza desde `spawn`. Lo que hacen los jugadores espera mientras tanto, 1,5 s como mucho; después la cosa sigue como recién creada (`awake` false) para que nadie espere, pero no da nada, no corre ningún intento y nada debería guardar su estado. Se vuelve a leer hasta que se sabe (tras 1 s, y cada vez el doble, 30 s como mucho). Entonces el líder decide en un tick (`wk`): despertada desde esa versión, con todo lo que hicieron los jugadores desde entonces corrido encima, o tal como está, si no había nada guardado. Cada miembro corre ese tick desde lo que leyó él mismo: un líder que la despierta de otra forma, dice que no había nada o se inventa una versión obtiene otro hash y es sustituido; uno que no puede leerla es sustituido por un miembro que sí, y no se acusa a nadie; un miembro que no pudo leerla toma el estado del líder. En los tests, con el sitio donde se guarda contestando a los 4 s, o fallando medio minuto, cada golpe dado mientras tanto contó sobre el estado despertado, y no se dio nada por la recién creada.
-- **El control sigue al contacto** (`lead(state)`: quién debería dirigirla ahora, el jugador con la pelota): cuando un tick del líder dice otro jugador que puede llevarla, se le pasa la dirección (antes entra en el comité; con un segundo entre una y otra como mínimo, nunca dos a la vez), y mientras dice alguien la dirección nunca va a un miembro más cercano. En los tests la dirección siguió cada patada de una pelota pasada entre seis en menos de 0,6 s, sin perder ninguna.
-- **Nadie espera a los ticks del líder.** Cada miembro muestra el tick que toca por el reloj (`origin + n · tickMs`): pasado el último tick del líder predice los siguientes con las acciones que tiene, así la cosa se mueve cuando debe en cada pantalla y nadie la ve pararse cuando los ticks del líder llegan tarde (`late`). `view`, `viewAt`, `predicted` y `onView(fn)` dicen qué mostrar. El tick del líder, cuando llega, sustituye a la predicción, y lo que aún va por delante se predice otra vez desde él. Lo que una predicción mostró y el tick aún no tomó (una acción o un total que llegó antes a este miembro) se sigue mostrando: nada de lo que mostró va hacia atrás. Con `predict: 'late'`, un miembro muestra el último tick del líder y solo predice mientras sus ticks llegan tarde. Nada de valor va por una predicción: `state`, `onState` y `confirmed` son solo los ticks del líder. `extrapolate(state, from, to)`: lo que la cosa hace por sí sola desde un estado (su paso sin acciones, sin posiciones y sin nada sumado), que un jugador de fuera del comité muestra mientras el siguiente estado del líder llega tarde (`World`).
-- **Su suplente.** El miembro que va después del líder (`substitute`; un ordenador antes que un móvil, el mismo mientras conteste). Mientras los ticks del líder llegan tarde, pasa lo que predice a los de fuera del comité. Un suplente que se calla deja de serlo en medio segundo: pasa a serlo el siguiente miembro. Uno que ya no puede llevarla (`may`, el `keep` del juego: lo mataron y volvió en otro sitio) sale en el acto, visto así dos ticks seguidos: un líder pasa antes el mando a su suplente (que entonces predice tick a tick mientras lo toma), un suplente deja de serlo, un miembro se sustituye.
-- **Cuando se va el líder.** Si llega tarde más allá de sus huecos de siempre (su media y su desviación, como el temporizador de retransmisión de TCP: tarde a los dos ticks como pronto, ido a los seis, un arriendo, `leaseMs` 1,5 s, como mucho), se presenta primero el suplente, y el siguiente miembro medio arriendo después. Un miembro solo vota cuando ya no oye él mismo al líder, y el líder no vota a nadie mientras le contesten sus miembros, así que un miembro con un mal enlace no puede derribarlo; cada uno concede un turno, solo a un miembro que vaya al menos tan adelantado como él (a uno que va por detrás se le envían los ticks que le faltan), y en un comité de dos, el que queda. El elegido sigue desde lo que predijo, así que quien lo miraba no ve nada saltar hacia atrás. Cada acción se envía a cada miembro, así que el nuevo líder tiene las que el anterior no llegó a ejecutar, y ninguna se ejecuta dos veces. En los tests, un líder que se cae o desaparece se sustituye en menos de un segundo, y ningún miembro mostró lo mismo más de 170 ms con ticks de 100 ms, fuera cual fuera el fallo, en mil semillas de cada uno (`packages/mesh2play/test/faults.test.ts`).
-- **Un líder lento** sigue el mismo camino: ticks más de medio arriendo por detrás del reloj durante un arriendo entero, y el siguiente miembro toma el relevo (en los tests, un líder cuyos mensajes llegan 700 ms tarde se sustituye en 3,5 s, y los demás vuelven a ir a tiempo). Mientras tanto se predicen sus ticks atrasados. Un miembro lento no ralentiza a nadie: el líder confirma con los miembros que contesten primero. Un líder cuya pestaña pasa a segundo plano (`World`) pasa antes el mando a su suplente.
-- **Quieto mientras nada cambia.** Tras tres ticks que no cambian nada (ninguna acción, ningún total, el mismo estado: una puerta que nadie abre), el líder dice a sus miembros que está quieto y les envía un tick solo cada medio arriendo, diciendo que los de en medio no cambiaron nada; ellos los toman tal cual, le renuevan el arriendo y mientras no se presentan por nadie. La primera acción o total lo despierta: el tick siguiente sale en el acto. `changedAt` es el último tick que la cambió, así que quien la muestra a otros solo la envía cuando se mueve (`World`: si no, una vez por segundo). En los tests, un comité de tres que nadie tocaba envió 10 mensajes por segundo en vez de 42, y uno cuyo líder se cayó estando quieto tuvo otro en menos de dos arriendos. Lo que llega para que lo corra un líder quieto empieza la cuenta de su silencio (antes no debía ningún tick): sin eso, 9 primeras acciones de 40 hacían que se le sustituyera para nada.
-- **Sus ticks empiezan cuando alguien la dirige por primera vez**, aunque sus jugadores la conocieran mucho antes (un boss lejano), y siguen desde ahora si nadie la corrió durante 10 s o más (todos los que la llevan con la pantalla apagada): los que nadie corrió no se corren uno detrás de otro.
-- **Lo que da** (`gives(before, after, tick)`: un `Gift` con su `id`, único para siempre, su `player` y lo que recibe, `add` e `items`; o, con un `kind` y sus `data`, una nota para el libro de cuentas del jugador, un paso de una misión): se corre con cada tick en cada miembro, y se avisa con `onGift(fn)` cuando ese tick está confirmado aquí (uno cuyos propios ticks corrigió una foto del estado descarta lo que dieron: lo dan los demás). `World` hace que el comité firme un recibo `grant` por cada uno y que su líder lo envíe al hub.
-- **Una red partida.** Un líder que no oye a ninguno de sus miembros durante un arriendo para; uno que ve un comité mejor se retira y devuelve las acciones de los ticks en los que nadie coincidió. Con tres miembros o más, al principio solo dirige el lado que tiene la mayoría. Si el corte dura más de 10 s, los que quedan en el otro lado también siguen (nadie espera para siempre); al volver a juntarse, sigue el lado donde se quedó la mayoría del comité, y todo lo que se hizo en el otro corre sobre él, una vez. Lo que da cada lado el hub lo guarda una sola vez.
-- **Se van los que la llevan.** El que se va lo dice (`leave()`): los demás siguen al momento sin él, se vayan los que se vayan (0,15 s en los tests). Si la mayoría se va sin decir nada, los que quedan siguen a los 10 s (12 s como mucho en los tests), como un comité nuevo de los que hay. Si se van todos, la toman los jugadores que solo la veían (`shown()`: el último estado que recibió cada uno, y cuándo), unos 3 s después de que se hayan ido (hasta 14 s si aún no se ha visto que sus enlaces están cerrados); lo que se había contado de cada jugador no se sabe entonces, así que el primer total que envía cada uno en los 5 s siguientes se toma como ya contado.
-- **Lo que suman los jugadores** (`add(amount)`: el daño de un golpe, puntos) se guarda en el estado del comité como el total acumulado de cada jugador, firmado por ese jugador y enviado a cada miembro: un tick toma el más nuevo de cada uno, así que uno enviado dos veces, tarde o a un líder nuevo cuenta una vez, y ninguno se pierde cuando cambia el líder. El paso ve lo que sumó cada uno desde el tick anterior en `ctx.added` (`SharedContext`). Un total que llegó por otro camino (subiendo por un árbol, comprobado en su raíz) entra con `offer(player, total)`; `countedOf(player)` es lo que ha contado el comité. Los totales van en el hash del estado, y un miembro que entra los recibe con el resto, comprobados con ese hash (en los tests llegaron enteros los totales de miles de jugadores, en trozos por WebRTC).
-- **Quién dirige, demostrado.** Con `sign` y `verify`, los votos van firmados y el líder tiene un **mandato**: su turno, el comité que lo eligió con sus votos firmados, el comité anterior tal como lo firmó aquel líder (`p`) y el comité actual (`r`). `checkMandate(prev, next, verify)` dice si un jugador que conocía `prev` puede seguir a `next`: la mayoría del comité anterior lo votó, un turno más alto, o el mismo líder con un comité más nuevo. Uno falsificado (votos de jugadores de fuera del comité, un voto para otro turno), uno más viejo o un rival del mismo turno se rechaza. Un miembro solo sigue un turno más alto con su mandato (con `verify`): uno que sigue al mandato que conoce; para uno que no conoce ninguno, o uno demasiado viejo, uno votado por la mayoría de su comité, a la mayoría de los cuales conoce (miembros o candidatos, no nombres inventados); o la palabra firmada de su propio líder de que cedió ante ese. Un jugador que puede llevar la cosa y dice que dirige un turno más alto sin mandato no se lleva a nadie. `mandate`, `mandates` (los 8 últimos) y `onMandate(fn)`; el líder enseña su mandato cuando dice a otros quién dirige. `treeRoots(mandate)`: las raíces de los dos árboles de la cosa, tal como las firmó su líder en su comité (`x`): el líder de uno, su suplente del otro. Esto es lo que sigue una multitud (`World.shared` con `crowd`).
-- **Límites.** De tres, si se caen el líder y otro miembro en el mismo momento, la cosa está 10 s sin líder; el que queda muestra lo que predice durante 4 s, y luego lo último hasta que sigue. Una acción que pasa otro jugador, o que va en el tick del líder, es la palabra de ese de que la hizo su jugador (su total, los votos y los regalos van firmados; al que actúa directamente se le conoce por su enlace). Dos de tres que mienten juntos (el líder y un miembro) no los descubre el comité: lo que ganan los que se conchaban lo decide una auditoría de fuera. Un jugador que no conoce ningún mandato toma el primero correcto que le enseñen; uno rodeado solo de mentirosos puede recibir uno falso (ve un estado falso y sus golpes esperan hasta que llega a los árboles de verdad; nada falso llega a los demás).
+### Qué enseñar y qué guardar
 
-- **Quién la lleva.** Por defecto, el comité sale de un hash de la cosa y de cada candidato, ponderado por lo que puede llevar (`weight`), así que cada pantalla calcula la misma lista. Un candidato con `rank` (menos es mejor: el tiempo de ida y vuelta que los demás le midieron, por ejemplo) va antes que los que no lo tienen: los mejor clasificados son el comité y el mejor de ellos dirige, como en `examples/raid`, donde dirige el jugador más cercano a todos.
-- **Auditores** (`auditors()` en el líder, `audit: true` en cada auditor): nodos del operador o testigos de fuera del comité reciben cada tick, lo ejecutan y comprueban su hash, pero nunca confirman, votan ni dirigen. `mismatches` cuenta los ticks que salieron de otra forma (un auditor, o un miembro, pide entonces el estado entero).
-- **Elecciones que no se atascan.** Cada intento es en un turno por encima de cualquiera en el que este miembro se presentó o le pidieron votar; un miembro que ya votó en ese turno lo dice con el más alto que conoce, y el que pide se presenta de nuevo por encima en el acto; uno que aún oyó al líder viejo un momento da su voto en cuanto deja de oírlo; y uno que no salió elegido vuelve a intentarlo solo después de que los demás tuvieron su turno, con un pequeño retraso propio, así que dos nunca se presentan a la vez una y otra vez.
-- **Dos comités que se encuentran** (formados por separado, como puede pasar con jugadores que llegan a un mundo abierto): sigue el que leyó con qué se durmió la cosa, si el otro aún no; si no, el de la cosa más antigua (su primer tick, un segundo antes como mínimo); si no, aquel donde se quedó la mayoría de un comité (no los que quedaron, separados de él); si no, el mayor; si no, el del turno más alto, y luego el de id menor. Un líder que es el mejor pero de un turno más bajo se presenta otra vez por encima del otro, para que todos lo sigan; el otro cede, dice a sus miembros quién dirige ahora y firma que lo sigue (`onGiveWay`, un `Handover`), así que los que lo seguían siguen también al otro (`handedOver(prev, next)`); a tres que se encuentran a la vez se les sigue igual, con la palabra de cada uno por turno (`Mandate.g`; `joinHandovers` junta las de varios mandatos). Se encuentran directamente (un miembro de los dos, o un líder al que le dicen quién dirige el otro) o a través de la multitud: `met(mandates)` en un líder toma el mandato de otro comité, firmado por su mayoría, que enseñó un jugador que sigue al otro; cede si ese es mejor, y le pide su mandato. Dos líderes del mismo turno se resuelven igual, con lo que firmó cada uno, y un miembro nunca los sigue por turnos; si dos se ceden el paso en el mismo momento, sigue el de id menor. Un primer comité espera a tener tantos candidatos como quiere (`size`) durante `waitMs` (por defecto dos arriendos), y luego empieza con los que haya.
-- **Un miembro que se va sin decir nada** (se fue su red y aún no se ve cerrado su enlace): callado dos arriendos, sale y no se le vuelve a elegir en 10 s, o hasta que ha dejado de estar entre los candidatos y vuelve. A uno que el líder saca (se calló, o llegó uno mejor) se le avisa, y nunca se presenta solo.
-- **Candidatos de los que solo sabe** (`far: true`): se pueden elegir (el juego se enlaza con sus miembros), pero no se les dice cada segundo quién la lleva. En una multitud apiñada, los que pueden llevar una cosa rara vez están entre los pocos más cercanos de uno: `World` añade los que ven sus vecinos.
-- **`provisional`**: menos miembros de los que quiere, `ideal` (el tamaño de su importancia haya quien haya), si no `size`: lo que da de valor espera.
-- **Se rechazan los turnos por encima de 2^40**: uno enviado cerca de 2^53 dejaría sin turno siguiente.
-- **Nadie ocupa el sitio de otro.** Un tick toma por turnos las acciones en espera de cada jugador (256 como mucho), y un jugador tiene 128 en espera como mucho (las más viejas salen primero): uno que lo inunda de acciones no retrasa las de nadie.
+| | |
+|---|---|
+| `view`, `viewAt`, `predicted`, `onView(fn)` | Lo que hay que dibujar: el tick que toca según el reloj, predicho con las acciones que tiene este miembro cuando va por delante del último del líder. Lo que se enseñó nunca retrocede |
+| `state`, `at`, `confirmed`, `onState(fn)` | Los ticks del líder, y hasta cuál los tiene la mayoría del comité. Lo que tiene valor va por `confirmed`, nunca por una predicción |
+| `leader`, `substitute`, `members`, `isLeader`, `keeping`, `currentTerm`, `late` | Quién la lleva. `keeping`: este jugador es miembro y tiene el estado |
+| `provisional` | Menos miembros de los que quiere (`ideal`): lo que da de valor espera |
+| `changedAt`, `origin` | El último tick que la cambió (envíala a otros solo entonces), y cuándo tocaba el tick 0 |
+| `observe(term, members)`, `extrapolate(state, from, to)` | Para un jugador de fuera: lo que ha oído de quién la lleva, y el estado seguido por su cuenta (sin acciones) mientras el siguiente se retrasa |
+| `ahead` | Cuántos ticks más allá del último real muestra una pantalla como mucho (13 s de ellos; de 40 a 240) |
 
-`state`, `at` (su tick), `confirmed`, `leader`, `members`, `isLeader`, `keeping` (es miembro y tiene el estado; uno recién elegido solo lo tiene cuando le llega el del líder), `currentTerm`, `mismatches`, `onState(fn)`, `observe(term, members)` (lo que un jugador de fuera ha oído de él; un recién llegado lo toma y no empieza un comité propio). `size` puede ser una función (tantos como candidatos haya); `settleMs` (por defecto 0): un recién llegado espera ese tiempo antes de poder empezar el primer comité, para que se le pueda enseñar uno que ya exista.
+### Lo que le hacen los jugadores
+
+| | |
+|---|---|
+| `act(action)` | Va a cada miembro, firmada una vez (`sign`), y se ejecuta una vez dirija quien dirija |
+| `attempt(action)` | `{ id, outcome }`: `confirmed`, `conflict` (el paso la rechazó, `ctx.refuse(action)`) o `undone`. Se ejecuta en un tick que toque antes de 3 s de hacerse, o nunca. Esperan ocho como mucho |
+| `add(amount)` | El total acumulado de este jugador, firmado: un total enviado dos veces, tarde o a un líder nuevo cuenta una vez. El paso ve lo que sumó cada uno en `ctx.added`; `countedOf(player)` |
+| `triedBy`, `triedAll`, `heard` | Cómo fueron los intentos, para decírselo con el estado a un jugador de fuera del comité |
+| `relay(action, by, signature)`, `offer(player, total, proof)` | Lo que llegó por otro camino (subiendo por el árbol de una multitud), comprobado allí |
+
+Dentro de un tick, las acciones van en el orden en que se hicieron: la hora de cada una, adelantada 250 ms como mucho respecto a cuando llegó (con `rttOf`, la mitad de la ida y vuelta de su actor y 30 ms). Con `fair`, una acción se ejecuta solo cuando ha pasado ese tiempo desde que se hizo, así que va primero la que se hizo antes aunque fuera más lejos. Las acciones que esperan se toman por turnos entre los jugadores, 256 por tick, y de un jugador esperan 128 como mucho: quien la inunda no retrasa a nadie más.
+
+### Quién la lleva
+
+| Opción | |
+|---|---|
+| `candidates()` | Quién puede llevarla, con un `weight` (un móvil, menos), un `rank` (los mejores van primero, y dirige el mejor) o `far` (conocido a través de otros: se puede elegir, pero no se le avisa cada segundo) |
+| `size`, `ideal` | Cuántos: mira [`committeeSize`](#committeesize). `ideal`: cuántos quiere, estén o no |
+| `may(player)` | Quién puede llevarla ahora (vivo y cerca). Quien ya no puede sale al momento, y si era el líder pasa antes el mando |
+| `latency(member)` | A qué distancia está cada uno de los jugadores cercanos a la cosa: el mando pasa a uno más cercano por 20 ms y un quinto durante 3 s seguidos (y de uno que pesa menos a uno que pesa más, salvo que esté mucho más lejos) |
+| `lead(state)` | Quién debería dirigirla, según su estado: el jugador que tiene la pelota |
+| `sameNetwork(member)` | Los demás se eligen en otras redes que la del líder mientras haya suficientes, así que si se va un Wi-Fi solo cae el líder |
+| `auditors()`, `audit` | Jugadores o nodos de fuera que reciben cada tick, lo ejecutan y comparan: nunca votan ni dirigen |
+| `leaseMs`, `settleMs`, `waitMs` | Cuánto dura la palabra de un líder (1,5 s); cuánto espera un recién llegado antes de poder empezar el primer comité; cuánto espera ese a sus miembros. Da `waitMs` donde no se conoce a todos los que hay (un sitio abierto): quien va a empezarlo pregunta antes a los mejores que conoce a quién conocen ellos |
+
+Los miembros salen de un hash de la cosa y cada candidato, así que cada pantalla llega a la misma lista sin votar. Uno que no dice nada en dos arriendos se sustituye y no se vuelve a elegir en 10 s; uno que no ha abierto la cosa queda fuera hasta que diga algo.
+
+### Cuando algo va mal
+
+| | Qué pasa |
+|---|---|
+| El líder se retrasa | Los demás siguen prediciendo, y su suplente envía lo que predice a los de fuera, a los dos ticks de retraso sobre lo habitual, o a un tercio del arriendo por lento que suela ser |
+| Se va | El suplente se presenta a los seis ticks de retraso, un arriendo como mucho. Un miembro vota solo cuando ya no oye al líder él mismo, y solo a uno que vaya al menos tan adelantado como él. El nuevo líder sigue desde lo que predijo |
+| Es lento | Medio arriendo por detrás del reloj durante un arriendo: se sustituye |
+| Se le encuentra en falta | Si la mayoría del comité ve lo mismo (otro hash, un total o una acción que nadie firmó, jugadores dejados fuera, sitios falsos en `near`), lo sustituyen, deshacen lo que se inventó y lo dejan fuera diez minutos. `onFault(leader, term, tick, what)`. A nadie se le llama tramposo por ello |
+| Se va la mayoría | Si lo dicen (`leave()`), el resto sigue al momento. Sin decir nada, a los 10 s. Si se van todos, la recoge quien la estaba viendo (`shown()`) |
+| Se parte la red | Solo dirige el lado con la mayoría del comité; pasados 10 s, el otro también. Al juntarse sigue uno, con lo que se hizo en los dos, una vez |
+| Dos empezaron por separado | Sigue uno: el que leyó cómo se durmió la cosa; si no, la cosa más antigua; si no, el que conserva la mayoría de un comité; si no, el mayor, el mandato más alto, el id más bajo. El líder del otro firma que lo sigue (`onGiveWay`), y sus jugadores también. `met(mandates)`: otro comité, enseñado por un jugador que lo sigue |
+| Falla tu paso | Se ejecuta otra vez sin las acciones de los jugadores con las que falla; si sigue fallando, el tick no cambia nada (`onError`) |
+
+### Quién dirige, demostrado
+
+Con `sign` y `verify` los votos van firmados, y el líder tiene un **mandato**: su término, quién lo votó y el comité de antes y de después. `checkMandate(prev, next, verify)` dice si un jugador que conocía `prev` puede seguir a `next`: tiene que haberlo votado la mayoría del comité anterior. `handedOver(prev, next)`: si puede porque el líder de `prev` le cedió el paso. `treeRoots(mandate)`: las raíces de los dos árboles de una multitud. `mandate`, `mandates` (los ocho últimos), `onMandate(fn)`; `proof()`: aquellos por los que un jugador de fuera sigue a su líder, para quien se lo pregunte. `joinHandovers` junta las palabras de varios líderes que cedieron el paso.
+
+Un jugador que no conoce ninguno toma el primero que firmó la mayoría de un comité que conoce. Un término más alto sin mandato no se sigue.
+
+### Lo que da, y dormir
+
+- `gives(before, after, tick)`: lo que da un tick, contado por `onGift(fn)` en cada miembro cuando se confirma y se sabe que sus acciones son de verdad. `World` hace que el comité lo firme para el hub ([lo que da](/es/guide/how-it-works#lo-que-da)).
+- `slept()` y `wake(kept, sleptMs)`: cómo estaba cuando dejó de llevarla nadie, leído por cada miembro del comité que la empieza, y lo que le hizo el tiempo desde entonces. Los jugadores esperan 1,5 s como mucho; después sigue como recién creada (`awake` false), sin dar nada, hasta que se lee. `counts(bytes)`: lo que hay que guardar con el estado para que nada cuente dos veces ([dormir y despertar](/es/guide/how-it-works#dormir-y-despertar)).
+
+### Límites
+
+- De tres, si dos se caen en el mismo momento, se queda 10 s sin líder.
+- A dos de tres que mienten juntos no se les descubre: para eso está un testigo de fuera ([quién vigila al comité](/es/guide/how-it-works#quien-vigila-al-comite)).
+- Tras tres ticks que no cambian nada, el líder envía uno solo cada medio arriendo; la primera acción lo despierta.
+- Los términos por encima de 2^40 se rechazan.
 
 ## committeeSize
 
@@ -122,3 +158,114 @@ committeeSize({ importance: 'high', cheaters: 0.1, candidates: 12 }); // 3
 ```
 
 [Referencia completa (inglés) →](/api/)
+
+## Rollback
+
+Para un juego en el que cada pantalla lo simula todo y una entrada que llega tarde no puede esperar (lucha, carreras de uno contra uno, deportes): cada pantalla supone las entradas de los demás y, si se equivocó, vuelve atrás y repite esos ticks. [Ocultar la latencia](/es/guide/latency) dice cuándo encaja cada pieza.
+
+### Netplay
+
+Netcode con rollback sobre `PeerLinks`: un online que se siente local. En una sala de `joinWorld` lo lleva `lockstep`. Ver [Online tan fácil como en local](/es/recipes/netplay).
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, inputDelay: 2 });
+play.tick(localInput); play.stats; play.currentTick;
+```
+
+Además expulsa a un jugador que se ha ido (`dropAfter`, `onDrop`), vuelve a pedir las entradas perdidas en un corte y devuelve al paso a una pantalla que se ha separado (`onDesync`, `onResync`).
+
+### RollbackSession
+
+Predicción/rollback para simulaciones deterministas.
+
+```ts
+import { RollbackSession, type RollbackSim } from '@mesh2play/verified';
+
+class MiSim implements RollbackSim<State, Input> {
+  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // o envuelve un World de @mesh2play/game
+}
+
+const session = new RollbackSession(new MiSim(), {
+  players: ['a', 'b'], local: 'a', emptyInput: 0,
+  inputDelay: 0,          // 0 = instantáneo; 1–2 ticks reducen rollbacks
+  maxPrediction: 12,      // pararse antes que alejarse demasiado; 0: no adivinar nada (sin copias, salvo una cada snapshotEvery ticks)
+  predict: (player, last) => last,
+});
+
+const sent = session.addLocalInput(input);            // envíalo al relay o a los pares
+session.addRemoteInput('b', tick, input);             // P2P sin relay; false si se ignora (jugador desconocido, repetido, tick fuera de la ventana posible para un par real)
+session.addConfirmedFrame(tick, entradasDeTodos);     // frames autoritativos (relay)
+session.advance();                                    // rollback si hace falta + simula un tick
+session.confirmedTick; session.stats;                 // { rollbacks, resimulatedTicks, stalls }
+```
+
+`RollbackSession` además saca a un jugador desde un tick (`retire`), dice hasta dónde se conocen las entradas de cada jugador (`knownUntil`), da el estado asentado para comprobar desincronizaciones (`settledState`) y sigue desde el estado de otra pantalla (`resync`, guardando `history` ticks de entradas). `Netplay` los usa; mira [Online tan fácil como en local](/es/recipes/netplay).
+
+### InputRelay
+
+Pieza de servidor para juegos con rollback o lockstep. Confirma ticks a ritmo fijo; un jugador que llega tarde recibe una entrada de respaldo en lugar de congelar a todos; gana la primera entrada (la historia no se puede reescribir).
+
+```ts
+const relay = new InputRelay({ emptyInput: 0, lateTicks: 2, maxAheadTicks: 30 });
+relay.join('a'); relay.join('b');
+relay.submit('a', tick, input);                 // desde la red
+for (const frame of relay.confirmDue()) broadcast(frame); // cada tick del servidor: todos los ticks ya listos
+```
+
+## Con un servidor propio
+
+Para un juego cuyo servidor lo decide todo: el cliente se corrige con lo que dice el servidor, y el servidor envía a cada cliente solo lo que ha cambiado.
+
+### Reconciler
+
+Predicción de cliente con estado autoritativo del servidor.
+
+```ts
+const me = new Reconciler(inicial, (estado, entrada) => siguienteEstado);
+const seq = me.predict(entrada);
+me.reconcile(estadoServidor, ackSeq);
+me.state; me.corrections; me.unacknowledged;
+```
+
+### Replicator y ReplicaStore
+
+Replicación por diferencias para cada cliente, con presupuesto de ancho de banda opcional.
+
+En un canal **no fiable** (lo habitual para el estado del juego), usa `acks: true`. Los clientes devuelven `mirror.tick`, normalmente dentro de sus mensajes de entrada, y el servidor llama a `rep.ack()`. Cada paquete lleva todos los cambios que el cliente no ha confirmado, así que perder, duplicar o desordenar paquetes nunca hace perder estado. Está probado con un 40 % de pérdida, duplicados, desorden y confirmaciones perdidas. Sin `acks`, envía los paquetes por un canal fiable y ordenado.
+
+**Un cliente que vuelve.** Empieza una sesión nueva para que el cliente nunca se quede con entidades que desaparecieron mientras tanto: el servidor llama a `rep.welcome(cliente, tick + 1)` y envía ese `fromTick` por un canal fiable; el cliente llama a `mirror.reset(fromTick)` y responde `ready` con él; el servidor llama a `rep.ready(cliente, fromTick)`. Entre medias no se envía nada al cliente, así que ningún estado nuevo puede llegar antes de su reset (probado en `examples/raid` con una caída del líder y un corte de 4,5 s).
+
+```ts
+const rep = new Replicator({ maxUpdates: 64, acks: true });
+const packet = rep.build(clientId, tick, [[id, { x, y, hp }, distance], ...]);
+// { tick, spawn?: [id, completo][], update?: [id, camposCambiados][], despawn?: id[] }
+rep.ack(clientId, tickConfirmado);             // el cliente confirmó el paquete de ese tick
+rep.build(clientId, tick, visible, 16);        // un presupuesto solo para este cliente (escucha a varios servidores)
+rep.drop(clientId); rep.forget(entityId);
+
+const mirror = new ReplicaStore();             // cliente
+mirror.apply(packet);                          // → { spawned, updated, despawned }; los paquetes viejos o repetidos se ignoran
+mirror.entities;                               // Map<id, estado>
+mirror.tick;                                   // devuélvelo: es la confirmación
+quantize(12.3456, 0.01);                       // 12.35: evita reenviar cambios minúsculos
+```
+
+[Referencia completa (inglés) →](/api/)
+
+### DeltaCodec: paquetes en binario
+
+Forma binaria sin estado de un `DeltaPacket`, segura en canales no fiables. Si das un tipo a los campos que envías a menudo, viajan sin nombres ni etiquetas. Para una multitud de 48 entidades que se mueven en cada tick ocupa alrededor de un tercio de lo que ocupa JSON (probado).
+
+```ts
+import { DeltaCodec } from '@mesh2play/verified';
+
+const codec = new DeltaCodec({ x: { step: 0.25 }, y: { step: 0.25 }, hp: 'int', alive: 'bool', name: 'str' });
+conn.send(codec.encode(packet), { reliable: false });   // servidor
+mirror.apply(codec.decode(bytes));                       // cliente: lanza RangeError si la entrada está mal formada
+```
+
+Tipos de campo: `'int'` (varint), `{ step }` (número cuantizado), `'f32'`, `'f64'`, `'bool'`, `'str'`. Los campos que no están en el esquema también funcionan; llevan su nombre. Los dos lados deben usar el mismo esquema, así que versiónalo con tu juego.
+
+Lo que un par hostil no puede enviar: NaN o ±Infinito, un campo llamado `__proto__`, ids de entidad o ticks por encima de 2^53, UTF-8 no válido, ni más de `maxEntities` / `maxFields` (4096 / 64). El decodificador los rechaza, y el núcleo en Rust rechaza exactamente los mismos paquetes (fuzzing diferencial en `native/test.sh`). `ReplicaStore.apply` también comprueba los paquetes JSON y lanza un `TypeError` sin cambiar nada.
+
+[API completa (en inglés) →](/api/)

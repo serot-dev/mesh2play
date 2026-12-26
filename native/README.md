@@ -51,7 +51,7 @@ The native core covers determinism and trust. These are planned for future versi
 1. **WebAssembly build** of the same crate, so browsers could share it with native clients (today browsers use the TypeScript packages, which are tested to be identical).
 2. **Godot GDExtension** for GDScript users (Godot .NET can already use the C# bindings).
 3. **Unreal plugin** packaging (`.uplugin` with prebuilt libraries per platform) and a Unity package (UPM) with prebuilt binaries.
-4. **Simulation layer**: ports of `@mesh2play/ecs`, fixed-point physics and `rules` combat formulas, so a native engine can run a tribunal for a web game (or the reverse). Today a native game must implement its simulation with the deterministic primitives above.
+4. **Simulation layer**: ports of `@mesh2play/game`: its `World`, fixed-point physics and combat formulas, so a native engine can run a tribunal for a web game (or the reverse). Today a native game must implement its simulation with the deterministic primitives above.
 5. **Mesh runtime**: the overlay (gossip, relays, failover) over native WebRTC (e.g. `webrtc-rs`), and the hub client.
 6. **VRF and drand verification** in Rust (sortition tickets made by native nodes).
 7. Prebuilt binaries published with each release (GitHub Releases, crates.io, NuGet).

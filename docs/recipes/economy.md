@@ -1,6 +1,6 @@
 # Economy you can trust
 
-**Rule:** anything with value (gold, items, XP, houses) changes only through **final receipts** signed by a tribunal, or through atomic hub operations (shop, trades, market). Never through what the client saves.
+**Rule:** anything with value (gold, items, XP, houses) changes only through **final receipts**, signed by those that saw it earned ([Proof-of-Play](/guide/proof-of-play)), or through atomic hub operations (shop, trades, market). Never through what the client saves.
 
 ## Two layers, like a bank
 
@@ -11,36 +11,43 @@
 
 Reading an inventory never scans the ledger. Measured on PostgreSQL with **2 million items and 200,000 accounts**: the query takes **0.24 ms** (index scan) and the whole `GET /v1/assets` request ~9 ms. Old ledger rows can be archived: the current state is already in the holdings tables.
 
-## 1. Tribunals create value with receipts
+## 1. Players earn it: receipts
 
-Two receipt kinds update holdings automatically when they become final:
+What the players win together comes from a [shared thing](/guide/how-it-works#what-it-gives): its `gives` says what a tick gives, those that keep it sign the receipt, and the hub keeps it once. There is nothing else to write:
 
 ```ts
-// grant: currencies and/or new items
+const chest = shared<Chest, null>({
+  spawn, step,
+  gives: (before, after) => (!before.owner && after.owner
+    ? [{ id: `cave-12:${after.opened}`, player: after.owner, add: { gold: 120 }, items: [{ kind: 'weapon.sword', attrs: { dmg: 7 } }] }]
+    : []),
+});
+```
+
+`id` is unique for good: the same chest never gives twice, whoever sends it. A whole boss with its loot is in [Drops and loot](/recipes/drops#_3-give-it-a-boss-for-a-group); who may sign and up to how much, in [Proof-of-Play](/guide/proof-of-play#who-may-sign-and-how-much).
+
+### The receipts themselves
+
+What `gives` says becomes a `grant`. Judges with standing (your own machine, for instance) can sign the other kinds too:
+
+```ts
+// grant: currencies and/or new items (and memberships or unlocks: data.entitle { vip: 30 }, days, 0 = permanent)
 { kind: 'grant', player: accountId, data: { add: { gold: 120, xp: 300 }, items: [{ kind: 'weapon.sword', attrs: { dmg: 7 } }] }, … }
 // consume: all-or-nothing (if the player lacks anything, nothing changes and an admin flag is raised)
 { kind: 'consume', player: accountId, data: { remove: { gold: 50 }, items: ['<uid>'] }, … }
 // modify: change item attributes (upgrades, repairs, levels); null removes a key
 { kind: 'modify', player: accountId, data: { items: [{ uid: '<uid>', attrs: { level: 2 } }] }, … }
-// grant can also give memberships/unlocks: data.entitle { vip: 30 } (days, 0 = permanent)
+// transact: all of it or nothing (remove, destroy, modify, add, items, entitle): what a player makes is paid for in the same step
+{ kind: 'transact', player: accountId, data: { remove: { gold: 50 }, destroy: ['<uid>'], items: [{ kind: 'weapon.sword' }] }, … }
 ```
 
-Item uids default to `<receiptId>:<index>`, so the same receipt can never create an item twice; prefixes `shop:`, `order:` and `admin:` are reserved for the hub. When a mechanic pays for what it creates (crafting, paid upgrades), use one **`transact`** receipt (`remove`, `destroy`, `modify`, `add`, `items`, `entitle`) so nothing is created unless everything is paid — see [Adding new mechanics](/guide/extending). Any other `kind` (e.g. `quest_done`) only goes to the ledger.
+Any other `kind` (`quest_done`) is a note: it only goes to the ledger. An item's uid is `<receiptId>:<index>` unless you give one, so the same receipt can never create it twice; `shop:`, `order:` and `admin:` are reserved for the hub. `player` is an account id or one of its device keys: either goes to the account.
 
-`player` is an account id or one of its device keys (a player as the mesh knows it): either goes to the account. Who may judge: distinct accounts with reputation or operator-trusted keys, never the beneficiary (nor one of its keys); with `committeeValuePerHour`, also players without standing, as a shared thing's committee gives its loot (`gives`): two accounts at least, each within what it may vouch for an hour, and only `grant` or a note (a quest step): never what takes or moves a player's things, nor a `score`. Receipts that fail economy rules change nothing and raise an `economy_*` admin flag (`economy_insufficient`, `economy_item_unavailable`, `economy_duplicate_item`, `economy_bad_receipt`, `economy_overflow`, `economy_not_earnable`).
+- **Who may sign.** Distinct accounts, never the one that gets it. Players without standing only give, up to `committeeValuePerHour` an hour for each player that gets it.
+- **A receipt that breaks the economy's rules** changes nothing and raises a flag for the staff: `economy_insufficient`, `economy_item_unavailable`, `economy_duplicate_item`, `economy_bad_receipt`, `economy_overflow`, `economy_not_earnable`.
+- **One worth `auditAboveValue` or more**, counting what it really moves and not only the `value` it says, waits for an independent audit before it counts.
 
-```ts
-const batcher = new ReceiptBatcher({ members, maxSize: 200, maxWaitMs: 10_000 });
-batcher.add({ kind: 'grant', player: accountId, data: { add: { gold: 120 } }, sector, tick, checkpoint: root, value: 120 }, now);
-const sealed = batcher.seal(now);
-if (sealed) node.publish('batch-sig', { root: sealed.header.root, sig: signBatch(sk, pk, sealed.receipts) });
-node.subscribe('batch-sig', async ({ root, sig }) => {
-  const ready = batcher.addSignature(root, sig);
-  if (ready) await hub.submitBatch(ready);
-});
-```
-
-Receipts worth `auditAboveValue` or more — counting what they really move, not only the declared `value` — wait for an independent audit before they count.
+A machine of yours that signs many sends them in batches: one signature for hundreds ([`ReceiptBatcher`](/packages/proof#receiptbatcher), [`submitBatch`](/guide/hub#receipt-batches)).
 
 ## 2. Players read their holdings
 

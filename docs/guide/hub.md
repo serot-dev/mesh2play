@@ -65,7 +65,7 @@ server {
 ## Use it from the game
 
 ```ts
-import { Mesh2Play } from '@mesh2play/sdk';
+import { Mesh2Play } from 'mesh2play';
 
 const game = await Mesh2Play.create({ hubUrl: 'https://api.mygame.com', store: localStorage });
 await game.login('ana@mail.com', 'a-good-password'); // also registers this device's key
@@ -74,7 +74,7 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' if anothe
 ```
 
 ::: warning Cloud saves are written by the client
-`PUT /v1/save` stores whatever the game sends, so treat it like local storage that follows the player: settings, cosmetics, quest flags. Anything with value (gold, items, ranking) must come from **final receipts** signed by a tribunal, never from the save — see [Economy you can trust](/recipes/economy).
+`PUT /v1/save` stores whatever the game sends, so treat it like local storage that follows the player: settings, cosmetics, quest flags. Anything with value (gold, items, ranking) must come from **final receipts** ([who signs them](/guide/proof-of-play)), never from the save — see [Economy you can trust](/recipes/economy).
 :::
 
 Or the typed client directly: `new HubClient({ url })` — every endpoint has a method.
@@ -186,12 +186,13 @@ const hub = createHub({
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s&also=room]` | WebRTC signalling and presence (polling keeps a player present; `announce` gives the public part of each one's note); `wait` = long-poll where enabled; `also` = another room the player is in, polled in the same request (each message says its room, one cursor for both). Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
-| `GET /v1/ice` | The STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
+| `POST /v1/auth/anchor` | An [anchor](/guide/anchors) of `anchors` comes in by its key: an account of its own, with no email or password |
+| `GET /v1/ice` | The game's anchors, if it has any, and the STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/key` | The hub's Ed25519 public key: seats and kicks are signed with it |
-| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Rooms with seats: create, enter by code or link (or wait), quick play, list public ones (`s.<setting>=` filters); see [Rooms with seats](#rooms-with-seats) |
+| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `POST /v1/rooms/match` (`type`) · `GET /v1/rooms?type=` | Rooms with seats: create, enter by code or link (or wait), quick play, the room of the match this account is in, list public ones (`s.<setting>=` filters); see [Rooms with seats](#rooms-with-seats) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | A room for its members: renew the seat, leave; the owner's actions; invite links |
 | `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Staff: every room, close one (permission `rooms`) |
-| `POST /v1/signal/attacked` | A host reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
+| `POST /v1/signal/attacked` | A player reports a flood on one of its keys (needs standing); see [Security](/guide/security#players-ip-addresses-at-no-cost) |
 | `POST /v1/signal/witness` | Witnesses for a shared thing, drawn among the computers present in a room and signed (`World` asks; [how](/guide/how-it-works#who-watches-the-committee)) |
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Characters](/recipes/characters) |
@@ -231,7 +232,7 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
 | `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version and when something was last published (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version, and when something was last published or somebody banned (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
 | `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [News, events and settings](/guide/operations#news-events-and-settings), signed by the hub (`have`: the time of the document you have; the list is left out while it is the same); claim a gift, once per account |
 | `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | What is published, waits or ended; publish; end one (permission `announce`; settings, `config`; a gift, `grant` too) |
 
@@ -245,7 +246,7 @@ Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, 
 - Per-IP token bucket (APCu if available, database otherwise). Put Cloudflare (free plan) in front for volumetric DDoS and set `trusted_ip_headers => ['CF-Connecting-IP']`.
 - Receipts are only accepted from **registered keys of non-banned accounts**; signatures verified with libsodium.
 - Nobody can audit their own receipts or rate their own nodes.
-- **Judges need standing**: receipts are only accepted from judges with reputation (`min_reputation_to_host`, default 100) or keys the operator marked trusted (`POST /v1/admin/trust`). Each judge must be a different account and none may be the beneficiary: three fresh accounts cannot mint gold.
+- **Who may sign**: judges with reputation (`judge_min_reputation`, default 100) or keys the operator marked trusted (`POST /v1/admin/trust`), and, only if you allow it, players without either, up to `committee_value_per_hour` ([Proof-of-Play](/guide/proof-of-play#who-may-sign-and-how-much)). Each one is a different account and none is the beneficiary: three fresh accounts cannot mint gold.
 - **Value floor**: an economy receipt is worth at least what it moves (currencies, items, entitlements, configurable with `economy_values`); declaring a tiny `value` cannot skip the audit.
 - **Auditors need standing too** and count once each; with `trusted_auditors_only` only operator-run auditors can confirm valuable receipts (recommended: the hub cannot know whether an auditor really replayed the checkpoint).
 - **Reputation** comes from accounts with standing only (`agree`, one opinion for each account and node, conferred from the operator's trusted nodes outward), so a crowd of fresh accounts cannot pump anyone. **Nothing said against a player takes any**: only a [verdict](#reports-verdicts-and-appeals) of the staff does.
@@ -334,7 +335,7 @@ await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'You were right, sorry
 
 ## Bootstrapping trust
 
-A new game has no reputation yet. Start with a few **operator-run judge/auditor nodes** (Node processes running your simulation) and mark their keys trusted; as players earn reputation they join tribunals. For real-money value, keep `trusted_auditors_only` on.
+A new game has no reputation yet. Start with a low `committeeValuePerHour`: what a normal hour of play gives. For more, let the hub draw witnesses (`witnessedValuePerHour`), run an [anchor](/guide/anchors), or mark a few machines of yours as trusted judges ([Proof-of-Play](/guide/proof-of-play)). For real-money value, keep `trusted_auditors_only` on.
 
 ## Options in both hubs
 
@@ -347,8 +348,8 @@ The two hubs take the same options under different names. Defaults are the same 
 | `hooks.onReceiptFinal` (see [Extending](/guide/extending#_5-hub-hooks-server-side-reactions)) | `on_receipt_final` | — |
 | `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
-| `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · same as hosting · `false` |
-| `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value each signer and each beneficiary may move with them an hour; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
+| `judgeMinReputation` · `trustedAuditorsOnly` | `judge_min_reputation` · `trusted_auditors_only` | `100` · `false` |
+| `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value a player may be given with them an hour; each may sign for the others up to 20 times that, and past it the hub refuses and flags `gift_over_limit`; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
 | `witnessedValuePerHour` (the same for a receipt a [witness](/guide/how-it-works#who-watches-the-committee) signed too: a player the hub drew to watch the thing; it is not on hold; `0`: the hub draws none) | `witnessed_value_per_hour` | `0` |
 | `committeeHoldSeconds` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_seconds` | `60` (`0`: not at all) |
 | `undoDays` (days what a receipt changed is kept, so it can be undone) | `undo_days` | `30` (`0`: never) |
@@ -376,6 +377,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `roomTypes` (kinds of room: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; see [Rooms with seats](#rooms-with-seats)) | `room_types` (`hold_seconds`) | one type `default`: 8 players, every visibility |
 | `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
+| `anchors` (your [anchors](/guide/anchors), optional: `url`, `key` and `region` of each; handed to the players with the STUN servers) | `anchors` | none |
 | `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN from a provider's API, per player) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | free public STUN (Cloudflare, Google) · none (12 h when set) · none (4 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
@@ -434,15 +436,15 @@ Three fuzzers in `examples/fuzz` send odd requests to both hubs and print any 5x
 
 ## Receipt batches
 
-A tribunal signs **one Merkle root** for hundreds of receipts instead of signing each one. The hub checks `members` signatures once and only hashes each receipt, so aggregated receipts are ~10× cheaper.
+Judges that sign many receipts sign **one Merkle root** for hundreds of them instead of signing each one. The hub checks `members` signatures once and only hashes each receipt, so aggregated receipts are ~10× cheaper.
 
 ```ts
-import { signBatch } from '@mesh2play/trust';
+import { signBatch } from '@mesh2play/proof';
 const signatures = members.map((m) => signBatch(m.secretKey, m.publicKey, receipts));
 const { root, results } = await hub.submitBatch({ receipts, signatures, members: memberKeys });
 ```
 
-Inside the mesh, `ReceiptBatcher` queues receipts, seals batches and collects signatures until there is a quorum.
+`ReceiptBatcher` queues receipts, seals batches and collects signatures until there is a quorum.
 
 ## Edge hubs: signalling near the players
 
@@ -469,8 +471,6 @@ An edge is **optional**: a game works without one, on the home hub alone (PHP on
 
 ```ts
 const world = await joinWorld({ hub: 'https://api.mygame.com', game, things, edges: ['https://edge-eu1.mygame.com'] });
-// On Node edges that can take it, also the emergency relay for live play:
-const world2 = await joinWorld({ hub: 'https://api.mygame.com', game, things, edges: { urls: ['https://edge-eu1.mygame.com'], live: true } });
 ```
 
 **What it is for.** Most of a hub's work is signalling: players saying they are there (polls) and the signals that open links. Taking it off the home hub lets a cheap PHP hub serve many more players, and a Node edge answers at once (long-poll) instead of at the next poll.
@@ -480,16 +480,14 @@ const world2 = await joinWorld({ hub: 'https://api.mygame.com', game, things, ed
 | A link that nobody linked to both can signal (the first ones a player opens) | 1 to 2 s through a PHP hub's polls | A few hundred ms |
 | Links signalled through another player (87 to 99 % of them, see [Weave](/guide/weave#links-opened-through-the-mesh)) | Unchanged: they do not touch any hub | Unchanged |
 | Load on the home hub | Every poll of every player (~34 a minute each on PHP) | Logins, seats, saves only |
-| Players nobody can carry (networks that block UDP) | Room messages only, through the hub | Live play too, with `live: true` (about 30 KB/s and 40 requests a second per pair through the edge) |
 | Players at once, roughly | ~200 on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
 
 **What it costs.**
 - **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the home hub's `secret`. One more thing to update and watch.
-- **Bandwidth when it relays live play** (`live: true`): the edge pays for the pairs it carries, like a small TURN. Leave `live` off if you would rather those pairs had room messages only.
 - **One edge per room.** Everyone in a room meets on the same edge (`pickEdge`): a very big open world (`w:<game>`) lives on one edge, so raise its room limit there (`roomLimits: { 'w:': 5000 }`). An edge that cannot be reached sends its rooms back to the home hub, so nothing stops, but they lose the edge's speed until it is back.
 - **Tickets.** Each player asks the home hub for a ticket (15 minutes, renewed by itself); bans and erased accounts reach the edges within ~10 s with `homeUrl`.
 
-**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the home hub is enough, and an edge only adds a server. Add one when the home hub's polls are what limits you, when first links must open faster than PHP's polls allow, or when players on networks that block UDP must play live without a TURN.
+**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the home hub is enough, and an edge only adds a server. Add one when the home hub's polls are what limits you, or when first links must open faster than PHP's polls allow. For players on networks that block UDP, what helps is an [anchor](/guide/anchors) or a TURN.
 
 **Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 
@@ -509,7 +507,7 @@ php hub-php/bin/archive.php --days=180 --out=/backups   # PHP: run monthly from 
 const { count, root, ndjson } = await hub.archive(Date.now() - 180 * 86_400_000); // Node
 ```
 
-Both produce the same Merkle root as `new MerkleTree(rows).root` in `@mesh2play/trust`.
+Both produce the same Merkle root as `new MerkleTree(rows).root` in `@mesh2play/proof`.
 
 ## Capacity
 

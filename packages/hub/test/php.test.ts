@@ -25,6 +25,7 @@ describe.skipIf(!url)('PHP hub', () => {
       committeeSpaces: process.env.M2P_PHP_COMMITTEE !== undefined, ...(process.env.M2P_PHP_COMMITTEE !== undefined ? { committeeKeepMs: 15_000 } : {}),
       guildCap: Number(process.env.M2P_PHP_GUILD_CAP ?? 0) || undefined,
       committeeCap: Number(process.env.M2P_PHP_COMMITTEE ?? 0) || undefined,
+      ...(process.env.M2P_PHP_COMMITTEE ? { anchor: { url: 'wss://anchor.test/eu', region: 'eu', secret: 'a5'.repeat(32) } } : {}),
       witnessedCap: 5 * Number(process.env.M2P_PHP_COMMITTEE ?? 0) || undefined,
       guests: Number(process.env.M2P_PHP_GUESTS ?? 0) ? { perIpPerHour: Number(process.env.M2P_PHP_GUESTS) } : undefined,
       roomCap: process.env.M2P_PHP_ROOMCAP ? { prefix: 'cap-', max: 2 } : undefined,

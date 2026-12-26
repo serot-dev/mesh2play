@@ -10,20 +10,19 @@ Two players who cannot reach each other directly are the hardest case of any pee
 |---|---|---|---|
 | 1 | **Direct** (WebRTC, with the hub's STUN servers to learn each player's public address) | Nothing | Almost always |
 | 2 | **Through a player linked to both**: a third player of the room, or a neighbour on the game's mesh introduced for the pair | Nothing; that player sends a few KB/s more | No direct link; the direct link goes through TURN; or it is much slower than going through that player (a detour) |
-| 3 | **The hub**: room messages always; live play too as an emergency relay, on a Node hub that can take it | The hub's requests | Nothing above worked |
-| 4 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one, and no player can carry the pair |
-| 5 | **A clear message** | — | Nothing above was possible |
+| 3 | **An [anchor](/guide/anchors)** (optional, a small server of yours) | That server | You have one, and no player as near can carry the pair |
+| 4 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one, and nobody can carry the pair |
+| 5 | **The hub**, for the room's messages: no live play | The hub's requests | Nothing above worked |
+| 6 | **A clear message** | — | Nothing above was possible |
 
 - **Room messages** (who is in the room, ready, runner, votes, chat) **always get through**, by the hub if nothing else, so two players who cannot connect still see each other and are told why they cannot play together.
-- **Live play through the hub needs a Node hub, and one is enough.** With a PHP hub (shared hosting) the hub carries room messages only; a Node edge next to it can carry live play.
-- **What no player can carry.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Links between browsers need UDP, so there only a relay on port 443 works: the hub, or a TURN over TLS on 443 (`turns:…:443`). The same goes for two players alone on hard networks with nobody else online.
+- **What no player can carry.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Links between browsers need UDP, so there only something on port 443 gets through: an anchor, or a TURN over TLS on 443 (`turns:…:443`). The same goes for two players alone on hard networks with nobody else online.
 
 | Set-up | Who connects for live play |
 |---|---|
 | Direct + the players | The great majority |
-| + a Node hub as live relay | Practically everyone |
-| + a TURN over TLS on 443 | Practically everyone, with a PHP hub too |
-| PHP hub, no TURN | Everyone but networks that block UDP and pairs nobody can carry, who still share the room and are told why they cannot race |
+| + an anchor, or a TURN over TLS on 443 | Practically everyone |
+| Neither | Everyone but networks that block UDP and pairs nobody can carry, who still share the room and are told why they cannot race |
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a computer carries a few pairs without its player noticing.
 
@@ -68,8 +67,8 @@ where `e` is how wrong its predictions have been (it trusts the surer of the two
 `joinWorld` (package `mesh2play`) does all of this. Underneath, for a game of its own:
 
 ```ts
-import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/mesh';
-import { signValue } from '@mesh2play/trust';
+import { GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, Weave, canCarry, probeNat } from '@mesh2play/weave';
+import { signValue } from '@mesh2play/proof';
 
 const { iceServers } = await hub.iceServers();
 const room = new HubSignaler({ hub, room: `r:${roomId}`, peer: me, greeter: true, greeterPoll: 2000 });
@@ -91,13 +90,13 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 - `weave.route(peer)`: `connecting`, `direct`, `bridge` (through another player), `hub` (room messages only) or `none`. `weave.open` lists every player reachable by any way; `weave.live`, those reachable for live play.
 - `onStatus` says `open` when a player becomes reachable and `closed` only when it no longer is by any way.
-- Options: `bridge: false` (this player carries for nobody), `bridgeBytesPerSecond` (64,000 per pair), `hubLane: false` or `{ live: true }` (live play through the hub: only on a Node hub with long-poll and a rate limit that allows about 20 signals a second per player), `failAfterMs` (20 s), `meetAfterMs` (6 s: when to introduce carriers), `detours`, `turn`, `rank`; `sign`, `verify` and `relay` (links opened through the mesh), `carrySignals: false` (pass on no other player's signals).
+- Options: `bridge: false` (this player carries for nobody), `bridgeBytesPerSecond` (64,000 per pair), `hubLane: false` (no room messages through the hub), `failAfterMs` (20 s), `meetAfterMs` (6 s: when to introduce carriers), `detours`, `turn`, `rank`; `sign`, `verify` and `relay` (links opened through the mesh), `carrySignals: false` (pass on no other player's signals).
 
 [Platform Race](/games/platform-race) uses all of it, with a setting to stop its computer carrying for others.
 
 ## Hosting and capacity
 
-**Nothing new to host.** Carriers run in the players' browsers; the server only has the hub. Everything but live play through the hub works with the PHP hub on ordinary shared web hosting. The mesh room holds 64 players by default (`maxRoomPeers`): raise it with `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); a player who finds it full simply plays without the mesh.
+**Nothing new to host.** Carriers run in the players' browsers; the server only has the hub. All of it works with the PHP hub on ordinary shared web hosting. The mesh room holds 64 players by default (`maxRoomPeers`): raise it with `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); a player who finds it full simply plays without the mesh.
 
 **How many players at once.** Estimated from the hub's measured numbers ([On a 5 € hosting](/guide/hub#on-a-5-€-hosting-or-a-raspberry-pi)). What a hub pays for is requests:
 
@@ -107,7 +106,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 | In the game's mesh room too | +~2 (its presence read every 30 s; its polls go in the room's) | +~2 (the same; +~12 on a computer with a hub from before 0.5) |
 
 - **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**.
-- **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**. As an emergency relay for live play, each pair costs about 40 requests a second and 30 KB/s, so a few dozen pairs at a time.
+- **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**.
 
 To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, [edge hubs](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it) take the signalling off the home hub (optional: what they are for, and what they cost).
 
@@ -118,6 +117,19 @@ Nothing in Weave is about games: it carries messages between browsers. Chats, co
 ## What a carrier does
 
 It forwards bytes between two players it is linked to, and never reads them: messages through anyone else are sealed end to end (`SealKeys`: ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a carrier can neither read, change, replay nor forge them). The public keys travel through the hub, which vouches for who sent each signal, or through the mesh, signed by their player's device key. A reliable message arrives in order, is confirmed end to end and is sent again until it is: a carrier that goes, or the switch to another way, loses nothing. Each carrier takes at most 64,000 bytes a second per pair and four pairs' budget in all; past four pairs it says it is busy, and new pairs look elsewhere.
+
+## When a player's upload is full
+
+What a player sends goes once to each of the others, so its upload is the first thing to run out: a phone with little signal, a home line with a video call on it. A browser queues what does not fit, and never drops it: every state then arrives after all the older ones, later and later. In Chrome, on a line that takes a third of what is sent, states were 9 s old after 12 s, and growing.
+
+`PeerLinks` looks at how long what it gave each link has waited, not at a fixed budget, so it fits any line and changes with it:
+
+- **Only the newest waits.** Once something has waited 25 ms, each thing's newest state takes the place of the older one, and what has waited longest goes first: no thing is forgotten. Same line, same test: 80 ms old in the middle case, and as many states as the line takes.
+- **What must arrive always goes** (`reliable`), and what is urgent goes before the rest: a hit's result, an input that changed, a ping.
+- **Each link by itself.** One player with a bad connection gets less often what the others get in full.
+- **It asks for less.** Players that look elsewhere get two updates a second instead of five, and it carries for no new pair.
+
+Name what a message is about with `key`, so that a newer one can replace it (`send(peer, state, { reliable: false, key: 'door' })`): an unreliable message without a key is dropped while there is no room. `joinWorld` names them all. `links.full`, `weave.full` and `world.net().full` tell when it happens. Nothing to configure.
 
 ## Healing on its own
 

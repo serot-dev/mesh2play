@@ -1,12 +1,15 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { z } from 'zod';
 import { canonicalJson, toHex, fromHex, toBase64, toBase64Url, fromBase64 } from '@mesh2play/core';
-import { LoginThrottle, checkPasswordPolicy, hashPassword, verifyGoogleIdToken, verifyPassword, type GoogleIdentity } from '@mesh2play/auth';
-import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/trust';
+import { verifyGoogleIdToken, type GoogleIdentity } from './auth/google';
+import { checkPasswordPolicy, hashPassword, verifyPassword } from './auth/passwords';
+import { LoginThrottle } from './auth/throttle';
+import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/proof';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
 import type { AccountView, BanList, CatalogEntry, FriendView, Grant, HubErrorCode, LedgerEntry, Publication, Publications, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
 import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
+import { ANCHOR_HELLO_MS, anchorHello, checkAnchors, type AnchorInfo } from './anchors';
 import { WITNESS_RULES, drawSigned, verifyDraw } from './witness';
 import { PUBLICATION_RULES, PublicationBook, isFor, soonest } from './publications';
 import { JUSTICE_RULES, Justice, banMark, ownVerdict, verdictView, type StoredVerdict } from './justice';
@@ -121,6 +124,14 @@ export interface HubOptions {
    */
   iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
   /**
+   * Your anchors (optional): servers of yours that are always there on the players' mesh
+   * (`@mesh2play/anchor`). Handed to every signed-in player by `GET /v1/ice`, so a game uses them with
+   * no new version: each player links with the nearest one, which introduces players to each other and
+   * carries for those that cannot link. An anchor comes in by its key (`POST /v1/auth/anchor`); drawn
+   * before anybody else to watch what shared things give, what it saw is kept with no limit and at once.
+   */
+  anchors?: readonly AnchorInfo[];
+  /**
    * Your TURN server with time-limited credentials (coturn's `use-auth-secret` with the same
    * `static-auth-secret`): each signed-in player gets a username `<expiry>:<account id>` and a
    * password made from `secret`, valid `ttl` seconds (default 43,200: 12 h). The secret never leaves
@@ -137,7 +148,7 @@ export interface HubOptions {
   /** Google sign-in: your OAuth client id (`POST /v1/auth/google` is off without it). */
   googleClientId?: string;
   /**
-   * Checks a Google ID token (default: `verifyGoogleIdToken` from `@mesh2play/auth`, with Google's
+   * Checks a Google ID token (default: `verifyGoogleIdToken` from `@mesh2play/hub/server`, with Google's
    * published keys). Pass your own for tests, or to verify with keys you fetch yourself.
    */
   verifyGoogle?: (credential: string, clientId: string) => Promise<GoogleIdentity | null>;
@@ -145,8 +156,6 @@ export interface HubOptions {
   auditAboveValue?: number;
   /** Matching audits needed to finalise a pending receipt (default 1). */
   requiredAudits?: number;
-  /** Reputation needed to host a tribunal (default 100). */
-  minReputationToHost?: number;
   /**
    * Requests per minute (default 120): per account for signed-in requests, per client address for
    * the rest (sign-up, login, health). One address may make up to 128 times this in signed-in
@@ -205,15 +214,16 @@ export interface HubOptions {
   store?: StoreOptions;
   /**
    * Minimum reputation a node key needs to sign receipts (judge) or audit them,
-   * unless an admin marked it trusted (`POST /v1/admin/trust`). Default:
-   * `minReputationToHost` (100). Fresh accounts can therefore never mint value.
+   * unless an admin marked it trusted (`POST /v1/admin/trust`). Default 100: fresh
+   * accounts can therefore never mint value.
    */
   judgeMinReputation?: number;
   /**
    * Receipts signed by players without standing (a committee of the players near a shared thing,
-   * giving its loot): how much value (in `economyValues` units) each signer and each beneficiary
-   * may move with them an hour. Such a receipt needs two signer accounts at least, none a guest.
-   * Default 0: never (receipts need judges with standing).
+   * giving its loot): how much value (in `economyValues` units) a player may be given with them an
+   * hour. Each may sign for the others up to 20 times that (a boss gives to a whole group). Such a
+   * receipt needs two signer accounts at least, none a guest. Default 0: never (receipts need
+   * judges with standing).
    */
   committeeValuePerHour?: number;
   /**
@@ -308,6 +318,8 @@ const GIFT_SECTOR = -1;
 const HUB_KINDS: ReadonlySet<string> = new Set(['undo', 'restore']);
 /** A value of a shared space, its version, and when it was written (`committeeKeepDays`; none: before 0.5). */
 type SharedValue = { version: number; data: unknown; at?: number };
+/** What a player may sign for others an hour, in times what one may be given (`committeeValuePerHour`): a group of twenty that all win as much as they may. As the PHP hub. */
+const SIGNS = 20;
 /** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
 const COSIGNED_PER_MINUTE = 30;
 
@@ -397,7 +409,7 @@ interface Account {
   seen?: number;
 }
 
-/** What players see of the server: maintenance, the newest client version, when something was last published. Both hubs. */
+/** What players see of the server: maintenance, the newest client version, when something was last published, or somebody banned. Both hubs. */
 export interface HubStatus {
   /** Grows on every change: polls and `/health` carry it as `st`, so clients fetch `/status` only then. */
   rev: number;
@@ -411,6 +423,8 @@ export interface HubStatus {
   clientVersion: string;
   /** When something was last published, changed or withdrawn (ms; 0: never). */
   published: number;
+  /** When somebody was last banned, or a ban lifted (ms; 0: never). */
+  bans: number;
 }
 /** Default staff roles and the actions each may perform (`*` = everything). */
 export const DEFAULT_STAFF_ROLES: Record<string, string[]> = {
@@ -444,7 +458,7 @@ export function withClientIp(req: Request, ip: string | null | undefined): Reque
 }
 /** Flags kept for the admin (newest first); same number in the PHP hub. */
 const MAX_FLAGS = 10_000;
-/** More accounts than this that signalled the same attacked hosts: it points to nobody. */
+/** More accounts than this that signalled the same attacked players: it points to nobody. */
 const ATTACK_SUSPECTS = 5;
 /** Offline branches remembered per checkpoint; more than one is already flagged. */
 const MAX_BRANCHES = 16;
@@ -582,7 +596,7 @@ export function createHub(o: HubOptions) {
   const inbox = new Map<string, { id: number; from: string; data: string; at: number }[]>(); // room|peer
   // Who signalled whom (peer → account → when), kept 10 min, and peers reported as under attack.
   // Signalling is the only way to learn a player's address, so an account that signalled every
-  // attacked host just before the attacks is the likely attacker. No addresses are stored.
+  // attacked player just before the attacks is the likely attacker. No addresses are stored.
   const contacts = new Map<string, Map<string, number>>();
   const attacked = new Map<string, { at: number; by: string }>(); // peer → when and which account reported it
   let signalSeq = 0;
@@ -644,7 +658,7 @@ export function createHub(o: HubOptions) {
   const MAIL_BOX = lim(o.chatLimits?.keep, 200, 2000), MAIL_TTL = lim(o.chatLimits?.keepDays, 30, 365) * 86_400_000;
   /** Send times per sender in the last minute (chat rate limit). */
   const sentAt = new Map<string, number[]>();
-  const status: HubStatus = { rev: 0, maintenance: false, message: '', allowRoles: ['admin', 'gm', 'moderator'], allowAccounts: [], clientVersion: '', published: 0 };
+  const status: HubStatus = { rev: 0, maintenance: false, message: '', allowRoles: ['admin', 'gm', 'moderator'], allowAccounts: [], clientVersion: '', published: 0, bans: 0 };
   /** What staff did (newest last; the last 1000 kept), same in the PHP hub. */
   const staffLog: { at: number; actor: string; action: string; target: string; detail: string }[] = [];
   const buckets = new Map<string, { tokens: number; at: number }>();
@@ -691,7 +705,7 @@ export function createHub(o: HubOptions) {
   const gate = (a: { id: string; roles?: string[] }) => {
     if (!mayEnter(a.id, a.roles)) fail(503, 'maintenance');
   };
-  const publicStatus = () => ({ rev: status.rev, maintenance: status.maintenance, message: status.maintenance ? status.message : '', clientVersion: status.clientVersion, published: status.published });
+  const publicStatus = () => ({ rev: status.rev, maintenance: status.maintenance, message: status.maintenance ? status.message : '', clientVersion: status.clientVersion, published: status.published, bans: status.bans });
 
   async function issue(a: Account) {
     const payload = toBase64Url(JSON.stringify({ sub: a.id, v: a.sv, exp: Math.floor(now() / 1000) + ttl }));
@@ -935,7 +949,11 @@ export function createHub(o: HubOptions) {
   const publications = new PublicationBook();
   /** Publication id → the accounts that claimed its gift. */
   const claims = new Map<string, Set<string>>();
-  const minJudge = o.judgeMinReputation ?? o.minReputationToHost ?? 100;
+  const minJudge = o.judgeMinReputation ?? 100;
+  const anchors = checkAnchors(o.anchors ?? []);
+  const anchorKeys: ReadonlySet<string> = new Set(anchors.map((a) => a.key));
+  /** Who watched what a receipt gives, from outside its committee. */
+  type Witnessed = { readonly account: string; readonly anchor: boolean };
   const eligibleKey = (k: string) => trusted.has(k) || rep(k) >= minJudge;
   /** Why a set of members may not judge (null = fine). Beneficiaries never judge themselves. */
   function judgeProblem(members: string[], player: string | null): string | null {
@@ -965,7 +983,11 @@ export function createHub(o: HubOptions) {
     if (Array.isArray(d.modify)) v += d.modify.length * V.modify;
     return Math.max(r.value, v);
   }
-  /** What each account moved this hour with receipts signed by players without standing: `account|hour` → value. */
+  /**
+   * With receipts signed by players without standing, this hour: what each account was given
+   * (`account|hour`), what it signed for others (`account|s|hour`), and whether the staff was told
+   * that it was refused something (`account|f|hour`).
+   */
   const vouched = new Map<string, number>();
   /** Gifts of committees given (`kind|checkpoint`): each once, for good. */
   const given = new Set<string>();
@@ -979,13 +1001,15 @@ export function createHub(o: HubOptions) {
   };
   /**
    * Signed by players without standing (a committee near a thing): by two accounts at least (a
-   * guest's, a banned player's or a retired device's signature counts for none), and within what
-   * each signer and the beneficiary may move an hour. Counted when it is. They only give (`grant`)
+   * guest's, a banned player's or a retired device's signature counts for none, nor that of one
+   * that signed `SIGNS` times the limit this hour), and within what the player may be given an
+   * hour; past it, the staff is told once. Counted when it is. They only give (`grant`)
    * or note (a quest step): never take, move or change what a player has, nor put a score on a
    * leaderboard.
    */
-  function vouch(r: Receipt, signers: readonly string[], witness?: string): boolean {
-    const cap = Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
+  function vouch(r: Receipt, signers: readonly string[], witness?: Witnessed): boolean {
+    // (An anchor is the owner's own machine: what it saw has no limit.)
+    const cap = witness?.anchor ? Infinity : Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
     if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || r.kind === 'score') return false;
     const by = new Set<string>();
     for (const k of signers) {
@@ -996,9 +1020,17 @@ export function createHub(o: HubOptions) {
     // (A witness is one of the two: of a committee of two, when the other gets it.)
     if (by.size + (witness === undefined ? 0 : 1) < 2 || !by.size || !player) return false;
     const hour = Math.floor(now() / 3_600_000), w = worth(r);
-    const who = [...by, player, ...(witness === undefined ? [] : [witness])];
-    if (who.some((a) => (vouched.get(`${a}|${hour}`) ?? 0) + w > cap)) return false;
-    for (const a of who) vouched.set(`${a}|${hour}`, (vouched.get(`${a}|${hour}`) ?? 0) + w);
+    if (cap === Infinity) return true;
+    const used = (k: string) => vouched.get(`${k}|${hour}`) ?? 0, add = (k: string, n: number) => void vouched.set(`${k}|${hour}`, used(k) + n);
+    const may = (a: string) => used(`${a}|s`) + w <= cap * SIGNS;
+    const signs = [...by].filter(may);
+    if (used(player) + w > cap || signs.length + (witness === undefined ? 0 : 1) < 2 || !signs.length || (witness !== undefined && !may(witness.account))) {
+      if (!used(`${player}|f`)) flag({ account: player, kind: 'gift_over_limit', detail: `${w} ${r.checkpoint}`.slice(0, 500), at: now() });
+      add(`${player}|f`, 1);
+      return false;
+    }
+    add(player, w);
+    for (const a of [...signs, ...(witness === undefined ? [] : [witness.account])]) add(`${a}|s`, w);
     // Only this hour's counts are kept.
     for (const k of vouched.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) < hour) vouched.delete(k);
     return true;
@@ -1007,15 +1039,15 @@ export function createHub(o: HubOptions) {
    * The account of the witness that signed a receipt, if the hub drew it for that thing: no guest,
    * and none of the committee's nor the one that gets it (it is then as if it had not signed).
    */
-  async function witnessOf(r: Receipt, members: readonly string[], w: { draw: WitnessDraw; node: string; sig: string } | undefined): Promise<string | undefined> {
-    if (!w || !((o.witnessedValuePerHour ?? 0) > 0) || !r.checkpoint.startsWith(`${w.draw.thing}|`) || !w.draw.by.includes(w.node)) return undefined;
+  async function witnessOf(r: Receipt, members: readonly string[], w: { draw: WitnessDraw; node: string; sig: string } | undefined): Promise<Witnessed | undefined> {
+    if (!w || (!((o.witnessedValuePerHour ?? 0) > 0) && !anchorKeys.has(w.node)) || !r.checkpoint.startsWith(`${w.draw.thing}|`) || !w.draw.by.includes(w.node)) return undefined;
     const acc = voucher(w.node);
     if (!acc || beneficiary(r) === acc.id || members.some((m) => keyOwner.get(m) === acc.id)) return undefined;
     if (!verifyDraw(await hubPublic, w.draw, w.draw.thing, now(), WITNESS_RULES.lateMs)) return undefined;
-    return evaluateReceipt(r, [{ node: w.node, sig: w.sig }], [w.node], {}).signers.length ? acc.id : undefined;
+    return evaluateReceipt(r, [{ node: w.node, sig: w.sig }], [w.node], {}).signers.length ? { account: acc.id, anchor: anchorKeys.has(w.node) } : undefined;
   }
   /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it (`vouched`: what it gives is on hold; not with a witness). */
-  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = [], witness?: string): { status: ReceiptStatus; vouched?: true } {
+  function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = [], witness?: Witnessed): { status: ReceiptStatus; vouched?: true } {
     const rejected = { status: 'rejected' as const };
     // (Only the hub writes that a receipt was undone, or given back.)
     if (HUB_KINDS.has(r.kind)) return rejected;
@@ -1024,7 +1056,7 @@ export function createHub(o: HubOptions) {
     // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
     if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return rejected;
     // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint), or the
-    // players of a committee within what each may vouch for an hour (`committeeValuePerHour`).
+    // players of a committee within what a player may be given with them an hour (`committeeValuePerHour`).
     const standing = members.filter(eligibleKey).length >= Math.floor(members.length / 2) + 1;
     // A committee's gift is given once, to one player: another committee for the same thing (cut from
     // that one, or two players that agree) cannot give it to somebody else.
@@ -1032,7 +1064,7 @@ export function createHub(o: HubOptions) {
     if (gift !== undefined && given.has(gift)) return rejected;
     if (!standing && !vouch(r, signers, witness)) return rejected;
     if (gift !== undefined) given.add(gift);
-    return { status: worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final', ...(standing || witness !== undefined ? {} : { vouched: true as const }) };
+    return { status: worth(r) >= (o.auditAboveValue ?? 1000) && !witness?.anchor ? 'pending_audit' : 'final', ...(standing || witness !== undefined ? {} : { vouched: true as const }) };
   }
 
   /** Final receipts in order, indexed per player (so reading one ledger never scans everyone's). */
@@ -1369,6 +1401,23 @@ export function createHub(o: HubOptions) {
   });
 
   /**
+   * An anchor of `anchors` comes in by its key: an account of its own, made the first time, with
+   * neither email nor password. What it signs is for this hub and this minute.
+   */
+  route('POST', '/auth/anchor', async (req) => {
+    const { key, at, sig } = await body(req, z.object({ key: Peer, at: z.number().int(), sig: z.string().max(256) }));
+    if (!anchorKeys.has(key) || Math.abs(now() - at) > ANCHOR_HELLO_MS || !verifyValue(key, anchorHello(await hubPublic, at), sig)) fail(401, 'unauthorized');
+    let a = accounts.get(keyOwner.get(key) ?? '');
+    if (!a) {
+      a = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [key], banned: false, sv: 0 };
+      accounts.set(a.id, a);
+      keyOwner.set(key, a.id);
+    }
+    notBanned(a);
+    return { token: await issue(a), account: view(a) };
+  });
+
+  /**
    * A guest becomes a full account with an email and a password: the same account, characters and
    * friends. From then on what it earns is kept. Other accounts: 409 `not_guest`.
    */
@@ -1662,7 +1711,7 @@ export function createHub(o: HubOptions) {
   /** The part of a presence note other players see: device (`d`), network (`m`, `v`), place on the Netmap (`g`). */
   const publicNote = (info: string) => info.split(';').filter((kv) => ['d', 'm', 'v', 'g'].includes(kv.split('=')[0]!)).join(';');
   const Tab = z.string().regex(/^[\w-]{1,64}$/);
-  /** A player's short note about its device and connections (`describeConnections` in @mesh2play/mesh). */
+  /** A player's short note about its device and connections (`describeConnections` in @mesh2play/weave). */
   const Info = z.string().regex(/^[\w=;.,-]{0,120}$/);
 
   route('POST', '/signal/announce', async (req) => {
@@ -1704,11 +1753,13 @@ export function createHub(o: HubOptions) {
     const a = await signalAuth(req);
     const { room, thing } = await body(req, z.object({ room: Room, thing: z.string().regex(WITNESS_RULES.thing) }));
     const period = Math.floor(now() / WITNESS_RULES.everyMs), at = period * WITNESS_RULES.everyMs, until = at + 2 * WITNESS_RULES.everyMs;
-    if (!o.edgeOnly && !((o.witnessedValuePerHour ?? 0) > 0)) fail(404, 'not_found'); // it takes none
+    const players = o.edgeOnly || (o.witnessedValuePerHour ?? 0) > 0;
+    if (!players && !anchors.length) fail(404, 'not_found'); // it takes none
     const point = await hmac(`witness|${a.id}|${period}`), by: string[] = [];
-    const after = (k: string) => (k >= point ? `0${k}` : `1${k}`), mine = new Set(a.keys);
+    // (Anchors go first: the owner's own machines.)
+    const after = (k: string) => `${anchorKeys.has(k) ? 0 : 1}${k >= point ? 0 : 1}${k}`, mine = new Set(a.keys);
     for (const p of alive(room).keys()) {
-      if (mine.has(p) || !/^d=p(;|$)/.test(peerInfo.get(`${room}|${p}`) ?? '')) continue;
+      if (mine.has(p) || !(anchorKeys.has(p) || (players && /^d=p(;|$)/.test(peerInfo.get(`${room}|${p}`) ?? '')))) continue;
       by.push(p);
       if (by.length > WITNESS_RULES.each) by.sort((x, y) => (after(x) < after(y) ? -1 : 1)).pop();
     }
@@ -1737,7 +1788,7 @@ export function createHub(o: HubOptions) {
       ttls.push(provided.left);
     }
     // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0 };
+    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0, ...(anchors.length ? { anchors } : {}) };
   });
 
   // ---------- Rooms with seats ----------
@@ -1780,6 +1831,16 @@ export function createHub(o: HubOptions) {
     const a = await caller(req);
     ownsKey(a, b.peer);
     return roomBook.quick(a, b);
+  });
+
+  /** The room of the match this account is in (`POST /match`). */
+  route('POST', '/rooms/match', async (req) => {
+    const b = await body(req, z.object({ type: RoomTypeName, peer: Peer }));
+    const a = await caller(req);
+    ownsKey(a, b.peer);
+    const m = ticketView(a.id);
+    if (m.status !== 'matched') return fail(404, 'not_found');
+    return roomBook.matched(a, { match: m.room, players: m.players, ...b });
   });
 
   route('POST', '/rooms/join', async (req) => {
@@ -1873,7 +1934,7 @@ export function createHub(o: HubOptions) {
     return { id };
   });
 
-  // A host under a flood (sudden loss from every peer) reports it. Three attacked hosts, reported by
+  // A player under a flood (sudden loss from every peer) reports it. Three attacked players, reported by
   // three different accounts with standing, that were all signalled by the same account within
   // 10 minutes flag that account for the operator, saying how many others did too: when many had
   // (a provider's network down, a popular room), it points to nobody and nobody is flagged. The
@@ -2093,7 +2154,7 @@ export function createHub(o: HubOptions) {
     const a = await authed(req);
     const player = qStr(url, 'player', 128) ?? a.id;
     // Another player's ledger shows everything they earned and bought: private unless the game opts in.
-    // Judges and auditors (trusted keys or enough reputation) may read it: tribunals rebuild state from it.
+    // Judges and auditors (trusted keys or enough reputation) may read it: they rebuild a player's state from it.
     if (player !== a.id && !a.keys.includes(player) && !o.publicLedger && !a.keys.some(eligibleKey)) fail(403, 'forbidden');
     const after = Math.max(0, qInt(url, 'after', 0));
     const limit = Math.min(500, Math.max(1, qInt(url, 'limit', 100)));
@@ -2385,7 +2446,7 @@ export function createHub(o: HubOptions) {
     return { id, status: e!.status };
   });
 
-  const nodeView = (k: string) => ({ key: k, reputation: rep(k), canHost: rep(k) >= (o.minReputationToHost ?? 100) });
+  const nodeView = (k: string) => ({ key: k, reputation: rep(k), canJudge: eligibleKey(k) });
   route('GET', '/nodes/:hash', async (req, _u, [k]) => {
     await authed(req);
     if (!/^[0-9a-f]{64}$/.test(k!)) fail(404, 'not_found'); // malformed id: no such node (as in PHP)
@@ -2721,7 +2782,7 @@ export function createHub(o: HubOptions) {
   /**
    * Who may write a space: `player:<id>` (and `player:<id>:…`) is that player's (and your trusted
    * servers'), never another player's however much standing it has; the rest is for accounts with
-   * standing (hosts, judges, your servers).
+   * standing (judges, your servers).
    */
   const canWrite = (a: Account, space: string) => {
     const owner = spaceOwner(space);
@@ -3043,6 +3104,10 @@ export function createHub(o: HubOptions) {
     if (banned) kick(a); // sessions, edge tickets and seats
     else a.sv++;
     bansOld = true;
+    // Said in the status, so the players hear of it in seconds (and not from a list made this same millisecond).
+    status.bans = Math.max(now(), (bans?.at ?? 0) + 1);
+    status.rev++;
+    wakeSome();
     log(who, banned ? 'ban' : 'unban', a.id, until ? String(until) : '');
   };
 

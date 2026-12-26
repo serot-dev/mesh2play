@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { generateKeyPair, signValue, verifyValue } from '@mesh2play/trust';
+import { generateKeyPair, signValue, verifyValue } from '@mesh2play/proof';
 import { Rng } from '@mesh2play/core';
 import { VerifiedWorld, committeeSize, own, presence, type Links } from '../src';
 

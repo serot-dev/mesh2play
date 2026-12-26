@@ -113,7 +113,7 @@ console.log(await hit.settled);                           // 'confirmed', 'confl
 | `presence` | What only matters now | Cursors, who is typing, emotes | Not checked: worth nothing |
 | `secret` | Hidden until revealed | Cards in hand, fog of war, quiz answers | Commit, then reveal; checked at the reveal |
 
-**Lockstep mode.** When every screen must agree tick by tick: fighting games for 2 to 4 (with rollback) and real-time strategy with thousands of units (only orders travel). It is an option of the match, `match: { lockstep: true }`, not another piece.
+**Lockstep mode.** When every screen must agree tick by tick: fighting games for 2 to 4 (with rollback) and real-time strategy with thousands of units (only orders travel). It is a way to run a room's match, `lockstep(world, { match, players, start, sim })`, not another kind of thing.
 
 ```ts
 import { joinWorld, turns, secret, doc, presence } from 'mesh2play';
@@ -464,19 +464,19 @@ async function inGame(world: World): Promise<void> {
 
 ## Packages
 
-From 12 packages to 6 for the network (one per piece, plus the core and the entry point) and one optional package of game helpers. Each is named after its concept.
+Six packages for the network (one per piece, plus the core and the entry point) and an optional one of game helpers, where 0.4 had twelve. Each is named after its concept. What only a server uses, or is heavy, has a way in of its own (`@mesh2play/hub/server`, `@mesh2play/weave/msgpack`, `mesh2play/i18n`), so a game carries only what it uses: the release checks it.
 
 | Package | Holds | Comes from |
 |---|---|---|
-| `mesh2play` | `joinWorld`, the six kinds, rooms, publications, `?net` readout | `sdk`, `client` |
-| `@mesh2play/core` | Hashing, seeded random, deterministic math, clocks, codec, versions, mergeable summaries | `core`, part of `net` |
-| `@mesh2play/weave` | Connection, signalling, Netmap, neighbours, broadcast, relaying, chat, voice, simulated network | `net`, `mesh` |
-| `@mesh2play/verified` | Verified P2P: the six kinds inside, Echoes, committees, aggregation, lockstep | `sync`, `mesh` netplay |
-| `@mesh2play/proof` | Proof-of-Play: signatures, logs, witnesses, audits, verdicts, undo, reputation | `trust` |
+| `mesh2play` | `joinWorld`, the six kinds, rooms, publications, `?net` readout; the player's session, controls and smoothing | `sdk`, `client` |
+| `@mesh2play/core` | Hashing, seeded random, deterministic math, fixed-step loop, versions, mergeable summaries | `core` |
+| `@mesh2play/weave` | Transports, signalling, Netmap, neighbours, areas, trees, relaying, chat, voice, simulated network | `net`, `mesh` |
+| `@mesh2play/verified` | Verified P2P: the six kinds inside, Echoes, committees, aggregation, rollback and lockstep, replication by changes | `sync`, `mesh` netplay |
+| `@mesh2play/proof` | Proof-of-Play: signatures, draws, checkpoints, receipts, votes, audits, disputes, reputation | `trust` |
 | `@mesh2play/hub` (+ `hub-php`) | Anchor hub: accounts, seats, saves, economy, publications, panel, conformance | `hub`, `auth` |
 | `@mesh2play/game` (optional) | Game rules, world, physics, paths, maps, voxels, ECS | `rules`, `world`, `ecs` |
 
-Dependencies go one way: `core` ← `weave` ← `verified` ← `proof` ← `mesh2play`. The hub depends on `core` and `proof` (to replay proofs in Node). `@mesh2play/game` does not depend on the network, so single-player games can use it too.
+Dependencies go one way: `core` ← `proof` ← `hub` ← `weave` ← `verified` ← `mesh2play`. Proof-of-Play is under the network, as links and trees sign what they carry; `weave` signals through the hub's client. `@mesh2play/game` does not depend on the network, so single-player games can use it too.
 
 ## Phases
 

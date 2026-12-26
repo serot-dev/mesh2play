@@ -7,6 +7,7 @@
  * checked by the conformance suite.
  */
 import { canonicalJson, toHex } from '@mesh2play/core';
+import { sha256 } from '@mesh2play/proof';
 import type { AdminRoomView, HubErrorCode, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomType, RoomView, RoomVisibility } from './types';
 
 /** Limits shared with the PHP hub. */
@@ -196,25 +197,27 @@ export class RoomBook {
 
   // ---------- entering ----------
 
+  /** `match`: the room of a match (`matched`), with this id: whatever visibilities its type has, and gone with its players. */
   async create(
     who: RoomCaller,
-    b: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: string[]; peer: string },
+    b: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: readonly string[]; peer: string; match?: string },
   ): Promise<RoomEntry> {
     const { fail } = this.o;
     const t = Object.hasOwn(this.types, b.type) ? this.types[b.type]! : fail(400, 'bad_request');
     const visibility = b.visibility ?? t.visibility[0]!;
-    if (!t.visibility.includes(visibility)) fail(400, 'bad_request');
+    if (!b.match && !t.visibility.includes(visibility)) fail(400, 'bad_request');
     if (who.guest && !t.guests) fail(403, 'guest');
     const max = b.max ?? t.max, spectators = b.spectators ?? t.spectators;
     if (max > t.max || spectators > t.spectators) fail(400, 'bad_request');
     const settings = checkSettings(b.settings ?? {}, fail);
     const guild = visibility === 'guild' ? (this.o.guildOf(who.id) ?? fail(403, 'forbidden')) : null;
     if (this.roomsOf(who.id) >= ROOM_RULES.maxRoomsPerAccount) fail(409, 'limit_reached');
-    if (t.persistent && [...this.rooms.values()].filter((r) => r.persistent && r.owner === who.id).length >= ROOM_RULES.maxPersistentPerOwner) fail(409, 'limit_reached');
+    const persistent = t.persistent && !b.match;
+    if (persistent && [...this.rooms.values()].filter((r) => r.persistent && r.owner === who.id).length >= ROOM_RULES.maxPersistentPerOwner) fail(409, 'limit_reached');
     const now = this.o.now();
     const r: Room = {
-      id: this.freshId(), code: this.freshCode(), type: b.type, visibility, owner: who.id, guild, max, spectators,
-      reserved: Math.min(t.reserved, max - 1), holdMs: t.holdSeconds * 1000, locked: false, persistent: t.persistent, settings, created: now, rev: 1,
+      id: b.match ?? this.freshId(), code: this.freshCode(), type: b.type, visibility, owner: who.id, guild, max, spectators,
+      reserved: Math.min(t.reserved, max - 1), holdMs: t.holdSeconds * 1000, locked: false, persistent, settings, created: now, rev: 1,
       members: new Map([[who.id, { account: who.id, player: b.peer, as: 'player', since: now, pos: 1, seen: now }]]),
       waiting: [], banned: new Set(), invited: new Set((b.invite ?? []).filter((a) => a !== who.id)), revoked: [],
     };
@@ -306,6 +309,17 @@ export class RoomBook {
     const best = this.order(open)[0];
     if (best) return this.join(who, { code: best.code, peer: b.peer });
     return this.create(who, { type: b.type, visibility: 'public', settings: b.mode === undefined ? {} : { mode: b.mode }, peer: b.peer });
+  }
+
+  /**
+   * The room of a match (`match:…`): made by the first of its players that asks, for them alone. Its
+   * id comes from the match and the type, so the others find it; one that asks for another type is
+   * alone in its own.
+   */
+  async matched(who: RoomCaller, b: { match: string; players: readonly string[]; type: string; peer: string }): Promise<RoomJoin> {
+    const id = sha256(`${b.match}|${b.type}`).slice(0, 16);
+    const r = this.live(id);
+    return r ? this.join(who, { code: r.code, peer: b.peer }) : this.create(who, { type: b.type, visibility: 'invite', max: b.players.length, invite: b.players, peer: b.peer, match: id });
   }
 
   /** Renews this player's seat (every 20 s): it stays while it renews, and is kept `holdSeconds` after. */

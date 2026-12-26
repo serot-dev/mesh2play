@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
-import { signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
+import { signValue, verifyValue, type KeyPair } from '@mesh2play/proof';
 import type { MarketRule } from './economy';
+import { anchorHello, type AnchorInfo } from './anchors';
 import { JUSTICE_RULES } from './justice';
 import { PUBLICATION_RULES } from './publications';
 import type {
@@ -173,6 +174,12 @@ export class HubClient {
     this.token = r.token;
     return r;
   }
+  /** Comes in as an anchor the hub lists (`HubOptions.anchors`), by its key: `@mesh2play/anchor` does it. */
+  async anchor(secretKey: string, key: string, at = Date.now()): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/anchor', { key, at, sig: signValue(secretKey, anchorHello(await this.hubKey(), at)) });
+    this.token = r.token;
+    return r;
+  }
   /** Turns this guest into a full account with an email and a password: the same account, from now on kept. */
   async upgrade(email: string, password: string): Promise<AuthResponse> {
     const r = await this.call<AuthResponse>('POST', '/auth/upgrade', { email, password });
@@ -198,7 +205,7 @@ export class HubClient {
    * Enters `room` (or stays in it) and returns who else is there, most recently active first (50 at
    * most), and the public part of each one's note (`notes`, in the same order: device, network and
    * place on the Netmap). `info`: a short note on this player's device and connections
-   * (`describeConnections` in @mesh2play/mesh); staff see all of it, other players its public part.
+   * (`describeConnections` in @mesh2play/weave); staff see all of it, other players its public part.
    */
   announce(room: string, peer: string, info?: string) {
     // `n`: how many are in the room, this player too (hubs from before 0.5 do not say).
@@ -208,9 +215,10 @@ export class HubClient {
    * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is
    * configured (`iceServers`, `turn`). Empty when the hub has none: use your own default then (a
    * public STUN). TURN credentials from `turn` expire after `ttl` seconds: ask again for new rooms.
+   * `anchors`: the game's anchors, if it has any (`World` links with the nearest).
    */
   iceServers() {
-    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number }>('GET', '/ice');
+    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number; anchors?: AnchorInfo[] }>('GET', '/ice');
   }
   /**
    * Takes this device's key out of a room at once (otherwise it lapses 60 s after the last poll), so
@@ -595,7 +603,7 @@ export class HubClient {
   }
   /**
    * Writes a value if `version` is the current one (0 for a new key), else 409 `conflict`: read again and retry.
-   * `player:<your id>` spaces are yours; the rest need standing (hosts, judges, your servers). In a
+   * `player:<your id>` spaces are yours; the rest need standing (judges, your servers). In a
    * space of the hub's `committeeSpaces`, `signed` (two accounts' keys at least, none a guest's, each
    * signing `{ t: 'm2p.shared', space, key, version, data }`) lets a player without standing write it.
    */
@@ -631,7 +639,8 @@ export class HubClient {
   }
   /**
    * Queues for a match: `size` players in `queue` (e.g. 'arena-2v2', 'dungeon:crypt'), close in
-   * `skill`. Poll {@link matchStatus} every few seconds; when it says `matched`, join its `room`.
+   * `skill`. Poll {@link matchStatus} every few seconds; when it says `matched`, take a seat in its
+   * room with {@link matchRoom}. `World.rooms.match` does all of it.
    */
   findMatch(queue: string, size: number, skill?: number, o: { party?: boolean } = {}) {
     return this.call<MatchView>('POST', '/match', { queue, size, ...(skill !== undefined ? { skill } : {}), ...(o.party ? { party: true } : {}) });
@@ -691,6 +700,13 @@ export class HubClient {
    */
   joinRoom(peer: string, by: { code: string } | { link: string }, as: 'player' | 'spectator' = 'player') {
     return this.call<RoomJoin>('POST', '/rooms/join', { ...by, as, peer });
+  }
+  /**
+   * A seat in the room of the match this account was put in (`matchStatus` says `matched`): made by
+   * the first of its players that asks, for them alone. Within 2 minutes of the match.
+   */
+  matchRoom(peer: string, type: string) {
+    return this.call<RoomJoin>('POST', '/rooms/match', { type, peer });
   }
   /** Quick play: the fullest public room of `type` with a place (and the same `mode` setting), or a new one. */
   quickPlay(peer: string, type: string, mode?: string) {
@@ -941,7 +957,7 @@ export function pickEdge(room: string, edges: readonly string[]): string {
   return rendezvous(room, edges, 1, (e) => e)[0]!;
 }
 
-/** A matchmaking ticket, as the hub reports it. */
+/** A matchmaking ticket, as the hub reports it. `room`: the match's name (its players' signalling room, for a game that opens its own links). */
 export type MatchView =
   | { status: 'none' }
   | { status: 'waiting'; queue: string; size: number; waiting: number; since: number }

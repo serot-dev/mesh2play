@@ -10,7 +10,7 @@
  * Run: npx tsx examples/whiteboard/run.ts
  */
 import { Rng, hashState } from '@mesh2play/core';
-import { InputRelay, type ConfirmedFrame } from '@mesh2play/sync';
+import { InputRelay, type ConfirmedFrame } from '@mesh2play/verified';
 
 type Op = { kind: 'stroke'; points: [number, number][]; color: string } | { kind: 'erase'; index: number };
 interface Board {

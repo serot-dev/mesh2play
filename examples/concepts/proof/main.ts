@@ -5,7 +5,7 @@
 // records a result (here, a leaderboard score) only with the judges' signatures, and never lets a
 // player judge itself. A claimed score that is not what the actions add up to gets no signatures.
 import { HubClock, type ReceiptSubmission } from '@mesh2play/hub';
-import { signInput, signReceipt, verifyInput, type Receipt, type ReceiptSignature, type SignedInput } from '@mesh2play/trust';
+import { signInput, signReceipt, verifyInput, type Receipt, type ReceiptSignature, type SignedInput } from '@mesh2play/proof';
 import { playground, type Player } from '../kit';
 
 const TICK = 50; // ms: the race's time is counted in ticks of the hub's clock
@@ -56,7 +56,7 @@ playground(
     const clock = new HubClock(p.game.hub!);
     await clock.sync();
 
-    const links = await p.join(); // the 3 connection steps of the first example
+    const links = await p.join(); // direct links with the others
     const accountOf = new Map<string, string>([[p.me, myAccount]]); // device key → account
     const nameOfAccount = (a: string) =>
       a === myAccount ? p.name : p.who([...accountOf].find(([, acc]) => acc === a)?.[0] ?? '').name;

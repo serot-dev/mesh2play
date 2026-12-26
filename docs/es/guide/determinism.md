@@ -6,7 +6,7 @@ Es la base de todo lo avanzado de Mesh2Play:
 
 - **Rollback**: re-simular unos ticks con entradas corregidas y llegar al estado correcto.
 - **Auditorías**: un tercero repite un trozo de partida y comprueba el resultado.
-- **Comités y tribunales**: varios jugadores ejecutan la misma cosa compartida y comparan una huella de 32 bytes.
+- **Comités y jueces**: varios jugadores ejecutan la misma cosa compartida y comparan una huella de 32 bytes.
 - **Repeticiones y depuración**: con el estado inicial y las entradas, cualquier bug se reproduce siempre.
 
 ## Las reglas
@@ -60,7 +60,7 @@ rng.int(1, 6);                                                   // entero sin s
 const lootRng = new Rng(seedFrom(beaconValue, monsterId, tick)); // azar «sellado»
 ```
 
-Si una de las partes es un valor del [faro](/es/packages/trust#faro-de-azar-sellado) que aún no se ha publicado, nadie puede prever el resultado.
+Si una de las partes es un valor del [faro](/es/packages/proof#faro-de-azar-sellado) que aún no se ha publicado, nadie puede prever el resultado.
 
 ## Compruébalo
 

@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-//! SHA-256 and Ed25519 over canonical JSON, compatible with `@mesh2play/trust`,
+//! SHA-256 and Ed25519 over canonical JSON, compatible with `@mesh2play/proof`,
 //! the PHP hub (libsodium) and Node (OpenSSL). Verification is strict (RFC 8032).
 
 use crate::json::{canonical_json, JsonError};

@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 31; // 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 32; // 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -337,7 +337,6 @@ final class Db
             // What the staff publishes (Publications.php; `until_at` 0: until withdrawn; `body`: JSON), and which gifts each account claimed.
             "m2p_publications (id VARCHAR(64) NOT NULL, version INT NOT NULL, type VARCHAR(10) NOT NULL, from_at BIGINT NOT NULL, until_at BIGINT NOT NULL, body $text NOT NULL, PRIMARY KEY (id, version))",
             "m2p_claims (account VARCHAR(36) NOT NULL, id VARCHAR(64) NOT NULL, PRIMARY KEY (account, id))",
-            // What each account moved this hour with receipts signed by players without standing (committee_value_per_hour).
             // Gifts of committees given (`k` = SHA-256 of kind|checkpoint), and the receipt that did: each once, for good.
             "m2p_given (k CHAR(64) PRIMARY KEY, receipt CHAR(64) NOT NULL)",
             // Money on hold (`committee_hold_seconds`), what an account owes, what each receipt changed
@@ -346,7 +345,9 @@ final class Db
             "m2p_owed (account VARCHAR(36) NOT NULL, name VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, PRIMARY KEY (account, name))",
             "m2p_undo (n $auto, receipt CHAR(64) NOT NULL UNIQUE, account VARCHAR(128) NOT NULL, at BIGINT NOT NULL, done INT NOT NULL DEFAULT 0, board VARCHAR(64) NULL, who VARCHAR(128) NULL, score BIGINT NULL, was BIGINT NULL, data $text NOT NULL)",
             "m2p_used (uid VARCHAR(128) PRIMARY KEY, receipt CHAR(64) NOT NULL, at BIGINT NOT NULL)",
-            "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, PRIMARY KEY (account, hour))",
+            // With receipts signed by players without standing (committee_value_per_hour), this hour: what each
+            // account was given (`value`), what it `signed` for others, and whether the staff was told it was `refused` something.
+            "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, signed BIGINT NOT NULL DEFAULT 0, refused INT NOT NULL DEFAULT 0, PRIMARY KEY (account, hour))",
             "m2p_audits (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (receipt, account))",
             "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
             "m2p_staff_log (id $auto, at BIGINT NOT NULL, actor VARCHAR(36) NOT NULL, action VARCHAR(16) NOT NULL, target VARCHAR(128) NOT NULL, detail VARCHAR(512) NOT NULL)",
@@ -404,6 +405,8 @@ final class Db
             ['m2p_items', 'held', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_items', 'src', "$text NULL"],
             ['m2p_items', 'sold', "$text NULL"],
+            ['m2p_vouched', 'signed', 'BIGINT NOT NULL DEFAULT 0'],
+            ['m2p_vouched', 'refused', 'INT NOT NULL DEFAULT 0'],
             // What each player says about its device and connections (GET /v1/admin/online).
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
         ];

@@ -7,7 +7,7 @@
  * Run: npx tsx examples/sky/sky.ts
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { AOIGrid } from '@mesh2play/world';
+import { AOIGrid } from '@mesh2play/game';
 
 type Thing = { id: number; name: string; x: number; z: number; y: number; kind: 'walker' | 'heli' | 'plane' };
 

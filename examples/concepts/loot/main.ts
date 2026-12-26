@@ -4,7 +4,7 @@
 // again, reloading, or opening it on another device of the same account shows the same drop; a
 // drop taken on one device cannot be taken again on the other.
 import { HubError } from '@mesh2play/hub';
-import { DropTableSchema, rollDrops, type Drop } from '@mesh2play/rules';
+import { DropTableSchema, rollDrops, type Drop } from '@mesh2play/game';
 import { playground, type Player } from '../kit';
 
 // The chest's loot table is data (chances in basis points: 10000 = 100%).

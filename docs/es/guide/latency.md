@@ -1,25 +1,27 @@
 # Ocultar la latencia
 
-La luz tarda en viajar y los servidores y jugadores están lejos. Mesh2Play te da cinco técnicas complementarias (en `@mesh2play/sync` y `@mesh2play/client`). Elige según el juego o combínalas.
+La luz tarda en viajar y los jugadores están lejos unos de otros. La regla que hay detrás de todo esto: **lo que haces tú nunca espera** (lo ves al momento, y se corrige si hace falta), y **los demás se muestran con lo que pasó de verdad**, o se adivinan solo mientras sea probable acertar.
 
-| Técnica | Modelo | Ideal para | Sensación |
+Con [`joinWorld`](/es/guide/quick-start) todo esto ya funciona solo:
+
+| | Qué ves | Cómo |
+|---|---|---|
+| **Lo que controlas** (`own`) | Al momento | Lo ejecuta tu dispositivo; nadie tiene que dar el visto bueno antes |
+| **Los demás jugadores** | Donde están, no una suposición | Envían su entrada cuando cambia y tu pantalla ejecuta con ella las mismas reglas; un cambio que llega tarde se suaviza en 120 ms. La espera antes de enseñarlos se adapta a cómo va su conexión |
+| **Lo que es de todos** (`shared`: un boss, un cofre, una pelota) | Tus golpes y lo que recoges, al momento; nada se congela si se va su líder | Se predice con las acciones que ya están aquí y lo corrige el tick del comité; si otro llegó antes, se retira (`attempt`) |
+| **Un disparo** (`affect`) | Un acierto en pantalla es un acierto | Su objetivo lo comprueba contra dónde estaba cuando lo vio quien disparó, 250 ms atrás como mucho |
+| **Una partida de unos pocos** (`lockstep`) | Controles de juego de lucha | Rollback: todos ejecutan la partida con las entradas de todos |
+
+### Qué hacen los mejores juegos, y la pieza para cada uno
+
+| Tipo de juego | Tu personaje | Los demás jugadores | Pieza |
 |---|---|---|---|
-| **Predicción / rollback** | todos simulan a partir de entradas | duelos, arenas, partidas rápidas pequeñas, mazmorras en grupo | tus acciones son instantáneas; los errores remotos se corrigen sin que se note |
-| **Reconciliación** | el servidor envía estado; el cliente se predice a sí mismo | MMOs, mundos grandes | tu personaje es instantáneo; los demás se interpolan |
-| **Replicación por deltas** | el servidor envía solo cambios, por prioridad | cualquier juego con servidor autoritativo | ahorra ancho de banda; combínala con interpolación |
-| **Interpolación de entidades** | los demás se dibujan un poco en el pasado, entre dos posiciones reales | mostrar a cualquier otro jugador, en cualquier modelo | fluido, nunca se equivoca; los demás van ~100 ms por detrás |
-| **Compensación de latencia** | el host comprueba un disparo contra el mundo que vio quien disparó | shooters con host | un impacto en pantalla es un impacto |
+| Lucha, plataformas, arena pequeña (hasta unos 8) | Al momento | Predichos, corregidos con rollback | [`lockstep`](/es/recipes/netplay) |
+| Shooter, carreras, acción, MMO | Al momento | Con su propia entrada, los que tienes a la vista | `own`, con [disparos justos para los dos](/es/guide/open-world#disparos-justos-para-los-dos) |
+| Algo por lo que pelean todos | Tu acción, al momento | La cosa sigue se vaya quien se vaya | [`shared`](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) |
+| [Con un servidor tuyo](/es/guide/first-game) | Predicho, corregido por el servidor | Entre dos posiciones reales, unos 100 ms por detrás | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
 
-### Qué hacen los mejores juegos, y la pieza para cada cosa
-
-| Tipo de juego | Tu propio personaje | Los demás jugadores | Piezas |
-|---|---|---|---|
-| Lucha, plataformas, arena pequeña (hasta ~8) | instantáneo (predicción) | predichos, corregidos con rollback; inventar un poco y después suponer que se paran | `Netplay` con `predict` (`ahead`) |
-| Shooter con host | instantáneo (predicción), corregido por el host | interpolados ~100 ms por detrás, extrapolación corta si se pierde un paquete | `Reconciler`, `InterpolationBuffer` con `extrapolateMs`, `History` |
-| MMO / mundo grande | instantáneo: cada jugador ejecuta sus propias cosas | interpolados, solo los de tu área de interés | `Reconciler`, `Replicator`, `InterpolationBuffer` |
-| Carreras | instantáneo | predichos (siguen haciendo lo mismo: nadie frena de golpe) | `Netplay` con el `predict` por defecto |
-
-La regla detrás de todos: **tu propia entrada nunca espera** (la ves al momento y la autoridad la corrige si hace falta), y **los demás se muestran con datos reales**: interpolados entre posiciones que pasaron de verdad, o predichos solo mientras sea probable que se acierte.
+El resto de la página son esas piezas una a una, para un juego que las monta por su cuenta. Están en [`@mesh2play/verified`](/es/packages/verified) y [`mesh2play`](/es/packages/mesh2play).
 
 ## Predicción / rollback (estilo GGPO / Photon Quantum)
 
@@ -42,7 +44,7 @@ Cómo funciona:
 3. Cuando llega la entrada real y es distinta, la sesión restaura el último snapshot correcto y re-simula hasta ahora, en un solo frame, sin que el jugador lo vea.
 4. Si la predicción se adelanta demasiado (`maxPrediction`), la sesión se para un instante en lugar de divergir.
 
-La simulación debe ser [determinista](/es/guide/determinism) e implementar `snapshot()`, `restore()` y `step(inputs)`; un `World` de `@mesh2play/ecs` hace las tres cosas.
+La simulación debe ser [determinista](/es/guide/determinism) e implementar `snapshot()`, `restore()` y `step(inputs)`; un `World` de `@mesh2play/game` hace las tres cosas.
 
 ### El relay
 
@@ -77,24 +79,24 @@ if (packet) conn.send({ t: 'delta', ...packet });
 Dibuja a cada otro jugador un poco en el pasado, entre dos posiciones que llegaron de verdad: nunca salta y nunca inventa. Pon un retraso de unas dos de sus actualizaciones (a 15 por segundo, ~130 ms). Si una actualización llega tarde o se pierde, `extrapolateMs` lo mantiene moviéndose a su última velocidad un momento en vez de congelarlo:
 
 ```ts
-import { InterpolationBuffer } from '@mesh2play/client';
+import { InterpolationBuffer } from 'mesh2play';
 
 const path = new InterpolationBuffer(130, { extrapolateMs: 150 });
 path.push(performance.now(), 10, 20); // cuando llega una posición
 const at = path.sample(performance.now()); // en cada fotograma: dónde dibujarlo
 ```
 
-En el [primer ejemplo por concepto](/es/examples/concepts/move), con el 60% de los paquetes perdidos, el otro jugador se congelaba hasta 7 fotogramas seguidos sin `extrapolateMs` y nunca con él.
+Con el 60% de los paquetes perdidos, el otro jugador se congelaba hasta 7 fotogramas seguidos sin `extrapolateMs` y nunca con él.
 
 ## Compensación de latencia (shooters)
 
-Un jugador apunta a lo que ve en su pantalla: el mundo un poco en el pasado. En un shooter con anfitrión autoritativo, el anfitrión guarda las últimas instantáneas y comprueba cada disparo contra el mundo que vio quien disparó, así que un acierto en pantalla es un acierto. `maxRewind` limita hasta dónde puede retroceder un disparo, para que un tramposo no pueda reclamar un tick antiguo y darle a alguien que ya se cubrió.
+Un jugador apunta a lo que ve en su pantalla: el mundo un poco en el pasado. Con `own` ya lo tienes hecho (`affect`). Un servidor que decide los disparos guarda las últimas instantáneas y comprueba cada uno contra el mundo que vio quien disparó, así que un acierto en pantalla es un acierto. `maxRewind` limita hasta dónde puede retroceder un disparo, para que un tramposo no pueda reclamar un tick antiguo y darle a alguien que ya se cubrió.
 
 ```ts
-import { History } from '@mesh2play/sync';
+import { History } from '@mesh2play/verified';
 
 const history = new History<Map<string, { x: number; y: number }>>({ keep: 30, maxRewind: 15 }); // 500 ms a 30 Hz
-// en cada tick del anfitrión, después de simular:
+// en cada tick del servidor, después de simular:
 history.record(tick, new Map(players.map((p) => [p.id, { x: p.x, y: p.y }])));
 // llega un disparo { seenTick, target }:
 const seen = history.at(tick, shot.seenTick);
@@ -105,6 +107,6 @@ El cliente envía `seenTick` = el tick que estaba dibujando (su búfer de interp
 
 ## Otras palancas
 
-- **Alojamiento por región**: servidores virtuales por región y, en modo Mesh, `latencyWeight()` favorece nodos cercanos a los jugadores.
+- **Regiones**: un mundo para cada una (`joinWorld({ world })`), así cada jugador se encuentra con los que tiene cerca.
 - **Carriles UDP**: posiciones por datagramas de WebTransport o el canal rápido de WebRTC ([Red](/es/guide/networking)).
 - **Predecir solo lo cercano**: predice lo que está cerca del jugador local y deja que el resto llegue confirmado.

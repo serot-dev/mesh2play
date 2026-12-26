@@ -9,7 +9,7 @@
 // So the starting purse is one too: each player asks the other two to sign a `grant` receipt for
 // it; they sign only the purse the rules give, and only once (its checkpoint is `starter:<account>`).
 import { HubError, type ItemView, type ListingView, type TradeView } from '@mesh2play/hub';
-import { signReceipt, type Receipt, type ReceiptSignature } from '@mesh2play/trust';
+import { signReceipt, type Receipt, type ReceiptSignature } from '@mesh2play/proof';
 import { playground, type Player } from '../kit';
 
 /** The rules: every new player starts with 100 gold and the items of its class. */

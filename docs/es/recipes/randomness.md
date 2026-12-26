@@ -4,13 +4,15 @@ Elige la fuente adecuada para cada cosa:
 
 | Necesidad | Usa | Por qué |
 |---|---|---|
-| Tiradas de combate, IA, mapas procedurales | `Rng` + `seedFrom` | Misma secuencia en todos los dispositivos → tribunales y repeticiones coinciden |
+| Tiradas de combate, IA, mapas procedurales | `Rng` + `seedFrom` | La misma secuencia en todos los dispositivos, así que todos coinciden |
 | Botín que no se puede volver a tirar | `game.loot(idCaja)` / `sealedRng` | Semilla sellada por el hub para cada cuenta y caja |
-| Quién juzga una disputa (en privado) | `sortitionTicket` / `resolveSortition` (VRF) | Nadie sabe quién forma el tribunal hasta que se revela |
+| Quién juzga, sorteado en privado | `sortitionTicket` / `resolveSortition` (VRF) | Nadie sabe quién hasta que enseñan su papeleta |
 | Azar público que nadie controla | `DrandVerifier` | Faro de la League of Entropy, verificado sin conexión |
 | Claves criptográficas | `generateKeyPair` | Azar del sistema operativo, nunca `Rng` |
 
 ## Dados deterministas
+
+Dentro de las reglas de una cosa, `ctx.random()` ya es eso: los mismos números para esa cosa y ese tick en todas las pantallas. Para lo tuyo:
 
 ```ts
 import { Rng, seedFrom } from '@mesh2play/core';
@@ -21,7 +23,7 @@ if (rng.chance(1500)) crit();                            // 15 % (puntos básico
 const enemy = rng.pick(enemies);
 ```
 
-El lint prohíbe `Math.random` en los paquetes de simulación: una sola llamada haría que dos dispositivos no coincidieran. Guarda el estado del `Rng` en tu snapshot (`rng.getState()`) para que el rollback y las auditorías repitan los mismos números.
+El lint prohíbe `Math.random` en los paquetes de simulación: una sola llamada haría que dos dispositivos no coincidieran. Guarda el estado del `Rng` en tu snapshot (`rng.getState()`) para que el rollback repita los mismos números.
 
 ## Botín sin repetir tiradas
 
@@ -33,12 +35,12 @@ await game.claimLoot(`boss:${bossId}`);           // reclamada: la próxima vez 
 
 Usa **ids de caja estables** (`boss:7`, `chest:forest:17`, `daily:2026-11-25`), nunca algo que controle el cliente como un tick o una hora: el hub sella una tirada por caja y solo avanza tras `claimLoot`, así que renombrar, recargar o rechazar una mala tirada no sirve de nada. Sin conexión, la tirada se encadena en el registro de intentos; repetir el combate desde una copia se detecta al sincronizar ([detalles](/es/guide/offline)).
 
-## Tribunales justos
+## Sortear jueces
 
 ```ts
-const ticket = sortitionTicket(miClaveSecreta, miClavePublica, beaconValue, sectorId, epoch, miPeso);
-// se difunden los tickets; todos los nodos calculan el mismo resultado:
-const tribunal = resolveSortition(tickets, beaconValue, 3, weightOf);
+const ticket = sortitionTicket(miClaveSecreta, miClavePublica, beaconValue, matchId, epoch, miPeso);
+// cada uno enseña su papeleta; todos los dispositivos calculan los mismos tres:
+const jueces = resolveSortition(tickets, beaconValue, 3, weightOf);
 ```
 
 ## Azar público

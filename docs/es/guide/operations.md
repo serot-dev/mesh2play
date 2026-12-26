@@ -10,7 +10,7 @@ Cómo es el trabajo del día a día una vez publicado el juego, y las herramient
 | Publicar una actualización en navegador | subir el cliente, reiniciar y desplegar cada servidor de juego, a menudo con parada | subir los archivos nuevos; los jugadores los reciben al volver a cargar |
 | Actualizar el hub (PHP) | — | subir los archivos; no hay nada que reiniciar, PHP los lee en la siguiente petición; la base de datos se migra sola una vez |
 | Actualizar el hub (Node) | — | reiniciar el proceso; recarga su instantánea; las sesiones siguen valiendo |
-| Un servidor se cae | sus jugadores se desconectan | las partidas en marcha siguen entre los jugadores; un anfitrión que cae se sustituye en unos 0,5 s |
+| Un servidor se cae | sus jugadores se desconectan | las partidas en marcha siguen entre los jugadores; a quien llevaba una cosa compartida y se cae se le sustituye en unos 0,5 s |
 | Moderación y soporte | tus propias herramientas | roles, silenciar, expulsar, baneos temporales, concesiones y un registro del staff en los dos hubs |
 
 ## Publicar una actualización
@@ -19,7 +19,7 @@ Cómo es el trabajo del día a día una vez publicado el juego, y las herramient
 
 ```ts
 import { HubClient } from '@mesh2play/hub';
-import { needsUpdate } from '@mesh2play/sdk';
+import { needsUpdate } from 'mesh2play';
 
 const GAME_VERSION = '1.4.0';
 const hub = new HubClient({ url: 'https://api.mygame.com' });
@@ -182,7 +182,7 @@ En código, `adminOnline(t)` (`flags`), de página en página.
 |---|---|
 | Jugador | Cuenta (invitado o no) |
 | Dispositivo | Móvil, tablet o PC, y su red: NAT fácil o difícil, UDP bloqueado, IPv6 |
-| Papel | Lo que dice el juego (`host`, `client`) |
+| Papel | Lo que dice el juego (`player`, `spectator`) |
 | Conexiones | A cuántos jugadores de su sala llega en directo (red local, internet, TURN), por otro jugador, por el hub, aún conectando o sin ninguna vía |
 | Lleva a otros | Parejas que lleva para otros, sus vecinos en la malla del juego, y si llega sin TURN a jugadores con NAT difícil |
 

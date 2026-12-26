@@ -4,7 +4,7 @@
  * links with latency and loss. Used to try "what if…" situations with a few
  * clients and to render what every screen shows, side by side.
  */
-import type { Netplay } from '@mesh2play/mesh';
+import type { Netplay } from '@mesh2play/verified';
 
 export type In = { dx: number; dy: number };
 export interface PartyState { tick: number; pos: Record<string, [number, number]>; coin: Record<string, [number, number]>; score: Record<string, number> }

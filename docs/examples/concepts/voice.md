@@ -21,7 +21,7 @@ The audio goes straight from one player to the other over WebRTC, through the sa
 
 ## The code
 
-Positions travel as in the first example (`pos`). *Start voice* creates the audio after a click (browsers require it), the voice stream and `VoiceChat`. Each voice that arrives goes through a gain (distance), a 3D panner (place) and a meter (Web Audio); every frame both glide to the values for where the players are. *Stop voice* closes everything, so it can start again with other filters.
+Each player sends its position (`pos`). *Start voice* creates the audio after a click (browsers require it), the voice stream and `VoiceChat`. Each voice that arrives goes through a gain (distance), a 3D panner (place) and a meter (Web Audio); every frame both glide to the values for where the players are. *Stop voice* closes everything, so it can start again with other filters.
 
 <<< @/../examples/concepts/voice/main.ts
 

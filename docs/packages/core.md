@@ -80,7 +80,7 @@ canonicalJson({ b: 1, a: 2 }); // '{"a":2,"b":1}' (sorted keys)
 hashState(world.snapshot());   // 32-bit FNV-1a fingerprint
 ```
 
-For cryptographic fingerprints use `hashValue` from [`@mesh2play/trust`](/packages/trust).
+For cryptographic fingerprints use `hashValue` from [`@mesh2play/proof`](/packages/proof).
 
 ## What several devices run together
 

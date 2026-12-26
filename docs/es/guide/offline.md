@@ -37,7 +37,7 @@ await game.record(tick, { attack: targetId });
 const r = await game.sync();   // { accepted, flagged, branches }
 ```
 
-Solo se envía el hash de la cabeza. Si un mismo checkpoint produce alguna vez **dos cabezas distintas**, el jugador repitió una sesión —reintentó un jefe hasta que salió buen botín, o restauró una copia de seguridad— y la cuenta queda marcada para revisión. Un tribunal puede repetir el registro completo para validar los resultados offline, y `AttemptChain.fromJSON` rechaza un registro con eslabones editados.
+Solo se envía el hash de la cabeza. Si un mismo checkpoint produce alguna vez **dos cabezas distintas**, el jugador repitió una sesión —reintentó un jefe hasta que salió buen botín, o restauró una copia de seguridad— y la cuenta queda marcada para revisión. Un juez puede repetir el registro completo para validar los resultados offline, y `AttemptChain.fromJSON` rechaza un registro con eslabones editados.
 
 
 Registra los momentos que importan (el inicio de un combate, un golpe, un botín), no cada fotograma: el registro se guarda en el almacenamiento del navegador, que tiene un límite (unos 5 MB en `localStorage`), y empieza de nuevo tras cada `sync()` correcto. Se guarda en trozos de 64 entradas, así que cada `record()` reescribe solo el último trozo por larga que sea la sesión. Si el navegador rechaza una escritura (almacenamiento lleno o desactivado), el juego sigue, `game.storageFailed` pasa a `true` y la consola lo avisa una vez: las entradas desde entonces se guardan en memoria y se vuelven a escribir en el siguiente `record()`, pero si se recarga antes se pierden, así que haz `sync()` o avisa al jugador.
@@ -64,7 +64,7 @@ Un juego offline corre en un hardware que controla el jugador. Los resultados so
 Para semillas de sorteo que nadie —ni siquiera tú— pueda sesgar, usa la red drand de la League of Entropy. Los valores se verifican sin conexión con la clave pública de la cadena:
 
 ```ts
-import { DrandVerifier } from '@mesh2play/trust';
+import { DrandVerifier } from '@mesh2play/proof';
 const drand = new DrandVerifier();            // quicknet: un valor cada 3 s
 const randomness = drand.verify(round);       // null si es falso
 ```

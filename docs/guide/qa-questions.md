@@ -19,7 +19,7 @@ Every release is checked against these questions, each from a different angle (n
 ## 3. Concurrency
 
 9. With 20 simultaneous requests, can a listing be bought twice, a trade accepted twice, loot claimed twice, a purchase redeemed twice, or a balance overspent?
-10. Can two hosts or two tabs of one player corrupt each other (saves, sessions, long-polls)?
+10. Can two devices or two tabs of one player corrupt each other (saves, sessions, long-polls)?
 
 ## 4. Time
 
@@ -52,9 +52,9 @@ Every release is checked against these questions, each from a different angle (n
 ## 9. A real game, end to end
 
 24. Can a boss be fought to the end by players on very different connections, with loss, an outage, the leader crashing and a player rejoining, and do the committee and the judges agree on every tick? (`examples/raid`)
-25. Is each player's latency only their round trip to the host plus one tick, whatever the others' connections?
-26. Can a game give personal, shared or mixed loot with the assignment it wants, and does each award reach the hub exactly once, even after a failover?
+25. Is each player's latency only their round trip to its leader plus one tick, whatever the others' connections?
+26. Can a game give personal, shared or mixed loot with the assignment it wants, and does each award reach the hub exactly once, even if its leader goes?
 27. Can thousands of players fight one boss in the same place, with one owner per hero, every hit counted once, and the same latency as a small group? (`examples/worldboss`)
 28. Does what each player sees match the truth (positions, the boss, the chests on the ground)? Checked with frames: the truth next to what chosen players see.
 29. What can one player learn about another through the hub, the replication stream or the network (email, balances, ledger, IP address, far-away positions)?
-30. When a host crashes, how long does the game freeze, and is any hero or confirmed action lost?
+30. When a leader crashes, how long does the game freeze, and is any hero or confirmed action lost?

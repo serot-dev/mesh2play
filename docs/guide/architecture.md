@@ -3,13 +3,14 @@
 ## Recommended model: authoritative server
 
 ```
- Browser / phone                     Game server                          Data
-┌──────────────────┐   intents    ┌───────────────────────────┐        ┌──────────┐
-│ @mesh2play/client    │ ───────────▶ │ @mesh2play/net (validation)   │        │ Postgres │
-│ render + input   │              │ @mesh2play/ecs + rules        │ ─────▶ │ accounts │
-│ @mesh2play/sync      │ ◀─────────── │ @mesh2play/world (AOI)        │        │ items    │
-└──────────────────┘ deltas, only │ @mesh2play/sync (replicator)  │        └──────────┘
-                     what is near └───────────────────────────┘
+ Browser / phone                      Game server                             Data
+┌─────────────────────┐   intents    ┌─────────────────────────────┐        ┌──────────┐
+│ controls, drawing   │ ───────────▶ │ @mesh2play/weave (checks)   │        │ Postgres │
+│ (mesh2play)         │              │ @mesh2play/game  (rules,    │ ─────▶ │ accounts │
+│ @mesh2play/verified │ ◀─────────── │   entities, who is near)    │        │ items    │
+└─────────────────────┘ changes of   │ @mesh2play/verified         │        └──────────┘
+                        what is near │   (Replicator)              │
+                                     └─────────────────────────────┘
 ```
 
 The client never decides anything important: speed hacks, item duplication and memory editing are ruled out by construction.

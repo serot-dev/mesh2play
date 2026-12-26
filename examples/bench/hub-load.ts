@@ -10,7 +10,7 @@
 import { performance } from 'node:perf_hooks';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
+import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/proof';
 
 const remote = process.env.M2P_HUB;
 const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e9 });
@@ -56,7 +56,7 @@ const agg = await measure('aggregated batch (100 receipts)', 100, 8, (i) => {
 });
 
 // Capacity model: an idle player polls every 10 s and re-announces every 60 s
-// (≈ 7 req/min); an active one submits receipts via its tribunal in batches.
+// (≈ 7 req/min); an active one has its judges submit receipts in batches.
 const idlePerProcess = Math.floor((poll * 60) / 7);
 console.log(`\n≈ ${idlePerProcess.toLocaleString('en')} connected idle players per hub process (signalling only)`);
 console.log(`≈ ${Math.floor(batch * 20).toLocaleString('en')} receipts/s per hub process (individually signed)`);

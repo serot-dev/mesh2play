@@ -67,14 +67,14 @@ export class SeatedLinks {
   }
 
   /** To everyone seated (the match uses it). */
-  broadcast(msg: unknown, options?: { reliable?: boolean }): number {
+  broadcast(msg: unknown, options?: { reliable?: boolean; key?: string; urgent?: boolean }): number {
     let n = 0;
     for (const p of this.players.keys()) if (this.o.links.send(p, msg, options)) n++;
     return n;
   }
 
   /** To one seated player. */
-  send(peer: string, msg: unknown, options?: { reliable?: boolean }): boolean {
+  send(peer: string, msg: unknown, options?: { reliable?: boolean; key?: string; urgent?: boolean }): boolean {
     return this.players.has(peer) && this.o.links.send(peer, msg, options);
   }
 

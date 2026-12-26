@@ -1,6 +1,6 @@
 # @mesh2play/verified
 
-Verified P2P for Mesh2Play: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, and a player who drops keeps moving as an Echo.
+Verified P2P for Mesh2Play: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, and a player who drops keeps moving as an Echo. What many share is kept by a small committee that goes on when its leader leaves. Also rollback for one-on-one games, and replication by changes for games with a server of their own.
 
 ```bash
 npm i @mesh2play/verified

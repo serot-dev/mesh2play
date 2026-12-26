@@ -7,7 +7,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { hashState } from '@mesh2play/core';
-import { Netplay } from '@mesh2play/mesh';
+import { Netplay } from '@mesh2play/verified';
 import { PartySim, bot, network, render, type In, type Peer } from './party';
 
 export function hiccup(offline: number, shots: number[] = []) {

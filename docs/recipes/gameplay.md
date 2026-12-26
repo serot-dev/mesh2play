@@ -1,8 +1,8 @@
 # Gameplay: items, effects, crafting, quests, events and PvP
 
-Small pieces of `@mesh2play/rules` for the rules most games end up writing. They are plain functions and JSON state: deterministic, so every peer and every tribunal runs them the same way, and optional, so you use one, several or none, and replace any of them with your own.
+Small pieces of `@mesh2play/game` for the rules most games end up writing. They are plain functions and JSON state: deterministic, so every device runs them the same way, and optional, so you use one, several or none, and replace any of them with your own.
 
-Nothing here assumes an RPG. Slots are names you choose (`weapon` and `ring1`, or `driver`, `body`, `wheels` and `glider`), stats are any numbers you name (`speed`, `accel`, `handling`), an inventory has as many slots as you say (40, or 2), and requirements such as level or class only apply if your items use them. [A kart racer](#example-a-kart-racer) below is built from the same pieces as the RPG examples.
+Nothing here assumes an RPG. Slots are names you choose (`weapon` and `ring1`, or `driver`, `body`, `wheels` and `wing`), stats are any numbers you name (`speed`, `accel`, `handling`), an inventory has as many slots as you say (40, or 2), and requirements such as level or class only apply if your items use them. [A kart racer](#example-a-kart-racer) below is built from the same pieces as the RPG examples.
 
 | You need | Piece |
 |---|---|
@@ -20,7 +20,7 @@ Nothing here assumes an RPG. Slots are names you choose (`weapon` and `ring1`, o
 ## Inventory and equipment
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   ring: { type: 'ring', slot: 'ring1', slots: ['ring2'], stats: { luck: 2 } },   // two ring slots
@@ -54,7 +54,7 @@ An inventory is what your game says it is:
 | Tabs and a "sort" button | `inv.list((stack, def) => def.tags?.includes('quest'))`, `inv.sort()` (deterministic, merges stacks) |
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   gold: { type: 'currency', stack: 9_999_999 },
@@ -79,7 +79,7 @@ The hub has its own, much larger cap per account for items it keeps (`maxItems`,
 ## Status effects
 
 ```ts
-import { EffectBook, type ActiveEffect } from '@mesh2play/rules';
+import { EffectBook, type ActiveEffect } from '@mesh2play/game';
 
 const fx = new EffectBook<{ hp: number }>()
   .define({ id: 'stun', duration: 40, tags: ['cc'], prevents: ['act'] })            // nothing at all
@@ -101,7 +101,7 @@ Buffs, debuffs, damage and healing over time, shields, stacks, refresh or replac
 ## Crafting
 
 ```ts
-import { craft, craftable, type CraftRecipe } from '@mesh2play/rules';
+import { craft, craftable, type CraftRecipe } from '@mesh2play/game';
 
 const ironSword: CraftRecipe = { needs: { iron: 3, wood: 1 }, gives: { iron_sword: 1 }, tools: ['hammer'], reqLevel: 5 };
 const enchant: CraftRecipe = { needs: { iron_sword: 1, rune: 1 }, gives: { fire_sword: 1 }, chanceBp: 7000 }; // 70%
@@ -111,12 +111,12 @@ const err = craft(bag, ironSword, { level: hero.level }); // null, or 'missing',
 const r = craft(bag, enchant, { rng: world.rng });        // 'failed' uses the materials and makes nothing
 ```
 
-`craft` is all or nothing: if the result does not fit, the bag is exactly as before. Recipes are data (load them with `Registry` so designers add them without code). When the result has value in a shared world, the craft is one `transact` receipt (remove the materials, add the result), so a tribunal confirms it and it cannot be faked or done twice.
+`craft` is all or nothing: if the result does not fit, the bag is exactly as before. Recipes are data (load them with `Registry` so designers add them without code). When the materials and the result are items the hub keeps, the craft is one `transact` receipt (remove the materials, add the result) signed by a machine of yours, so it cannot be faked or done twice ([Adding new mechanics](/guide/extending#_3-value-moving-mechanics-transact)).
 
 ## Quests
 
 ```ts
-import { QuestBook, createQuestState } from '@mesh2play/rules';
+import { QuestBook, createQuestState } from '@mesh2play/game';
 
 const quests = new QuestBook()
   .define({ id: 'wolves', objectives: [{ event: 'kill', target: 'wolf', count: 5 }, { event: 'talk', target: 'smith' }], meta: { gold: 50 } })
@@ -130,12 +130,12 @@ if (finished.length) ui.toast('Quest ready to hand in');
 if (!quests.complete(state, 'wolves', tick)) ui.toast('Reward on its way');
 ```
 
-Events are yours (`kill`, `collect`, `craft`, `win`…), so a quest can count anything your game does; `canAccept` adds your own conditions (a faction, the time of day). The reward is a receipt: `kind: 'quest_done'` for the ledger, or `transact` when it gives gold or items, so a tribunal confirms it and it cannot be claimed twice.
+Events are yours (`kill`, `collect`, `craft`, `win`…), so a quest can count anything your game does; `canAccept` adds your own conditions (a faction, the time of day). When the reward has value, each step is a note its committee signs (`gives` with `kind: 'quest'`) and the reward is a gift of its own when the last one is confirmed: it does not depend on what a screen says, and cannot be claimed twice ([what a thing gives](/guide/how-it-works#what-it-gives)).
 
 ## World events
 
 ```ts
-import { EventCalendar } from '@mesh2play/rules';
+import { EventCalendar } from '@mesh2play/game';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const calendar = new EventCalendar([
@@ -149,12 +149,12 @@ const exp = calendar.isOn('double_xp', now) ? 2 * baseExp : baseExp;
 const nextBoss = calendar.next('world_boss', now);     // for the countdown
 ```
 
-The calendar is data: ship it with the game, or keep it in hub shared data to change it without an update. Use the match's time (its start plus the tick), not each player's clock, so a tribunal replaying a receipt sees the same events the players did. Outside a match, use the hub's time (`HubClock`): a player's clock can be set wrong. Try it in [World events on the hub's time](/examples/concepts/events).
+The calendar is data: ship it with the game, or keep it in hub shared data to change it without an update. Use the match's time (its start plus the tick), not each player's clock, so every screen sees the same events in the same tick. Outside a match, use the hub's time (`HubClock`): a player's clock can be set wrong. Try it in [World events on the hub's time](/examples/concepts/events).
 
 ## Consumables
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/rules';
+import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   potion: { type: 'potion', stack: 20, heal: { hp: 50 } },
@@ -173,7 +173,7 @@ When the potion is a hub item (bought in the shop, traded), using it is a `destr
 ## Active and passive skills
 
 ```ts
-import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/rules';
+import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/game';
 
 const skills = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'fireball', cost: 10, cooldown: 40, range: 6, target: 'enemy', cast: (ctx, lvl) => { ctx.target.hp -= 30 + lvl * 5; } })
@@ -192,7 +192,7 @@ Class, level and a resource only count if your game has them: `learn(state, {}, 
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack, damageType } from '@mesh2play/rules';
+import { attack, damageType } from '@mesh2play/game';
 
 const FIRE = damageType('fire');                        // fireMin, fireMax against fireRes
 const ICE = damageType('ice', { canMiss: true });
@@ -205,9 +205,9 @@ Resistance is in basis points (2500 = 25%), capped at 100%; a negative value is 
 ## PvP zones
 
 ```ts
-import { canHarm, type ZoneRule } from '@mesh2play/rules';
+import { canHarm, type ZoneRule } from '@mesh2play/game';
 
-const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpSectors.has(sectorOf(x, y)) ? 'pvp' : 'pve');
+const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpAreas.has(areaOf(x, y)) ? 'pvp' : 'pve');
 const ok = canHarm(
   { id: 'a', kind: 'player', guild: 'red', level: 30 },
   { id: 'b', kind: 'player', guild: 'blue', level: 28 },
@@ -223,7 +223,7 @@ const ok = canHarm(
 | `pvp` | yes | yes (or only flagged players, with `pvpNeedsFlag`) |
 | `arena` | yes | yes, low-level protection off |
 
-Party and guild members never hurt each other unless `friendlyFire` (or a duel). Every peer and tribunal runs the same `canHarm`, so a hit in a town is just dropped, and a kill in a PvP zone that follows the rules is never taken for cheating.
+Party and guild members never hurt each other unless `friendlyFire` (or a duel). Every screen runs the same `canHarm`, so a hit in a town is just dropped, and a kill in a PvP zone that follows the rules is never taken for cheating.
 
 ## Example: a kart racer
 
@@ -231,33 +231,33 @@ The same pieces, shaped differently: the "equipment" is the kart, chosen once be
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/rules';
+import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/game';
 
 // Parts: each with its own stats; the slot names are yours.
 const parts = createItemRegistry().load({
   rookie: { type: 'driver', slot: 'driver', stats: { speed: 3, accel: 3, weight: 3 } },
   tube_frame: { type: 'body', slot: 'body', stats: { speed: 1, accel: 3, handling: 2 } },
   slick: { type: 'wheels', slot: 'wheels', stats: { speed: 2, handling: -1 } },
-  cloud: { type: 'glider', slot: 'glider', stats: { air: 2 } },
+  sail: { type: 'wing', slot: 'wing', stats: { air: 2 } },
 });
 
 // Before the race: pick the parts (from what the player owns or unlocked), then lock them.
 const kart: EquipmentData = {};
-for (const id of ['rookie', 'tube_frame', 'slick', 'cloud']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
+for (const id of ['rookie', 'tube_frame', 'slick', 'sail']) equipItem(parts, {}, kart, { uid: `me-${id}`, id, qty: 1 });
 const stats = equipmentStats(parts, kart);                 // { speed: 6, accel: 6, handling: 1, weight: 3, air: 2 }
 
 // Every peer checks the kart each racer announces: right slots, nothing missing, really theirs.
-const problems = checkLoadout(parts, {}, kart, { required: ['driver', 'body', 'wheels', 'glider'], owns: (id) => unlocked.has(id) });
+const problems = checkLoadout(parts, {}, kart, { required: ['driver', 'body', 'wheels', 'wing'], owns: (id) => unlocked.has(id) });
 
 // During the race: two item slots, filled from item boxes that depend on your place.
 const pickups = createItemRegistry().load({
-  banana: { type: 'pickup', consumable: true },
-  mushroom: { type: 'pickup', consumable: true, effect: 'boost' },
-  triple_shell: { type: 'pickup', consumable: true, stack: 3 },   // three uses in one slot
+  oil: { type: 'pickup', consumable: true },
+  turbo: { type: 'pickup', consumable: true, effect: 'boost' },
+  triple_bolt: { type: 'pickup', consumable: true, stack: 3 },   // three uses in one slot
 });
 const box = (place: number) => DropTableSchema.parse([{ chance: 10000, oneOf: place <= 2
-  ? [{ item: 'banana', weight: 5 }, { item: 'triple_shell', weight: 1, qty: 3 }]
-  : [{ item: 'mushroom', weight: 4 }, { item: 'triple_shell', weight: 2, qty: 3 }] }]);
+  ? [{ item: 'oil', weight: 5 }, { item: 'triple_bolt', weight: 1, qty: 3 }]
+  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }]);
 
 const rng = new Rng(raceSeed);                                     // the match's shared seed
 const held = new Inventory(createInventory(2), pickups, counterUid('me-'));
@@ -270,12 +270,12 @@ function onUseButton() {
   const front = held.slots[0];
   if (!front) return;
   const r = useItem(held, pickups.get(front.id), undefined, { slot: 0 });
-  if (r.ok && r.effect) ui.toast(`apply ${r.effect}`);             // a boost; a banana you spawn yourself
+  if (r.ok && r.effect) ui.toast(`apply ${r.effect}`);             // a boost; the oil you spill yourself
   held.compact();                                                  // the second item moves to the front
 }
 ```
 
-What you decide, not the library: how many slots, which parts exist and their stats, whether parts can change mid-race (here: no, so you simply stop calling `equipItem` once it starts), what each pickup does, and how the item odds depend on the place. A race result is a `score` receipt, and unlocking a part is an item on the hub, as in any other game.
+What you decide, not the library: how many slots, which parts exist and their stats, whether parts can change mid-race (here: no, so you simply stop calling `equipItem` once it starts), what each pickup does, and how the item odds depend on the place. A race result is a `score` receipt (signed by [judges](/guide/proof-of-play#judges)), and unlocking a part is an item on the hub, as in any other game.
 
 ## Make it yours
 

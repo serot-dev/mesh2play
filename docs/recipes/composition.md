@@ -27,17 +27,17 @@ Rules enforced by the hub:
 - Only the owner changes a container, and only with items they own; `version` stops two devices overwriting each other.
 - Contained items are locked (`in:<container>`): they cannot be sold or traded while installed. Remove them to free them.
 - A container with contents cannot be sold or traded until emptied (no "selling a house with someone's sofa inside").
-- `slot` names are unique per container; which slots exist (`engine`, `wheels`…) is your game's rule, checked by your client and tribunal.
+- `slot` names are unique per container; which slots exist (`engine`, `wheels`…) is your game's rule.
 - Up to 500 entries; coordinates are integers in your units; `rot` 0–359.
 
 Anyone can read a container (`hub.contents(uid)`), so visiting a house or inspecting a rival's car needs nothing else.
 
 ## Upgrades: change an item's attributes
 
-Levelling a mount, tuning an engine, repairing a weapon or enchanting armour is a `modify` receipt signed by the tribunal that saw it happen:
+Levelling a mount, tuning an engine, repairing a weapon or enchanting armour is a `modify` receipt signed by a machine of yours (a [judge](/guide/proof-of-play#judges)): it changes what a player has, so the players themselves cannot sign it.
 
 ```ts
-batcher.add({ kind: 'modify', player: accountId, data: { items: [{ uid: engineUid, attrs: { level: 3, tuned: true, broken: null } }] }, … }, now);
+{ kind: 'modify', player: accountId, data: { items: [{ uid: engineUid, attrs: { level: 3, tuned: true, broken: null } }] }, … }
 // merge: new keys added, existing replaced, null removes a key; all-or-nothing
 ```
 
@@ -45,4 +45,4 @@ Installed parts (`in:<container>`) can be upgraded; items in a trade or on the m
 
 ## Visiting and building together
 
-Each container can be its own room in the mesh (`house:<uid>`, `base:<uid>`). For co-op building, let a tribunal simulate the room and turn placements into receipts, or let the owner apply changes with `setContents` while friends watch.
+Each container can be its own room in the mesh (`house:<uid>`, `base:<uid>`). To build together, keep the house as a [shared thing](/guide/how-it-works#_4-shared-things-a-committee) that everybody's placements go to (`act`), and let its owner save it with `setContents`.

@@ -65,7 +65,7 @@ server {
 ## Usarlo desde el juego
 
 ```ts
-import { Mesh2Play } from '@mesh2play/sdk';
+import { Mesh2Play } from 'mesh2play';
 
 const game = await Mesh2Play.create({ hubUrl: 'https://api.mijuego.com', store: localStorage });
 await game.login('ana@mail.com', 'una-buena-clave'); // también registra la clave de este dispositivo
@@ -74,7 +74,7 @@ await game.save(version, { ...data, level: 7 });     // 409 'conflict' si otro d
 ```
 
 ::: warning El guardado en la nube lo escribe el cliente
-`PUT /v1/save` guarda lo que envíe el juego, así que trátalo como un almacenamiento local que sigue al jugador: ajustes, cosméticos, marcas de misiones. Todo lo que tenga valor (oro, objetos, clasificación) debe salir de **recibos finales** firmados por un tribunal, nunca del guardado; mira [Economía fiable](/es/recipes/economy).
+`PUT /v1/save` guarda lo que envíe el juego, así que trátalo como un almacenamiento local que sigue al jugador: ajustes, cosméticos, marcas de misiones. Todo lo que tenga valor (oro, objetos, clasificación) debe salir de **recibos finales** ([quién los firma](/es/guide/proof-of-play)), nunca del guardado; mira [Economía fiable](/es/recipes/economy).
 :::
 
 O el cliente tipado directamente: `new HubClient({ url })`; cada endpoint tiene su método.
@@ -186,12 +186,13 @@ const hub = createHub({
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s&also=sala]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador; `announce` da la parte pública de la nota de cada uno); `wait` = espera larga (long-poll) donde esté activada; `also` = otra sala en la que está el jugador, consultada en la misma petición (cada mensaje dice su sala, un cursor para las dos). Solo un jugador que está en la sala puede enviar señales en ella |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
-| `GET /v1/ice` | Los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
+| `POST /v1/auth/anchor` | Un [ancla](/es/guide/anchors) de `anchors` entra con su clave: una cuenta propia, sin correo ni contraseña |
+| `GET /v1/ice` | Las anclas del juego, si tiene, y los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
 | `GET /v1/key` | La clave pública Ed25519 del hub: con ella se firman plazas y expulsiones |
-| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `GET /v1/rooms?type=` | Salas con plazas: crear, entrar con código o enlace (o esperar), partida rápida, listar las públicas (filtros `s.<ajuste>=`); mira [Salas con plazas](#salas-con-plazas) |
+| `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `POST /v1/rooms/match` (`type`) · `GET /v1/rooms?type=` | Salas con plazas: crear, entrar con código o enlace (o esperar), partida rápida, la sala de la partida en la que está esta cuenta, listar las públicas (filtros `s.<ajuste>=`); mira [Salas con plazas](#salas-con-plazas) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | Una sala para sus miembros: renovar la plaza, salir; lo que hace el dueño; enlaces de invitación |
 | `GET /v1/admin/rooms` · `POST /v1/admin/rooms/close` | Equipo: todas las salas, cerrar una (permiso `rooms`) |
-| `POST /v1/signal/attacked` | Un host denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
+| `POST /v1/signal/attacked` | Un jugador denuncia una inundación contra una de sus claves (requiere reputación); mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | `POST /v1/signal/witness` | Testigos para una cosa compartida, sorteados entre los ordenadores presentes en una sala y firmados (los pide `World`; [cómo](/es/guide/how-it-works#quien-vigila-al-comite)) |
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Personajes](/es/recipes/characters) |
@@ -231,7 +232,7 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente y cuándo se publicó algo por última vez (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente, y cuándo se publicó algo o se vetó a alguien por última vez (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
 | `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion), firmados por el hub (`have`: la hora del documento que tienes; la lista se omite mientras es la misma); reclamar un regalo, una vez por cuenta |
 | `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | Lo que está publicado, espera o terminó; publicar; terminar una (permiso `announce`; la configuración, `config`; un regalo, además `grant`) |
 
@@ -245,7 +246,7 @@ Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido 
 - Cubo de tokens por IP (APCu si existe; si no, base de datos). Pon Cloudflare (plan gratuito) delante contra DDoS volumétricos y configura `trusted_ip_headers => ['CF-Connecting-IP']`.
 - Solo se aceptan recibos firmados por **claves registradas de cuentas no baneadas**; firmas verificadas con libsodium.
 - Nadie puede auditar sus propios recibos ni puntuar sus propios nodos.
-- **Los jueces necesitan reputación**: solo se aceptan recibos de jueces con reputación (`min_reputation_to_host`, 100 por defecto) o de claves que el operador marcó como de confianza (`POST /v1/admin/trust`). Cada juez debe ser una cuenta distinta y ninguno puede ser el beneficiario: tres cuentas recién creadas no pueden fabricar oro.
+- **Quién puede firmar**: jueces con reputación (`judge_min_reputation`, 100 por defecto) o claves que el operador marcó como de confianza (`POST /v1/admin/trust`) y, solo si lo permites, jugadores sin ninguna de las dos cosas, hasta `committee_value_per_hour` ([Proof-of-Play](/es/guide/proof-of-play#quien-puede-firmar-y-cuanto)). Cada uno es una cuenta distinta y ninguno es el beneficiario: tres cuentas recién creadas no pueden fabricar oro.
 - **Valor mínimo**: un recibo de economía vale al menos lo que mueve (monedas, objetos, derechos; configurable con `economy_values`); declarar un `value` pequeño no evita la auditoría.
 - **Los auditores también necesitan reputación** y cada uno cuenta una vez; con `trusted_auditors_only` solo los auditores del operador confirman recibos valiosos (recomendado: el hub no puede saber si un auditor de verdad repitió el checkpoint).
 - **La reputación** viene solo de cuentas que ya la tienen (`agree`, una opinión por cuenta y nodo, conferida desde los nodos de confianza del operador hacia fuera), así que una multitud de cuentas nuevas no puede inflar a nadie. **Nada de lo que se diga contra un jugador se la quita**: solo un [veredicto](#avisos-veredictos-y-apelaciones) del staff.
@@ -334,7 +335,7 @@ await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'Tenías razón, perdo
 
 ## Arrancar la confianza
 
-Un juego nuevo aún no tiene reputación. Empieza con unos pocos **nodos juez/auditor del operador** (procesos Node que ejecutan tu simulación) y marca sus claves como de confianza; a medida que los jugadores ganan reputación entran en los tribunales. Si hay valor con dinero real, mantén `trusted_auditors_only` activado.
+Un juego nuevo aún no tiene reputación. Empieza con un `committeeValuePerHour` bajo: lo que da una hora normal de juego. Para más, deja que el hub sortee testigos (`witnessedValuePerHour`), pon un [ancla](/es/guide/anchors) o marca unas pocas máquinas tuyas como jueces de confianza ([Proof-of-Play](/es/guide/proof-of-play)). Si hay valor con dinero real, mantén `trusted_auditors_only` activado.
 
 ## Opciones en los dos hubs
 
@@ -347,8 +348,8 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `hooks.onReceiptFinal` (ver [Ampliar](/es/guide/extending#_5-hooks-del-hub-reacciones-en-el-servidor)) | `on_receipt_final` | — |
 | `now` · `fetch` (el reloj y el `fetch` para llegar al hub principal: tests) | — | `Date.now` · `fetch` global |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
-| `minReputationToHost` · `judgeMinReputation` · `trustedAuditorsOnly` | `min_reputation_to_host` · `judge_min_reputation` · `trusted_auditors_only` | `100` · igual que para alojar · `false` |
-| `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede mover con ellos cada firmante y cada beneficiario por hora; dos cuentas firmantes como mínimo (la firma de un invitado o de un dispositivo retirado no cuenta, y un comité con un baneado no da nada); cada regalo una vez, a un solo jugador, lo firme quien lo firme; solo `grant` y notas como un paso de una misión, nunca lo que quita o mueve lo de un jugador, ni un `score`) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
+| `judgeMinReputation` · `trustedAuditorsOnly` | `judge_min_reputation` · `trusted_auditors_only` | `100` · `false` |
+| `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede recibir un jugador con ellos por hora; cada uno puede firmar para los demás hasta 20 veces eso, y por encima el hub lo rechaza y crea la marca `gift_over_limit`; dos cuentas firmantes como mínimo (la firma de un invitado o de un dispositivo retirado no cuenta, y un comité con un baneado no da nada); cada regalo una vez, a un solo jugador, lo firme quien lo firme; solo `grant` y notas como un paso de una misión, nunca lo que quita o mueve lo de un jugador, ni un `score`) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
 | `witnessedValuePerHour` (lo mismo para un recibo que firmó también un [testigo](/es/guide/how-it-works#quien-vigila-al-comite): un jugador que el hub sorteó para vigilar la cosa; no queda en espera; `0`: el hub no sortea ninguno) | `witnessed_value_per_hour` | `0` |
 | `committeeHoldSeconds` (cuánto está en espera lo que dan esos recibos: se usa al momento, pero aún no pasa a otro jugador) | `committee_hold_seconds` | `60` (`0`: nada) |
 | `undoDays` (días que se guarda lo que cambió un recibo, para poder deshacerlo) | `undo_days` | `30` (`0`: nunca) |
@@ -376,6 +377,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
 | `roomTypes` (tipos de sala: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; mira [Salas con plazas](#salas-con-plazas)) | `room_types` (`hold_seconds`) | un tipo `default`: 8 jugadores, todas las visibilidades |
 | `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · ninguno |
+| `anchors` (tus [anclas](/es/guide/anchors), opcionales: `url`, `key` y `region` de cada una; se dan a los jugadores con los STUN) | `anchors` | ninguna |
 | `iceServers` (STUN/TURN para los jugadores, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: tu TURN con contraseñas que caducan, añadido como plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN de la API de un proveedor, por jugador) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | STUN públicos gratuitos (Cloudflare, Google) · ninguno (12 h si se pone) · ninguno (4 h si se pone) |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 caracteres · 30 por minuto · 200 guardados · 30 días |
@@ -434,15 +436,15 @@ Tres fuzzers en `examples/fuzz` envían peticiones raras a los dos hubs y muestr
 
 ## Lotes de recibos
 
-Un tribunal firma **una sola raíz Merkle** para cientos de recibos en lugar de firmarlos uno a uno. El hub comprueba las firmas de los miembros una vez y solo calcula un hash por recibo, así que los recibos agregados cuestan ~10 veces menos.
+Los jueces que firman muchos recibos firman **una sola raíz Merkle** para cientos de ellos, en lugar de firmarlos uno a uno. El hub comprueba las firmas de los miembros una vez y solo calcula un hash por recibo, así que los recibos agregados cuestan ~10 veces menos.
 
 ```ts
-import { signBatch } from '@mesh2play/trust';
+import { signBatch } from '@mesh2play/proof';
 const signatures = members.map((m) => signBatch(m.secretKey, m.publicKey, receipts));
 const { root, results } = await hub.submitBatch({ receipts, signatures, members: memberKeys });
 ```
 
-Dentro de la red, `ReceiptBatcher` encola recibos, sella lotes y reúne firmas hasta tener quórum.
+`ReceiptBatcher` encola recibos, sella lotes y reúne firmas hasta tener quórum.
 
 ## Hubs edge: señalización cerca de los jugadores
 
@@ -469,8 +471,6 @@ Un edge es **opcional**: un juego funciona sin él, solo con el hub principal (t
 
 ```ts
 const world = await joinWorld({ hub: 'https://api.mijuego.com', game, things, edges: ['https://edge-eu1.mijuego.com'] });
-// En edges de Node que lo aguanten, también el relevo de emergencia para jugar en directo:
-const world2 = await joinWorld({ hub: 'https://api.mijuego.com', game, things, edges: { urls: ['https://edge-eu1.mijuego.com'], live: true } });
 ```
 
 **Para qué sirve.** La mayor parte del trabajo de un hub es la señalización: jugadores diciendo que siguen ahí (consultas) y las señales que abren conexiones. Sacarla del hub principal permite que un hub PHP barato atienda a muchos más jugadores, y un edge de Node responde al momento (espera larga) en lugar de en la siguiente consulta.
@@ -480,16 +480,14 @@ const world2 = await joinWorld({ hub: 'https://api.mijuego.com', game, things, e
 | Una conexión que nadie conectado a los dos puede señalizar (las primeras que abre un jugador) | De 1 a 2 s por las consultas de un hub PHP | Unos cientos de ms |
 | Conexiones señalizadas a través de otro jugador (del 87 al 99 %, ver [Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)) | Igual: no tocan ningún hub | Igual |
 | Carga del hub principal | Cada consulta de cada jugador (~34 por minuto cada uno en PHP) | Solo inicios de sesión, plazas y guardados |
-| Jugadores que nadie puede llevar (redes que bloquean UDP) | Solo mensajes de la sala, por el hub | También el juego en directo, con `live: true` (unos 30 KB/s y 40 peticiones por segundo por pareja a través del edge) |
 | Jugadores a la vez, más o menos | ~200 en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
 
 **Lo que cuesta.**
 - **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub principal. Una cosa más que actualizar y vigilar.
-- **Ancho de banda cuando hace de relevo en directo** (`live: true`): el edge paga las parejas que lleva, como un TURN pequeño. Deja `live` desactivado si prefieres que esas parejas tengan solo mensajes de la sala.
 - **Un edge por sala.** Todos los de una sala coinciden en el mismo edge (`pickEdge`): un mundo abierto muy grande (`w:<juego>`) vive en un solo edge, así que sube su límite de sala allí (`roomLimits: { 'w:': 5000 }`). Un edge que no responde devuelve sus salas al hub principal, así que nada se para, pero pierden la velocidad del edge hasta que vuelve.
 - **Tickets.** Cada jugador pide un ticket al hub principal (15 minutos, se renueva solo); los baneos y las cuentas borradas llegan a los edges en ~10 s con `homeUrl`.
 
-**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub principal, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub principal, cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP, o cuando jugadores en redes que bloquean UDP tengan que jugar en directo sin un TURN.
+**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub principal, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub principal, o cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP. A los jugadores en redes que bloquean UDP lo que les ayuda es un [ancla](/es/guide/anchors) o un TURN.
 
 **Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 
@@ -509,7 +507,7 @@ php hub-php/bin/archive.php --days=180 --out=/copias   # PHP: ejecútalo cada me
 const { count, root, ndjson } = await hub.archive(Date.now() - 180 * 86_400_000); // Node
 ```
 
-Los dos producen la misma raíz Merkle que `new MerkleTree(filas).root` de `@mesh2play/trust`.
+Los dos producen la misma raíz Merkle que `new MerkleTree(filas).root` de `@mesh2play/proof`.
 
 ## Capacidad
 

@@ -48,7 +48,7 @@ foreach ($ids as $id) {
     $check(!$db->one('SELECT 1 FROM m2p_ledger WHERE receipt = ?', [$id]), 'a ledger row stayed');
     $check(($db->one('SELECT body FROM m2p_receipts WHERE id = ?', [$id])['body'] ?? '') === '{"archived":true}', 'a receipt id was not kept as archived');
 }
-// The file reads back to the printed root (the same leaves and nodes as MerkleTree in @mesh2play/trust).
+// The file reads back to the printed root (the same leaves and nodes as MerkleTree in @mesh2play/proof).
 $level = [];
 foreach (gzfile($file) as $line) {
     $level[] = hash('sha256', "\x00" . \Mesh2Play\Hub\Canonical::encode(json_decode($line, false, 512, JSON_THROW_ON_ERROR)), true);

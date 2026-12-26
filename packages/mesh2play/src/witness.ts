@@ -9,19 +9,19 @@
  * witness before it, drawn by the hub too, says it had the same state at a tick both ran.
  */
 import { HubError, WITNESS_RULES, verifyDraw, type WitnessDraw } from '@mesh2play/hub';
-import { hashValue, signReceipt, signValue, verifyValue, type Receipt } from '@mesh2play/trust';
+import { hashValue, signReceipt, signValue, verifyValue, type Receipt } from '@mesh2play/proof';
 import type { Committee, Gift } from '@mesh2play/verified';
 
 /** Tag of what a witness and a committee tell each other. */
 export const WITNESS = 'm2p.wit';
-/** Things one player watches at once, at most. */
-const MAX_WATCHES = 2;
 /** A witness says it is there, and its word on the state, this often; not heard for `GONE_MS`, it is not. */
 const HELLO_MS = 5000;
 const WORD_MS = 2000;
 const GONE_MS = 15_000;
 /** A player drawn has this long to be linked with and say it watches; none does, or there was nobody to draw: again after a while. A hub that takes no witnesses is asked seldom. */
 const ANSWER_MS = 8000;
+/** It is called again this often until it does. */
+const CALL_MS = 1000;
 const AGAIN_MS = 30_000;
 const NONE_MS = 600_000;
 /** What a thing gave waits this long for the signature of a witness that knows its state. */
@@ -116,7 +116,8 @@ export class Watched {
     const d = this.draw;
     if (!d) return;
     if (this.calling !== undefined && now < this.callTill && !this.on.has(this.calling)) {
-      if (!this.told) this.told = this.o.send(this.calling, { t: WITNESS, k: 'a', i: this.o.wire, id: this.o.id, p: this.o.place, d, m: [...members] });
+      // (Again each second until it answers: it may be watching another committee of the same thing, which is giving way to this one.)
+      if (now - this.toldAt >= CALL_MS && this.o.send(this.calling, { t: WITNESS, k: 'a', i: this.o.wire, id: this.o.id, p: this.o.place, d, m: [...members] })) this.toldAt = now;
       return;
     }
     this.calling = undefined;
@@ -129,13 +130,13 @@ export class Watched {
     }
     this.calling = by[this.next++]!;
     this.callTill = now + ANSWER_MS;
-    this.told = false;
+    this.toldAt = -Infinity;
   }
 
   /** The player drawn it is calling now, if any (it must be linked with it). */
   calling: string | undefined;
   private callTill = 0;
-  private told = false;
+  private toldAt = -Infinity;
 
   /** From a player drawn: it watches (`h`) or no more (`x`), its word on the state (`w`) or its signature of a gift (`s`). True if it is a witness. */
   receive(from: string, m: Msg): boolean {
@@ -186,6 +187,8 @@ export interface WatchesOptions {
   hubKey: string;
   now: () => number;
   send: (to: string, msg: Msg) => void;
+  /** Things it watches at once, at most. */
+  most: number;
   /** Whether this player may watch now (a computer, an account that is no guest, the game's `witness`). */
   may: () => boolean;
   /**
@@ -205,6 +208,10 @@ interface Watch {
   sure: boolean;
   from: number;
   helloAt: number;
+  /** The leader it last said so to, and whether it said it can sign; and the leader whose tick it last ran. */
+  helloTo?: string | null;
+  said?: boolean;
+  by?: string | null;
   wordAt: number;
   /** When its committee was last heard, and how many of its ticks came out otherwise by then. */
   heardAt: number;
@@ -232,7 +239,10 @@ export class Watches {
   asked(from: string, m: Msg): void {
     const { i: wire, id, p: place, d } = m, now = this.o.now();
     if (typeof wire !== 'string' || typeof id !== 'string' || typeof place !== 'string' || !Array.isArray(m.m) || !m.m.includes(from) || m.m.length > 16 || wire.length > 256 || place.length > 256) return;
-    if (this.on.has(wire) || this.on.size >= MAX_WATCHES || !this.o.may()) return;
+    // (Another committee's of the same thing, and the one it watches says nothing more: that one gave way to it.)
+    const had = this.on.get(wire);
+    if (had && had.c.leader !== from && now - had.heardAt > CALL_MS) this.on.delete(wire);
+    if (this.on.has(wire) || this.on.size >= this.o.most || !this.o.may()) return;
     const members = m.m.filter((x): x is string => typeof x === 'string'), draw = d as WitnessDraw;
     if (members.includes(this.o.me)) return;
     let w: Watch | undefined;
@@ -250,7 +260,8 @@ export class Watches {
         watch.from = x.c.sawFrom;
         watch.sure = false;
       }
-      if (!watch.sure && x.c.leader && x.fresh(state)) this.surely(watch);
+      watch.by = x.c.leader;
+      if (!watch.sure && x.c.leader && x.fresh(state)) watch.sure = true;
     });
     x.c.onGift((g) => {
       const receipt = giftReceipt(x.thing, g);
@@ -261,14 +272,16 @@ export class Watches {
     this.hello(wire, watch, now);
   }
 
-  private surely(w: Watch): void {
-    w.sure = true;
-    w.helloAt = -Infinity; // said at once
+  /** Whether it can sign what this leader's ticks give: it knows the state is true, and it is this leader's (not what it had from another that gave way to this one). */
+  private vouches(w: Watch): boolean {
+    return w.sure && w.c.leader !== null && w.by === w.c.leader;
   }
 
   private hello(wire: string, w: Watch, now: number): void {
     w.helloAt = now;
-    for (const p of this.told(w)) this.o.send(p, { t: WITNESS, k: 'h', i: wire, d: w.draw, ok: w.sure ? 1 : 0 });
+    w.helloTo = w.c.leader;
+    w.said = this.vouches(w);
+    for (const p of this.told(w)) this.o.send(p, { t: WITNESS, k: 'h', i: wire, d: w.draw, ok: w.said ? 1 : 0 });
   }
 
   /** A message of the committee (`c`), or the word of another witness (`v`). */
@@ -283,7 +296,7 @@ export class Watches {
     // It had this state at a tick that ran here too: what it knows of it holds here.
     if (m.n < w.c.sawFrom || w.c.hashAt(m.n) !== m.h) return;
     const d = m.d as WitnessDraw;
-    if (verifyDraw(this.o.hubKey, d, w.thing, this.o.now()) && d.by.includes(m.by) && verifyValue(m.by, this.word(w, m.n, m.h), m.s)) this.surely(w);
+    if (verifyDraw(this.o.hubKey, d, w.thing, this.o.now()) && d.by.includes(m.by) && verifyValue(m.by, this.word(w, m.n, m.h), m.s)) w.sure = true;
   }
 
   private word(w: Watch, n: number, h: unknown): unknown {
@@ -304,7 +317,8 @@ export class Watches {
         w.wrong = w.c.mismatches;
         w.sure = false;
       }
-      if (now - w.helloAt >= HELLO_MS) this.hello(wire, w, now);
+      // (At once to a new leader, which sends its ticks to those that say they watch, and when what it can say changes.)
+      if (now - w.helloAt >= HELLO_MS || (w.c.leader && w.c.leader !== w.helloTo) || this.vouches(w) !== w.said) this.hello(wire, w, now);
       const l = w.c.leader, n = w.c.at, h = w.c.hashAt(n);
       if (w.sure && l && h !== undefined && now - w.wordAt >= WORD_MS && now > w.draw.at + WITNESS_RULES.everyMs) {
         // (Only once the next one may be coming.)

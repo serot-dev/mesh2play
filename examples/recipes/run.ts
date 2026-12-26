@@ -12,10 +12,8 @@
 import { Rng, seedFrom } from '@mesh2play/core';
 import { HubClient, pickEdge } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { MemoryStore, Mesh2Play } from '@mesh2play/sdk';
-import {
-  DrandVerifier, generateKeyPair, resolveSortition, sealedRng, signBatch, sortitionTicket, type Receipt,
-} from '@mesh2play/trust';
+import { MemoryStore, Mesh2Play } from 'mesh2play';
+import { DrandVerifier, generateKeyPair, resolveSortition, sealedRng, signBatch, sortitionTicket, type Receipt } from '@mesh2play/proof';
 
 const secret = 'recipes-secret-'.padEnd(40, 'x');
 const ADMIN = 'recipes-admin-token';
@@ -55,7 +53,7 @@ console.log('   deterministic dice (same on every device):', [1, 2, 3].map(() =>
 const nodes = Array.from({ length: 6 }, () => generateKeyPair());
 const beacon = 'f'.repeat(64);
 const tickets = nodes.map((k) => sortitionTicket(k.secretKey, k.publicKey, beacon, 12, 1, 100));
-console.log('   private VRF sortition, tribunal of sector 12:', resolveSortition(tickets, beacon, 3, () => 100).map((t) => t.node.slice(0, 6)).join(', '));
+console.log('   three judges for match 12, drawn in private:', resolveSortition(tickets, beacon, 3, () => 100).map((t) => t.node.slice(0, 6)).join(', '));
 const drand = new DrandVerifier();
 console.log('   drand round 1000 verified:', drand.verify({
   round: 1000,
@@ -129,7 +127,7 @@ const signedGrant = async (player: string, data: Record<string, unknown>) => {
   const r: Receipt = { kind: 'grant', player, data, sector: 1, tick: 99, checkpoint: `quest-${player}`, value: 1 };
   await judges[0]!.c.submitBatch({ receipts: [r], members: judges.map((j) => j.k.publicKey), signatures: judges.slice(0, 2).map((j) => signBatch(j.k.secretKey, j.k.publicKey, [r])) });
 };
-await signedGrant(me, { add: { gold: 800 } });                       // quest reward, signed by a tribunal
+await signedGrant(me, { add: { gold: 800 } });                       // quest reward, signed by three judges
 await signedGrant(ben.g.account!.id, { add: { gold: 300 }, items: [{ kind: 'weapon.axe', attrs: { dmg: 9 } }] });
 const hubA = ana.g.hub!, hubB = ben.g.hub!;
 const plot = await hubA.buy('plot-7');                               // unique: nobody else can ever buy it

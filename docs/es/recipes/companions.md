@@ -7,7 +7,7 @@ Las monturas, mascotas y habilidades son distintas en cada juego: un caballo en 
 | Una montura o mascota que es de alguien, se puede intercambiar y no se puede falsificar | un objeto del hub (`kind: 'mount.horse'`, `'pet.wolf'`) | propiedad, intercambio con custodia, el mercado (`category: 'mount'`), el libro mayor |
 | Ir más rápido montado | un objeto con ranura de equipo + un efecto | estadísticas del equipo, mejoras que se acumulan o se renuevan, quitarlas por etiqueta |
 | Una mascota que sigue y combate | una entidad con dueño, `greedyStep`, `attack` | movimiento y combate deterministas, replicados como cualquier entidad |
-| Domar, eclosionar, probabilidad de captura | botín sellado + un recibo | no se puede repetir la captura; un tribunal confirma la mascota nueva |
+| Domar, eclosionar, probabilidad de captura | botín sellado + un recibo | no se puede repetir la captura; el hub crea la mascota una vez |
 | Habilidades, tiempos de recarga, entrenamiento | `SkillBook` | reglas de aprendizaje, recargas, recarga global, entrenamiento clásico de MMORPG |
 
 ## Monturas
@@ -15,7 +15,7 @@ Las monturas, mascotas y habilidades son distintas en cada juego: un caballo en 
 Una montura es un objeto con la ranura `mount`. Al equiparlo el caballo va a esa ranura; ir montado es un efecto, así que un golpe puede tirarte:
 
 ```ts
-import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from '@mesh2play/rules';
+import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from '@mesh2play/game';
 
 const items = createItemRegistry().load({
   horse: { type: 'mount', slot: 'mount', meta: { icon: 'horse.png' } },
@@ -42,8 +42,7 @@ Una mascota es una entidad con dueño. En cada tick da un paso hacia su dueño (
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack } from '@mesh2play/rules';
-import { greedyStep } from '@mesh2play/world';
+import { attack, greedyStep } from '@mesh2play/game';
 
 const mascota = { owner: 'p1', x: 4, y: 4, stats: { dcMin: 2, dcMax: 5, acc: 10 } };
 const dueno = { x: 9, y: 4 };
@@ -71,7 +70,7 @@ const lobo = tirada.chance(2500);                    // 25 %
 `SkillBook` guarda las reglas: quién puede aprender una habilidad, recargas, recarga global y entrenamiento por uso, como en los MMORPG clásicos. Lo que hace una habilidad es tu código, ejecutado de forma determinista por todos los pares:
 
 ```ts
-import { SkillBook, createSkillState } from '@mesh2play/rules';
+import { SkillBook, createSkillState } from '@mesh2play/game';
 
 const habilidades = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'firebolt', classes: ['mage'], reqLevel: 7, cooldown: 30, cost: 10, trainingTable: [100, 300, 900], cast: (ctx, nivel) => { ctx.target.hp -= 20 + 10 * nivel; } });
@@ -86,4 +85,4 @@ Las monturas y mascotas también pueden tener habilidades: dale a la mascota su 
 
 ## Por qué no un sistema de mascotas ya hecho
 
-Todo juego que trae uno acaba peleándose con él. Lo difícil (una propiedad que no se puede falsificar, el comercio, el combate determinista, una simulación que sigue a su dueño entre hosts) está en la librería; lo que hace que tus mascotas sean tuyas (cómo son, qué hacen, cómo suben de nivel) se queda en tu código, en unas pocas decenas de líneas.
+Todo juego que trae uno acaba peleándose con él. Lo difícil (una propiedad que no se puede falsificar, el comercio, el combate determinista, una mascota que ejecuta el dispositivo de su dueño y ven todos) está en la librería; lo que hace que tus mascotas sean tuyas (cómo son, qué hacen, cómo suben de nivel) se queda en tu código, en unas pocas decenas de líneas.

@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "paths": { "@mesh2play/hub/iap": ["./packages/hub/src/iap.ts"], "@mesh2play/hub/server": ["./packages/hub/src/server.ts"], "@mesh2play/*": ["./packages/*/src/index.ts"], "mesh2play": ["./packages/mesh2play/src/index.ts"] }
+    "paths": { "@mesh2play/hub/iap": ["./packages/hub/src/iap.ts"], "@mesh2play/hub/server": ["./packages/hub/src/server.ts"], "@mesh2play/weave/msgpack": ["./packages/weave/src/msgpack.ts"], "@mesh2play/*": ["./packages/*/src/index.ts"], "mesh2play/i18n": ["./packages/mesh2play/src/i18n.ts"], "mesh2play": ["./packages/mesh2play/src/index.ts"] }
   },
   "include": ["packages/*/src", "packages/*/test", "examples", "projects", "vitest.config.ts"]
 }

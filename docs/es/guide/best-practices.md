@@ -30,7 +30,7 @@ src/
   hub/        solo configuración: el hub nunca contiene lógica de juego
 ```
 
-- Mantén `sim/` importable desde Node: tribunales, bots, tests y repeticiones ejecutan el mismo código.
+- Mantén `sim/` importable desde Node: anclas, bots, tests y repeticiones ejecutan el mismo código.
 - Un único fichero de esquemas para todos los mensajes, con versión (`{ v: 2, t: 'move', … }`).
 - El contenido (objetos, monstruos, habilidades) como datos validados con `Registry` + Zod, no como código.
 

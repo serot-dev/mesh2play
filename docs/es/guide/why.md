@@ -8,7 +8,7 @@ Mesh2Play mezcla dos modelos. El juego se ejecuta entre los jugadores, como en P
 ## En 30 segundos
 
 - **Un juego online en cualquier hosting web de bajo coste.** Los jugadores ejecutan el juego entre ellos mediante [Anchored Mesh](/es/guide/anchored-mesh); un hub ancla pequeño (PHP en cualquier hosting web, o Node) guarda lo importante. Unos 1.000–1.500 jugadores conectados con un plan básico, miles con uno algo mayor.
-- **Las trampas con el valor se detectan sin servidores propios.** Tribunales sorteados en privado firman lo que ganan los jugadores, una muestra se audita y el juego sin conexión se comprueba contra repeticiones, sin marcar nunca a un jugador honrado por borrar su navegador o jugar en dos dispositivos.
+- **Las trampas con el valor se detectan sin servidores propios.** Lo que ganan los jugadores lo firman quienes lo vieron, hasta un límite, y por encima alguien que no eligieron ellos; el juego sin conexión se comprueba contra repeticiones, sin marcar nunca a un jugador honrado por borrar su navegador o jugar en dos dispositivos.
 - **Todo lo que rodea al juego viene incluido.** Cuentas, personajes, amigos, gremios, grupos, chat, voz, emparejamiento, inventario, intercambios con custodia, casa de subastas con categorías, tienda con dinero real, clasificaciones y un mundo que perdura.
 - **Cualquier género.** Concursos tipo Kahoot, cartas y juegos de mesa, carreras, lucha, deportes y shooters (rollback o compensación de latencia), cooperativos, supervivencia, construcción y crafteo, mundos de bloques, MMO con salas y mazmorras, y miles de jugadores alrededor de un jefe.
 - **Fácil de mantener.** Una actualización en navegador es subir archivos: nadie descarga nada. El hub PHP se actualiza copiando archivos, sin reiniciar. Roles de staff (admin, GM, moderador, tester…), mantenimiento con mensaje y lista de acceso, avisos para todos, silencios, expulsiones, baneos temporales y un registro del staff vienen incluidos. Mira [Gestionar el juego](/es/guide/operations).
@@ -21,7 +21,7 @@ Mesh2Play mezcla dos modelos. El juego se ejecuta entre los jugadores, como en P
 | Quién ejecuta el juego | Tus servidores | Un jugador (el anfitrión) | Cada jugador sus propias cosas; unos pocos llevan lo que comparten, comprobándose entre sí |
 | Coste mensual para ~1.500 jugadores conectados | ~100–300 € (dedicado) a más de 1.000 € (nube grande, con tráfico) | Casi 0 € | ~5 € (un hub pequeño) |
 | Latencia | Jugador → servidor → jugador | Directa entre jugadores | Directa entre jugadores de la misma zona |
-| Trampas sobre el valor (oro, objetos, clasificación) | Difícil: decide el servidor | Fácil: decide el anfitrión | Difícil: tribunales que firman recibos, auditorías al azar |
+| Trampas sobre el valor (oro, objetos, clasificación) | Difícil: decide el servidor | Fácil: decide el anfitrión | Difícil: varios firman cada recibo, hasta un límite; por encima, alguien que sortea el hub |
 | Trampas en tiempo real (puntería, velocidad) | Lo más difícil de engañar | Fácil | Los pares validan entradas y detectan desincronizaciones; más débil que un servidor que decide cada disparo |
 | El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | No hay anfitrión: el siguiente miembro de una cosa compartida toma el relevo (0,5–1 s medidos) |
 | Cuentas, amigos, gremios, chat, tienda | Se construyen o se compran aparte | No incluidos | Incluidos (dos hubs, una API) |
@@ -73,9 +73,9 @@ Lo que trae cada una de serie, según publican sus autores (noviembre de 2026). 
 | Qué es | librería de juego P2P + hub pequeño | tus propios servidores dedicados | servidor de backend de juegos | servidor de salas con autoridad | netcode alojado | servicios de backend alojados | base de datos que ejecuta tu lógica de servidor | salas WebRTC sin servidor |
 | Licencia | MIT | lo que construyas o compres | Apache 2.0 (Hiro: licencia de pago) | MIT | propietaria | propietaria | licencia propia, alojado o propio | MIT |
 | Funciona en un hosting PHP de 5 € o una Raspberry Pi | sí | — | — | — | — (su nube) | — (su nube) | — | sin servidor |
-| Quién ejecuta el juego | los jugadores, comprobados por tribunales | tus servidores | tu servidor | tu servidor | su nube | — (sin netcode) | la base de datos | los jugadores, sin comprobar |
+| Quién ejecuta el juego | los jugadores, comprobándose entre sí | tus servidores | tu servidor | tu servidor | su nube | — (sin netcode) | la base de datos | los jugadores, sin comprobar |
 | Netcode con rollback | sí (`Netplay`) | lo construyes tú | — | — | sí (Quantum) | — | — | — |
-| Anticheat sin servidores propios | tribunales, recibos firmados, auditorías | — (el anticheat más fuerte, pero necesita los servidores) | — | — | — | — | — | — |
+| Anticheat sin servidores propios | recibos firmados, testigos, auditorías, deshacer | — (el anticheat más fuerte, pero necesita los servidores) | — | — | — | — | — | — |
 | Cuentas, amigos, gremios, grupos, chat | sí | construido o comprado aparte | sí | — | chat como producto aparte | sí | — | — |
 | Inventario, intercambios con custodia, subastas, mercados por zona, reglas de moneda premium | sí | construido o comprado aparte | con Hiro | — | — | inventario, catálogo y tiendas | — | — |
 | Roles de staff, modo mantenimiento, avisos, baneos temporales | sí | construido aparte | algunos (consola de administración) | — | — | algunos (Game Manager) | — | — |
@@ -101,7 +101,7 @@ Mesh2Play no decide qué es tu juego. Cada paquete funciona por separado, así q
 | Tú escribes | Mesh2Play hace |
 |---|---|
 | Las reglas: movimiento, combate, hechizos, recetas de crafteo, IA, misiones | Las ejecuta al mismo paso en cada máquina, oculta la latencia, retrocede y vuelve a simular |
-| Qué se puede ganar e intercambiar (las reglas de tu tribunal) | Sortea jueces, firma recibos, audita, lleva el libro contable |
+| Qué se puede ganar e intercambiar, y cuánto por hora | Firma recibos, sortea testigos, audita, lleva el libro contable, deshace |
 | Tus objetos, sus `attrs`, tu catálogo | Inventario, custodia, mercado, tienda, sin gastar dos veces lo mismo |
 | Tus rutas y hooks propios, si los necesitas | Cuentas, sesiones, límites, salas, emparejamiento, chat, voz |
 
@@ -126,7 +126,7 @@ Escribir el juego es casi como escribirlo sin conexión: un `step(state, inputs)
 
 La mayoría de librerías P2P resuelven una pieza: conectar dos navegadores (envoltorios de WebRTC), o mantener una partida sincronizada (netcode con rollback). Mesh2Play añade:
 
-- **Confianza sin servidor:** tribunales sorteados en privado (VRF), recibos firmados, auditorías, disputas. El valor sale de los recibos, nunca de la palabra de un jugador.
+- **Confianza sin servidor:** recibos firmados por quienes lo vieron, testigos que sortea el hub, auditorías, y una trampa deshecha con todo lo que causó. El valor sale de los recibos, nunca de la palabra de un jugador.
 - **Mundos, no solo partidas:** un mundo abierto en el que cada jugador se enlaza con los que tiene cerca, cosas compartidas que llevan comités, multitudes que las siguen por árboles, 3D y vóxeles.
 - **Ningún anfitrión que perder:** el siguiente miembro de una cosa compartida toma el relevo desde el último tick confirmado, y una pantalla que se ha desviado vuelve a su sitio.
 - **Protección de las direcciones de los jugadores sin coste:** pocos las conocen, nadie ejecuta el juego para los demás, se rastrea al atacante ([Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste)).

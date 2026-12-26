@@ -27,10 +27,48 @@ class Game {
 
 Integers, no `Math.random` (use `Rng` in the state), no clock — see [Good practices](/guide/best-practices).
 
-## 2. Connect and play
+## 2. Play it in a room
 
 ```ts
-import { HubSignaler, Netplay, PeerLinks } from '@mesh2play/mesh';
+import { joinWorld, lockstep } from 'mesh2play';
+
+const world = await joinWorld({ hub: 'https://my-hub.example', game: { id: 'arena', version: '1' }, things: {}, room: { create: { type: 'party' } } });
+const arena = new Game();
+
+type Begin = { match: string; players: readonly string[]; start: number };
+function begin({ match, players, start }: Begin) {
+  const fight = lockstep<Input>(world, { match, players: [...players], start, sim: arena, emptyInput: { dx: 0, dy: 0, fire: false }, input: readControls });
+  requestAnimationFrame(function frame() { draw(arena.state, fight.alpha); requestAnimationFrame(frame); });
+}
+world.on('message', (from, msg) => { if (from === world.room?.owner) begin(msg as Begin); });
+
+// The room's owner, once all are in: who plays, and when it starts.
+const round: Begin = { match: 'round-1', players: world.room!.players, start: world.now() + 3000 };
+world.send(round);
+begin(round);
+```
+
+Every screen starts at that moment of the hub's clock, reads `input` once a tick, and stays level with the others by itself. A player that leaves the room, or whose link goes, is out about a second later, at the same tick on every screen; `fight.leave()` leaves on purpose. `fight.play` is the `Netplay` underneath, with everything below.
+
+That is the whole netcode. Each input goes twice (a redundant fast packet that survives packet loss, plus a reliable copy); missing ones are predicted, wrong guesses are rolled back, and a frame is only paused if a peer falls too far behind. It is tested with 3–6 frames of latency and 20% packet loss: both screens end identical.
+
+Pass `isInput` to check what arrives from other players (`isInput: (v): v is Input => …`): an input that fails it is ignored, as if it had not arrived, so a buggy or hostile peer cannot feed your `step` something it does not expect.
+
+## Strategy: only the orders travel
+
+With thousands of units, sending them is out of the question and re-running them after each wrong guess is too much work. `maxPrediction: 0` guesses nothing: each tick waits for everybody's orders, which left `inputDelay` ticks before, so nobody waits in practice. Nothing is copied to go back to, either: a match costs its steps and a few bytes a tick.
+
+```ts
+lockstep<Order[]>(world, { match, players, start, sim: battle, emptyInput: [], input: takeOrders, tickMs: 100, inputDelay: 2, maxPrediction: 0 });
+```
+
+An order shows its effect 0.2 s later: answer the click at once with a mark or a voice, as the genre always has. Every screen knows the whole map, so a modified client can lift the fog of war; hiding it is for 0.6 (`secret`).
+
+## Without `joinWorld`
+
+```ts
+import { HubSignaler, PeerLinks } from '@mesh2play/weave';
+import { Netplay } from '@mesh2play/verified';
 
 const signaler = new HubSignaler({ hub: game.hub!, room: `match:${matchId}`, peer: me });
 const { iceServers } = await game.hub!.iceServers(); // STUN/TURN from the hub (see the hub guide)
@@ -45,10 +83,6 @@ setInterval(() => {               // or your engine's fixed 60 Hz update
   draw(sim.state);
 }, 1000 / 60);
 ```
-
-That is the whole netcode. `Netplay` sends each input twice (a redundant fast packet that survives packet loss, plus a reliable copy), predicts missing inputs, rolls back on mispredictions and pauses a frame only if a peer falls too far behind. It is tested with 3–6 frames of latency and 20% packet loss: both screens end identical.
-
-Pass `isInput` to check what arrives from other players (`isInput: (v): v is Input => …`): an input that fails it is ignored, as if it had not arrived, so a buggy or hostile peer cannot feed your `step` something it does not expect.
 
 ## Tuning
 
@@ -122,4 +156,4 @@ const play = new Netplay({ links, me, players, sim, emptyInput, onLeftBehind: ()
 
 ## When not to use it
 
-Rollback is ideal up to ~8 players with small states. For persistent worlds with hundreds of players use the open world, where each player runs its own things and committees keep the shared ones ([The open world](/guide/open-world)); for turn-based games just send moves over `links` and validate them with your rules.
+Rollback is ideal up to ~8 players with small states. For persistent worlds with hundreds of players use the open world, where each player runs its own things and committees keep the shared ones ([The open world](/guide/open-world)); for games in turns, use [`turns`](/guide/turns).

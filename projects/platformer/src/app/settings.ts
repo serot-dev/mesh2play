@@ -3,7 +3,7 @@
 // sound, the language, full screen and being a bridge. They open from the small gear in the corner,
 // always there (before signing in too, on phones too), and from the main menu. During a race this
 // player's runner gets no input while they are open, as in the pause menu.
-import { canCarry } from '@mesh2play/mesh';
+import { canCarry } from '@mesh2play/weave';
 import { bridgeAllowed, setBridgeAllowed } from './bridge';
 import { controlsScreen, createControls } from './controls';
 import { navigable } from './ui';

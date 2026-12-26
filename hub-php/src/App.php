@@ -44,7 +44,7 @@ final class App
         'Content-Security-Policy' => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     ];
     private const ROOM = '/^[\w.:-]{1,64}$/D';
-    /** A player's short note about its device and connections (`describeConnections` in @mesh2play/mesh). */
+    /** A player's short note about its device and connections (`describeConnections` in @mesh2play/weave). */
     private const INFO = '/^[\w=;.,-]{0,120}$/D';
     private const COMMON = ['12345678', '123456789', 'password', 'password1', 'qwertyui', '11111111', 'iloveyou', 'contraseña'];
 
@@ -66,9 +66,9 @@ final class App
         }
         $this->cfg = $cfg + [
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
-            'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
+            'audit_above_value' => 1000, 'required_audits' => 1,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => 100, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -83,6 +83,9 @@ final class App
             // TURN from a provider's API, per player and short-lived (HubOptions.turnProvider):
             // ['provider' => 'cloudflare', 'key_id' => '...', 'api_token' => '...', 'ttl' => 14400], or null.
             'turn_provider' => null,
+            // Your anchors (@mesh2play/anchor; HubOptions.anchors), handed to the players by GET /v1/ice:
+            // [['url' => 'https://anchor.example.com', 'key' => '64 hex characters', 'region' => 'eu']].
+            'anchors' => [],
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms']],
@@ -147,6 +150,29 @@ final class App
         }
     }
 
+    /** @return array<string, array{url: string, key: string, region?: string}> the anchors by key; a wrong one is left out and logged once. */
+    private function anchors(): array
+    {
+        if ($this->anchors === null) {
+            $this->anchors = [];
+            foreach ((array) $this->cfg['anchors'] as $a) {
+                $url = is_array($a) ? ($a['url'] ?? null) : null;
+                $key = is_array($a) ? ($a['key'] ?? null) : null;
+                if (!is_string($url) || !preg_match('/^(https?|wss?):\/\/[^\s"<>]{1,250}$/D', $url) || !is_string($key) || !preg_match('/^[0-9a-f]{64}$/D', $key)) {
+                    if (!isset(self::$iceLogged['anchors'])) {
+                        self::$iceLogged['anchors'] = true;
+                        error_log('Mesh2Play hub: anchors: each one needs its url (https:// or wss://) and its key (64 hex characters). A wrong one is left out until config.php is fixed.');
+                    }
+                    continue;
+                }
+                $this->anchors[$key] = ['url' => $url, 'key' => $key] + (($a['region'] ?? '') !== '' ? ['region' => mb_substr((string) $a['region'], 0, 32)] : []);
+            }
+        }
+        return $this->anchors;
+    }
+
+    private ?array $anchors = null;
+
     /**
      * GET /v1/ice: the STUN/TURN servers for the game's direct connections (HubOptions.iceServers,
      * turn, turnProvider). A TURN with `turn` gets coturn's time-limited credentials: user
@@ -187,7 +213,7 @@ final class App
             }
         }
         // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-        return ['iceServers' => $out, 'ttl' => $ttl];
+        return ['iceServers' => $out, 'ttl' => $ttl] + ($this->anchors() ? ['anchors' => array_values($this->anchors())] : []);
     }
 
     private function now(): int
@@ -297,6 +323,7 @@ final class App
             ['POST', '/auth/password', fn ($c) => $this->changePassword($c)],
             ['POST', '/auth/google', fn ($c) => $this->google($c)],
             ['POST', '/auth/guest', fn ($c) => $this->guest($c)],
+            ['POST', '/auth/anchor', fn ($c) => $this->anchorIn($c)],
             ['POST', '/auth/upgrade', fn ($c) => $this->upgrade($c)],
             ['GET', '/me', fn ($c) => $this->view($this->authed($c))],
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
@@ -308,6 +335,7 @@ final class App
             ['POST', '/rooms/quick', fn ($c) => $this->roomQuick($c)],
             ['GET', '/key', fn () => ['key' => bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()))]],
             ['POST', '/rooms', fn ($c) => $this->roomCreate($c)],
+            ['POST', '/rooms/match', fn ($c) => $this->roomMatch($c)],
             ['POST', '/rooms/join', fn ($c) => $this->roomJoin($c)],
             ['GET', '/rooms/([\w-]{1,36})', fn ($c, $id) => $this->rooms()->get($this->roomCaller($c), self::match(self::ROOM_ID, $id))],
             ['POST', '/rooms/([\w-]{1,36})/seat', fn ($c, $id) => $this->roomSeat($c, $id)],
@@ -795,7 +823,7 @@ final class App
         return (int) $r['banned'] && ((int) ($r['banned_until'] ?? 0) === 0 || (int) $r['banned_until'] > $this->now());
     }
 
-    // -------------------------------------------------- status (maintenance, client version, when something was last published)
+    // -------------------------------------------------- status (maintenance, client version, when something was last published or somebody banned)
 
     private ?array $statusCache = null;
 
@@ -820,7 +848,7 @@ final class App
 
     private static function statusOf(string $json): array
     {
-        $new = ['rev' => 0, 'maintenance' => false, 'message' => '', 'allowRoles' => ['admin', 'gm', 'moderator'], 'allowAccounts' => [], 'clientVersion' => '', 'published' => 0];
+        $new = ['rev' => 0, 'maintenance' => false, 'message' => '', 'allowRoles' => ['admin', 'gm', 'moderator'], 'allowAccounts' => [], 'clientVersion' => '', 'published' => 0, 'bans' => 0];
         $s = json_decode($json, true);
         return array_intersect_key(is_array($s) ? $s : [], $new) + $new;
     }
@@ -850,7 +878,7 @@ final class App
     private function publicStatus(): array
     {
         $s = $this->status();
-        return ['rev' => (int) $s['rev'], 'maintenance' => (bool) $s['maintenance'], 'message' => $s['maintenance'] ? (string) $s['message'] : '', 'clientVersion' => (string) $s['clientVersion'], 'published' => (int) $s['published']];
+        return ['rev' => (int) $s['rev'], 'maintenance' => (bool) $s['maintenance'], 'message' => $s['maintenance'] ? (string) $s['message'] : '', 'clientVersion' => (string) $s['clientVersion'], 'published' => (int) $s['published'], 'bans' => (int) $s['bans']];
     }
 
     /** During maintenance only allowed accounts and roles get in. */
@@ -971,6 +999,38 @@ final class App
         $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode($recent)], ['k']);
         $a = ['id' => $this->uuid(), 'email' => null, 'banned' => 0, 'sv' => 0, 'guest' => 1, 'seen' => $this->now()];
         $this->db->run('INSERT INTO m2p_accounts (id, email, banned, sv, created, guest, seen) VALUES (?, NULL, 0, 0, ?, 1, ?)', [$a['id'], $this->now(), $this->now()]);
+        return ['token' => $this->issue($a), 'account' => $this->view($a)];
+    }
+
+    /**
+     * An anchor of `anchors` comes in by its key: an account of its own, made the first time, with
+     * neither email nor password. What it signs is for this hub and this minute.
+     */
+    private function anchorIn(array $c): array
+    {
+        $b = $this->json($c);
+        $key = self::match(self::HEX64, $b->key ?? null);
+        $at = self::int($b->at ?? null);
+        $sig = self::str($b->sig ?? null, 256);
+        $hub = bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()));
+        if (!isset($this->anchors()[$key]) || abs($this->now() - $at) > 60000 || !Canonical::verify($key, (object) ['t' => 'm2p.anchor', 'hub' => $hub, 'at' => $at], $sig)) {
+            throw new Fail(401, 'unauthorized');
+        }
+        $find = fn () => $this->db->one('SELECT a.* FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ? AND k.retired IS NULL', [$key]);
+        $a = $find();
+        if (!$a) {
+            try {
+                $this->db->tx(function () use ($key) {
+                    $id = $this->uuid();
+                    $this->db->run('INSERT INTO m2p_accounts (id, email, banned, sv, created) VALUES (?, NULL, 0, 0, ?)', [$id, $this->now()]);
+                    $this->db->run('INSERT INTO m2p_keys (pk, account, added) VALUES (?, ?, ?)', [$key, $id, $this->now()]);
+                });
+            } catch (\PDOException) {
+                // It came in twice at once: the other one made it.
+            }
+            $a = $find() ?? throw new Fail(401, 'unauthorized');
+        }
+        $this->notBanned($a);
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
 
@@ -1515,6 +1575,21 @@ final class App
         }
         $this->ownsKey($who['row'], $peer);
         return $this->rooms()->join($who, ($code !== null ? ['code' => $code] : ['link' => $link]) + ['as' => $as, 'peer' => $peer], fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
+    }
+
+    /** The room of the match this account is in (`POST /match`): {type, peer}. */
+    private function roomMatch(array $c): array
+    {
+        $b = $this->json($c);
+        $type = self::str($b->type ?? null, 32);
+        $peer = self::match(self::HEX64, $b->peer ?? null);
+        $who = $this->roomCaller($c);
+        $this->ownsKey($who['row'], $peer);
+        $m = $this->ticketView($who['id']);
+        if ($m['status'] !== 'matched') {
+            throw new Fail(404, 'not_found');
+        }
+        return $this->rooms()->matched($who, $m['room'], $m['players'], $type, $peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
     }
 
     /** Quick play by room type ({type, mode?, peer}). */
@@ -2695,12 +2770,13 @@ final class App
         $have = self::qInt($c['query'], 'have', 0);
         $t = $this->now();
         $was = json_decode((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'bans'")['v'] ?? ''), false);
-        $changed = (int) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'bans_changed'")['v'] ?? 0);
-        if (!$was || $changed >= $was->at || $t - $was->at >= Justice::BANS_MS) {
+        // (Read from the database: the status kept in memory may be two seconds old.)
+        $changed = (int) self::statusOf((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'status'")['v'] ?? ''))['bans'];
+        if (!$was || $changed > $was->at || $t - $was->at >= Justice::BANS_MS) {
             $rows = $this->db->all('SELECT k.pk, a.banned_until FROM m2p_accounts a JOIN m2p_keys k ON k.account = a.id AND k.retired IS NULL WHERE a.banned = 1 AND (a.banned_until = 0 OR a.banned_until > ?) ORDER BY a.banned_at DESC, a.id, k.pk LIMIT ' . Justice::BANS, [$t]);
             $list = array_map(static fn ($r) => [Justice::banMark($r['pk']), (int) $r['banned_until']], $rows);
             sort($list);
-            $at = max($t, ($was->at ?? 0) + 1);
+            $at = max($t, $changed, ($was->at ?? 0) + 1);
             $sig = bin2hex(sodium_crypto_sign_detached(Canonical::encode((object) ['t' => 'm2p.bans', 'at' => $at, 'bans' => $list]), sodium_crypto_sign_secretkey($this->hubKeyPair())));
             $was = (object) ['at' => $at, 'bans' => $list, 'sig' => $sig, 'since' => $was && $was->bans == $list ? $was->since : $at];
             $this->db->upsert('m2p_kv', ['k' => 'bans', 'v' => json_encode($was)], ['k']);
@@ -2865,7 +2941,12 @@ final class App
         } else {
             $this->db->run('UPDATE m2p_accounts SET sv = sv + 1 WHERE id = ?', [$id]);
         }
-        $this->db->upsert('m2p_kv', ['k' => 'bans_changed', 'v' => (string) $this->now()], ['k']);
+        // Said in the status, so the players hear of it in seconds (and not from a list made this same millisecond).
+        $this->changeStatus(function (array $s) {
+            $list = json_decode((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'bans'")['v'] ?? ''), false);
+            $s['bans'] = max($this->now(), ($list->at ?? 0) + 1);
+            return $s;
+        });
         $this->staffLog($who, $banned ? 'ban' : 'unban', $id, $until ? (string) $until : '');
     }
 
@@ -3083,7 +3164,8 @@ final class App
                     $signers[$node] = true;
                 }
             }
-            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $this->witnessOf($receipt, $members, $w));
+            $witness = $this->witnessOf($receipt, $members, $w);
+            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $witness, $witness !== null && isset($this->anchors()[$w->node]));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
@@ -3129,7 +3211,7 @@ final class App
         return (object) ['checkpoint' => $r->checkpoint, 'data' => $r->data, 'kind' => $r->kind, 'player' => $r->player, 'sector' => $r->sector, 'tick' => $r->tick, 'value' => $r->value];
     }
 
-    /** Merkle root identical to MerkleTree in @mesh2play/trust (0x00 leaves, 0x01 nodes, odd promoted). */
+    /** Merkle root identical to MerkleTree in @mesh2play/proof (0x00 leaves, 0x01 nodes, odd promoted). */
     public static function merkleRoot(array $values): string
     {
         $level = array_map(static fn ($v) => hash('sha256', "\x00" . Canonical::encode($v), true), $values);
@@ -3168,8 +3250,7 @@ final class App
     /** A key may judge/audit if the operator trusts it or it earned enough reputation. */
     private function eligibleKey(string $key): bool
     {
-        $min = $this->cfg['judge_min_reputation'] ?? $this->cfg['min_reputation_to_host'];
-        return $this->trusted($key) || $this->nodeView($key)['reputation'] >= (int) $min;
+        return $this->trusted($key) || $this->reputation($key) >= (int) $this->cfg['judge_min_reputation'];
     }
 
     /** Value an economy receipt really moves (the declared value can only raise it). */
@@ -3216,12 +3297,14 @@ final class App
 
     /**
      * Signed by players without standing (a committee near a thing): by two accounts at least (as
-     * `voucher` counts them), and within what each signer and the beneficiary may move an hour
-     * (`committee_value_per_hour`; with a witness, `witnessed_value_per_hour`). Counted when it is.
+     * `voucher` counts them, and not one that signed `SIGNS` times the limit this hour), and within
+     * what the player may be given an hour (`committee_value_per_hour`; with a witness,
+     * `witnessed_value_per_hour`); past it, the staff is told once. Counted when it is.
      */
-    private function vouch(\stdClass $r, array $signers, ?string $witness = null): bool
+    private function vouch(\stdClass $r, array $signers, ?string $witness = null, bool $anchor = false): bool
     {
-        $cap = max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0));
+        // (An anchor is the owner's own machine: what it saw has no limit.)
+        $cap = $anchor ? PHP_INT_MAX : max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0));
         // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score.
         $kind = (string) ($r->kind ?? '');
         if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact', 'score'], true)) {
@@ -3239,22 +3322,33 @@ final class App
         if (count($by) + ($witness === null ? 0 : 1) < 2 || !$by || !$player) {
             return false;
         }
-        $who = array_values(array_unique([...array_keys($by), (string) $player['id'], ...($witness === null ? [] : [$witness])]));
+        if ($anchor) {
+            return true;
+        }
+        $gets = (string) $player['id'];
+        $by = array_map(strval(...), array_keys($by));
         $hour = intdiv($this->now(), 3_600_000);
         $w = $this->worth($r);
-        return $this->db->tx(function () use ($who, $hour, $w, $cap) {
+        return $this->db->tx(function () use ($r, $by, $gets, $witness, $hour, $w, $cap) {
+            $who = array_values(array_unique([...$by, $gets, ...($witness === null ? [] : [$witness])]));
             foreach ($who as $a) {
-                $this->db->upsert('m2p_vouched', ['account' => $a, 'hour' => $hour, 'value' => 0], ['account', 'hour'], []);
+                $this->db->upsert('m2p_vouched', ['account' => $a, 'hour' => $hour, 'value' => 0, 'signed' => 0, 'refused' => 0], ['account', 'hour'], []);
             }
             $this->db->lockRows('m2p_vouched', 'account', $who);
-            foreach ($who as $a) {
-                $used = (int) ($this->db->one('SELECT value FROM m2p_vouched WHERE account = ? AND hour = ?', [$a, $hour])['value'] ?? 0);
-                if ($used + $w > $cap) {
-                    return false;
+            $used = fn (string $a) => $this->db->one('SELECT value, signed, refused FROM m2p_vouched WHERE account = ? AND hour = ?', [$a, $hour]);
+            $may = fn (string $a) => (int) $used($a)['signed'] + $w <= $cap * self::SIGNS;
+            $signs = array_values(array_filter($by, $may));
+            $row = $used($gets);
+            if ((int) $row['value'] + $w > $cap || count($signs) + ($witness === null ? 0 : 1) < 2 || !$signs || ($witness !== null && !$may($witness))) {
+                if (!(int) $row['refused']) {
+                    $this->flag($gets, 'gift_over_limit', "$w {$r->checkpoint}");
                 }
+                $this->db->run('UPDATE m2p_vouched SET refused = 1 WHERE account = ? AND hour = ?', [$gets, $hour]);
+                return false;
             }
-            foreach ($who as $a) {
-                $this->db->run('UPDATE m2p_vouched SET value = value + ? WHERE account = ? AND hour = ?', [$w, $a, $hour]);
+            $this->db->run('UPDATE m2p_vouched SET value = value + ? WHERE account = ? AND hour = ?', [$w, $gets, $hour]);
+            foreach ([...$signs, ...($witness === null ? [] : [$witness])] as $a) {
+                $this->db->run('UPDATE m2p_vouched SET signed = signed + ? WHERE account = ? AND hour = ?', [$w, $a, $hour]);
             }
             // Only this hour's counts are kept.
             $this->db->run('DELETE FROM m2p_vouched WHERE hour < ?', [$hour]);
@@ -3268,7 +3362,7 @@ final class App
      */
     private function witnessOf(\stdClass $r, array $members, ?\stdClass $w): ?string
     {
-        if ((int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0 || $w === null) {
+        if ($w === null || ((int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0 && !isset($this->anchors()[$w->node]))) {
             return null;
         }
         $d = $w->draw;
@@ -3300,17 +3394,23 @@ final class App
         $room = self::match(self::ROOM, $b->room ?? null);
         $thing = self::match(Witness::THING, $b->thing ?? null);
         $period = intdiv($this->now(), Witness::EVERY_MS);
-        if (!$this->cfg['edge_only'] && (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0) {
+        $players = $this->cfg['edge_only'] || (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) > 0;
+        $anchors = array_keys($this->anchors());
+        if (!$players && !$anchors) {
             throw new Fail(404, 'not_found'); // it takes none
         }
         $by = [];
         $point = $this->hmac("witness|{$a['id']}|$period");
         $mine = $a['keys'] ?? array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk');
-        // (Past that point, then from the first: the keys make a ring.)
-        foreach (['peer >= ?', 'peer < ?'] as $side) {
-            if (count($by) < Witness::EACH) {
-                $rows = $this->db->all("SELECT peer FROM m2p_presence WHERE room = ? AND expires >= ? AND $side AND (info = 'd=p' OR info LIKE 'd=p;%') ORDER BY peer LIMIT 16", [$room, $this->now(), $point]);
-                array_push($by, ...array_diff(array_column($rows, 'peer'), $mine));
+        // (Past that point, then from the first: the keys make a ring. Anchors go first: the owner's own machines.)
+        $marks = implode(', ', array_fill(0, count($anchors), '?'));
+        $from = [...($anchors ? [["peer IN ($marks)", $anchors]] : []), ...($players ? [["(info = 'd=p' OR info LIKE 'd=p;%')", []]] : [])];
+        foreach ($from as [$who, $args]) {
+            foreach (['peer >= ?', 'peer < ?'] as $side) {
+                if (count($by) < Witness::EACH) {
+                    $rows = $this->db->all("SELECT peer FROM m2p_presence WHERE room = ? AND expires >= ? AND $side AND $who ORDER BY peer LIMIT 16", [$room, $this->now(), $point, ...$args]);
+                    array_push($by, ...array_diff(array_column($rows, 'peer'), $mine, $by));
+                }
             }
         }
         $d = (object) ['thing' => $thing, 'by' => array_slice($by, 0, Witness::EACH), 'at' => $period * Witness::EVERY_MS, 'until' => ($period + 2) * Witness::EVERY_MS];
@@ -3333,7 +3433,7 @@ final class App
      * whether only players without standing vouch for it.
      * @return array{0: string, 1: bool}
      */
-    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = [], ?string $witness = null): array
+    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = [], ?string $witness = null, bool $anchor = false): array
     {
         // (Only the hub writes that a receipt was undone, or given back.)
         if (!$quorumOk || in_array($r->kind, ['undo', 'restore'], true)) {
@@ -3359,7 +3459,7 @@ final class App
             return ['rejected', false]; // self-judging
         }
         // Judges without standing (fresh Sybil accounts) cannot mint, but the players of a committee
-        // may within what each vouches for an hour (`committee_value_per_hour`).
+        // may within what a player may be given with them an hour (`committee_value_per_hour`).
         $standing = $eligible >= intdiv(count($members), 2) + 1;
         // A committee's gift is given once, to one player: another committee for the same thing (cut
         // from that one, or two players that agree) cannot give it to somebody else.
@@ -3367,11 +3467,11 @@ final class App
         if ($gift !== null && !$this->give($gift, $id)) {
             return ['rejected', false];
         }
-        if (!$standing && !$this->vouch($r, $signers, $witness)) {
+        if (!$standing && !$this->vouch($r, $signers, $witness, $anchor)) {
             $this->db->run('DELETE FROM m2p_given WHERE k = ? AND receipt = ?', [$gift, $id]);
             return ['rejected', false];
         }
-        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final', !$standing && $witness === null];
+        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] && !$anchor ? 'pending_audit' : 'final', !$standing && $witness === null];
     }
 
     private function membersKnown(array $members): bool
@@ -3507,7 +3607,7 @@ final class App
         $q = $c['query'];
         $player = self::str($q['player'] ?? $a['id'], 128);
         // Another player's ledger shows everything they earned and bought: private unless the game opts in.
-        // Judges and auditors (trusted keys or enough reputation) may read it: tribunals rebuild state from it.
+        // Judges and auditors (trusted keys or enough reputation) may read it: they rebuild a player's state from it.
         $mine = array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk');
         if ($player !== $a['id'] && !$this->cfg['public_ledger'] && !in_array($player, $mine, true) && !array_filter($mine, fn ($k) => $this->eligibleKey($k))) {
             throw new Fail(403, 'forbidden');
@@ -3579,8 +3679,12 @@ final class App
 
     private function nodeView(string $k): array
     {
-        $score = (int) ($this->db->one('SELECT score FROM m2p_reputation WHERE node = ?', [$k])['score'] ?? 0);
-        return ['key' => $k, 'reputation' => $score, 'canHost' => $score >= (int) $this->cfg['min_reputation_to_host']];
+        return ['key' => $k, 'reputation' => $this->reputation($k), 'canJudge' => $this->eligibleKey($k)];
+    }
+
+    private function reputation(string $k): int
+    {
+        return (int) ($this->db->one('SELECT score FROM m2p_reputation WHERE node = ?', [$k])['score'] ?? 0);
     }
 
     /** Hash-chain beacon (one value per minute, one week per season), cached on disk. */
@@ -3821,6 +3925,8 @@ final class App
     /** The `sector` of a receipt for a committee's gift: its `checkpoint` says which, and it is kept once, whoever signs it (as the Node hub). */
     private const GIFT_SECTOR = -1;
     private const SHARED_KEYS = 100000;
+    /** What a player may sign for others an hour, in times what one may be given (`committee_value_per_hour`). As the Node hub. */
+    private const SIGNS = 20;
     /** Writes each signer account makes a minute at most in committee spaces (`committee_spaces`), as the Node hub. */
     private const COSIGNED_PER_MINUTE = 30;
     private const PLAYER_KEYS = 1000;

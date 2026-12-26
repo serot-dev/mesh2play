@@ -84,7 +84,7 @@ playground(async (p: Player) => {
     }
   };
 
-  const links = await p.join(); // the 3 connection steps of the first example
+  const links = await p.join(); // direct links with the others
   // Players tell each other their account id, which names their room on the hub.
   const introduce = (peer: string) => links.send(peer, { t: 'space', account: myId });
   links.onStatus((peer, s) => s === 'open' && introduce(peer));

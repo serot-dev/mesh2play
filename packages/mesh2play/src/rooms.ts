@@ -1,10 +1,10 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * Rooms as the game sees them: create one, enter by code or link (or wait for a place), quick play,
- * list the public ones. Inside, the seat is renewed every 20 s and the room's changes arrive with it;
+ * a match with players close in skill, list the public ones. Inside, the seat is renewed every 20 s and the room's changes arrive with it;
  * the owner kicks, locks, hands it over and edits its settings.
  */
-import { HubError, type HubClient, type Revocation, type RoomEntry, type RoomJoin, type RoomMember, type RoomSummary, type RoomView, type RoomVisibility, type Seat } from '@mesh2play/hub';
+import { HubError, type HubClient, type MatchView, type Revocation, type RoomEntry, type RoomJoin, type RoomMember, type RoomSummary, type RoomView, type RoomVisibility, type Seat } from '@mesh2play/hub';
 
 /** What a room is made with. `type` is one of the hub's room types. */
 export interface RoomOptions {
@@ -63,12 +63,38 @@ export interface Waiting {
   on(event: 'change', fn: (position: number) => void): () => void;
 }
 
+/** Whom to look for (`Rooms.match`). */
+export interface MatchOptions {
+  /** The room type they will play in: `size` places at least. */
+  type: string;
+  /** How many players, this one included. */
+  size: number;
+  /** Whom it meets: those that ask for the same `queue` and `size` (the mode, the map, the region). Default: the type. */
+  queue?: string;
+  /** Rating, level…: a whole number. Players within 100 meet, and further apart the longer they wait. */
+  skill?: number;
+  /** With its whole party: its leader queues everybody, and the others that ask wait for that match. */
+  party?: boolean;
+}
+
+/** Looking for a match: `ready` resolves in the room of those it was put with. */
+export interface Matching {
+  /** Players in the queue now, this one included. */
+  readonly waiting: number;
+  readonly ready: Promise<Room>;
+  /** Leaves the queue; `ready` rejects. */
+  cancel(): void;
+  on(event: 'change', fn: (waiting: number) => void): () => void;
+}
+
 export interface Rooms {
   create(options: RoomOptions): Promise<Room>;
   /** A code, an invite link (or its token); when the room is full, a place on its waiting list. */
   join(codeOrLink: string, as?: 'player' | 'spectator'): Promise<Room | Waiting>;
   /** The fullest public room of the type (and `mode` setting) with a place, or a new one. */
   quick(options: { type: string; mode?: string }): Promise<Room>;
+  /** Looks for players close in skill (or a party, a dungeon group…) and enters a room with them, theirs alone. */
+  match(options: MatchOptions): Promise<Matching>;
   /** Public rooms with someone in them, fullest first. */
   list(options: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]>;
 }
@@ -279,6 +305,65 @@ export class RoomsImpl implements Rooms {
       if (tries >= 3) return this.wait(r, () => this.host.hub.quickPlay(this.host.me, o.type, o.mode)).ready;
       await this.host.hub.leaveRoom(r.waiting.room).catch(() => {});
     }
+  }
+
+  /** The last match it entered: the hub shows one for 2 minutes, and a party's members must not take it for the next. */
+  private played = '';
+
+  async match(o: MatchOptions): Promise<Matching> {
+    const { hub } = this.host;
+    const ask = async (): Promise<MatchView> => {
+      try {
+        return await hub.findMatch(o.queue ?? o.type, o.size, o.skill, { party: o.party ?? false });
+      } catch (e) {
+        // Not the leader: the party's match is the leader's to look for.
+        if (o.party && e instanceof HubError && e.code === 'forbidden') return hub.matchStatus();
+        throw e;
+      }
+    };
+    let view = await ask(), waiting = 0, stopped = false;
+    const fns = new Set<(n: number) => void>();
+    const count = () => {
+      const n = view.status === 'waiting' ? view.waiting : 0;
+      if (n === waiting) return;
+      waiting = n;
+      for (const fn of [...fns]) fn(n);
+    };
+    count();
+    const given = () => new Error('Mesh2Play: stopped looking for a match');
+    const ready = (async () => {
+      for (;;) {
+        if (stopped) throw given();
+        if (view.status === 'matched' && view.room !== this.played) {
+          const seat = await hub.matchRoom(this.host.me, o.type);
+          if (stopped) throw given();
+          this.played = view.room;
+          return 'seat' in seat ? this.enter(seat) : this.wait(seat, () => hub.matchRoom(this.host.me, o.type)).ready;
+        }
+        await new Promise((r) => setTimeout(r, WAIT_POLL_MS));
+        if (stopped) throw given();
+        try {
+          // (Out of the queue: a screen that slept, a party that changed, a hub that started over. In again.)
+          view = await hub.matchStatus();
+          if (view.status === 'none') view = await ask();
+          count();
+        } catch (e) {
+          if (e instanceof HubError && e.status < 500 && e.status !== 0 && e.status !== 429) throw e;
+        }
+      }
+    })();
+    ready.catch(() => {}); // a search given up is not an error nobody handles
+    return {
+      get waiting() {
+        return waiting;
+      },
+      ready,
+      cancel: () => {
+        stopped = true;
+        void hub.cancelMatch().catch(() => {});
+      },
+      on: (_e, fn) => (fns.add(fn), () => fns.delete(fn)),
+    };
   }
 
   async list(o: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]> {

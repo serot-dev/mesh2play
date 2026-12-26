@@ -19,7 +19,7 @@ Chat de texto entre los jugadores con los que estás conectado, sin servidor de 
 
 ## El código
 
-`p.join()` conecta (mira el [primer ejemplo](/es/examples/concepts/move)); `new Chat({ links, filter })` hace el resto. `filter` también cuenta los avisos y llama a `autoMute`. `chat.onLine` entrega los mensajes que han pasado todas las comprobaciones; `chat.say` devuelve `false` cuando un mensaje no se envía (muy largo, muy rápido o nadie conectado).
+`p.join()` enlaza a los jugadores directamente; `new Chat({ links, filter })` hace el resto. `filter` también cuenta los avisos y llama a `autoMute`. `chat.onLine` entrega los mensajes que han pasado todas las comprobaciones; `chat.say` devuelve `false` cuando un mensaje no se envía (muy largo, muy rápido o nadie conectado).
 
 <<< @/../examples/concepts/chat/main.ts
 

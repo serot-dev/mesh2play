@@ -317,7 +317,7 @@ pub unsafe extern "C" fn m2p_attempt_sync_request(c: *const M2pAttemptChain) -> 
 
 // ---------------------------------------------------------------- delta packets
 
-/// Opaque codec handle (see `DeltaCodec` in @mesh2play/sync).
+/// Opaque codec handle (see `DeltaCodec` in @mesh2play/verified).
 pub struct M2pDeltaCodec(DeltaCodec);
 
 /// Creates a codec from an ORDERED schema: `[["x",{"step":0.25}],["hp","int"]]`.

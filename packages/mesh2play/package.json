@@ -22,6 +22,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n.d.ts",
+      "import": "./dist/i18n.js"
     }
   },
   "main": "./dist/index.js",
@@ -44,16 +48,24 @@
     "game"
   ],
   "scripts": {
-    "build": "tsup --config ../../tsup.config.mjs src/index.ts --format esm --dts --clean --sourcemap",
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts src/i18n.ts --format esm --dts --clean --sourcemap",
     "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
     "@mesh2play/core": "0.4.0",
+    "@mesh2play/proof": "0.4.0",
+    "@mesh2play/weave": "0.4.0",
     "@mesh2play/verified": "0.4.0",
     "@mesh2play/hub": "0.4.0",
-    "@mesh2play/mesh": "0.4.0",
-    "@mesh2play/sdk": "0.4.0",
-    "@mesh2play/trust": "0.4.0"
+    "@noble/hashes": "^2.4.0"
+  },
+  "peerDependencies": {
+    "i18next": "^27.2.0"
+  },
+  "peerDependenciesMeta": {
+    "i18next": {
+      "optional": true
+    }
   }
 }

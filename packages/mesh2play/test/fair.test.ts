@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { fnv1a, hashState } from '@mesh2play/core';
-import { SimNet } from '@mesh2play/mesh';
+import { SimNet } from '@mesh2play/weave';
 import { Committee, type Action, type CommitteeOptions, type SharedContext } from '@mesh2play/verified';
 
 // Each test has a state and actions of its own: what they are is not what is tested here.

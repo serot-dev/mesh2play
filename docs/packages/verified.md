@@ -1,6 +1,6 @@
 # @mesh2play/verified
 
-Verified P2P: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, and a player who drops keeps moving as an Echo. Part of the 0.5 architecture ([design](https://github.com/serot-dev/mesh2play/blob/main/design/architecture.md)); this release has the `own` and `presence` kinds and committees for shared things (`Committee`, used by `world.shared`); `turns`, `doc` and `secret` follow.
+Verified P2P: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, and a player who drops keeps moving as an Echo. [`joinWorld`](/packages/mesh2play) uses it for you; here are its pieces: things of one owner (`own`), values that only show (`presence`), things kept by a few (`Committee`), and [rollback](#rollback) for one-on-one games.
 
 ```bash
 npm i @mesh2play/verified
@@ -67,7 +67,9 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 ## Committee: a shared thing kept by a few
 
-A shared thing (a boss, the ball, a door) kept by a small committee instead of one owner. One member leads: it gathers the actions sent to the thing, runs one tick with them and sends the tick (its actions and the hash of the state after it) to the others, who run it too and answer whether they got the same. A tick most of the committee has (with the leader) is confirmed: whoever leads next has it too.
+A shared thing (a boss, the ball, a door, a board) kept by a small committee instead of one owner. One member leads: it gathers the actions sent to the thing, runs one tick with them and sends the tick (its actions, and the hash of the state after it) to the others, who run it too and answer whether they got the same. A tick most of the committee has is confirmed: whoever leads next has it too.
+
+`world.shared` uses one for each thing. [How it works](/guide/how-it-works#_4-shared-things-a-committee) tells, with diagrams, what each member does and what happens when the leader goes, lies or is cut off; this is the reference, for a committee of your own.
 
 ```ts
 const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
@@ -76,41 +78,75 @@ boss.act({ name: 'hit', data: { damage: 12 } });     // to every member, run onc
 setInterval(() => boss.tick(), 50);
 ```
 
-- **Who keeps it.** Rendezvous hashing over the candidates the game gives (those with the thing near), weighted by what each can carry: every screen comes to the same list without voting. Once a second the leader chooses again, so the committee follows who is near; a member that joins gets the whole state. With `latency(member)` (how far it is from the players near the thing, in ms: `World` gives the mean round trip on the Netmap), the substitute is the nearest of those that carry as much, and the lead goes to it, handed over (nobody waits), once it is nearer than the leader by 20 ms and a fifth for 3 s running, past the leader's first 10 s: the members stay where the hash put them (each thing on other players), and leaders do not change back and forth. `World` takes no member for near whose place does not fit the round trip this player measured to it; a leader that lies about its own place keeps the lead it has (it could refuse to hand it over anyway).
-- **Attempts** (`attempt(action)`: `{ id, outcome }`): an action whose outcome matters. It runs in a tick due within 3 s of when it was made (`at`, the actor's time) or never, on every member alike, so `undone` is final. Once the tick it ran in is confirmed, `outcome` is `confirmed` or, if the step refused it (`ctx.refuse(action)`), `conflict`; one not run once every tick it could run in is confirmed is `undone`. Each member keeps the attempts run in the last 6 s (`triedBy(player)`, `triedAll(max)`; in the snapshot too), and a player outside the committee hears its own with the state (`heard(tried, since, confirmed, origin)`; `World` and the crowd's trees do it). Eight wait at most: one more is undone at once.
-- **Fair order** (`fair`, ms, default 0): within a tick actions go in the order they were made (each one's `at`, taken back `REWIND_MS`, 250, at most from when it came; with `rttOf(player)`, the round trip to a player this one is linked with, half of it and 30 ms at most for one that came straight from its actor; a player's own stay in its order). With `fair`, an action runs only once that long has passed since it was made: in the tests a player 150 ms farther from the leader that picked a chest 60 ms before a member got it with `fair: 250` in 8 seeds of 8, and lost it to the member in some without; with `rttOf`, it got it in 8 of 8 from a near player that said it acted 260 ms earlier than it did, and lost it to that player in some without.
-- **Apart from the leader's network** (`sameNetwork(member)`: whether a member is on this player's network, asked at the leader; `World` says so when the link goes through the local network, both sides were seen at one public address, or it is 3 ms away at most): the other members are players on other networks while there are enough, the substitute among them, so the leader's Wi-Fi going takes only the leader. In the tests, of five players in three homes, the two best ranked at one home, that home going (both at once) left a leader again within 1.5 s; without it, the committee was those two and one more, and nobody could take over.
-- **A leader found at fault is replaced, and nobody is called a cheat for it.** A member that gets another hash than the leader for a tick (from the same state) stops running its ticks and tells the other members what it got (`term`, tick, its hash before and after, the leader's). Most of the committee saying the same, no member follows it in that term, they elect another at once (its substitute first), and leave it out (never voted for or chosen) for ten minutes (`faulty`). Being replaced costs an honest player nothing, so it takes no proof; `onFault(leader, term, tick, what)` says what it was: `hash`, `total` and `action` (what an honest leader hardly does: `World` reports it to the hub, `report(leader, 'fault', …)`, a hint for the staff that takes nothing from anybody), or `engine` (its browser rounds `Math.sin` and the like otherwise, `engine: engineMark()`), `stale` (it woke the thing from an older copy than the others read), `silent` (it answers nothing of what it is asked), `left out` (it does not run what a player does) and `places` (below), which happen to honest ones too. A member alone in what it got is the odd one: within 300 ms it asks for the whole state instead (`mismatches`). The totals a tick counts carry no signatures (they would make each tick ten times bigger), so every two seconds each member asks its leader for the signatures of a few it counted that the member has none of (eight at most; `offer(player, total, proof)` keeps them; those up a crowd's trees too, `totalsAs`): one it says it has no signature of, or shows a wrong one for, is told to the others, each asks too, and most of them finding the same depose the leader. A slow leader gets the time its answers take (a lease, and twice what it runs behind). In the tests a leader whose hashes were false was replaced within a second, every hit counted once; one that counted a total nobody signed, within six seconds; and an honest one was never found at fault by `hash`, `total` or `action`, however slow, cut off or flooded.
-- **Where the players are** (`near`, `nearSlack`): the places the step sees go with each of the leader's ticks, and each member compares them with what it sees on its own screen, twice a second. A leader that says nobody is near (so a boss attacks no one), or that they are elsewhere, false to most of three members or more for 3 s, is replaced. Screens see different players, late and rounded: only more than half of them being wrong counts, with room for how far they move and how wide the fight is, and `nearSlack` at least. A lie about one player among many is not caught.
-- **A step that fails stops nothing** (`onError(what, error)`): states are plain and frozen (`plain`). A step that throws, or gives what is not plain JSON, runs again without the actions of the players it fails with, on every member alike; if it fails with none, the tick changes nothing. The actions left out are `conflict` for whoever attempted them. `World` writes the error in the console, once each.
-- **Who runs it** is asked before anybody counts on it: a candidate that says nothing within a moment (it has the thing near but has not started it, or plays another version) is left out of the first committee, and comes in as soon as it says anything. So a thing starts in about 0.4 s, not once somebody silent has been waited for; what players do meanwhile is kept and sent to the leader.
-- **Every action is its player's.** With `sign`, `act` signs each action once, and it runs without waiting for anything. A member that got it straight from its player (over their own link) has nothing to check. Whatever is passed on by another is checked before it is taken, away from the page's thread with `verifyLater`; a leader runs only what it can show the signature of; and what a leader's tick ran that a member has not got from its player half a second later, it asks the leader for. One it cannot show within a lease, it made up: deposed as above, and **undone**: the next leader runs the ticks since (up to eight seconds) again without it, every real action and total kept (the same for a made-up total). A leader that **leaves a player out** is replaced too: what a member has and its leader does not run is sent to it again after 1.5 s, and after 4.5 s, most of the members having it, the leader did it on purpose. What a tick gives (`onGift`) is not signed by a member until the actions of that tick are known to be real, and the totals counted by then too (or 2.5 s passed and nobody found one that was not). Nothing signed for one thing, game or world is worth anything in another, nor long after (an action passed on that was made ten minutes before the thing's first tick is refused).
-- **Woken from what it slept with** (`slept()`: a promise of what it slept with, `{ v, at, s, c }`: its version where it was kept, when, what, and what had run and been counted by then (`counts(bytes)`), so an action or a total sent again counts nothing twice; undefined only if nothing was kept, and it rejects if it could not be read; `wake(kept, sleptMs)`: the thing after that long asleep, or undefined if no longer valid; `World` reads it from the hub): read by each member of a committee that starts from `spawn`. What players do waits meanwhile, 1.5 s at most; then the thing goes on as spawned (`awake` false) so that nobody waits, but it gives nothing, no attempt runs and nothing should keep its state. It is read again until it is known (after 1 s, then twice as long each time, 30 s at most). The leader then decides in one tick (`wk`): woken from that version, with everything players did since run on it, or as it is, if nothing was kept. Each member runs that tick from what it read itself: a leader that wakes it otherwise, says nothing was kept or makes up a version gets another hash and is replaced; one that cannot read it is replaced by a member that did, and nobody is accused; a member that could not read it takes the leader's state. In the tests, with the place it is kept answering after 4 s, or failing for half a minute, every hit made meanwhile counted on top of the woken state, and nothing was given for the one as spawned.
-- **Control follows contact** (`lead(state)`: who should lead it now, the player with the ball): once a tick of the leader says another player that may keep it, the lead is handed to it (it joins the committee first; a second apart at least, never two at once), and while it says someone the lead never goes to a nearer member. In the tests the lead followed each kick of a ball passed among six within 0.6 s, no kick lost.
-- **Nobody waits for the leader's ticks.** Every member shows the tick due by the clock (`origin + n · tickMs`): past the leader's last tick it predicts the next from the actions it has, so the thing moves when it should on every screen, and nobody sees it stop when the leader's ticks are late (`late`). `view`, `viewAt`, `predicted` and `onView(fn)` say what to show. The leader's tick, when it comes, replaces the prediction, and what is still ahead of it is predicted again from it. What a prediction showed that the tick did not take yet (an action or a total that came to this member first) stays shown: nothing it showed goes back. With `predict: 'late'`, a member shows the leader's last tick and predicts only while its ticks are late. Nothing of value goes by a prediction: `state`, `onState` and `confirmed` are the leader's ticks only. `extrapolate(state, from, to)`: what the thing does on its own from a state (its step with no actions, no positions and nothing added), which a player outside the committee shows while the leader's next state is late (`World`).
-- **Its substitute.** The member after the leader (`substitute`; a computer before a phone, the same one as long as it answers). While the leader's ticks are late, it passes what it predicts on to those outside the committee. A substitute that goes quiet itself is the substitute no more within half a second: the next member is. One that may keep it no more (`may`, the game's `keep`: killed, and back elsewhere) is out at once, seen so two ticks in a row: a leader hands the lead to its substitute first (which then predicts tick by tick while it takes over), a substitute is replaced as substitute, a member as member.
-- **When the leader goes.** Late past its usual gaps (their mean and deviation, as TCP's retransmission timer: late after two ticks at least, gone after six, a lease, `leaseMs` 1.5 s, at most), the substitute stands first, and the next member half a lease after it. A member votes only once it no longer hears the leader itself, and the leader votes for nobody while its members answer, so one member with a bad link cannot unseat it; each grants one term, only to a member at least as far along as itself (one behind is sent the ticks it lacks), and a committee of two: the one left. The one elected carries on from what it predicted, so those who watched it see nothing jump back. Every action is sent to every member, so the new leader has those the old one never ran, and none is run twice. In the tests a leader that crashes or vanishes is replaced within a second, and no member showed the same thing for more than 170 ms with ticks of 100 ms, whatever the fault, over a thousand seeds of each (`packages/mesh2play/test/faults.test.ts`).
-- **A slow leader** goes the same way: ticks more than half a lease behind the clock for a whole lease, and the next member takes over (in the tests, a leader whose messages come 700 ms late is replaced within 3.5 s, the others back on time); meanwhile its late ticks are predicted. A slow member slows nobody: the leader confirms with whichever members answer first. A leader whose tab goes to the background (`World`) hands the lead to its substitute first.
-- **Quiet while nothing changes.** After three ticks that change nothing (no action, no total, the same state: a door nobody opens), the leader tells its members it is quiet and sends them a tick only every half a lease, saying that those between changed nothing; they take them as they are, renew its lease and stand for nobody meanwhile. The first action or total wakes it: the next tick goes at once. `changedAt` is the last tick that changed it, so those showing it to others send it only when this moves (`World`: once a second otherwise). In the tests a committee of three nobody touched sent 10 messages a second instead of 42, and one whose leader crashed while quiet had another within two leases. What comes for a quiet leader to run starts the count of its silence (before, it owed no tick): without that, 9 first actions of 40 had it replaced for nothing.
-- **Its ticks start when it is first led**, however long before its players knew it (a boss far away), and go on from now if nobody ran it for 10 s or more (all its keepers' screens were off): those nobody ran are not run one after another.
-- **What it gives** (`gives(before, after, tick)`: a `Gift` with its `id`, unique for good, its `player` and what it gets, `add` and `items`; or, with a `kind` and its `data`, a note for the player's ledger, a quest step): run with each tick on each member, told by `onGift(fn)` once that tick is confirmed here (one whose own ticks were set right by a snapshot drops what they gave: the others give it). `World` has the committee sign a `grant` receipt for each and its leader send it to the hub.
-- **A split network.** A leader that hears from none of its members for a lease stops; one that sees a better committee steps down and gives back the actions of the ticks nobody agreed on. Of three or more members, only the side with most of them leads at first. Cut for longer than 10 s, those left on the other side go on too (nobody waits for good); once back together, the side most of the committee stayed in goes on, and everything done on the other runs on it, once. What each side gives is kept once by the hub.
-- **Its keepers go.** One that leaves says so (`leave()`): the others go on at once without it, however many go (0.15 s in the tests). Most of them gone without a word: those left go on after 10 s (12 s at most in the tests), as a new committee of those there. All of them: the players that were only shown it take it over (`shown()`: the last state each got, and when), about 3 s after its keepers are gone (up to 14 s if their links are not yet found closed); what had been counted of each player is not known then, so the first total each one sends in the next 5 s is taken as counted already.
-- **What players add** (`add(amount)`: a hit's damage, points) is kept in the committee's state as each player's running total, signed by that player and sent to every member: a tick takes the newest of each, so one sent twice, late or to a new leader counts once, and none is lost when the leader changes. The step sees what each added since the last tick in `ctx.added` (`SharedContext`). A total that came another way (up a tree, checked at its root) goes in with `offer(player, total)`; `countedOf(player)` is what the committee counted. The totals are in the state's hash, and a member that joins gets them with the rest, checked by that hash (thousands of players' totals came whole in the tests, in pieces over WebRTC).
-- **Who leads, shown.** With `sign` and `verify`, votes are signed and the leader holds a **mandate**: its term, the committee that elected it with their signed votes, the committee before it as that leader signed it (`p`) and the committee now (`r`). `checkMandate(prev, next, verify)` says whether a player that knew `prev` may follow `next`: most of the committee before it voted for it, a higher term, or the same leader with a newer committee. A forged one (votes of players outside the committee, a vote for another term), an older one, or a rival of the same term is refused. A member follows a higher term only with its mandate (with `verify`): one following from the mandate it knows; for one that knows none, or too old a one, one voted by most of its committee, most of whom it knows (members or candidates, not names made up); or its own leader's signed word that it gave way to that one. A player that may keep the thing and says it leads a higher term without one takes nobody. `mandate`, `mandates` (the last 8) and `onMandate(fn)`; the leader shows its mandate when it tells others who leads. `treeRoots(mandate)`: the roots of the thing's two trees, as its leader signed them in its committee (`x`): the leader of one, its substitute of the other. This is what a crowd follows (`World.shared` with `crowd`).
-- **Limits.** Of three, the leader and another member crashing at the same moment leave it 10 s without a leader; the one left shows what it predicts for 4 s, then the last of it until it goes on. An action passed on by another player, or in the leader's tick, is that one's word that its player made it (its total, votes and gifts are signed; a player acting directly is known by its link). Two of three lying together (the leader and a member) are not caught by the committee: an outside audit is what decides what colluders win. A player that knows no mandate takes the first right one it is shown; one surrounded only by liars can be shown a false one (it sees a false state, and its hits wait until it reaches the real trees; nothing false reaches the others).
+### What to show, and what to keep
 
-- **Who keeps it.** By default, the committee comes from a hash of the thing and each candidate, weighted by what it can carry (`weight`), so every screen works out the same list. A candidate with a `rank` (lower is better: the round trip the others measured to it, say) goes before those without: the best ranked are the committee and the best of them leads, as in `examples/raid`, where the player closest to everyone leads.
-- **Auditors** (`auditors()` at the leader, `audit: true` on each auditor): operator nodes or witnesses outside the committee get every tick, run it and check its hash, but never confirm, vote or lead. `mismatches` counts the ticks that came out otherwise (an auditor, or a member, then asks for the whole state).
-- **Elections that do not stall.** Each try is in a term above any this member stood or was asked to vote in; a member that already voted in that term says so with the highest it knows, and the one asking stands again above it at once; one that still heard the old leader for a moment gives its vote as soon as it stops hearing it; and one not chosen tries again only after the others had their turn, with a little delay of its own, so two never keep standing at the same moments.
-- **Two committees that meet** (formed apart, as players arriving in an open world can): the one that read what the thing slept with goes on, if the other has not yet; else the one of the older thing (its first tick a second earlier at least); else the one most of a committee stayed in (not those left of it, cut from it); else the larger; else the higher term, then the lower id. A leader that is the better one but of a lower term stands again above the other's, so that everybody follows it; the other gives way, tells its members who leads now and signs that it follows it (`onGiveWay`, a `Handover`), so those following it follow the other too (`handedOver(prev, next)`); three that meet at once are followed the same way, by the words of each in turn (`Mandate.g`; `joinHandovers` puts those of several mandates together). They meet directly (a member of both, or a leader told who leads the other), or through the crowd: `met(mandates)` at a leader takes another committee's mandate, signed by most of it, that a player following the other showed; it gives way if that one is better, and asks it for its mandate. Two leaders of the same term settle the same way, on what each signed, and a member never follows them in turns; two that gave way to each other at the same moment, the lower id goes on. A first committee waits for as many candidates as it wants (`size`) for `waitMs` (default two leases), then starts with those there are.
-- **A member gone without a word** (its network went, and its link is not yet found closed): silent for two leases, it is taken out and not chosen again for 10 s, or until it has been gone from the candidates and comes back. One the leader takes out (gone quiet, or a better one came) is told, and never stands on its own.
-- **Candidates it only knows of** (`far: true`): may be chosen (the game links with its members), but are not told each second who keeps it. In a packed crowd, those that may keep a thing are seldom among one's nearest few: `World` adds those its neighbours see.
-- **`provisional`**: fewer members than it wants, `ideal` (its importance's size whoever is there), else `size`: what it gives of value waits.
-- **Terms past 2^40 are refused**: one sent near 2^53 would leave no next term.
-- **Nobody takes another's place.** A tick takes each player's waiting actions in turn (256 at most), and one player has 128 waiting at most (its oldest go first): one that floods it with actions delays nobody else's.
+| | |
+|---|---|
+| `view`, `viewAt`, `predicted`, `onView(fn)` | What to draw: the tick due by the clock, past the leader's last one predicted from the actions this member has. What was shown never goes back |
+| `state`, `at`, `confirmed`, `onState(fn)` | The leader's ticks, and up to which one most of the committee has them. What is of value goes by `confirmed`, never by a prediction |
+| `leader`, `substitute`, `members`, `isLeader`, `keeping`, `currentTerm`, `late` | Who keeps it. `keeping`: this player is a member and has the state |
+| `provisional` | Fewer members than it wants (`ideal`): what it gives of value waits |
+| `changedAt`, `origin` | The last tick that changed it (send it to others only then), and when tick 0 was due |
+| `observe(term, members)`, `extrapolate(state, from, to)` | For a player outside it: what it heard of who keeps it, and the state run on by itself (no actions) while the next is late |
+| `ahead` | How many ticks past the last real one a screen shows at most (13 s of them; 40 to 240) |
 
-`state`, `at` (its tick), `confirmed`, `leader`, `members`, `isLeader`, `keeping` (it is a member and has the state; one just chosen has it only once the leader's gets there), `currentTerm`, `mismatches`, `onState(fn)`, `observe(term, members)` (what a player outside it heard of it; a newcomer takes it and starts no committee of its own). `size` may be a function (as many as there are candidates for); `settleMs` (default 0): a newcomer waits that long before it may start the first committee, so one that exists can be shown to it first.
+### What players do to it
+
+| | |
+|---|---|
+| `act(action)` | Goes to every member, signed once (`sign`), and runs once whoever leads |
+| `attempt(action)` | `{ id, outcome }`: `confirmed`, `conflict` (the step refused it, `ctx.refuse(action)`) or `undone`. It runs in a tick due within 3 s of being made, or never. Eight wait at most |
+| `add(amount)` | This player's running total, signed: a total sent twice, late or to a new leader counts once. The step sees what each added in `ctx.added`; `countedOf(player)` |
+| `triedBy`, `triedAll`, `heard` | How attempts went, for a player outside the committee to be told with the state |
+| `relay(action, by, signature)`, `offer(player, total, proof)` | What came another way (up a crowd's tree), checked there |
+
+Within a tick, actions go in the order they were made: each one's own time, taken back 250 ms at most from when it came (with `rttOf`, half its actor's round trip and 30 ms). With `fair`, an action runs only once that long has passed since it was made, so one made earlier farther away goes first. Each player's waiting actions are taken in turn, 256 a tick, and 128 of one player wait at most: one that floods it delays nobody else.
+
+### Who keeps it
+
+| Option | |
+|---|---|
+| `candidates()` | Who may keep it, with a `weight` (a phone, less), a `rank` (the best ranked go first, and the best leads) or `far` (known of through others: may be chosen, but is not told each second) |
+| `size`, `ideal` | How many: see [`committeeSize`](#committeesize). `ideal`: how many it wants whoever is there |
+| `may(player)` | Who may keep it now (alive, and near). One that may no more is out at once, a leader handing the lead over first |
+| `latency(member)` | How far each is from the players near the thing: the lead goes to one nearer by 20 ms and a fifth for 3 s running (and from one that weighs less to one that weighs more, unless that one is much farther) |
+| `lead(state)` | Who should lead it, from its state: the player with the ball |
+| `sameNetwork(member)` | The others are picked on other networks than the leader's while there are enough, so one Wi-Fi going takes only the leader |
+| `auditors()`, `audit` | Players or nodes outside it that get every tick, run it and compare: they never vote or lead |
+| `leaseMs`, `settleMs`, `waitMs` | How long a leader's word lasts (1.5 s); how long a newcomer waits before it may start the first committee; how long that one waits for its members. Give `waitMs` where who is here is not all known (an open place): whoever is about to start it asks the best it knows whom they know first |
+
+The members come from a hash of the thing and each candidate, so every screen works out the same list without voting. One that says nothing for two leases is replaced and not chosen again for 10 s; one that has not opened the thing is left out until it says something.
+
+### When something goes wrong
+
+| | What happens |
+|---|---|
+| The leader is late | The others go on predicting, and its substitute sends what it predicts to those outside, two late ticks after its usual gaps, or a third of a lease however slow it usually is |
+| It goes | The substitute stands after six late ticks, a lease at most. A member votes only once it no longer hears the leader itself, and only for one as far along as itself. The next leader goes on from what it predicted |
+| It is slow | Half a lease behind the clock for a lease: replaced |
+| It is found at fault | Most of the committee finding the same (another hash, a total or an action nobody signed, players left out, false `near` places) replace it, undo what it made up, and leave it out for ten minutes. `onFault(leader, term, tick, what)`. Nobody is called a cheat for it |
+| Most of it goes | Those that say so (`leave()`): the rest go on at once. Without a word: after 10 s. All of them: whoever was shown it takes it over (`shown()`) |
+| The network splits | Only the side with most of the committee leads; past 10 s, the other too. Together again, one goes on, with what was done on both, once |
+| Two started apart | One goes on: the one that read what the thing slept with, else the older thing, else the one most of a committee stayed in, else the larger, the higher term, the lower id. The other's leader signs that it follows it (`onGiveWay`), and its players follow. `met(mandates)`: another committee, shown by a player that follows it |
+| Your step fails | It runs again without the actions of the players it fails with; if it still fails, the tick changes nothing (`onError`) |
+
+### Who leads, shown
+
+With `sign` and `verify`, votes are signed, and the leader holds a **mandate**: its term, who voted for it, and the committee before and after. `checkMandate(prev, next, verify)` says whether a player that knew `prev` may follow `next`: most of the committee before must have voted for it. `handedOver(prev, next)`: whether it may because `prev`'s leader gave way to it. `treeRoots(mandate)`: the roots of a crowd's two trees. `mandate`, `mandates` (the last eight), `onMandate(fn)`; `proof()`: those by which a player outside the committee follows its leader, for whoever asks it. `joinHandovers` puts together the words of several leaders that gave way.
+
+A player that knows none takes the first one that most of a committee it knows signed. A higher term without one is not followed.
+
+### What it gives, and sleep
+
+- `gives(before, after, tick)`: what a tick gives, told by `onGift(fn)` on each member once confirmed, and once its actions are known to be real. `World` has the committee sign it for the hub ([what it gives](/guide/how-it-works#what-it-gives)).
+- `slept()` and `wake(kept, sleptMs)`: what it was when nobody kept it any more, read by each member of a committee that starts it, and what time did to it since. Players wait 1.5 s at most; then it goes on as spawned (`awake` false), giving nothing, until it is read. `counts(bytes)`: what to keep with the state so that nothing counts twice ([sleep and wake](/guide/how-it-works#sleep-and-wake)).
+
+### Limits
+
+- Of three, two crashing at the same moment leave it 10 s without a leader.
+- Two of three lying together are not caught: that is what a witness from outside is for ([who watches the committee](/guide/how-it-works#who-watches-the-committee)).
+- After three ticks that change nothing the leader sends one only every half a lease; the first action wakes it.
+- Terms past 2^40 are refused.
 
 ## committeeSize
 
@@ -120,5 +156,112 @@ How many players compute a shared thing, from its importance: none for `ambient`
 import { committeeSize } from '@mesh2play/verified';
 committeeSize({ importance: 'high', cheaters: 0.1, candidates: 12 }); // 3
 ```
+
+## Rollback
+
+For a game where every screen simulates everything and one input late cannot wait (fighting, one-on-one racing, sports): each screen guesses the others' inputs and, when a guess was wrong, goes back and runs those ticks again. [Hiding latency](/guide/latency) says when each piece fits.
+
+### Netplay
+
+Rollback netcode over `PeerLinks`: online play that feels local. In a room of `joinWorld`, `lockstep` runs it. See [Online as easy as local](/recipes/netplay).
+
+```ts
+const play = new Netplay({ links, me, players, sim, emptyInput, inputDelay: 2 });
+play.tick(localInput); play.stats; play.currentTick;
+```
+
+It also drops a player who left (`dropAfter`, `onDrop`), asks again for inputs lost in an outage, and puts a drifted screen back in step (`onDesync`, `onResync`).
+
+### RollbackSession
+
+Predict/rollback for deterministic simulations.
+
+```ts
+import { RollbackSession, type RollbackSim } from '@mesh2play/verified';
+
+class MySim implements RollbackSim<State, Input> {
+  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // or wrap a World of @mesh2play/game
+}
+
+const session = new RollbackSession(new MySim(), {
+  players: ['a', 'b'], local: 'a', emptyInput: 0,
+  inputDelay: 0,          // 0 = instant; 1–2 ticks reduce rollbacks
+  maxPrediction: 12,      // stall instead of drifting too far; 0: guess nothing (no snapshots but one every snapshotEvery ticks)
+  predict: (player, last) => last,
+});
+
+const sent = session.addLocalInput(input);            // send it to the relay/peers
+session.addRemoteInput('b', tick, input);             // P2P without relay; false if ignored (unknown player, duplicate, tick outside the window a real peer can be in)
+session.addConfirmedFrame(tick, inputsOfAllPlayers);  // authoritative frames (relay)
+session.advance();                                    // rollback if needed + simulate a tick
+session.confirmedTick; session.stats;                 // { rollbacks, resimulatedTicks, stalls }
+```
+
+`RollbackSession` also takes a player out from a tick on (`retire`), tells how far each player's inputs are known (`knownUntil`), gives the settled state for desync checks (`settledState`) and rolls forward from another screen's state (`resync`, with `history` ticks of inputs kept). `Netplay` uses them; see [Online as easy as local](/recipes/netplay).
+
+### InputRelay
+
+Server piece for rollback/lockstep games. Confirms ticks at a fixed pace; a late player gets a fallback input instead of freezing everyone; first input wins (history cannot be rewritten).
+
+```ts
+const relay = new InputRelay({ emptyInput: 0, lateTicks: 2, maxAheadTicks: 30 });
+relay.join('a'); relay.join('b');
+relay.submit('a', tick, input);                 // from the network
+for (const frame of relay.confirmDue()) broadcast(frame); // each server tick: every tick now ready
+```
+
+## With a server of your own
+
+For a game whose server decides everything: the client corrects itself to what the server says, and the server sends each client only what changed.
+
+### Reconciler
+
+Client prediction for server-authoritative state.
+
+```ts
+const me = new Reconciler(initial, (state, input) => nextState);
+const seq = me.predict(input);
+me.reconcile(serverState, ackSeq);
+me.state; me.corrections; me.unacknowledged;
+```
+
+### Replicator and ReplicaStore
+
+Per-client delta replication with an optional bandwidth budget.
+
+On an **unreliable** channel (the usual for game state), use `acks: true`. Clients send back `mirror.tick`, usually inside their input messages, and the server calls `rep.ack()`. Each packet carries every change the client has not confirmed, so lost, duplicated or reordered packets never lose state. This is tested with 40% loss, duplicates, reordering and lost acks. Without `acks`, send packets on a reliable, ordered channel.
+
+**A client that comes back.** Start a new session so the client never keeps entities that vanished meanwhile: the server calls `rep.welcome(client, tick + 1)` and sends that `fromTick` reliably; the client calls `mirror.reset(fromTick)` and answers `ready` with it; the server calls `rep.ready(client, fromTick)`. Nothing is sent to the client in between, so no new state can land before its reset (tested in `examples/raid` with the leader crashing and a 4.5 s outage).
+
+```ts
+const rep = new Replicator({ maxUpdates: 64, acks: true });
+const packet = rep.build(clientId, tick, [[id, { x, y, hp }, distance], ...]);
+// { tick, spawn?: [id, full][], update?: [id, changedFields][], despawn?: id[] }
+rep.ack(clientId, ackTick);                    // the client confirmed the packet of that tick
+rep.build(clientId, tick, visible, 16);        // a budget for this client only (it listens to several servers)
+rep.drop(clientId); rep.forget(entityId);
+
+const mirror = new ReplicaStore();             // client
+mirror.apply(packet);                          // → { spawned, updated, despawned }; older or repeated packets are skipped
+mirror.entities;                               // Map<id, state>
+mirror.tick;                                   // send it back: it is the ack
+quantize(12.3456, 0.01);                       // 12.35: avoid resending tiny changes
+```
+
+### DeltaCodec: packets in binary
+
+Stateless binary form of a `DeltaPacket`, safe on unreliable channels. Give the fields you send often a type, and they travel without names or tags. For a crowd of 48 moving entities a tick it takes about a third of the bytes JSON does (tested).
+
+```ts
+import { DeltaCodec } from '@mesh2play/verified';
+
+const codec = new DeltaCodec({ x: { step: 0.25 }, y: { step: 0.25 }, hp: 'int', alive: 'bool', name: 'str' });
+conn.send(codec.encode(packet), { reliable: false });   // server
+mirror.apply(codec.decode(bytes));                       // client: throws RangeError on malformed input
+```
+
+Field types: `'int'` (varint), `{ step }` (quantized number), `'f32'`, `'f64'`, `'bool'`, `'str'`. Fields outside the schema still work; they carry their name. Both sides must use the same schema, so version it with your game.
+
+What a hostile peer cannot send: NaN or ±Infinity, a field called `__proto__`, entity ids or ticks beyond 2^53, invalid UTF-8, or more than `maxEntities` / `maxFields` (4096 / 64). The decoder refuses them, and the Rust core refuses exactly the same packets (differential fuzzing in `native/test.sh`). `ReplicaStore.apply` also checks JSON packets and throws a `TypeError` without changing anything.
 
 [Full API →](/api/)

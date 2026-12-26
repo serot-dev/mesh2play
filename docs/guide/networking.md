@@ -23,7 +23,8 @@ Over TCP a single lost packet freezes everything behind it (head-of-line blockin
 ## Automatic best transport
 
 ```ts
-import { connectBest, msgpackCodec } from '@mesh2play/net';
+import { connectBest } from '@mesh2play/weave';
+import { msgpackCodec } from '@mesh2play/weave/msgpack';
 
 const net = await connectBest({
   codec: msgpackCodec(),
@@ -72,7 +73,7 @@ You need a TLS certificate for your domain (Let's Encrypt works). For local deve
 
 ```ts
 // Server: a signalling hub that only forwards offers/answers/candidates and stamps the real sender.
-const relay = new SignalingRelay((from, to) => sameTribunal(from, to));
+const relay = new SignalingRelay((from, to) => sameRoom(from, to));
 transport.onConnection((c) => relay.register(c.meta.peerId, c));
 router.on('rtc', RtcSignalSchema, (c, m) => relay.relay(c.meta.peerId, m));
 
@@ -90,4 +91,4 @@ Direct WebRTC reveals each peer's IP address to the other. Under GDPR treat it a
 
 ## Validation and rate limits
 
-Whatever the transport, plug the connection into a `MessageRouter`: Zod validation, per-connection token bucket, strikes and automatic kick. See [`@mesh2play/net`](/packages/net).
+Whatever the transport, plug the connection into a `MessageRouter`: Zod validation, per-connection token bucket, strikes and automatic kick. See [`@mesh2play/weave`](/packages/weave).

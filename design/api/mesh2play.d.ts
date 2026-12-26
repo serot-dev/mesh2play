@@ -5,7 +5,7 @@
  * `@mesh2play/verified`, `@mesh2play/proof`, the hub) stay usable on their own.
  */
 import type { NetReport, PlayerId } from '@mesh2play/weave';
-import type { AnyKind, MatchOptions, Position, SharedSpec, StepContext, ThingId } from '@mesh2play/verified';
+import type { AnyKind, Position, SharedSpec, StepContext, ThingId } from '@mesh2play/verified';
 import type { ActionId, ActionState } from '@mesh2play/proof';
 import type { RoomSummary, Seat, Visibility } from '@mesh2play/hub';
 
@@ -22,7 +22,6 @@ export interface JoinOptions {
   /** What each thing is, by name. */
   /** Shared kinds are declared here too, so a player far from one can witness what it gives. */
   things: Readonly<Record<string, AnyKind | { readonly kind: 'shared'; readonly spec: SharedSpec<unknown, unknown> }>>;
-  match?: MatchOptions;
   /** Play as a guest (nothing earned is kept) or with the signed-in account. */
   identity?: 'account' | 'guest';
   /** Enter a room at once: quick play, a code or link, or a new room. */
@@ -63,9 +62,16 @@ export interface ActionRef {
 }
 
 export interface TurnsHandle<S, M> {
+  /** The table as this screen shows it, its own moves on their way included. */
   readonly state: S;
+  readonly turn: readonly PlayerId[] | 'anyone';
+  readonly mine: boolean;
+  /** Milliseconds left of this turn, if it has a limit. */
+  readonly left: number | undefined;
+  may(move: M): boolean;
   play(move: M): ActionRef;
-  on(event: 'change', fn: (state: S) => void): () => void;
+  onMove(fn: (move: { readonly n: number; readonly by: PlayerId | null; readonly move: M | null }) => void): () => void;
+  onState(fn: (state: S) => void): () => void;
 }
 
 export interface DocHandle {
@@ -132,11 +138,29 @@ export interface Waiting {
   on(event: 'change', fn: (position: number) => void): () => void;
 }
 
+export interface MatchOptions {
+  type: string;
+  size: number;
+  /** Default: the type. */
+  queue?: string;
+  skill?: number;
+  party?: boolean;
+}
+
+export interface Matching {
+  readonly waiting: number;
+  readonly ready: Promise<Room>;
+  cancel(): void;
+  on(event: 'change', fn: (waiting: number) => void): () => void;
+}
+
 export interface Rooms {
   create(options: RoomOptions): Promise<Room>;
   /** A code or a link; when it is full, a place on the waiting list. */
   join(codeOrLink: string, as?: 'player' | 'spectator'): Promise<Room | Waiting>;
   quick(options: { type: string; mode?: string }): Promise<Room>;
+  /** Players close in skill, from the hub's queue: a room for them alone. */
+  match(options: MatchOptions): Promise<Matching>;
   list(options: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]>;
 }
 
@@ -295,3 +319,17 @@ export interface World {
 }
 
 export declare function joinWorld(options: JoinOptions): Promise<World>;
+
+/** A match every screen runs whole, from everybody's inputs: with rollback, or waiting for the orders (`maxPrediction: 0`). */
+export declare function lockstep<I>(world: World, options: {
+  match: string;
+  players: readonly PlayerId[];
+  /** Tick 0, in the hub's time. */
+  start?: number;
+  tickMs?: number;
+  sim: { snapshot(): unknown; restore(state: unknown): void; step(inputs: Readonly<Record<PlayerId, I>>): void };
+  emptyInput: I;
+  input(): I;
+  inputDelay?: number;
+  maxPrediction?: number;
+}): { readonly tick: number; readonly alpha: number; leave(): void };

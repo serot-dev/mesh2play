@@ -60,7 +60,7 @@ El número de versión está en el `package.json` raíz y debe coincidir en cada
 2. `npm run check` y sube los cambios a `main`.
 3. En GitHub, crea una release con la etiqueta `v<versión>` (por ejemplo `v0.3.1`) y publícala.
 
-Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los 12 paquetes en npm con procedencia y adjunta a la release `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions). Un paquete nuevo hay que publicarlo una vez a mano (`npm publish -w packages/<nombre> --access public`) antes de que pueda confiar en el workflow.
+Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los paquetes en npm con procedencia y adjunta a la release `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions). Un paquete nuevo hay que publicarlo una vez a mano (`npm publish -w packages/<nombre> --access public`) antes de que pueda confiar en el workflow.
 
 ## Overrides temporales de dependencias
 

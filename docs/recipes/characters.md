@@ -47,7 +47,7 @@ Another account asking for this character's save gets `not_found`.
 
 What the hub keeps for an account is shared by its characters: friends, guild, party, messages, gold and items (receipts), store purchases. That is like a bank shared by every character on the account. If your game binds things to one character, do it on top:
 
-- **Items:** put the character id in the item's attributes (`attrs: { character: hero.id }`) when your tribunal grants it, and show each character only its own. The hub does not enforce this: the items still belong to the account.
+- **Items:** put the character id in the item's attributes (`attrs: { character: hero.id }`) when your game gives it, and show each character only its own. The hub does not enforce this: the items still belong to the account.
 - **Guild or party per character:** let the player pick which character speaks for them. Use its name in your UI and in chat lines (`text: '[Aragorn] ready'`), or keep a `player:<id>` shared space that maps characters to guilds.
 - **Names in the world:** peers show the character name your game sends in its own messages. To look it up later, keep it in your own shared space (`player:<account>`), which only the player can write.
 

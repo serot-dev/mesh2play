@@ -29,7 +29,6 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `trusted_ip_headers` | `[]` | e.g. `['CF-Connecting-IP']` behind Cloudflare, `['X-Forwarded-For']` behind your own proxy (its last address is used); only when the hub is reachable through that proxy alone |
 | `rate_per_minute` | `120` | Requests a minute per address without a session; signed in, three times that per account |
 | `audit_above_value`, `required_audits` | `1000`, `1` | Proof-of-Play receipt policy |
-| `min_reputation_to_host` | `100` | Reputation needed to host sectors |
 | `session_ttl` | 7 days | Session lifetime (seconds) |
 | `bcrypt_cost` | `12` | Password hashing cost |
 | `edge_only` | `false` | Serve only health + signalling (an edge hub; share `secret` with the home hub) |
@@ -38,8 +37,8 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `catalog` | `[]` | Shop entries (`sku`, `kind`, `price` => [`currency`, `amount`], `attrs`, `unique`) |
 | `market_fee_bp` | `0` | Market fee in basis points (gold sink) |
 | `trade_ttl_ms` | `600000` | Default lifetime of trade offers |
-| `judge_min_reputation` | `min_reputation_to_host` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
-| `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) may move an hour, per signer and per beneficiary; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player; only `grant` and notes (a quest step), never `consume`, `modify`, `transact` or `score`. 0: never |
+| `judge_min_reputation` | `100` | Reputation a key needs to judge or audit (unless trusted via `POST /v1/admin/trust`) |
+| `committee_value_per_hour` | `0` | Value receipts signed by players without standing (a shared thing's committee giving its loot) a player may be given an hour (each may sign for others up to 20 times that; past it, a `gift_over_limit` flag); two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player; only `grant` and notes (a quest step), never `consume`, `modify`, `transact` or `score`. 0: never |
 | `witnessed_value_per_hour` | `0` | The same for a receipt that a witness signed too: a player the hub drew to watch the thing from outside its committee. It is not on hold. 0: the hub draws none |
 | `committee_hold_seconds` | `60` | How long, in seconds, what such receipts give is on hold: used at once, but it goes to no other player yet (trades, the market), nor does what is bought or made with it. 0: not at all |
 | `undo_days` | `30` | Days what a receipt changed is kept, so it can be undone (`POST /v1/admin/undo`). 0: never |
@@ -58,6 +57,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `max_room_peers` | `64` | Players present in one signalling room at once. A newcomer to a full room gets `409 room_full` (those inside never); written first and counted after, so parallel requests never overfill it |
 | `room_limits` | `[]` | Other limits by signalling-room prefix, the longest wins: `['r:' => 8, 'm:' => 1000, 'w:' => 1000]` (`m:` is the game's mesh room, `w:` its open world) |
 | `room_types` | `null` (one type `default`: 8 players, every visibility) | Kinds of room players may create: `['race' => ['max' => 8, 'spectators' => 4, 'visibility' => ['public', 'private'], 'guests' => true, 'hold_seconds' => 60, 'reserved' => 0, 'persistent' => false]]`. A mistake stops the hub with a clear message |
+| `anchors` | `[]` | Your [anchors](https://serot-dev.github.io/mesh2play/guide/anchors), optional: `[['url' => 'https://anchor.example.com', 'key' => '…', 'region' => 'eu']]`, handed to signed-in players with the STUN servers |
 | `ice_servers` | free public STUN (Cloudflare, Google) | STUN (and fixed TURN) servers handed to signed-in players by `GET /v1/ice`, so players on different networks can connect. Change them, add your own, or `[]` for none |
 | `turn` | `null` | Your TURN as a plan B, with a password per player that expires (coturn `use-auth-secret`): `['urls' => ['turn:turn.mygame.com:3478'], 'secret' => '…', 'ttl' => 43200]` |
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |

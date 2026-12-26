@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { generateKeyPair } from '@mesh2play/trust';
+import { generateKeyPair } from '@mesh2play/proof';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HubClient } from '@mesh2play/hub';

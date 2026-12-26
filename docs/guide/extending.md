@@ -16,7 +16,7 @@ The ready-made pieces assume nothing about your genre: names, sizes and rules co
 | Combat | stat names for damage, defence, resistance, hit and dodge; hit tuning | `damageType`, or skip `attack` and write yours |
 | Quests, events, crafting | objectives, calendar, recipes: all data | `canAccept`; `craft` options |
 | PvP | zones, wars, duels, flags, protection | write your own instead of `canHarm`: it only has to be deterministic |
-| Hub | catalog, currencies (earnable, tradeable, exchanges), markets and their rules, item kinds and categories, limits (items, devices, tabs, characters, chat), roles | `economyPolicy`, hooks, `extraRoutes`, tribunal rules |
+| Hub | catalog, currencies (earnable, tradeable, exchanges), markets and their rules, item kinds and categories, limits (items, devices, tabs, characters, chat), roles | `economyPolicy`, hooks, `extraRoutes` |
 
 If a piece does not fit, leave it out: nothing else depends on it.
 
@@ -31,16 +31,22 @@ Recipes.load(recipesJson); // { "iron_sword": { "needs": { "iron": 3 }, "gives":
 
 ## 2. Custom receipt kinds (persistent progress)
 
-Anything a tribunal confirms can be a receipt with your own `kind`. It is stored in the ledger and you rebuild state from it:
+What a [shared thing](/guide/how-it-works#what-it-gives) gives can be a note with your own `kind`, signed by those that keep it. The hub stores it in the player's ledger and you rebuild state from it:
 
 ```ts
-batcher.add({ kind: 'achievement', player, data: { id: 'dragon_slayer' }, sector, tick, checkpoint, value: 0 }, now);
+const dragon = shared<Dragon, null>({
+  spawn, step,
+  gives: (before, after) => (before.hp > 0 && after.hp === 0
+    ? [{ id: `dragon-${after.fight}`, player: after.killer, kind: 'achievement', data: { id: 'dragon_slayer' } }]
+    : []),
+});
+// anywhere, later:
 const achievements = await game.rebuild(new Set<string>(), (s, r) => (r.kind === 'achievement' ? new Set([...s, r.data.id as string]) : s));
 ```
 
 ## 3. Value-moving mechanics: `transact`
 
-When a mechanic spends something to produce something (crafting, paid upgrades, NPC trades, repairs, rerolls), use **one** `transact` receipt so nothing is created unless everything is paid:
+When a mechanic spends something to produce something (crafting, paid upgrades, NPC trades, repairs, rerolls), use **one** `transact` receipt so nothing is created unless everything is paid. It takes something from a player, so it is signed by a machine of yours marked as trusted ([judges](/guide/proof-of-play#judges)), which checks the recipe; buying with a price in the game's currencies needs no more than the [shop](/recipes/trading#shop-the-game-sells):
 
 ```ts
 { kind: 'transact', player, data: {
@@ -105,7 +111,7 @@ links.onMessage((from, msg) => { const e = Emote.safeParse(msg); if (e.success) 
 
 ## 8. Your own transports, signalers and stores
 
-`Signaler`, `ClientChannel`, `MeshTransport`, `KeyValueStore` and `RollbackSim` are small interfaces: plug a Steam/Epic relay, a LAN broadcast, a custom storage or a different engine.
+`Signaler`, `ClientChannel`, `GameLinks` (`joinWorld({ connect })`), `KeyValueStore` and `RollbackSim` are small interfaces: plug a Steam/Epic relay, a LAN broadcast, a custom storage or a different engine.
 
 ## What needs a contribution instead
 

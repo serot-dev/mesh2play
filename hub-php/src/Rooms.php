@@ -156,9 +156,10 @@ final class Rooms
     /** @param array{id:string, guest:bool, staff:bool} $who */
     public function create(array $who, array $b, ?string $guild): array
     {
+        $match = $b['match'] ?? null; // the room of a match (`matched`), with this id: whatever visibilities its type has, and gone with its players
         $t = array_key_exists($b['type'], $this->types) ? $this->types[$b['type']] : throw new Fail(400, 'bad_request');
         $visibility = $b['visibility'] ?? $t['visibility'][0];
-        if (!in_array($visibility, $t['visibility'], true)) {
+        if ($match === null && !in_array($visibility, $t['visibility'], true)) {
             throw new Fail(400, 'bad_request');
         }
         if ($who['guest'] && !$t['guests']) {
@@ -173,12 +174,13 @@ final class Rooms
         if ($visibility === 'guild' && $guild === null) {
             throw new Fail(403, 'forbidden');
         }
-        return $this->db->tx(function () use ($who, $b, $t, $visibility, $max, $spectators, $settings, $guild) {
+        return $this->db->tx(function () use ($who, $b, $t, $visibility, $max, $spectators, $settings, $guild, $match) {
             $this->db->lockRows('m2p_accounts', 'id', [$who['id']]); // two rooms at once must not pass the limits
             if ($this->roomsOf($who['id']) >= self::MAX_ROOMS_PER_ACCOUNT) {
                 throw new Fail(409, 'limit_reached');
             }
-            if ($t['persistent'] && (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_rooms WHERE persistent = 1 AND owner = ?', [$who['id']])['n'] >= self::MAX_PERSISTENT_PER_OWNER) {
+            $persistent = $t['persistent'] && $match === null;
+            if ($persistent && (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_rooms WHERE persistent = 1 AND owner = ?', [$who['id']])['n'] >= self::MAX_PERSISTENT_PER_OWNER) {
                 throw new Fail(409, 'limit_reached');
             }
             $invited = array_values(array_unique(array_filter($b['invite'] ?? [], static fn ($a) => $a !== $who['id'])));
@@ -187,8 +189,8 @@ final class Rooms
             }
             $now = $this->now();
             do {
-                $id = bin2hex(random_bytes(8));
-            } while ($this->db->one('SELECT 1 FROM m2p_rooms WHERE id = ?', [$id]));
+                $id = $match ?? bin2hex(random_bytes(8));
+            } while ($match === null && $this->db->one('SELECT 1 FROM m2p_rooms WHERE id = ?', [$id]));
             do {
                 $code = '';
                 foreach (str_split(random_bytes(6)) as $ch) {
@@ -197,7 +199,7 @@ final class Rooms
             } while ($this->db->one('SELECT 1 FROM m2p_rooms WHERE code = ?', [$code]));
             $this->db->run(
                 'INSERT INTO m2p_rooms (id, code, rtype, visibility, owner, guild, max_players, spectators, reserved, hold_ms, locked, persistent, settings, created, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1)',
-                [$id, $code, $b['type'], $visibility, $who['id'], $visibility === 'guild' ? $guild : null, $max, $spectators, min($t['reserved'], $max - 1), $t['hold_seconds'] * 1000, $t['persistent'] ? 1 : 0, json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $now]
+                [$id, $code, $b['type'], $visibility, $who['id'], $visibility === 'guild' ? $guild : null, $max, $spectators, min($t['reserved'], $max - 1), $t['hold_seconds'] * 1000, $persistent ? 1 : 0, json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $now]
             );
             $this->db->run('INSERT INTO m2p_room_members (room, account, player, role, since, pos, seen) VALUES (?, ?, ?, ?, ?, 1, ?)', [$id, $who['id'], $b['peer'], 'player', $now, $now]);
             foreach ($invited as $a) {
@@ -343,6 +345,28 @@ final class Rooms
             $settings->mode = $mode;
         }
         return $this->create($who, ['type' => $type, 'visibility' => 'public', 'settings' => $settings, 'peer' => $peer], $guild);
+    }
+
+    /**
+     * The room of a match (`match:…`): made by the first of its players that asks, for them alone. Its
+     * id comes from the match and the type, so the others find it; one that asks for another type is
+     * alone in its own.
+     */
+    public function matched(array $who, string $match, array $players, string $type, string $peer, callable $areFriends, callable $guildOf): array
+    {
+        $id = substr(hash('sha256', "$match|$type"), 0, 16);
+        return $this->db->tx(function () use ($who, $id, $players, $type, $peer, $areFriends, $guildOf) {
+            $this->db->lockRows('m2p_rooms', 'id', [$id]);
+            $r = $this->live($id);
+            if ($r) {
+                return $this->join($who, ['code' => $r['code'], 'peer' => $peer], $areFriends, $guildOf);
+            }
+            try {
+                return $this->create($who, ['type' => $type, 'visibility' => 'invite', 'max' => count($players), 'invite' => $players, 'peer' => $peer, 'match' => $id], null);
+            } catch (\PDOException $e) {
+                throw Db::isUniqueViolation($e) ? new Retry() : $e; // another of its players made it just now
+            }
+        });
     }
 
     /** Renews this player's seat (every 20 s): it stays while it renews, and is kept `hold_seconds` after. */

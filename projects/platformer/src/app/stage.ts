@@ -7,7 +7,7 @@
 // race the picture keeps its 16:9 shape whole (everyone sees the same amount of the circuit), and the
 // on-screen buttons go where they hide nothing: under the picture on a phone held upright, beside it
 // when there is room, over its bottom corners otherwise.
-import type { ActionInput } from '@mesh2play/client';
+import type { ActionInput } from 'mesh2play';
 import { HZ } from '../rules/race';
 import { Painter, VIEW_H, VIEW_W } from './render';
 import { stageLayout } from './layout';

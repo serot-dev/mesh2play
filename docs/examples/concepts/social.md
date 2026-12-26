@@ -12,7 +12,7 @@ Friend requests, blocking, a party with its own chat and room, and a guild with 
 
 - **Friends** (`requestFriend`, `friends`, `removeFriend`): a request waits as `pending_in` until accepted (asking back accepts) or declined. Only friends can message you or invite you.
 - **Blocking** (`blockFriend`): a blocked player sees you exactly as an unknown account (`not_found`), so they cannot tell they were blocked; their messages are left out of yours.
-- **A party** (`createParty`, `inviteToParty`, `joinParty`): a leader 👑, up to 4 here, its own chat, and its own `room` to connect in (the 3 steps of the first example) and to queue together for a match (`findMatch(…, { party: true })`).
+- **A party** (`createParty`, `inviteToParty`, `joinParty`): a leader 👑, up to 4 here, its own chat, and it goes into a match together (`world.rooms.match({ …, party: true })`).
 - **A guild** (`createGuild`, `joinGuild`): a lasting club with a unique name (3–24 letters, digits, spaces) and its own chat. Here the invitation is a private message carrying the guild's id.
 - **Messages** (`sendMessage`, `sendPartyMessage`, `sendGuildMessage`, `messages`): kept until read (30 days), 500 characters, 30 a minute; read with a cursor so each arrives once.
 

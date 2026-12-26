@@ -29,7 +29,7 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 - Quita la conexión sin reiniciar y abre un cofre: el juego dice que no hay conexión (los combates se siguen registrando, no necesitan red). Un juego de verdad lo muestra y juega sin conexión desde el siguiente arranque.
 - Sincroniza dos veces seguidas: la segunda no hay nada que enviar.
-- Registra algo más que acciones: el hash del estado (`game.record(tick, action, hash)`), para que un tribunal pueda repetir la sesión.
+- Registra algo más que acciones: el hash del estado (`game.record(tick, action, hash)`), para que un juez pueda repetir la sesión.
 
 ## En tu juego
 

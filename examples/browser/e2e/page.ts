@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // One player in a real browser: SDK login, hub signalling, a WebRTC data channel to the other player.
-import { Mesh2Play } from '@mesh2play/sdk';
-import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
+import { Mesh2Play } from 'mesh2play';
+import { HubSignaler, PeerLinks } from '@mesh2play/weave';
 
 const q = new URLSearchParams(location.search);
 const out = (k: string, v: unknown) => ((window as unknown as Record<string, unknown>)[k] = v);

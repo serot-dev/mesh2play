@@ -159,14 +159,17 @@ export interface Mandate {
   readonly r?: { readonly term: number; readonly l: PlayerId; readonly m: readonly PlayerId[]; readonly n: number; readonly s: string };
 }
 
-/** `turns`: actions in order, live or asynchronous. */
+/** `turns`: moves one by one, live or asynchronous. */
 export interface TurnsSpec<S, M> {
-  start(players: readonly PlayerId[], ctx: StepContext): S;
-  valid(state: S, move: M, by: PlayerId): boolean;
-  apply(state: S, move: M, by: PlayerId, ctx: StepContext): S;
-  /** Whose turn it is; undefined lets anyone play, in clock order. */
-  next?(state: S): PlayerId | undefined;
-  /** `async`: players need not be online together; the hub keeps the game. */
+  start(ctx: StepContext): S;
+  valid?(state: S, move: M, by: PlayerId): boolean;
+  /** `ctx.spent`: how long the turn took, in ms. */
+  apply(state: S, move: M, by: PlayerId, ctx: StepContext & { readonly spent: number }): S;
+  /** Whose turn it is: a player, several at once, anyone, or nobody (`null`: it is over). */
+  turn?(state: S): PlayerId | readonly PlayerId[] | 'anyone' | null;
+  /** How long a turn lasts, and what happens when it is over. */
+  time?: { readonly ms: number | ((state: S) => number | undefined); out(state: S, who: readonly PlayerId[], ctx: StepContext): S };
+  /** `async` (0.6): players need not be online together; the hub keeps the game. */
   mode?: 'live' | 'async';
 }
 
@@ -219,11 +222,6 @@ export declare function turns<S, M>(spec: TurnsSpec<S, M>): TurnsKind<S, M>;
 export declare function doc(spec: DocSpec): DocKind;
 export declare function presence<T>(spec?: PresenceSpec<T>): PresenceKind<T>;
 export declare function secret<T>(spec?: SecretSpec): SecretKind<T>;
-
-/** Lockstep for the whole match: fighting games (rollback) and real-time strategy (orders only). */
-export interface MatchOptions {
-  lockstep?: boolean | { delay?: number; maxPrediction?: number };
-}
 
 /**
  * Committee size: the smallest k with cheaters^k at or under the risk accepted for that
