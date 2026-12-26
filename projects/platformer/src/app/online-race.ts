@@ -417,8 +417,9 @@ export class OnlineRace {
     this.keepBots(views);
     const order = this.composed ? standings(this.composed).filter((p) => !this.composed!.runners[p]!.gone) : [];
     // (As they are, not as they are drawn: a smoothed position is between two, and no rule takes it.)
-    const others = (thing: string): Seen[] =>
-      views.filter((v) => v.id !== thing).map((v) => ({ thing: v.id, owner: v.owner, name: v.name, state: v.exact, echo: v.echo || v.away }));
+    // One whose player is not there goes through everyone, and everyone through it, on both screens alike.
+    const others = (own: RunnerView): Seen[] =>
+      views.filter((v) => v.id !== own.id).map((v) => ({ thing: v.id, owner: v.owner, name: v.name, state: v.exact, echo: v.echo || v.away || own.away }));
     for (const v of views) {
       if (v.owner !== world.me) continue; // only this screen's own runners
       let memo = this.memo.get(v.id);
@@ -429,7 +430,7 @@ export class OnlineRace {
         memo.done.add('end');
         world.affect(world.me, 'end', {}, 'runner', v.name);
       }
-      for (const c of contacts({ thing: v.id, owner: v.owner, name: v.name, state: v.state }, others(v.id), order, memo)) {
+      for (const c of contacts({ thing: v.id, owner: v.owner, name: v.name, state: v.state }, others(v), order, memo)) {
         if (c.action === 'take') this.hidden.add(`t${views.find((x) => x.owner === c.player && x.name === c.thing)?.id ?? ''}:${String(c.data.n)}`);
         world.affect(c.self ? world.me : c.player, c.action, c.data, 'runner', c.thing);
       }

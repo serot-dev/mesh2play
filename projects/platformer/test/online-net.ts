@@ -159,6 +159,8 @@ export interface RaceOptions {
   /** Ms more after all screens have seen it end (the results). */
   after?: number;
   gaze?: (i: number, t: number) => Gaze;
+  /** Of every how many frames a page in the background runs one: 62, once a second; 1 if it is not slowed down (it plays music). */
+  slowed?: number;
   /** Every frame. It may change `races` and the players (someone who closes the game and comes back). */
   each?: (t: number, races: OnlineRace[], of: { setup: RaceSetup; start: number }) => void | Promise<void>;
 }
@@ -194,8 +196,8 @@ export async function race(net: Net, players: Player[], o: RaceOptions) {
     });
     net.deliver();
     races.forEach((r, i) => {
-      // (In the background only the world's own timer goes on, once a second.)
-      if (gazes[i] === 'background' && f % 62 === 0) players[i]!.world.frame();
+      // (In the background only the world's own timer goes on.)
+      if (gazes[i] === 'background' && f % (o.slowed ?? 62) === 0) players[i]!.world.frame();
       if (gazes[i] !== 'here') return;
       if (!r.state || r.state.phase !== 'done') r.input(r.auto());
       r.frame();

@@ -176,6 +176,28 @@ describe('a player who is not there for a while', () => {
     same(races);
   }, 120_000);
 
+  it('nobody pushes a runner whose player is not there, not even on its own screen', async () => {
+    const net = new Net({ delay: 60, jitter: 20, loss: 0 });
+    const players = await room(net, 4), stood = new Set<number>();
+    let front = -1, through = 0;
+    await race(net, players, {
+      seconds: 14,
+      slowed: 1,
+      // In the background just before the lights go green: the first of the grid, with all the others about to run over it.
+      gaze: (i) => (i === front ? 'background' : 'here'),
+      each: (t) => {
+        if (t < 2000) return;
+        const x = (i: number, on = i) => at(players[on]!, players[i]!.world.me)!.x;
+        if (front < 0) front = [0, 1, 2, 3].reduce((a, b) => (x(b) > x(a) ? b : a));
+        if (t < 2500) return;
+        stood.add(x(front));
+        for (const i of [0, 1, 2, 3]) if (i !== front && Math.abs(x(i) - x(front)) < 40) through++;
+      },
+    });
+    expect(through).toBeGreaterThan(0);
+    expect(stood.size).toBe(1);
+  }, 120_000);
+
   it('the race ends while a phone sleeps, and the others go on to another: it is told how it ended', async () => {
     const net = new Net({ delay: 60, jitter: 20, loss: 0 });
     const players = await room(net, 3);
