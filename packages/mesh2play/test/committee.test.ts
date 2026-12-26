@@ -1126,49 +1126,98 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(lies).toEqual([]);
   });
 
-  it('wake: a committee that starts from spawn takes what the thing slept with; hits made while it waited for it count on top of it, none lost', async () => {
-    for (const late of [1200, 2500]) {
-      const sim = new SimNet({ seed: 4, detectMs: 3000 });
-      const ids = ['k0', 'k1', 'k2', 'p0'];
-      const links = new Map(ids.map((id) => [id, sim.add(id)]));
-      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
-      let asked = 0;
-      const slept: Boss = { hp: 400, hits: 7, dmg: 0 };
-      const pending: { at: number; res: (b: Boss) => void }[] = [];
-      const cs = new Map<string, Committee<Boss, { damage: number }>>();
-      for (const id of ids) {
-        const l = links.get(id)!;
-        const c = new Committee<Boss, { damage: number }>({
-          me: id, id: 'boss', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
-          candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })),
-          // The hub answers after a while.
-          wake: () => (asked++, new Promise<Boss>((res) => pending.push({ at: sim.t + late, res }))),
+  /**
+   * Keepers that may hold the boss (`k*`) and a fighter (`p0`), all linked, for waking: each reads
+   * what it slept with (`kept`, kept a minute before tick 0) after `late` ms, and heals it 1 a
+   * 100 ms asleep (a liar's wake gives it 1 hp; one that cannot read gets an error).
+   */
+  const sleepers = (o: { late: number; liar?: string; failing?: string }) => {
+    const sim = new SimNet({ seed: 4, detectMs: 3000 });
+    const ids = ['k0', 'k1', 'k2', 'p0'];
+    const links = new Map(ids.map((id) => [id, sim.add(id)]));
+    for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+    const kept: Boss = { hp: 400, hits: 7, dmg: 0 };
+    const pending: { at: number; run: () => void }[] = [];
+    const read = new Set<string>();
+    const lies: string[] = [];
+    const cs = new Map<string, Committee<Boss, { damage: number }>>();
+    for (const id of ids) {
+      const l = links.get(id)!;
+      const c = new Committee<Boss, { damage: number }>({
+        me: id, id: 'boss', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+        candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })),
+        slept: () => {
+          read.add(id);
+          return new Promise((res, rej) => pending.push({ at: sim.t + o.late, run: () => (id === o.failing ? rej(new Error('hub')) : res({ v: 3, at: -60_000, s: kept })) }));
+        },
+        wake: (k, ms) => (id === o.liar ? { ...(k as Boss), hp: 1 } : { ...(k as Boss), hp: (k as Boss).hp + Math.floor(ms / 100) }),
+        onLie: (l) => lies.push(l),
+      });
+      l.onMessage((from, m) => c.receive(from, m));
+      cs.set(id, c);
+    }
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 50) {
+        sim.run(50, (x) => {
+          if (x % 50 === 0) for (const c of cs.values()) c.tick();
         });
-        l.onMessage((from, m) => c.receive(from, m));
-        cs.set(id, c);
-      }
-      const run = async (ms: number) => {
-        for (let t = 0; t < ms; t += 50) {
-          sim.run(50, (x) => {
-            if (x % 50 === 0) for (const c of cs.values()) c.tick();
-          });
-          for (const p of pending.filter((x) => x.at <= sim.t)) {
-            pending.splice(pending.indexOf(p), 1);
-            p.res(slept);
-          }
-          for (let i = 0; i < 4; i++) await Promise.resolve();
+        for (const p of pending.filter((x) => x.at <= sim.t)) {
+          pending.splice(pending.indexOf(p), 1);
+          p.run();
         }
-      };
-      // Linked, the committee formed, its leader waiting for the answer: a hit then.
-      await run(800);
-      expect([...cs.values()].some((c) => c.isLeader), `late ${late}`).toBe(true);
-      cs.get('p0')!.act({ name: 'hit', data: { damage: 10 } });
-      await run(4000);
-      const leader = [...cs.values()].find((c) => c.isLeader)!;
-      expect(asked, `late ${late}`).toBe(1);
-      // Woken within the wait: its state, the hit on top of it. Too late: as spawned, the hit counted.
-      expect(leader.state, `late ${late}`).toEqual(late < 1500 ? { hp: 390, hits: 8, dmg: 0 } : { hp: 99_990, hits: 1, dmg: 0 });
-      for (const [id, c] of cs) if (c.members.includes(id)) expect(c.state, `late ${late}`).toEqual(leader.state);
+        for (let i = 0; i < 4; i++) await Promise.resolve();
+      }
+    };
+    const leader = () => [...cs.values()].find((c) => c.isLeader)!;
+    const members = () => [...cs].filter(([id, c]) => c.members.includes(id)).map(([, c]) => c);
+    return { cs, run, read, lies, leader, members };
+  };
+
+  it('wake: each member works out what the thing slept with, woken for the time it slept, and the leader\'s tick is checked with it; hits made while it waited count on top, none lost', async () => {
+    for (const late of [1000, 2500]) {
+      const w = sleepers({ late });
+      // Linked, the committee formed, its leader waiting for what it slept with: a hit then.
+      await w.run(700);
+      expect(w.leader(), `late ${late}`).toBeDefined();
+      w.cs.get('p0')!.act({ name: 'hit', data: { damage: 10 } });
+      await w.run(4000);
+      const l = w.leader();
+      // Each keeper read it once (the fighter, outside the committee, never).
+      expect([...w.read].sort(), `late ${late}`).toEqual(['k0', 'k1', 'k2']);
+      if (late < 1500) {
+        // A minute asleep and the second it took to wake: healed 600 and some, the hit on top.
+        expect(l.state.hits, `late ${late}`).toBe(8);
+        expect(l.state.hp - 400 + 10, `late ${late}`).toBeGreaterThanOrEqual(600);
+        expect(l.state.hp - 400 + 10, `late ${late}`).toBeLessThanOrEqual(630);
+      } else expect(l.state, `late ${late}`).toEqual({ hp: 99_990, hits: 1, dmg: 0 });
+      for (const c of w.members()) expect(c.state, `late ${late}`).toEqual(l.state);
+      expect(w.lies, `late ${late}`).toEqual([]);
+    }
+  });
+
+  it('wake: a leader that wakes it otherwise is caught by its members and replaced, and the thing is as it should have woken; a member that cannot read it takes the leader\'s, and accuses nobody', async () => {
+    let caught = 0;
+    for (const liar of ['k0', 'k1', 'k2']) {
+      const w = sleepers({ late: 300, liar });
+      await w.run(4000);
+      caught += w.lies.length ? 1 : 0;
+      if (w.lies.length) expect([...new Set(w.lies)], liar).toEqual([liar]);
+      const honest = w.members().filter((c) => c !== w.cs.get(liar));
+      expect(honest.length, liar).toBeGreaterThanOrEqual(2);
+      for (const c of honest) {
+        expect(c.state.hp, liar).toBeGreaterThanOrEqual(1000);
+        expect(c.state, liar).toEqual(honest[0]!.state);
+      }
+    }
+    // The liar led at the wake in one of the three runs (the same one leads each time): caught there.
+    expect(caught).toBe(1);
+    for (const failing of ['k0', 'k1', 'k2']) {
+      const w = sleepers({ late: 300, failing });
+      await w.run(4000);
+      expect(w.lies, failing).toEqual([]);
+      const l = w.leader();
+      // (The one that could not read, leading, wakes it as spawned: nobody can say otherwise.)
+      for (const c of w.members()) expect(c.state, failing).toEqual(l.state);
     }
   });
 

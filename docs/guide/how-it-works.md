@@ -242,7 +242,17 @@ A door nobody opens changes nothing tick after tick. After three such ticks the 
 
 ### Sleep and wake
 
-A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, each time it settles after a change its committee signs its state and its leader keeps it on the hub; the next committee that starts from `spawn` wakes from it (`wake(state, sleptMs)` for the time it slept), holding what players do until then (1.5 s at most). It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
+A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, after each change its committee signs its state and when (each member checks the time against its own clock), and its leader keeps it on the hub. It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
+
+Who checks what:
+
+| | Who decides | How it is checked |
+|---|---|---|
+| What was kept | The committee, when it settles after a change | Two accounts sign it, none a guest nor banned; the hub keeps each version once |
+| How long it slept | The time it was kept, signed with it | Each member signs only a time within 5 s of its own clock |
+| What time did to it (healed, moved, loot gone, no longer valid) | The game: `wake(state, sleptMs)`, what `step` would have given with nobody near, worked out at once | The same on every member: each one reads the hub and wakes it itself |
+| The state it wakes with | The leader, in one tick, with what players did meanwhile | Each member runs that tick from what it read: a leader that wakes it otherwise gets another hash and is replaced |
+| A state kept by an older game | `version` | Not woken: it starts as spawned |
 
 ### What players do to it
 

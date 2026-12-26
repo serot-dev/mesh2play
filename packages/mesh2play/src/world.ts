@@ -155,14 +155,20 @@ export interface WorldSharedOptions<S, A> {
    */
   gives?(before: S, after: S, tick: number): readonly Gift[];
   /**
-   * Kept while nobody keeps it (a boss killed stays dead, a chest opened stays open): each time it
-   * settles after a change, its committee signs its state and its leader keeps it on the hub, in a
-   * space the hub lists in `committeeSpaces` (`space`, `'sleep'` by default; two accounts sign it).
-   * The next committee that starts from `spawn` wakes from it, through `wake(state, sleptMs)` for
-   * the time it slept (a boss heals, crops grow). A committee of one never keeps it: there are not
-   * two accounts to sign (it wakes from what was kept before).
+   * Kept while nobody keeps it (a boss killed stays dead, a chest opened stays open). After a
+   * change, once it settles (once every 2 s at most; every 30 s while it keeps changing), its committee
+   * signs its state and its leader keeps it on the hub, in a space the hub lists in
+   * `committeeSpaces` (`space`, `'sleep'` by default; two accounts sign it).
+   *
+   * The next committee that starts from `spawn` wakes from it: `wake(state, sleptMs)` gives what
+   * the thing is after that long with nobody near (a boss healed, moved along its path, loot gone),
+   * or undefined if what was kept is no longer valid (it starts as spawned). It must be what `step`
+   * would give with nobody near, worked out at once (not tick by tick), and the same on every
+   * screen: each member works it out from the hub itself and checks the leader's. Kept with
+   * another `version` (the game changed what its state holds): not woken. A committee of one never
+   * keeps it: there are not two accounts to sign (it wakes from what was kept before).
    */
-  sleep?: { readonly space?: string; wake?(state: S, sleptMs: number): S };
+  sleep?: { readonly space?: string; readonly version?: number; wake?(state: S, sleptMs: number): S | undefined };
   /**
    * Who should lead it now, from its state (the player with the ball): the lead is handed to it
    * (a second apart at least, never two at once), so what it does to the thing waits for nobody.
@@ -446,12 +452,18 @@ const ROOTS_QUIET_MS = 2000;
 const GIFT = 'm2p.gf';
 /** A receipt not taken by the hub within this long is let go (its gift is lost: a member keeps trying meanwhile). */
 const GIFT_KEEP_MS = 10 * 60_000;
+/** What a sleeping thing keeps on the hub: its state, the version of what it holds (`sleep.version`), and when it was kept. */
+type SleepData = { s: unknown; sv: number; at: number };
 /** A sleeping thing's key on the hub: as it is when the hub takes it, else a hash of it. */
 const sleepKey = (k: string) => (/^[\w.:-]{1,128}$/.test(k) ? k : `h-${hashValue(k).slice(0, 48)}`);
 /** A committee's signatures of what a thing slept with go between its leader and its members. */
 const SLEEP = 'm2p.sl';
-/** A thing kept on the hub (`sleep`) settles before it is kept: no change for this many ticks, and once in this long at most. */
-const SLEEP_QUIET_TICKS = 3, SLEEP_EVERY_MS = 5000;
+/**
+ * A thing kept on the hub (`sleep`): after a change, once it settles (no change for this many
+ * ticks), or this long after it was last kept while it keeps changing; once in this long at most;
+ * a member signs it with a time this near its own.
+ */
+const SLEEP_QUIET_TICKS = 3, SLEEP_CHANGING_MS = 30_000, SLEEP_EVERY_MS = 2000, SLEEP_CLOCK_MS = 5000;
 
 /** A list of attempts and how they went, `[id, tick, refused]`, as a leader sends it (64 at most). */
 const triedOf = (v: unknown): [string, number, 0 | 1][] => {
@@ -491,7 +503,7 @@ type SharedEntry = {
   /** At the leader: to whom it showed its mandates in this term (with its first few states). */
   mdTo?: Map<string, { term: number; n: number }>;
   /** Kept on the hub while nobody keeps it (`sleep`): where, its version there, what it last kept, and the signatures being gathered. */
-  sleep?: { space: string; key: string; version?: number; kept?: string; at: number; asking?: { v: number; h: string; at: number; data: { s: unknown; at: number }; sigs: Map<string, string>; sent?: boolean } };
+  sleep?: { space: string; key: string; sv: number; version?: number; kept?: string; at: number; keptAt: number; asking?: { v: number; h: string; at: number; data: SleepData; sigs: Map<string, string>; sent?: boolean } };
 };
 type GiftReceipt = { receipt: Receipt; members: string[]; sigs: Map<string, string>; at: number; done: boolean; sending: boolean; triedAt: number };
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
@@ -991,7 +1003,7 @@ class WorldImpl implements World, RoomHost {
       ...(o.near ? { near: o.near } : {}),
       ...(o.gives ? { gives: o.gives as (before: unknown, after: unknown, tick: number) => readonly Gift[] } : {}),
       // What it slept with, read from the hub when a committee starts from spawn.
-      ...(o.sleep ? { wake: () => this.wake(id, o.sleep as { wake?(state: unknown, sleptMs: number): unknown }) as Promise<S | undefined> } : {}),
+      ...(o.sleep ? { slept: () => this.slept(id), wake: (kept: unknown, ms: number) => this.woken(kept, ms, o.sleep as NonNullable<WorldSharedOptions<S, A>['sleep']>) } : {}),
       ...(o.predict ? { predict: o.predict } : {}),
       ...(o.lead ? { lead: o.lead as (state: unknown) => string | null | undefined } : {}),
       ...(o.fair ? { fair: o.fair } : {}),
@@ -1028,7 +1040,7 @@ class WorldImpl implements World, RoomHost {
     const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, follow: crowd ? crowd.following : new Following(tickMs), sentAt: -Infinity, tickMs, fns: new Set(), gifts: new Map(), ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
     // Outside its committee (without a crowd, whose trees check them): followed by the leader's mandates.
     if (!crowd) entry.roots = new MandateRoots(id, verifyValue, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
-    if (o.sleep) entry.sleep = { space: o.sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), at: -Infinity };
+    if (o.sleep) entry.sleep = { space: o.sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), sv: o.sleep.version ?? 1, at: -Infinity, keptAt: -Infinity };
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
     if (o.gives) c.onGift((g) => this.gave(id, entry, g));
     this.sharedThings.set(id, entry);
@@ -1220,26 +1232,35 @@ class WorldImpl implements World, RoomHost {
     );
   }
 
-  /** What a thing slept with, read from the hub (`sleep`) when its committee starts from spawn: woken for the time it slept. */
-  private async wake(id: string, o: { wake?(state: unknown, sleptMs: number): unknown }): Promise<unknown> {
+  /** What a thing slept with (`sleep`), read from the hub by each member of a committee that starts from spawn. */
+  private async slept(id: string): Promise<{ v: number; at: number; s: unknown } | undefined> {
     const s = this.sharedThings.get(id)?.sleep;
     if (!s) return undefined;
     const r = await this.hub.sharedGet(s.space, s.key);
-    s.version = r.version;
-    const d = r.data as { s?: unknown; at?: unknown } | null;
-    if (!d || typeof d !== 'object' || !('s' in d) || typeof d.at !== 'number') return undefined;
-    s.kept = hashValue(d.s);
-    return o.wake ? o.wake(d.s, Math.max(0, this.clock() - d.at)) : d.s;
+    s.version ??= r.version;
+    const d = r.data as Partial<SleepData> | null;
+    if (!r.version || !d || typeof d !== 'object' || typeof d.at !== 'number' || !Number.isFinite(d.at)) return undefined;
+    s.kept ??= hashValue(d.s);
+    return { v: r.version, at: d.at, s: d };
+  }
+
+  /** What it slept with, woken (the same on every member): undefined if kept with another version, or no longer valid. */
+  private woken<S>(kept: unknown, ms: number, o: NonNullable<WorldSharedOptions<S, unknown>['sleep']>): S | undefined {
+    const d = kept as Partial<SleepData> | null;
+    if (!d || typeof d !== 'object' || d.sv !== (o.version ?? 1) || !('s' in d)) return undefined;
+    const s = structuredClone(d.s) as S;
+    return o.wake ? o.wake(s, ms) : s;
   }
 
   /** What the committee signs to keep a thing on the hub: as the hub checks it (`committeeSpaces`). */
-  private sleepValue(s: NonNullable<SharedEntry['sleep']>, version: number, data: { s: unknown; at: number }) {
+  private sleepValue(s: NonNullable<SharedEntry['sleep']>, version: number, data: SleepData) {
     return { t: 'm2p.shared', space: s.space, key: s.key, version, data };
   }
 
   /**
-   * At the leader: a thing that settled after a change (no change for a few ticks, once in a few
-   * seconds at most), with two members at least, has its state signed by them and kept on the hub.
+   * At the leader, once the committee decided whether it woke: a thing that changed since it was
+   * kept, with two members at least, has its state signed by them and kept on the hub; once it
+   * settled, or a while after it was last kept if it keeps changing; a few seconds apart at most.
    */
   private keepAsleep(id: string, e: SharedEntry, now: number): void {
     const s = e.sleep!, c = e.c;
@@ -1247,7 +1268,8 @@ class WorldImpl implements World, RoomHost {
       if (s.asking.sent || now - s.asking.at <= 3000) return;
       s.asking = undefined;
     }
-    if (c.members.length < 2 || c.at - c.changedAt < SLEEP_QUIET_TICKS || now - s.at < SLEEP_EVERY_MS) return;
+    if (!c.awake || c.members.length < 2 || now - s.at < SLEEP_EVERY_MS) return;
+    if (c.at - c.changedAt < SLEEP_QUIET_TICKS && now - s.keptAt < SLEEP_CHANGING_MS) return;
     s.at = now;
     // Its version there first (this one leads a committee that did not start from spawn).
     if (s.version === undefined) {
@@ -1260,7 +1282,7 @@ class WorldImpl implements World, RoomHost {
     }
     const h = hashValue(c.state);
     if (h === s.kept) return;
-    const data = { s: c.state, at: now };
+    const data: SleepData = { s: c.state, sv: s.sv, at: now };
     s.asking = { v: s.version, h, at: now, data, sigs: new Map([[this.me, signValue(this.secret, this.sleepValue(s, s.version, data))]]) };
     for (const m of c.members) if (m !== this.me) this.links.send(m, { t: SLEEP, i: id, k: 'p', v: s.version, h, at: now }, { reliable: true });
   }
@@ -1274,8 +1296,9 @@ class WorldImpl implements World, RoomHost {
     const s = e?.sleep;
     if (!e || !s || typeof m.v !== 'number' || typeof m.h !== 'string') return;
     if (m.k === 'p') {
-      if (e.c.leader !== from || !e.c.members.includes(this.me) || typeof m.at !== 'number' || hashValue(e.c.state) !== m.h) return;
-      const sig = signValue(this.secret, this.sleepValue(s, m.v, { s: e.c.state, at: m.at }));
+      // The same state here, kept at about this time (it is how long it slept when it wakes).
+      if (e.c.leader !== from || !e.c.members.includes(this.me) || typeof m.at !== 'number' || Math.abs(m.at - this.clock()) > SLEEP_CLOCK_MS || hashValue(e.c.state) !== m.h) return;
+      const sig = signValue(this.secret, this.sleepValue(s, m.v, { s: e.c.state, sv: s.sv, at: m.at }));
       this.links.send(from, { t: SLEEP, i: m.i, k: 's', v: m.v, h: m.h, s: sig }, { reliable: true });
       return;
     }
@@ -1288,6 +1311,7 @@ class WorldImpl implements World, RoomHost {
       (r) => {
         s.version = r.version;
         s.kept = a.h;
+        s.keptAt = this.clock();
         if (s.asking === a) s.asking = undefined;
       },
       (err: unknown) => {

@@ -942,6 +942,56 @@ describe('joinWorld: a shared thing (a committee)', () => {
     await next.leave();
   }, 60_000);
 
+  it('sleep and wake: what time does to a thing asleep is the game\'s (`wake`): a wounded boss heals as it would have, loot left too long is gone, and what another version of the game kept is not woken', async () => {
+    type Troll = { hp: number; loot: string | null };
+    const { join } = setup();
+    const spec = (w: World, version = 1) => w.shared<Troll, number>('troll', {
+      importance: 'high', tickMs: 100,
+      spawn: () => ({ hp: 100, loot: 'axe' }),
+      // Hits hurt it; with none, it heals 1 a second (the same as `wake` gives for the time asleep).
+      step: (t, acts, _near, ctx) => {
+        const dmg = acts.reduce((n, x) => n + x.data, 0);
+        const hp = Math.max(0, t.hp - dmg);
+        return { ...t, hp: !dmg && hp > 0 && hp < 100 && ctx.tick % 10 === 0 ? hp + 1 : hp };
+      },
+      sleep: { version, wake: (t, ms) => ({ hp: t.hp > 0 ? Math.min(100, t.hp + Math.floor(ms / 1000)) : 0, loot: ms > 2000 ? null : t.loot }) },
+    });
+    const room = async (n: number) => {
+      const ws = [await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } })];
+      for (let i = 1; i < n; i++) ws.push(await join({ account: true, room: { join: ws[0]!.room!.code } }));
+      await play(ws, 600);
+      return ws;
+    };
+    const first = await room(4);
+    const trolls = first.map((w) => spec(w));
+    await play(first, 3000);
+    trolls[1]!.act('hit', 60);
+    await play(first, 6000);
+    const left = trolls[0]!.state.hp;
+    expect(left).toBeGreaterThanOrEqual(44);
+    for (const w of first) await w.leave();
+    const leftAt = Date.now();
+    await wait(2500);
+    // Those who come later: healed for the time it slept (as if they had stayed), the loot gone.
+    const later = await room(3);
+    const woken = later.map((w) => spec(w));
+    await play(later, 3000);
+    const healed = Math.floor((Date.now() - leftAt) / 1000);
+    for (const t of woken) {
+      expect(t.state).toEqual(woken[0]!.state);
+      expect(t.state.loot).toBeNull();
+      expect(t.state.hp).toBeGreaterThanOrEqual(left + healed - 3);
+      expect(t.state.hp).toBeLessThanOrEqual(left + healed + 2);
+    }
+    for (const w of later) await w.leave();
+    // A newer game, whose troll holds something else (`version` 2): not woken from what the old one kept.
+    const newer = await room(2);
+    const fresh = newer.map((w) => spec(w, 2));
+    await play(newer, 3000);
+    for (const t of fresh) expect(t.state).toEqual({ hp: 100, loot: 'axe' });
+    for (const w of newer) await w.leave();
+  }, 60_000);
+
   it('a world boss followed by a crowd (`crowd`) gives what it gives, the same as a thing in a room: the hub keeps it once', async () => {
     type Boss = { hp: number; by: string };
     const { join } = setup();

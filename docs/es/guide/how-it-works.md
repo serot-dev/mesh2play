@@ -242,7 +242,17 @@ Una puerta que nadie abre no cambia nada tick tras tick. Tras tres ticks así, e
 
 ### Dormir y despertar
 
-Una cosa que ya no lleva nadie empezaría otra vez desde `spawn` al volver alguien. Con `sleep`, cada vez que se asienta tras un cambio su comité firma su estado y su líder lo guarda en el hub; el siguiente comité que empieza desde `spawn` la despierta con él (`wake(state, sleptMs)` para el tiempo que durmió), con lo que hacen los jugadores esperando hasta entonces (1,5 s como mucho). Hacen falta las firmas de dos cuentas, como para su botín: lo que un jugador hizo solo no se guarda.
+Una cosa que ya no lleva nadie empezaría otra vez desde `spawn` al volver alguien. Con `sleep`, tras cada cambio su comité firma su estado y cuándo (cada miembro comprueba la hora con su propio reloj), y su líder lo guarda en el hub. Hacen falta las firmas de dos cuentas, como para su botín: lo que un jugador hizo solo no se guarda.
+
+Quién comprueba qué:
+
+| | Quién decide | Cómo se comprueba |
+|---|---|---|
+| Lo que se guardó | El comité, cuando se asienta tras un cambio | Lo firman dos cuentas, ninguna invitada ni baneada; el hub guarda cada versión una vez |
+| Cuánto durmió | La hora a la que se guardó, firmada con ello | Cada miembro firma solo una hora a menos de 5 s de su propio reloj |
+| Lo que el tiempo le hizo (curado, movido, botín desaparecido, ya no válida) | El juego: `wake(state, sleptMs)`, lo que `step` habría dado sin nadie cerca, calculado de una vez | Lo mismo en cada miembro: cada uno lee el hub y la despierta él mismo |
+| El estado con el que despierta | El líder, en un tick, con lo que hicieron los jugadores mientras tanto | Cada miembro corre ese tick desde lo que leyó: un líder que la despierta de otra forma obtiene otro hash y es sustituido |
+| Un estado guardado por un juego anterior | `version` | No se despierta: empieza como recién creada |
 
 ### Qué le hacen los jugadores
 
