@@ -219,7 +219,7 @@ const hub = createHub({
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Amigos (≤ 100 solicitudes enviadas pendientes, ≤ 500 recibidas, ≤ 1000 amigos); para el jugador bloqueado, un bloqueo parece una cuenta que no existe |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Grupos: un líder, su propia sala, entran juntos en la cola; mira [Emparejamiento](/es/recipes/matchmaking#grupos) |
 | `POST`/`GET /v1/messages` | Mensajes a amigos, a tu gremio, a tu grupo y a canales públicos (`?channels=global`), guardados para quien los lee; mira [Chat](/es/recipes/chat) |
-| `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Datos compartidos con versión (un mundo persistente); mira [Un mundo compartido persistente](/es/recipes/shared-world) |
+| `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Datos compartidos con versión (un mundo persistente); mira [Un mundo compartido persistente](/es/recipes/shared-world). En un espacio de `committeeSpaces`, un `PUT` con `signed` (las firmas de dos cuentas) de un jugador sin reputación |
 | `POST`/`GET`/`DELETE /v1/match` | Emparejamiento: un ticket por cuenta, cerca en habilidad, respetando bloqueos; mira [Emparejamiento](/es/recipes/matchmaking) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Invitaciones a sala entre amigos (una por amigo, 10 minutos); mira [Salas con amigos](/es/recipes/rooms) |
 | `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
@@ -283,6 +283,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `maxDevices` · `maxTabsPerDevice` (dispositivos y pestañas jugando en línea a la vez; `0` = sin límite) | `max_devices` · `max_tabs_per_device` | `3` · `3` |
 | `currencies` · `exchange` · `markets` (mira [Comercio](/es/recipes/trading#monedas)) | `currencies` · `exchange` · `markets` | cualquier moneda, sin cambios, un mercado `global` |
 | `lowerIsBetter` (tableros donde gana la puntuación más baja; nombres o `prefijo*`) | `lower_is_better` | `[]` |
+| `committeeSpaces` (espacios compartidos que escribe un comité, `'sleep'` para lo que guardó al dormirse una cosa de `World` que nadie lleva: un jugador sin reputación puede escribir un valor firmado por las claves de dos cuentas como mínimo, ninguna invitada ni baneada, cada una firmando `{ t: 'm2p.shared', space, key, version, data }`; la misma confianza que el botín de un comité) | `committee_spaces` | `[]` |
 | `sumBoards` (tableros que suman, bajas o los puntos de una temporada: cada recibo `score` final suma su puntuación, un número entero de 1 a 10^12, una vez; un total nunca pasa de 2^53 − 1; nombres o `prefijo*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |

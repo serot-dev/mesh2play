@@ -134,6 +134,8 @@ export interface SharedSpec<S, A> {
   fair?: number;
   /** Followed by a crowd: through two trees rooted at its leader, taken over by a new one shown by its mandate. */
   crowd?: boolean | { readonly fanout?: number; readonly checks?: number; readonly map?: number };
+  /** Kept while nobody is near: signed by its committee each time it settles, kept on the hub (`space`, default `'sleep'`); the next committee that starts from `spawn` wakes from it, through `wake` for the time it slept. */
+  sleep?: { readonly space?: string; wake?(state: S, sleptMs: number): S };
 }
 
 /**

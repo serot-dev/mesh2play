@@ -105,6 +105,8 @@ const BENCH_MS = 10_000;
 const LIAR_MS = 10 * 60_000;
 /** Each member asks its leader for the signature of one total it counted, this often (only those it has none of). */
 const SAMPLE_MS = 2000;
+/** A fresh committee's leader keeps what players do waiting this long at most for what the thing slept with (`wake`). */
+const WAKE_WAIT_MS = 1500;
 /** Ticks predicted at most past the last real one (a new leader is there long before). */
 const MAX_PREDICT = 40;
 /** Ticks running that change nothing before a leader sends one only now and then (`quietMs`). */
@@ -319,6 +321,13 @@ export interface CommitteeOptions<S, A> {
    */
   onLie?(leader: string, term: number, tick: number): void;
   /**
+   * What the thing slept with, if it did (`World` reads it from the hub): asked by the leader of a
+   * committee that starts from `spawn` (nobody kept it). Its ticks go on meanwhile, but what players
+   * do waits (1.5 s at most); the answer, while nothing has been done to it yet, is its state, sent
+   * to the members.
+   */
+  wake?(): Promise<S | undefined>;
+  /**
    * The other way players' totals are signed, when they come up a crowd's trees (`{ t: totalsAs, a:
    * total }`, as `Topic` signs them): proofs of a total signed that way are taken too.
    */
@@ -499,6 +508,9 @@ export class Committee<S, A> {
   private recentTot: [string, number][] = [];
   /** The signatures this member asked its leader for (four at most), and when it last chose one to ask for. */
   private readonly asking = new Map<string, { p: string; v: number; at: number; term: number }>();
+  /** Asked for what it slept with (`wake`), and until when what players do waits for it. */
+  private woken = false;
+  private waking: number | undefined;
   private sampledAt = -Infinity;
   // ---- as leader
   private readonly acks = new Map<number, Set<string>>();
@@ -1239,6 +1251,8 @@ export class Committee<S, A> {
           return;
         } else h.n = Math.max(h.n, this.n - 1);
       }
+      // Waited long enough for what it slept with: it starts as spawned.
+      if (this.waking !== undefined && now >= this.waking) this.waking = undefined;
       // Leading again (the other did not take over): its own ticks from here, not what it predicted.
       if (this.pv) this.pv = undefined;
       const target = Math.floor((now - this.t0) / this.tickMs());
@@ -1785,6 +1799,21 @@ export class Committee<S, A> {
     this.sentN = this.n;
     this.sentAt = now;
     this.changed = this.n;
+    // Nobody kept it before this committee: what it slept with, if anything.
+    if (this.o.wake && !this.woken && this.n === 0) {
+      this.woken = true;
+      this.waking = now + WAKE_WAIT_MS;
+      this.o.wake().then((s) => this.woke(s), () => this.woke(undefined));
+    }
+  }
+
+  /** What the thing slept with: its state, while nothing has been done to it yet, sent to the members. */
+  private woke(s: S | undefined): void {
+    this.waking = undefined;
+    if (s === undefined || !this.isLeader || this.runs.size || this.counted.size) return;
+    this.st = s;
+    for (const m of [...this.list, ...this.auditing()]) if (m !== this.o.me) this.send(m, this.snapshot(this.term));
+    this.changed = this.n;
   }
 
   /**
@@ -1795,6 +1824,8 @@ export class Committee<S, A> {
    * those counted. Predicted ticks leave out what the ones before them took.
    */
   private nextTick(n: number, pv?: { used: ReadonlySet<string>; tot: ReadonlyMap<string, number> }): Pick<Tick<A>, 'n' | 'acts' | 'near' | 'tot'> {
+    // Waiting for what it slept with: what players do waits too (it is not lost).
+    if (this.waking !== undefined && this.isLeader) return { n, acts: [], near: [...(this.o.near?.() ?? [])], tot: [] };
     const by = new Map<string, Action<A>[]>();
     const late: string[] = [];
     const due = this.t0 + n * this.tickMs(), fair = this.o.fair ?? 0;

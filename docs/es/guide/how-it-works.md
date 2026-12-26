@@ -240,6 +240,10 @@ Cada miembro corre él mismo cada tick, así que a un líder que dice que un tic
 
 Una puerta que nadie abre no cambia nada tick tras tick. Tras tres ticks así, el líder dice a sus miembros que está quieta y solo les envía un tick cada medio lease; los jugadores de fuera reciben el estado una vez por segundo. La primera acción la despierta al momento. En una sala de seis, una puerta que nadie usó costó de 10 a 12 mensajes por segundo en lugar de 39.
 
+### Dormir y despertar
+
+Una cosa que ya no lleva nadie empezaría otra vez desde `spawn` al volver alguien. Con `sleep`, cada vez que se asienta tras un cambio su comité firma su estado y su líder lo guarda en el hub; el siguiente comité que empieza desde `spawn` la despierta con él (`wake(state, sleptMs)` para el tiempo que durmió), con lo que hacen los jugadores esperando hasta entonces (1,5 s como mucho). Hacen falta las firmas de dos cuentas, como para su botín: lo que un jugador hizo solo no se guarda.
+
 ### Qué le hacen los jugadores
 
 | | Para | Qué garantiza |

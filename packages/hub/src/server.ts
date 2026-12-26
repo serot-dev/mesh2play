@@ -44,6 +44,13 @@ export interface HubOptions {
    * `lowerIsBetter`.
    */
   sumBoards?: string[];
+  /**
+   * Shared spaces a committee writes (`'sleep'`: what a `World` thing nobody keeps slept with):
+   * there a player without standing may write a value signed by the keys of two accounts at least,
+   * none a guest nor banned, each signing `{ t: 'm2p.shared', space, key, version, data }`. The same
+   * trust as committee loot: give it only to spaces whose values are not worth more than that.
+   */
+  committeeSpaces?: string[];
   /** Open trade offers / market listings per account (default 50 / 500; 0 = no limit). */
   maxOpenTrades?: number;
   /** Members one guild may have (default 500; 0 = no limit): `/me` and `GET /guilds/:id` list them all. */
@@ -2406,11 +2413,22 @@ export function createHub(o: HubOptions) {
     const keys = [...(shared.get(space!) ?? new Map()).entries()].filter(([k]) => k > after).sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, limit);
     return { entries: keys.map(([key, v]) => ({ key, version: v.version })), cursor: keys.length ? keys[keys.length - 1]![0] : after };
   });
+  /** In a committee space (`committeeSpaces`): signed by two accounts at least (none a guest or banned), each signing what is written. */
+  const cosigned = (space: string, key: string, version: number, data: unknown, signed: readonly (readonly [string, string])[] | undefined) => {
+    if (!signed || !(o.committeeSpaces ?? []).some((p) => (p.endsWith('*') ? space.startsWith(p.slice(0, -1)) : space === p))) return false;
+    const value = { t: 'm2p.shared', space, key, version, data };
+    const by = new Set<string>();
+    for (const [k, s] of signed) {
+      const acc = accounts.get(keyOwner.get(k) ?? '');
+      if (acc && !acc.guest && !isBanned(acc) && !by.has(acc.id) && verifyValue(k, value, s)) by.add(acc.id);
+    }
+    return by.size >= 2;
+  };
   /** Writes a value if `version` is the current one (0 for a new key): two writers can never overwrite each other. */
   route('PUT', '/shared/:space/:key', async (req, _u, [space, key]) => {
     const a = await member(req);
-    const { version, data } = await body(req, z.object({ version: z.number().int().min(0), data: z.unknown() }), 80 * 1024);
-    if (!canWrite(a, space!)) fail(403, 'forbidden');
+    const { version, data, signed } = await body(req, z.object({ version: z.number().int().min(0), data: z.unknown(), signed: z.array(z.tuple([Peer, z.string().max(256)])).max(9).optional() }), 80 * 1024);
+    if (!canWrite(a, space!) && !cosigned(space!, key!, version, data ?? null, signed)) fail(403, 'forbidden');
     const size = utf8.encode(canonicalJson(data ?? null)).length;
     if (size > 65_536) fail(413, 'too_large');
     const sp = shared.get(space!) ?? new Map<string, { version: number; data: unknown }>();

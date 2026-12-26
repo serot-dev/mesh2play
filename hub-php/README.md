@@ -58,6 +58,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `turn` | `null` | Your TURN as a plan B, with a password per player that expires (coturn `use-auth-secret`): `['urls' => ['turn:turn.mygame.com:3478'], 'secret' => '…', 'ttl' => 43200]` |
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
 | `sum_boards` | `[]` | Leaderboards that add up (kills): each final `score` receipt adds its score, a whole number from 1 to 10^12; names or `prefix*` |
+| `committee_spaces` | `[]` | Shared spaces a committee writes (`'sleep'`: what a thing nobody keeps slept with): a player without standing may write a value signed by two accounts at least, none a guest nor banned |
 | `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `rooms`, `*`) |
 | `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |
 | `exchange` | `[]` | Fixed-rate exchanges: `[['from' => 'silver', 'to' => 'gold', 'give' => 100, 'get' => 1]]` |

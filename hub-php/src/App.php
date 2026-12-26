@@ -3069,6 +3069,36 @@ final class App
         return ['entries' => $entries, 'cursor' => $entries ? end($entries)['key'] : $after];
     }
 
+    /**
+     * In a committee space (`committee_spaces`, as the Node hub's `committeeSpaces`): signed by the
+     * keys of two accounts at least, none a guest nor banned, each signing what is written.
+     */
+    private function cosigned(string $space, string $key, int $version, mixed $data, mixed $signed): bool
+    {
+        if (!is_array($signed) || count($signed) > 9) {
+            return false;
+        }
+        $listed = false;
+        foreach ($this->cfg['committee_spaces'] ?? [] as $p) {
+            $listed = $listed || (str_ends_with($p, '*') ? str_starts_with($space, substr($p, 0, -1)) : $space === $p);
+        }
+        if (!$listed) {
+            return false;
+        }
+        $value = (object) ['t' => 'm2p.shared', 'space' => $space, 'key' => $key, 'version' => $version, 'data' => $data];
+        $by = [];
+        foreach ($signed as $s) {
+            if (!is_array($s) || count($s) !== 2 || !is_string($s[0]) || !is_string($s[1])) {
+                continue;
+            }
+            $acc = $this->db->one('SELECT a.id, a.guest, a.banned, a.banned_until FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ? AND k.retired IS NULL', [$s[0]]);
+            if ($acc && !(int) $acc['guest'] && !$this->bannedRow($acc) && !isset($by[$acc['id']]) && Canonical::verify($s[0], $value, $s[1])) {
+                $by[$acc['id']] = true;
+            }
+        }
+        return count($by) >= 2;
+    }
+
     private function sharedPut(array $c, string $space, string $key): array
     {
         $a = $this->member($c);
@@ -3084,10 +3114,10 @@ final class App
         $may = $owner !== null
             ? $owner === $a['id'] || array_filter($keys, fn ($k) => $this->trusted($k)) !== []
             : array_filter($keys, fn ($k) => $this->eligibleKey($k)) !== [];
-        if (!$may) {
+        $data = property_exists($b, 'data') ? $b->data : null;
+        if (!$may && !$this->cosigned($space, $key, $version, $data, $b->signed ?? null)) {
             throw new Fail(403, 'forbidden');
         }
-        $data = property_exists($b, 'data') ? $b->data : null;
         $encoded = Canonical::encode($data);
         if (strlen($encoded) > 65536) {
             throw new Fail(413, 'too_large');

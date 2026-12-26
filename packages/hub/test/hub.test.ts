@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { generateKeyPair, signBatch } from '@mesh2play/trust';
+import { generateKeyPair, signBatch, signValue } from '@mesh2play/trust';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HubClient, cloudflareTurn, createHub, runConformance } from '@mesh2play/hub';
@@ -23,9 +23,9 @@ describe('reference hub', () => {
         iap: iapStore,
         webhookSecret: 'custom-webhook-secret',
         stripe: { secretKey: 'sk_test_x', webhookSecret: 'whsec_test', fetch: (async () => new Response(JSON.stringify({ id: 'cs_test_1', url: 'https://checkout.stripe.test/cs_test_1' }))) as typeof fetch },
-      }, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }, { id: 'global', name: 'Global' }], currencies: { crystals: { earnable: false, tradeable: false } }, exchange: [{ from: 'silver', to: 'gold', give: 100, get: 1 }, { from: 'gold', to: 'silver', give: 1, get: 100 }], markets: { global: {}, desert: { currencies: ['sand'], feeBp: 1000, auctions: false }, fast: { bidStepBp: 1000, auctionMaxMs: 60000, noteMax: 0 } }, lowerIsBetter: ['laps.*'], sumBoards: ['kills.*'], guildMaxMembers: 3, committeeValuePerHour: 1000, guests: { perIpPerHour: 4 }, roomLimits: { 'cap-': 2 }, roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private', 'friends', 'guild', 'invite'], holdSeconds: 10 }, trio: { max: 3, reserved: 1, visibility: ['private'] }, hall: { max: 20, visibility: ['guild', 'invite'], persistent: true, guests: false } }, turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, turnProvider: cloudflareTurn({ keyId: CF_KEY, apiToken: CF_TOKEN, fetch: cloudflareTurnMock() as typeof fetch }), staffRoles: { admin: ['*'], gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], moderator: ['ban', 'mute', 'kick', 'flags'], lead: ['roles', 'mute', 'kick'] }, economyPolicy: (e) => (e.kind?.startsWith('cursed') || e.kinds?.some((k) => k.startsWith('cursed')) ? 'cursed_item' : null), catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))] });
+      }, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }, { id: 'global', name: 'Global' }], currencies: { crystals: { earnable: false, tradeable: false } }, exchange: [{ from: 'silver', to: 'gold', give: 100, get: 1 }, { from: 'gold', to: 'silver', give: 1, get: 100 }], markets: { global: {}, desert: { currencies: ['sand'], feeBp: 1000, auctions: false }, fast: { bidStepBp: 1000, auctionMaxMs: 60000, noteMax: 0 } }, lowerIsBetter: ['laps.*'], sumBoards: ['kills.*'], committeeSpaces: ['sleep'], guildMaxMembers: 3, committeeValuePerHour: 1000, guests: { perIpPerHour: 4 }, roomLimits: { 'cap-': 2 }, roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private', 'friends', 'guild', 'invite'], holdSeconds: 10 }, trio: { max: 3, reserved: 1, visibility: ['private'] }, hall: { max: 20, visibility: ['guild', 'invite'], persistent: true, guests: false } }, turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, turnProvider: cloudflareTurn({ keyId: CF_KEY, apiToken: CF_TOKEN, fetch: cloudflareTurnMock() as typeof fetch }), staffRoles: { admin: ['*'], gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], moderator: ['ban', 'mute', 'kick', 'flags'], lead: ['roles', 'mute', 'kick'] }, economyPolicy: (e) => (e.kind?.startsWith('cursed') || e.kinds?.some((k) => k.startsWith('cursed')) ? 'cursed_item' : null), catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))] });
     const client = () => new HubClient({ url: 'http://hub.test', fetch: (input, init) => hub.fetch(new Request(input, init)) });
-    const results = await runConformance({ client, adminToken: 'admin-token-123', worlds: ['eu1', 'global'], store: { product: 'starter', webhookSecret: 'custom-webhook-secret', stripeWebhookSecret: 'whsec_test' }, iap: { apple: appleTx, google: googleToken }, money: true, leadRole: true, lowerBoards: true, sumBoards: true, guildCap: 3, committeeCap: 1000, guests: { perIpPerHour: 4 }, roomCap: { prefix: 'cap-', max: 2 }, rooms: true, ice: { stun: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, provider: { urls: CF_TURN_URLS, secret: CF_TOKEN } } });
+    const results = await runConformance({ client, adminToken: 'admin-token-123', worlds: ['eu1', 'global'], store: { product: 'starter', webhookSecret: 'custom-webhook-secret', stripeWebhookSecret: 'whsec_test' }, iap: { apple: appleTx, google: googleToken }, money: true, leadRole: true, lowerBoards: true, sumBoards: true, committeeSpaces: true, guildCap: 3, committeeCap: 1000, guests: { perIpPerHour: 4 }, roomCap: { prefix: 'cap-', max: 2 }, rooms: true, ice: { stun: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, provider: { urls: CF_TURN_URLS, secret: CF_TOKEN } } });
     expect(results.some((r) => r.name.includes('App Store'))).toBe(true);
     expect(results.some((r) => r.name.startsWith('guests:'))).toBe(true);
     expect(results.some((r) => r.name.startsWith('rooms: a full room'))).toBe(true);
@@ -133,6 +133,30 @@ describe('reference hub', () => {
     expect((await call()).status).toBe(200);
     t = 60_000; // the clock goes back a minute (NTP): the bucket used to be drained by it
     expect((await call()).status).toBe(200);
+  });
+});
+
+describe('committee spaces', () => {
+  it("a guest's signature counts for nothing, nor a banned player's", async () => {
+    const hub = createHub({ secret: 's'.repeat(40), adminToken: 'admin-token-123', committeeSpaces: ['sleep'], guests: { perIpPerHour: 10 } });
+    const client = () => new HubClient({ url: 'http://hub.test', fetch: (u, i) => hub.fetch(new Request(u, i)) });
+    let n = 0;
+    const player = async (guest = false) => {
+      const c = client();
+      if (guest) await c.guest();
+      else await c.register(`p${++n}@test.dev`, 'a-good-password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      return { c, k, id: (await c.me()).id };
+    };
+    const [a, b, writer, g] = [await player(), await player(), await player(), await player(true)];
+    const data = { s: { open: true }, at: 1 };
+    const sig = (x: { k: { publicKey: string; secretKey: string } }) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space: 'sleep', key: 'door', version: 0, data })] as [string, string];
+    await expect(writer.c.sharedPut('sleep', 'door', 0, data, [sig(a), sig(g)])).rejects.toMatchObject({ code: 'forbidden' });
+    await writer.c.adminBan('admin-token-123', b.id, true);
+    await expect(writer.c.sharedPut('sleep', 'door', 0, data, [sig(a), sig(b)])).rejects.toMatchObject({ code: 'forbidden' });
+    await writer.c.adminBan('admin-token-123', b.id, false);
+    expect((await writer.c.sharedPut('sleep', 'door', 0, data, [sig(a), sig(b)])).version).toBe(1);
   });
 });
 

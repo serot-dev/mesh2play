@@ -502,10 +502,12 @@ export class HubClient {
   }
   /**
    * Writes a value if `version` is the current one (0 for a new key), else 409 `conflict`: read again and retry.
-   * `player:<your id>` spaces are yours; the rest need standing (hosts, judges, your servers).
+   * `player:<your id>` spaces are yours; the rest need standing (hosts, judges, your servers). In a
+   * space of the hub's `committeeSpaces`, `signed` (two accounts' keys at least, none a guest's, each
+   * signing `{ t: 'm2p.shared', space, key, version, data }`) lets a player without standing write it.
    */
-  sharedPut(space: string, key: string, version: number, data: unknown) {
-    return this.call<{ version: number; data: unknown }>('PUT', `/shared/${seg(space)}/${seg(key)}`, { version, data });
+  sharedPut(space: string, key: string, version: number, data: unknown, signed?: readonly (readonly [string, string])[]) {
+    return this.call<{ version: number; data: unknown }>('PUT', `/shared/${seg(space)}/${seg(key)}`, { version, data, ...(signed ? { signed } : {}) });
   }
   /** Keys of a space in order with their versions, 100 at a time: pass back `cursor` to go on. */
   sharedList(space: string, after = '', limit = 100) {

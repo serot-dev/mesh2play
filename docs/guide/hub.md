@@ -219,7 +219,7 @@ const hub = createHub({
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Friends (≤ 100 pending requests sent, ≤ 500 received, ≤ 1000 friends); a block looks like an unknown account to the blocked player |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Parties: a leader, its own room, queues together; see [Matchmaking](/recipes/matchmaking#parties) |
 | `POST`/`GET /v1/messages` | Messages to friends, your guild, your party and public channels (`?channels=global`), kept for the reader; see [Chat](/recipes/chat) |
-| `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Shared data with versions (a persistent world); see [A persistent shared world](/recipes/shared-world) |
+| `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Shared data with versions (a persistent world); see [A persistent shared world](/recipes/shared-world). In a `committeeSpaces` space, a `PUT` with `signed` (two accounts' signatures) from a player without standing |
 | `POST`/`GET`/`DELETE /v1/match` | Matchmaking: one ticket per account, close in skill, blocks respected; see [Matchmaking](/recipes/matchmaking) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Room invites between friends (one per friend, 10 minutes); see [Rooms with friends](/recipes/rooms) |
 | `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
@@ -283,6 +283,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `maxDevices` · `maxTabsPerDevice` (devices and tabs playing online at once; `0` = no limit) | `max_devices` · `max_tabs_per_device` | `3` · `3` |
 | `currencies` · `exchange` · `markets` (see [Trading](/recipes/trading#currencies)) | `currencies` · `exchange` · `markets` | any currency, no exchanges, one `global` market |
 | `lowerIsBetter` (boards where the lowest score wins; names or `prefix*`) | `lower_is_better` | `[]` |
+| `committeeSpaces` (shared spaces a committee writes, `'sleep'` for what a `World` thing nobody keeps slept with: a player without standing may write a value signed by the keys of two accounts at least, none a guest nor banned, each signing `{ t: 'm2p.shared', space, key, version, data }`; the same trust as committee loot) | `committee_spaces` | `[]` |
 | `sumBoards` (boards that add up, kills or a season's points: each final `score` receipt adds its score, a whole number from 1 to 10^12, once; a total never passes 2^53 − 1; names or `prefix*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |

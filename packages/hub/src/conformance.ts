@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, type KeyPair, type Receipt } from '@mesh2play/trust';
+import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/trust';
 import { HubError, verifyRevocation, verifySeat, type HubClient } from './client';
 import { hmacHex } from './payments';
 import type { RoomEntry, RoomJoin, ShopEntry } from './types';
@@ -51,6 +51,8 @@ export interface ConformanceOptions {
   guildCap?: number;
   /** The hub's `committeeValuePerHour` (`committee_value_per_hour`) when it is set: 1000 in the tests. */
   committeeCap?: number;
+  /** The hub has `committeeSpaces: ['sleep']` (and `guestAccounts` on, for the guest that may not sign). */
+  committeeSpaces?: boolean;
   /**
    * The hub has guests on with this `perIpPerHour` (small, e.g. 4: the checks use them all and
    * then expect `rate_limited`), and the tests reach it from one address.
@@ -1820,6 +1822,36 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     // Nobody makes guests by the thousand: `perIpPerHour` from one address.
     while (made < o.guests!.perIpPerHour) await guest();
     await expectError(o.client().guest(), 'rate_limited');
+  });
+
+  if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, another value or another space, never', async () => {
+    const a = await user(), b = await user(), writer = await user();
+    const key = `boss-${uniq()}`;
+    const signed = (version: number, data: unknown, by: (typeof a)[], space = 'sleep') => by.map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space, key, version, data })] as [string, string]);
+    const state = { s: { hp: 0, by: 'someone' }, at: 1 };
+    const put = (version: number, data: unknown, signers: [string, string][], space = 'sleep') => writer.c.sharedPut(space, key, version, data, signers);
+    // Nothing without two accounts' signatures (the writer has no standing).
+    await expectError(writer.c.sharedPut('sleep', key, 0, state), 'forbidden');
+    await expectError(put(0, state, signed(0, state, [a])), 'forbidden');
+    await expectError(put(0, state, signed(0, state, [a, a])), 'forbidden');
+    await expectError(put(0, state, signed(0, { ...state, at: 2 }, [a, b])), 'forbidden');
+    await expectError(put(0, state, signed(0, state, [a, b], 'other'), 'other'), 'forbidden');
+    const ok = await put(0, state, signed(0, state, [a, b]));
+    assert(ok.version === 1, 'written');
+    const back = (await writer.c.sharedGet('sleep', key)).data as typeof state;
+    assert(back.at === 1 && back.s.hp === 0 && back.s.by === 'someone', 'read back');
+    // Signed for the version before: a conflict (or not this version's signature).
+    await expectError(put(0, state, signed(0, state, [a, b])), 'conflict');
+    await expectError(put(1, state, signed(0, state, [a, b])), 'forbidden');
+    assert((await put(1, { ...state, at: 2 }, signed(1, { ...state, at: 2 }, [a, b]))).version === 2, 'the next one');
+    // A guest's signature counts for nothing (when one more guest may be made from here: the guests' check uses them up).
+    const g = o.client();
+    if (o.guests && (await g.guest().then(() => true, (e: unknown) => (e instanceof HubError && e.code === 'rate_limited' ? false : Promise.reject(e))))) {
+      const k = generateKeyPair();
+      await g.registerKey(k.secretKey, k.publicKey);
+      const withGuest: [string, string][] = [signed(2, state, [a])[0]!, [k.publicKey, signValue(k.secretKey, { t: 'm2p.shared', space: 'sleep', key, version: 2, data: state })]];
+      await expectError(put(2, state, withGuest), 'forbidden');
+    }
   });
 
   if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least, never to one of them; they never take, nor score', async () => {

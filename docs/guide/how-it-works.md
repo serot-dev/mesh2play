@@ -240,6 +240,10 @@ Each member runs every tick itself, so a leader that says a tick came out otherw
 
 A door nobody opens changes nothing tick after tick. After three such ticks the leader tells its members it is quiet and sends them a tick only every half a lease; players outside get the state once a second. The first action wakes it at once. In a room of six, a door nobody used cost 10 to 12 messages a second instead of 39.
 
+### Sleep and wake
+
+A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, each time it settles after a change its committee signs its state and its leader keeps it on the hub; the next committee that starts from `spawn` wakes from it (`wake(state, sleptMs)` for the time it slept), holding what players do until then (1.5 s at most). It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
+
 ### What players do to it
 
 | | For | What it guarantees |

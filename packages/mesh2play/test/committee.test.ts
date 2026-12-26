@@ -1126,6 +1126,52 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(lies).toEqual([]);
   });
 
+  it('wake: a committee that starts from spawn takes what the thing slept with; hits made while it waited for it count on top of it, none lost', async () => {
+    for (const late of [1200, 2500]) {
+      const sim = new SimNet({ seed: 4, detectMs: 3000 });
+      const ids = ['k0', 'k1', 'k2', 'p0'];
+      const links = new Map(ids.map((id) => [id, sim.add(id)]));
+      for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+      let asked = 0;
+      const slept: Boss = { hp: 400, hits: 7, dmg: 0 };
+      const pending: { at: number; res: (b: Boss) => void }[] = [];
+      const cs = new Map<string, Committee<Boss, { damage: number }>>();
+      for (const id of ids) {
+        const l = links.get(id)!;
+        const c = new Committee<Boss, { damage: number }>({
+          me: id, id: 'boss', spec, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+          candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })),
+          // The hub answers after a while.
+          wake: () => (asked++, new Promise<Boss>((res) => pending.push({ at: sim.t + late, res }))),
+        });
+        l.onMessage((from, m) => c.receive(from, m));
+        cs.set(id, c);
+      }
+      const run = async (ms: number) => {
+        for (let t = 0; t < ms; t += 50) {
+          sim.run(50, (x) => {
+            if (x % 50 === 0) for (const c of cs.values()) c.tick();
+          });
+          for (const p of pending.filter((x) => x.at <= sim.t)) {
+            pending.splice(pending.indexOf(p), 1);
+            p.res(slept);
+          }
+          for (let i = 0; i < 4; i++) await Promise.resolve();
+        }
+      };
+      // Linked, the committee formed, its leader waiting for the answer: a hit then.
+      await run(800);
+      expect([...cs.values()].some((c) => c.isLeader), `late ${late}`).toBe(true);
+      cs.get('p0')!.act({ name: 'hit', data: { damage: 10 } });
+      await run(4000);
+      const leader = [...cs.values()].find((c) => c.isLeader)!;
+      expect(asked, `late ${late}`).toBe(1);
+      // Woken within the wait: its state, the hit on top of it. Too late: as spawned, the hit counted.
+      expect(leader.state, `late ${late}`).toEqual(late < 1500 ? { hp: 390, hits: 8, dmg: 0 } : { hp: 99_990, hits: 1, dmg: 0 });
+      for (const [id, c] of cs) if (c.members.includes(id)) expect(c.state, `late ${late}`).toEqual(leader.state);
+    }
+  });
+
   it('fair order (`fair`): a far player that picks a chest before a member gets it, as it never does without', () => {
     type Chest = { owner: string };
     const chest: CommitteeSpec<Chest, null> = { spawn: () => ({ owner: '' }), step: (c, acts) => (c.owner || !acts.length ? c : { owner: acts[0]!.by }) };

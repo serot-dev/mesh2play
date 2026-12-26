@@ -144,7 +144,7 @@ async function play(worlds: World[], ms: number): Promise<void> {
 
 function setup(clock?: { t: number }, delayMs = 0) {
   const hub = createHub({
-    secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000,
+    secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1000 }, committeeValuePerHour: 1000, committeeSpaces: ['sleep'],
     roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private'], holdSeconds: 5 }, party: { max: 8, visibility: ['public', 'private'] }, royale: { max: 100, visibility: ['public', 'private'] } },
     ...(clock ? { now: () => clock.t } : {}),
   });
@@ -894,6 +894,53 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of left) if (w !== picker) expect((await w.hub.assets()).items).toEqual([]);
     for (const w of left) await w.leave();
   }, 30_000);
+
+  it('sleep and wake (`sleep`): a boss killed stays dead when everyone leaves, and those who come later find it as it was, for the time it slept; a committee of one keeps nothing', async () => {
+    type Boss = { hp: number; slept: number };
+    const { join } = setup();
+    const spec = (w: World) => w.shared<Boss, number>('boss', {
+      importance: 'high',
+      spawn: () => ({ hp: 100, slept: 0 }),
+      step: (b, acts) => ({ ...b, hp: Math.max(0, b.hp - acts.reduce((n, x) => n + x.data, 0)) }),
+      sleep: { wake: (b, ms) => ({ ...b, slept: b.slept + ms }) },
+    });
+    const first = [await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } })];
+    for (let i = 0; i < 3; i++) first.push(await join({ account: true, room: { join: first[0]!.room!.code } }));
+    await play(first, 600);
+    const bosses = first.map(spec);
+    await play(first, 3000);
+    bosses[1]!.act('hit', 60);
+    await play(first, 500);
+    bosses[2]!.act('hit', 60);
+    // It settles, and is kept.
+    await play(first, 7000);
+    for (const b of bosses) expect(b.state.hp).toBe(0);
+    for (const w of first) await w.leave();
+    // Later, others come: it is still dead, and knows how long it slept.
+    const later = [await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } })];
+    for (let i = 0; i < 2; i++) later.push(await join({ account: true, room: { join: later[0]!.room!.code } }));
+    await play(later, 600);
+    const again = later.map(spec);
+    await play(later, 3000);
+    for (const b of again) {
+      expect(b.state.hp).toBe(0);
+      expect(b.state.slept).toBeGreaterThan(0);
+    }
+    for (const w of later) await w.leave();
+    // A player alone: what it does is not kept (no two accounts to sign it); the next finds it as it was kept before.
+    const alone = await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } });
+    const b = spec(alone);
+    await play([alone], 2000);
+    b.act('hit', -50);
+    await play([alone], 7000);
+    expect(b.state.hp).toBe(50);
+    await alone.leave();
+    const next = await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } });
+    const nb = spec(next);
+    await play([next], 3000);
+    expect(nb.state.hp).toBe(0);
+    await next.leave();
+  }, 60_000);
 
   it('a world boss followed by a crowd (`crowd`) gives what it gives, the same as a thing in a room: the hub keeps it once', async () => {
     type Boss = { hp: number; by: string };
