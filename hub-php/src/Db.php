@@ -22,9 +22,15 @@ final class Db
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
-        ] + (str_starts_with($dsn, 'mysql:') ? [self::mysqlFoundRows() => true] : []));
-        // ↑ MySQL reports *matched* rows, like PostgreSQL and SQLite: conditional
-        //   UPDATEs ("… WHERE amount >= ?") are how every economy operation stays atomic.
+        ] + (str_starts_with($dsn, 'mysql:') ? [
+            // MySQL reports *matched* rows, like PostgreSQL and SQLite: conditional
+            // UPDATEs ("… WHERE amount >= ?") are how every economy operation stays atomic.
+            self::mysqlAttr('FOUND_ROWS') => true,
+            // Each statement sees what is there now, as on PostgreSQL. With MySQL's own level, MariaDB
+            // 11.6+ aborts every transaction that waited for a row somebody else has just changed
+            // (error 1020), and requests on one busy row could run out of tries.
+            self::mysqlAttr('INIT_COMMAND') => 'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED',
+        ] : []));
         $this->driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         if ($this->driver === 'sqlite') {
             $this->pdo->exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
@@ -177,10 +183,16 @@ final class Db
         });
     }
 
+    /** How many times a transaction may run, by why it failed: a database that aborts it answers at once; a lock that never came took its time already. */
+    private static function tries(\Throwable $e): int
+    {
+        return $e instanceof Retry || ($e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1205) ? 4 : 12;
+    }
+
     /**
      * Runs `$fn` in a transaction. When the database aborts it to break a
      * deadlock (normal under heavy concurrency on MySQL/PostgreSQL), the
-     * whole transaction is retried up to 4 times instead of failing the request.
+     * whole transaction is run again instead of failing the request.
      */
     public function tx(callable $fn): mixed
     {
@@ -194,10 +206,10 @@ final class Db
                 if (!self::isRetryable($e)) {
                     throw $e;
                 }
-                if ($attempt >= 4) {
+                if ($attempt >= self::tries($e)) {
                     throw $e instanceof Retry ? new Fail(409, 'conflict') : $e;
                 }
-                usleep(random_int(2000, 20000) * $attempt);
+                usleep(random_int(2000, 20000) * min($attempt, 5));
             }
         }
     }
@@ -220,23 +232,27 @@ final class Db
             }
             return $r;
         } catch (\Throwable $e) {
-            if ($this->driver === 'sqlite') {
-                $this->sqliteTx = false;
-                $this->pdo->exec('ROLLBACK');
-            } else {
-                $this->pdo->rollBack();
+            try {
+                if ($this->driver === 'sqlite') {
+                    $this->sqliteTx = false;
+                    $this->pdo->exec('ROLLBACK');
+                } else {
+                    $this->pdo->rollBack();
+                }
+            } catch (\PDOException) {
+                // The database had ended it already: what matters is why, which decides if it is run again.
             }
             throw $e;
         }
     }
 
     /**
-     * PDO::MYSQL_ATTR_FOUND_ROWS is deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_FOUND_ROWS,
-     * which PHP 8.3 does not have: use the new name where it exists, without touching the old one there.
+     * PDO::MYSQL_ATTR_… are deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_…, which PHP 8.3
+     * does not have: use the new name where it exists, without touching the old one there.
      */
-    private static function mysqlFoundRows(): int
+    private static function mysqlAttr(string $name): int
     {
-        return \defined('Pdo\\Mysql::ATTR_FOUND_ROWS') ? \constant('Pdo\\Mysql::ATTR_FOUND_ROWS') : \constant('PDO::MYSQL_ATTR_FOUND_ROWS');
+        return \defined("Pdo\\Mysql::ATTR_$name") ? \constant("Pdo\\Mysql::ATTR_$name") : \constant("PDO::MYSQL_ATTR_$name");
     }
 
     /**

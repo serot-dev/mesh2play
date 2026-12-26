@@ -18,7 +18,7 @@ Online races need a hub: the published demo uses the one set in `PLATFORMER_HUB`
 
 ## Play it on your computer
 
-The game needs two programs running at once, each in its own terminal: the **hub** (accounts and rooms) and the **game** (the page). You need [Node.js](https://nodejs.org) 20 or newer.
+The game needs two programs running at once, each in its own terminal: the **hub** (accounts and rooms) and the **game** (the page). You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 **1. Install, once.** In a copy of the Mesh2Play repository, at its root:
 
@@ -110,7 +110,7 @@ Free plans and prices change; check them before you rely on one. Never leave exa
 
 ### Option A: everything on one server (the simplest)
 
-One machine serves the page and the hub on the same address, so there is nothing to configure between them. Any server with Node.js 20 or newer will do: a small VPS, or a free always-on virtual machine.
+One machine serves the page and the hub on the same address, so there is nothing to configure between them. Any server with Node.js 22.12 or newer will do: a small VPS, or a free always-on virtual machine.
 
 1. On the server: `git clone` your fork, then `cd projects/platformer` and `npm install`.
 2. `npm start`: it builds the game into `dist/` and serves the page and the hub on `http://127.0.0.1:8080`. Accounts are kept in `.hub/` (set `HUB_DIR` to keep them elsewhere).

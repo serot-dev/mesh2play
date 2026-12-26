@@ -8,7 +8,7 @@ Nadie espera a nadie: tu corredor va en tu pantalla al instante, y los demás se
 
 ## Jugar en tu ordenador
 
-Necesitas [Node.js](https://nodejs.org) 20 o más reciente. El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). En Windows escribe `npm.cmd`; en macOS y Linux, `npm`.
+Necesitas [Node.js](https://nodejs.org) 22.12 o más reciente. El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). En Windows escribe `npm.cmd`; en macOS y Linux, `npm`.
 
 1. **Instalar, una vez.** En la carpeta raíz del repositorio de Mesh2Play (o en esta carpeta, si solo has descargado el juego):
    ```powershell
@@ -68,7 +68,7 @@ Los bots los lleva la pantalla de quien los añade; sus botones salen de su prop
 
 Para publicarlo tú (tu dirección, tu hub) y ver cómo va de verdad:
 
-- **Todo en un servidor** (Node.js 20+): `npm install` y luego `npm start`. Construye el juego y sirve la página y el hub en `http://127.0.0.1:8080`; pon HTTPS delante (por ejemplo `caddy reverse-proxy --from juego.ejemplo.com --to 127.0.0.1:8080`).
+- **Todo en un servidor** (Node.js 22.12+): `npm install` y luego `npm start`. Construye el juego y sirve la página y el hub en `http://127.0.0.1:8080`; pon HTTPS delante (por ejemplo `caddy reverse-proxy --from juego.ejemplo.com --to 127.0.0.1:8080`).
 - **La página en GitHub Pages o en cualquier hosting estático:** `PLATFORMER_HUB=https://<tu hub> npm run build` y sube `dist/`. En GitHub, crea la variable del repositorio `PLATFORMER_HUB` y `.github/workflows/pages.yml` lo publica en cada push. El hub tiene que admitir la dirección de la página (`HUB_ORIGINS` con `npm run hub`, o el origen que pide el instalador del hub PHP).
 
 La guía paso a paso, y qué mirar en un hosting gratuito, está en [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo).

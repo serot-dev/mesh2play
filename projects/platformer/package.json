@@ -6,6 +6,9 @@
   "description": "Platform Race: a 1-8 player online platform racing game built with Mesh2Play. Developed by Serot.Dev.",
   "author": "Serot.Dev",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

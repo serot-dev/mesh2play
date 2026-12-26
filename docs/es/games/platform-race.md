@@ -18,7 +18,7 @@ Las carreras online necesitan un hub: la demo publicada usa el de `PLATFORMER_HU
 
 ## Jugar en tu ordenador
 
-El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). Hace falta [Node.js](https://nodejs.org) 20 o más reciente.
+El juego necesita dos programas en marcha a la vez, cada uno en su terminal: el **hub** (cuentas y salas) y el **juego** (la página). Hace falta [Node.js](https://nodejs.org) 22.12 o más reciente.
 
 **1. Instalar, una vez.** En una copia del repositorio de Mesh2Play, en su raíz:
 
@@ -110,7 +110,7 @@ Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. 
 
 ### Opción A: todo en un servidor (lo más sencillo)
 
-Una sola máquina sirve la página y el hub en la misma dirección, así que no hay nada que configurar entre ellos. Vale cualquier servidor con Node.js 20 o más reciente: un VPS pequeño o una máquina virtual gratuita siempre encendida.
+Una sola máquina sirve la página y el hub en la misma dirección, así que no hay nada que configurar entre ellos. Vale cualquier servidor con Node.js 22.12 o más reciente: un VPS pequeño o una máquina virtual gratuita siempre encendida.
 
 1. En el servidor: `git clone` de tu fork, luego `cd projects/platformer` y `npm install`.
 2. `npm start`: construye el juego en `dist/` y sirve la página y el hub en `http://127.0.0.1:8080`. Las cuentas se guardan en `.hub/` (con `HUB_DIR` en otra carpeta).

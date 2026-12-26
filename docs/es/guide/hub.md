@@ -27,7 +27,7 @@ Un hosting compartido no puede mantener miles de WebSockets abiertos. El hub sol
 
 ## Instalar en cPanel en 5 minutos
 
-1. **Requisitos**: PHP de 64 bits 8.3 o superior, probado en 8.3, 8.4 y 8.5 (elige 8.4+ en *Select PHP Version*; la 8.2 deja de tener soporte el 31 de diciembre de 2026), extensiones `sodium`, `pdo_mysql` (o `pdo_sqlite`), `openssl`, `mbstring` y `curl` (o `allow_url_fopen`) para pagos, compras en tiendas y el acceso con Google.
+1. **Requisitos**: PHP de 64 bits 8.3 o superior, probado en 8.3, 8.4 y 8.5 (elige 8.4+ en *Select PHP Version*; la 8.2 deja de tener soporte el 31 de diciembre de 2026), extensiones `sodium`, `pdo_mysql` (o `pdo_sqlite`), `openssl`, `mbstring` y `curl` (o `allow_url_fopen`) para pagos, compras en tiendas y el acceso con Google. Con MySQL o MariaDB, un registro binario en formato `STATEMENT` (no es el de serie en ninguno) no sirve: usa `ROW` o `MIXED`.
 2. Crea una base de datos MySQL y su usuario en *MySQL® Databases*.
 3. Sube la carpeta `hub-php` (por ejemplo a `api.mijuego.com`). Si puedes, apunta la raíz del subdominio a `hub-php/public`; si no, el `.htaccess` raíz enruta todo y bloquea `src/`, `data/` y `config.php`.
 4. Abre `https://api.mijuego.com/install.php` **nada más subirlo** (hasta entonces, cualquiera que lo encuentre podría instalarlo; si dice *Already installed* y no fuiste tú, borra `config.php` e instala de nuevo). Con SQLite, usa un archivo en `data/`, como `sqlite:/home/tu/hub-php/data/hub.db` (se rechaza un archivo `.php` o uno dentro de `public/`). Escribe el DSN, p. ej. `mysql:host=localhost;dbname=cpuser_juego;charset=utf8mb4`, el usuario y la contraseña, el origen de tu juego (para CORS) y, si quieres, tu client ID de Google.

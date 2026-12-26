@@ -27,7 +27,7 @@ Shared hosting cannot keep thousands of WebSockets open. The hub only handles **
 
 ## Install on cPanel in 5 minutes
 
-1. **Requirements**: 64-bit PHP 8.3 or newer, tested on 8.3, 8.4 and 8.5 (choose 8.4+ in *Select PHP Version* — 8.2 reaches end of life on 31 Dec 2026), extensions `sodium`, `pdo_mysql` (or `pdo_sqlite`), `openssl`, `mbstring` and `curl` (or `allow_url_fopen`) for payments, store purchases and Google login.
+1. **Requirements**: 64-bit PHP 8.3 or newer, tested on 8.3, 8.4 and 8.5 (choose 8.4+ in *Select PHP Version* — 8.2 reaches end of life on 31 Dec 2026), extensions `sodium`, `pdo_mysql` (or `pdo_sqlite`), `openssl`, `mbstring` and `curl` (or `allow_url_fopen`) for payments, store purchases and Google login. With MySQL or MariaDB, a binary log in `STATEMENT` format (not the default in either) does not work: use `ROW` or `MIXED`.
 2. Create a MySQL database and user in *MySQL® Databases*.
 3. Upload the `hub-php` folder (e.g. to `api.mygame.com`). Point the subdomain's document root at `hub-php/public` if you can; otherwise the root `.htaccess` routes everything and blocks `src/`, `data/` and `config.php`.
 4. Open `https://api.mygame.com/install.php` **right after uploading** (until then anyone who finds it could install it; if it says *Already installed* and that was not you, delete `config.php` and install again). For SQLite, use a file in `data/` such as `sqlite:/home/you/hub-php/data/hub.db` (a `.php` file or one inside `public/` is refused). Enter the DSN, e.g. `mysql:host=localhost;dbname=cpuser_game;charset=utf8mb4`, the DB user/password, your game's origin (for CORS) and, optionally, your Google client ID.

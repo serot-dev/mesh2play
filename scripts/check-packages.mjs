@@ -70,8 +70,14 @@ const game = join(dir, 'platform-race'), pkg = JSON.parse(readFileSync(join(game
 const packed = Object.fromEntries(readdirSync(tgz).map((f) => [/^(mesh2play)-(?!\d)/.test(f) ? f.replace(/^mesh2play-(.*)-\d.*$/, '@mesh2play/$1') : 'mesh2play', `file:${join(tgz, f)}`]));
 for (const name of Object.keys(pkg.dependencies)) if (!packed[name]) throw new Error(`Platform Race: ${name} is not one of the packages`);
 writeFileSync(join(game, 'package.json'), JSON.stringify({ ...pkg, dependencies: Object.fromEntries(Object.keys(pkg.dependencies).map((n) => [n, packed[n]])), overrides: packed }));
-run('npm', ['install', '--no-audit', '--no-fund'], game);
-run('npm', ['test'], game);
-run('npm', ['run', 'build'], game);
-if (!readdirSync(join(game, 'dist')).includes('index.html')) throw new Error('Platform Race: nothing built');
-console.log('Platform Race, unzipped on its own: installs, passes its tests and builds');
+// (Its tools need a newer Node than the packages: with an older one npm cannot even install them.)
+const [need, have] = [pkg.engines.node, process.versions.node].map((v) => /(\d+)\.(\d+)/.exec(v).slice(1).map(Number));
+if (have[0] < need[0] || (have[0] === need[0] && have[1] < need[1])) {
+  console.log(`Platform Race: not checked here, it needs Node ${pkg.engines.node} and this is ${process.versions.node}`);
+} else {
+  run('npm', ['install', '--no-audit', '--no-fund'], game);
+  run('npm', ['test'], game);
+  run('npm', ['run', 'build'], game);
+  if (!readdirSync(join(game, 'dist')).includes('index.html')) throw new Error('Platform Race: nothing built');
+  console.log('Platform Race, unzipped on its own: installs, passes its tests and builds');
+}

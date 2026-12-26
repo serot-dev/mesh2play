@@ -4,7 +4,7 @@ The Mesh2Play anchor hub (the anchor of Anchored Mesh) for any low-cost web host
 
 Tested with the conformance suite on **MariaDB 10/11, PostgreSQL 16 and SQLite**.
 
-**Requirements**: PHP ≥ 8.3 (8.4+ recommended), extensions `sodium`, `pdo` + a driver (`pdo_mysql`, `pdo_pgsql` or `pdo_sqlite`), `openssl`, `mbstring`. APCu is used for rate limiting when available.
+**Requirements**: PHP ≥ 8.3 (8.4+ recommended), extensions `sodium`, `pdo` + a driver (`pdo_mysql`, `pdo_pgsql` or `pdo_sqlite`), `openssl`, `mbstring`. APCu is used for rate limiting when available. With MySQL or MariaDB, a binary log in `STATEMENT` format (not the default in either) does not work: use `ROW` or `MIXED`.
 
 ## Install
 
