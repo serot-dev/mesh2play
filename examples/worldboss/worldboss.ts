@@ -182,7 +182,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
   let end: 'victory' | 'timeout' = 'timeout';
 
   for (let frame = 0; net.t < maxMs; frame++) {
-    net.step(FRAME_MS);
+    await net.step(FRAME_MS);
     for (const [i, w] of worlds.entries()) {
       if (w === crashed) continue;
       const me = where(w);
@@ -325,7 +325,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
   }
   // The last hits reach the committee and its state every screen.
   for (let i = 0; i < 4000 / FRAME_MS; i++) {
-    net.step(FRAME_MS);
+    await net.step(FRAME_MS);
     for (const w of alive()) w.frame();
   }
 

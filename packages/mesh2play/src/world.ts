@@ -9,8 +9,8 @@ import { Rng, fnv1a } from '@mesh2play/core';
 import { HubClock, HubError, type HubClient, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
-import { hashValue, receiptId, signReceipt, signValue, verifyValue, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/trust';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Lie, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -473,6 +473,13 @@ const SLEEP = 'm2p.sl';
 const SLEEP_QUIET_MS = 2000, SLEEP_BUSY_MS = 30_000, SLEEP_EVERY_MS = 5000, SLEEP_CLOCK_MS = 5000;
 /** A thing woken from what was kept this long ago is kept again, though nobody did anything to it: the hub lets go of what nobody writes for long (`committeeKeepDays`). */
 const SLEEP_RENEW_MS = 7 * 86_400_000;
+/** What a leader was found doing, as told to the hub. */
+const LIES: Readonly<Record<Lie, string>> = {
+  hash: 'another hash than most of its committee',
+  total: 'a total its player never signed',
+  action: 'an action its player never signed',
+  'left out': 'something its members have, never run',
+};
 
 /** A list of attempts and how they went, `[id, tick, refused]`, as a leader sends it (64 at most). */
 const triedOf = (v: unknown): [string, number, 0 | 1][] => {
@@ -888,8 +895,7 @@ class WorldImpl implements World, RoomHost {
       },
       near: () => links.peers,
       fanout: o.fanout ?? (canCarry() ? 8 : 2),
-      sign: (v: unknown) => signValue(this.secret, v),
-      verify: verifyValue,
+      ...this.signing(),
       checks: o.checks ?? (canCarry() ? 1000 : 200),
       ...(o.ordered ? { ordered: true } : {}),
       ...(o.reduce ? { reduce: o.reduce } : {}),
@@ -1116,12 +1122,11 @@ class WorldImpl implements World, RoomHost {
       ...(this.links.rttOf ? { rttOf: (p: string) => this.links.rttOf!(p) } : {}),
       ...(this.links.sameNetwork ? { sameNetwork: (m: string) => this.links.sameNetwork!(m) } : {}),
       // A leader most of its committee found lying: replaced, and told to the hub (its reputation, the operator's flags).
-      onLie: (leader: string, term: number, n: number) => void this.hub.report(leader, 'dissent', `shared ${id.slice(0, 64)}: term ${term}, tick ${n}: another hash than most of its committee`).catch(() => {}),
+      onLie: (leader: string, term: number, n: number, what: Lie) => void this.hub.report(leader, 'dissent', `shared ${id.slice(0, 64)}: term ${term}, tick ${n}: ${LIES[what]}`).catch(() => {}),
       ...(this.links.placeOf ? { latency } : {}),
       // In the open world a newcomer waits to see those near it before it may start a committee.
       ...(this.room ? {} : { waitMs: 4000 }),
-      sign: (v: unknown) => signValue(this.secret, v),
-      verify: verifyValue,
+      ...this.signing(),
       now: this.clock,
     };
     const links = this.links;
@@ -1149,7 +1154,7 @@ class WorldImpl implements World, RoomHost {
     const gifts = this.sharedThings.get(wire)?.gifts ?? new Map<string, GiftReceipt>();
     const entry: SharedEntry = { id, c: c as unknown as Committee<unknown, unknown>, follow, sentAt: -Infinity, tickMs, fns: fns as unknown as SharedEntry['fns'], gifts, ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
     // Outside its committee (without a crowd, whose trees check them): followed by the leader's mandates.
-    if (!crowd) entry.roots = new MandateRoots(wire, verifyValue, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
+    if (!crowd) entry.roots = new MandateRoots(wire, common.verify, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
     if (sleep) entry.sleep = { space: sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), sv: sleep.version ?? 1, at: -Infinity, acted: 0 };
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
     if (o.gives) c.onGift((g) => this.gave(wire, entry, g));
@@ -1493,6 +1498,19 @@ class WorldImpl implements World, RoomHost {
     const s = same ? e.c.extrapolate(was!.s, was!.n, top) : e.c.extrapolate(d.s, d.n, top);
     e.shown = { d, n: top, s };
     for (const fn of [...e.fns]) fn(s, top, false);
+  }
+
+  /**
+   * How this player signs what it says to trees and committees, and checks what others say: of this
+   * game and world, so nothing signed in one is worth anything in another.
+   */
+  private signing() {
+    const w = `${this.o.world ?? ''}/${this.o.game.id}`;
+    return {
+      sign: (v: unknown) => signValue(this.secret, { w, v }),
+      verify: (p: string, v: unknown, s: string) => verifyValue(p, { w, v }, s),
+      verifyLater: (p: string, v: unknown, s: string) => verifyValueLater(p, { w, v }, s),
+    };
   }
 
   /** The links every tree needs now are held; those none needs any more are let go. */

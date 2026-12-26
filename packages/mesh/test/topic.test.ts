@@ -34,6 +34,9 @@ class Net {
   /** How long a message takes from one player to another (ms). */
   lat: (from: string, to: string) => number = () => 20;
   sent = 0;
+  /** Signatures being checked away from the page's thread: answered on the next step (`later`). */
+  readonly checking: (() => void)[] = [];
+  later = (p: string, v: unknown, s: string) => ({ then: (ok: (x: boolean) => void) => void this.checking.push(() => ok(verifyValue(p, v, s))) }) as unknown as Promise<boolean>;
   linked(a: string, b: string): boolean {
     const since = Math.min(this.asks.get(a)?.get(b) ?? Infinity, this.asks.get(b)?.get(a) ?? Infinity);
     return this.trees.has(a) && this.trees.has(b) && this.t - since >= 60;
@@ -88,6 +91,7 @@ class Net {
     const end = this.t + ms;
     while (this.t < end) {
       this.t += 10;
+      for (const answer of this.checking.splice(0)) answer();
       const due = this.q.filter((m) => m.at <= this.t);
       this.q = this.q.filter((m) => m.at > this.t);
       for (const m of due) this.trees.get(m.to)?.receive(m.from, m.msg);
@@ -414,13 +418,15 @@ describe('Topic: a tree for what many follow', () => {
 
   it('a relay that forges the totals it passes on: never counted, found and let go; the rest still exact', () => {
     for (const seed of SEEDS) forging(seed);
+    // The same with signatures checked away from the page's thread.
+    for (const seed of SEEDS.slice(0, 2)) forging(seed, true);
   }, 120_000);
 
-  function forging(seed: number) {
+  function forging(seed: number, later = false) {
     const net = new Net();
     const keys = keysOf(seed, 121);
     const pub = (id: string) => keys.get(id)!.publicKey;
-    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue, checks: 400 });
+    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 3, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue, ...(later ? { verifyLater: net.later } : {}), checks: 400 });
     const root = net.add<never>(pub('root'), opts('root'));
     for (const id of keys.keys()) if (id !== 'root') net.add<never>(pub(id), opts(id));
     net.run(8000);
@@ -834,11 +840,11 @@ describe('Topic: a tree for what many follow', () => {
 });
 
 describe('Messages to the root (tell)', () => {
-  it('every player\'s messages reach the root once, up both trees, signed; a relay that changes who sent one, or a player that floods, takes nothing from the others', () => {
+  it.each([false, true])('every player\'s messages reach the root once, up both trees, signed; a relay that changes who sent one, or a player that floods, takes nothing from the others (signatures checked away from the thread: %s)', (later) => {
     const net = new Net();
     const keys = keysOf(3, 201);
     const pub = (id: string) => keys.get(id)!.publicKey;
-    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 4, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue });
+    const opts = (id: string) => ({ name: 'boss', root: pub('root'), fanout: 4, sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify: verifyValue, ...(later ? { verifyLater: net.later } : {}) });
     const root = net.dual<never>(pub('root'), opts('root'));
     for (const id of keys.keys()) if (id !== 'root') net.dual<never>(pub(id), opts(id));
     net.run(8000);

@@ -5,7 +5,7 @@
  * checkpoints, Merkle proofs, tribunals, receipts, audits, disputes, bonds and reputation.
  * @packageDocumentation
  */
-export { sha256, hashValue, generateKeyPair, publicKeyOf, signValue, verifyValue, type KeyPair } from './crypto';
+export { sha256, hashValue, generateKeyPair, publicKeyOf, signValue, verifyValue, verifyValueLater, type KeyPair } from './crypto';
 export { vrfProve, vrfVerify, type VrfResult } from './vrf';
 export { signInput, verifyInput, InputLedger, type SignedInput, type InputRejection } from './inputs';
 export { HashChainBeacon, BeaconVerifier } from './beacon';

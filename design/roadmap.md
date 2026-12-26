@@ -79,7 +79,8 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Receipts from committees (`gives`) | done | What a confirmed tick gives of value becomes a `grant` receipt signed by the committee but whoever gets it, sent to the hub by its leader (again by the next if it leaves), kept once. A receipt's beneficiary may be a device key: it goes to its account (AUDIT #443, #444) |
 | Value a committee can give | done | `committeeValuePerHour` (default 0: only judges with standing): receipts signed by players without standing need two signer accounts, none a guest, each signer and the beneficiary within that value an hour (both hubs); a committee of two whose other member gets the loot gives nothing |
 | Quests and drops on committees | done | Drops and rewards: `gives`, from confirmed ticks only; a quest's step (a kill, a pickup, a delivery) is a gift with a `kind` and `data`, a note signed by the committee in the player's ledger, never what a screen says; players without standing only give and note, never take, move or score (both hubs) |
-| Actions signed by their player | to do | Today an action passed on by another player, or in the leader's tick, is that one's word that its player made it: a cheat could act in another's name on a shared thing. Members check the signature of those that did not come straight from their player; the cost of a signature for each action measured first |
+| Actions signed by their player | done | Signed once by whoever makes it and run at once; checked only where it did not come straight from its player, away from the page's thread (0.001 ms of it instead of 0.44 in Chrome). A leader that ran one it cannot show, or that leaves a player out, is replaced, and what it made up is undone (its last 8 s run again without it); no loot of such a tick is signed. Signatures are of one thing, game and world. Never an honest leader in 16 minutes of simulated crashes, late lines and players coming and going |
+| Positions a leader gives (`near`) | to do | The players near a shared thing, as its step sees them, are the leader's word: it could say nobody is near and a boss would attack no one. The members compare them with what they see (each its own place exactly), with room for what each sees late; most of them finding them false, the leader lies |
 | Each gift given once, to one player | done | Both hubs keep which gifts of committees were given (`checkpoint` of a receipt with `sector` -1, or signed by players without standing): two committees cut from each other, or two players that agree, never give one chest to two players |
 | Reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | to do | |
 
@@ -102,7 +103,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Examples rewritten on the new pieces (world boss, crowd, raid, fuzzing, benchmarks) | done: the world boss (a crowd round a boss whose leader crashes, and a race for chests), the raid (a committee with judges auditing it), the arena's boss, fuzzing of committees, trees and mandates |
 | Migration guide 0.4 to 0.5, in English and Spanish | to do |
 | Full documentation; no undocumented export, no unused code; every system explained in order (How it works: links, kinds of things, committees, trees, hub, optional servers), kept up to date with each part | partly |
-| Recipes rewritten for committees (drops, economy, gameplay, trading, companions, characters) | to do |
+| Recipes rewritten for committees (drops, economy, gameplay, trading, companions, characters), and one that is no game: a task board with a vote kept as a shared thing; the guides give examples of apps next to those of games | to do |
 
 ### 6 · Platform Race
 

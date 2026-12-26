@@ -14,6 +14,14 @@ import { Mesh2Play, joinWorld, type AnyKind, type Connect, type GameLinks, type 
 
 type Member = { scene: string; asks: Map<string, number>; held: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
 
+/** One turn of the event loop (in Node and in a browser). */
+const channel = typeof setImmediate === 'function' ? undefined : new MessageChannel();
+const turn = () => new Promise<void>((done) => {
+  if (!channel) return void setImmediate(done);
+  channel.port1.onmessage = () => done();
+  channel.port2.postMessage(0);
+});
+
 /** The simulated network: its clock, who is linked, what was sent. */
 export class SimWorldNet {
   t = 0;
@@ -50,13 +58,14 @@ export class SimWorldNet {
     this.delays.set(pair, carrier ? 300 : 1500);
   }
 
-  /** The clock moves on by `ms`, and what is due is delivered. */
-  step(ms: number): void {
+  /** The clock moves on by `ms`, and what is due is delivered; signatures being checked away from this thread come back before the next step. */
+  async step(ms: number): Promise<void> {
     this.t += ms;
     this.inFrame.clear();
     const due = this.queue.filter((m) => m.at <= this.t).sort((a, b) => a.at - b.at);
     this.queue = this.queue.filter((m) => m.at > this.t);
     for (const m of due) for (const fn of this.members.get(m.to)?.msg ?? []) fn(m.from, m.msg);
+    await turn();
   }
 
   /** A player's network goes (a crash): no message reaches it or leaves it any more. */

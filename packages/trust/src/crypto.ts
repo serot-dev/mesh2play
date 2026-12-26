@@ -49,6 +49,41 @@ const nodeCrypto = (globalThis as { process?: { getBuiltinModule?: (m: string) =
 const SPKI_PREFIX = hexToBytes('302a300506032b6570032100');
 const keyCache = new Map<string, unknown>();
 
+/** Keys as the browser's own cryptography takes them; null: it has no Ed25519, or this is no sound key. */
+const subtleKeys = new Map<string, Promise<CryptoKey | null>>();
+
+function subtleKey(publicKey: string): Promise<CryptoKey | null> {
+  let key = subtleKeys.get(publicKey);
+  if (!key) {
+    if (subtleKeys.size > 10_000) subtleKeys.clear();
+    key = (async () => {
+      const raw = hexToBytes(publicKey);
+      // (A key of small order would sign anything: `verifyValue` refuses it.)
+      if (ed25519.Point.fromBytes(raw).isSmallOrder()) return null;
+      return globalThis.crypto.subtle.importKey('raw', raw as Uint8Array<ArrayBuffer>, 'Ed25519', false, ['verify']);
+    })().catch(() => null);
+    subtleKeys.set(publicKey, key);
+  }
+  return key;
+}
+
+/**
+ * As `verifyValue`, away from the page's thread where the browser can (its own cryptography: a
+ * tenth of the time, and no frame waits for it). For whatever can wait a moment for the answer.
+ */
+export async function verifyValueLater(publicKey: string, value: unknown, signature: string): Promise<boolean> {
+  if (!nodeCrypto && globalThis.crypto?.subtle) {
+    try {
+      const key = await subtleKey(publicKey);
+      if (key && (await globalThis.crypto.subtle.verify('Ed25519', key, hexToBytes(signature) as Uint8Array<ArrayBuffer>, utf8ToBytes(canonicalJson(value)) as Uint8Array<ArrayBuffer>))) return true;
+    } catch {
+      // (Not a signature, or not JSON: `verifyValue` says so.)
+    }
+  }
+  // (Not there, or it says no: `verifyValue` has the last word, the same on every machine.)
+  return verifyValue(publicKey, value, signature);
+}
+
 /** Checks a signature. Never throws: corrupt data → `false`. */
 export function verifyValue(publicKey: string, value: unknown, signature: string): boolean {
   try {

@@ -1127,6 +1127,203 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(lies).toEqual([]);
   });
 
+  /** What a cheat's own copy of the game can do: puts something in its pool as if it had been checked. */
+  type Inside = { evidence: { sure(a: unknown, s?: string): void }; take(a: unknown): void; o: { onLie?: (l: string, term: number, n: number, what: string) => void } };
+  const inside = (c: object) => c as unknown as Inside;
+  /** Who was found lying, and in what, by any of them. */
+  const watchLies = (f: ReturnType<typeof fight>) => {
+    const lies: string[] = [];
+    for (const c of f.all.values()) inside(c).o.onLie = (l, _t, _n, what) => lies.push(`${l} ${what}`);
+    return lies;
+  };
+
+  it('a leader that acts in another player\'s name is replaced, and what it made up is undone: every real hit stays, once', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const f = fight(seed, 5, 6, 3, { signed: true });
+      const lies = watchLies(f);
+      f.run(3000);
+      f.run(2000, 100);
+      const liar = f.leaders()[0]!, who = meOf(liar);
+      // A hit of f6's that f6 never made, signed with whatever it has.
+      const a = { id: 'f6:5000:1', by: seed % 2 ? 'f6' : liar.members[1]!, name: 'hit', data: { damage: 50_000 }, tick: liar.at, at: f.sim.t };
+      inside(liar).evidence.sure(a, seed % 3 ? signValue(f.keys.get(who)!.secretKey, a) : undefined);
+      inside(liar).take(a);
+      f.run(200, 100);
+      expect(liar.state.hp, `seed ${seed}`).toBeLessThan(50_000);
+      const at = f.sim.t;
+      let replaced = -1;
+      for (let i = 0; i < 100 && replaced < 0; i++) {
+        f.run(50, 100);
+        const l = f.leaders().filter((c) => c !== liar);
+        if (l.length && l[0]!.currentTerm > liar.currentTerm) replaced = f.sim.t - at;
+      }
+      expect(replaced, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(replaced, `seed ${seed}`).toBeLessThanOrEqual(3000);
+      expect(new Set(lies), `seed ${seed}`).toEqual(new Set([`${who} action`]));
+      f.run(2000, 100);
+      f.run(2000);
+      const lead = f.leaders().find((c) => c !== liar)!;
+      expect(lead.state, `seed ${seed}`).toEqual({ hp: 100_000 - 5 * f.sent(), hits: f.sent(), dmg: 0 });
+      for (const c of f.up()) if (c.keeping) expect(c.state, `seed ${seed}`).toEqual(lead.state);
+    }
+  });
+
+  it('a total a leader made up is undone too', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const f = fight(seed, 5, 6, 3, { signed: true, add: true });
+      const lies = watchLies(f);
+      f.run(3000);
+      f.run(2000, 100);
+      const liar = f.leaders()[0]!;
+      liar.offer('f6', 1_000_000);
+      f.run(7000, 100);
+      f.run(3000);
+      expect(new Set(lies), `seed ${seed}`).toEqual(new Set([`${meOf(liar)} total`]));
+      const all = [...f.added.values()].reduce((n, v) => n + v, 0);
+      expect(f.leaders().find((c) => c !== liar)!.state, `seed ${seed}`).toEqual({ hp: 100_000 - all, hits: 0, dmg: all });
+    }
+  });
+
+  it('a leader that leaves a player out (its hits, or its totals) is replaced, and all it did counts', () => {
+    for (const add of [false, true])
+      for (const seed of [1, 2, 3]) {
+        const what = `${add ? 'totals' : 'hits'}, seed ${seed}`;
+        const f = fight(seed, 5, 6, 3, { signed: true, add });
+        const lies = watchLies(f);
+        f.run(3000);
+        f.run(1000, 100);
+        const liar = f.leaders()[0]!;
+        // Nothing of f7's gets to its ticks, whoever passes it on.
+        const c = liar as unknown as { take(a: { by: string }, ...x: unknown[]): void; offer(p: string, ...x: unknown[]): void };
+        const take = c.take.bind(c), offer = c.offer.bind(c);
+        c.take = (a, ...x) => void (a.by !== 'f7' && take(a, ...x));
+        c.offer = (p, ...x) => void (p !== 'f7' && offer(p, ...x));
+        f.run(9000, 200);
+        f.run(2000);
+        expect(new Set(lies), what).toEqual(new Set([`${meOf(liar)} left out`]));
+        const lead = f.leaders().find((x) => x !== liar)!;
+        const all = [...f.added.values()].reduce((n, v) => n + v, 0);
+        expect(lead.state, what).toEqual(add ? { hp: 100_000 - all, hits: 0, dmg: all } : { hp: 100_000 - 5 * f.sent(), hits: f.sent(), dmg: 0 });
+      }
+  });
+
+  it('nobody honest is taken for a liar: messages late, a leader with a bad line, leaders that crash or go, members that come and go, for a minute each', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8])
+      for (const add of [false, true]) {
+        const what = `seed ${seed}, ${add ? 'totals' : 'hits'}`;
+        const f = fight(seed, 5, 6, 3, { signed: true, add, latency: { base: 40 + 30 * (seed % 4), jitter: 20 * (seed % 5) } });
+        const lies = watchLies(f);
+        f.run(4000);
+        for (let k = 0; k < 6; k++) {
+          f.run(8000, 100);
+          const l = f.leaders()[0];
+          if (!l) continue;
+          const id = meOf(l);
+          if (k === 1) f.sim.slow(id, 400);
+          if (k === 2) f.sim.slow(id, 0);
+          if (k === 2) f.sim.crash(id);
+          if (k === 3) f.sim.vanish(id);
+        }
+        f.run(4000);
+        expect(lies, what).toEqual([]);
+        expect(f.leaders().length, what).toBe(1);
+      }
+  }, 60_000);
+
+  it('an action passed on in another\'s name, or with one word changed, or kept from long ago, runs nowhere', () => {
+    const f = fight(3, 5, 6, 3, { signed: true });
+    const lies = watchLies(f);
+    const sent: { k?: string; a?: { id: string; by: string; at: number; data: { damage: number } }; s?: string }[] = [];
+    f.sim.tamper('f9', (_to, m) => (sent.push(structuredClone(m) as never), m));
+    f.run(3000);
+    f.all.get('f9')!.act({ name: 'hit', data: { damage: 5 } });
+    f.run(1000);
+    const lead = f.leaders()[0]!;
+    expect(lead.state.hits).toBe(1);
+    const real = sent.find((m) => m.k === 'a')!;
+    expect(typeof real.s).toBe('string');
+    const to = (m: unknown) => {
+      for (const c of f.up()) f.links.get('f8')!.send(meOf(c), m, { reliable: true });
+    };
+    const tag = { t: COMMITTEE_TAG, i: 'boss-1', k: 'a' };
+    const next = { ...real.a!, id: real.a!.id.replace(/\d+$/, (n) => String(Number(n) + 1)) };
+    to({ ...tag, a: next }); // nobody's signature
+    to({ ...tag, a: next, s: real.s }); // another action's
+    to({ ...tag, a: { ...real.a!, data: { damage: 9000 } }, s: real.s }); // changed
+    to({ ...tag, as: [[next, real.s], [next]] });
+    // Its own, signed, but made an hour before the thing was there (kept from another time).
+    const old = { ...next, id: next.id.replace(/:\d+:/, ':1:'), by: 'f7', at: f.sim.t - 3_600_000 };
+    to({ ...tag, a: old, s: signValue(f.keys.get('f7')!.secretKey, { t: 'm2p.cm.a/boss-1', by: 'f7', i: old.id, d: { a: old } }) });
+    f.run(2000);
+    expect(lead.state).toEqual({ hp: 99_995, hits: 1, dmg: 0 });
+    // The same of now does: what is signed is what counts, whoever brings it.
+    const now = { ...old, id: 'f7:2:1', at: f.sim.t };
+    f.links.get('f8')!.send(meOf(lead), { ...tag, a: now, s: signValue(f.keys.get('f7')!.secretKey, { t: 'm2p.cm.a/boss-1', by: 'f7', i: now.id, d: { a: now } }) }, { reliable: true });
+    f.run(3000);
+    expect(f.leaders()[0]!.state).toEqual({ hp: 99_990, hits: 2, dmg: 0 });
+    expect(lies).toEqual([]);
+  });
+
+  it('an action that came up a tree to a member (root of the other tree) gets to the leader and runs once, and every member can show it', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = fight(seed, 5, 1, 3, { signed: true });
+      const lies = watchLies(f);
+      f.run(3000);
+      const lead = f.leaders()[0]!, sub = f.all.get(lead.members[1]!)!;
+      const a = { id: 'far:7:1', by: 'k4', name: 'hit', data: { damage: 5 }, tick: 3, at: f.sim.t };
+      sub.relay(a, 'k4', signValue(f.keys.get('k4')!.secretKey, { t: 'm2p.cm.a/boss-1', by: 'k4', i: a.id, d: { a } }));
+      f.run(1000);
+      expect(lead.state.hits, `seed ${seed}`).toBe(1);
+      f.run(4000);
+      expect(lead.isLeader, `seed ${seed}`).toBe(true);
+      expect(lies, `seed ${seed}`).toEqual([]);
+      for (const m of lead.members) expect(f.all.get(m)!.state, `seed ${seed}`).toEqual({ hp: 99_995, hits: 1, dmg: 0 });
+    }
+  });
+
+  it('what a tick gives is not signed by its members until what gave it is shown to be real: a leader that gives away what another has, in its name, gets nothing signed', () => {
+    type Bag = { of: Record<string, string> };
+    const bag: CommitteeSpec<Bag, { item: string; to: string }> = {
+      spawn: () => ({ of: { sword: 'f1' } }),
+      step: (b, acts) => ({ of: acts.reduce((o, a) => (o[a.data.item] === a.by ? { ...o, [a.data.item]: a.data.to } : o), b.of) }),
+    };
+    for (const forged of [false, true])
+      for (const seed of [1, 2, 3]) {
+        const sim = new SimNet({ seed });
+        const ids = ['k0', 'k1', 'k2', 'f1'], keys = keysOf(seed, ids);
+        const links = new Map(ids.map((id) => [id, sim.add(id)]));
+        for (const a of ids) for (const b of ids) if (a < b) links.get(a)!.hold(b);
+        const signed: string[] = [];
+        const cs = new Map(ids.map((id) => {
+          const l = links.get(id)!;
+          const c = new Committee<Bag, { item: string; to: string }>({
+            me: id, id: 'bag', spec: bag, links: l, size: 3, tickMs: 100, leaseMs: 1000, now: () => sim.t,
+            sign: (v) => signValue(keys.get(id)!.secretKey, v), verify: (p, v, x) => verifyValue(keys.get(p)?.publicKey ?? '', v, x),
+            candidates: () => [id, ...l.peers].filter((p) => p.startsWith('k')).map((p) => ({ id: p })),
+            gives: (a, b, n) => (a.of.sword !== b.of.sword ? [{ id: `sword-${n}`, player: b.of.sword!, add: { gold: 1 } }] : []),
+          });
+          l.onMessage((from, m) => void c.receive(from, m));
+          c.onGift((g) => signed.push(`${id} ${g.player}`));
+          return [id, c];
+        }));
+        const run = (ms: number) => sim.run(ms, (t) => {
+          if (t % 50 === 0) for (const c of cs.values()) c.tick();
+        });
+        run(3000);
+        const lead = [...cs.values()].find((c) => c.isLeader)!, who = meOf(lead);
+        if (forged) {
+          const a = { id: 'f1:9:1', by: 'f1', name: 'give', data: { item: 'sword', to: who }, tick: lead.at, at: sim.t };
+          inside(lead).evidence.sure(a, 'x');
+          inside(lead).take(a);
+        } else cs.get('f1')!.act({ name: 'give', data: { item: 'sword', to: who } });
+        run(6000);
+        const others = lead.members.length === 3 ? signed.filter((x) => !x.startsWith(who)) : signed.filter((x) => !x.startsWith(who));
+        const after = [...cs.values()].find((c) => c.isLeader && (!forged || c !== lead))!;
+        expect(after.state.of.sword, `forged ${forged}, seed ${seed}`).toBe(forged ? 'f1' : who);
+        expect(others.sort(), `forged ${forged}, seed ${seed}`).toEqual(forged ? [] : ['k0', 'k1', 'k2'].filter((k) => k !== who).map((k) => `${k} ${who}`));
+      }
+  });
+
   /**
    * Keepers that may hold the boss (`k*`) and a fighter (`p0`), all linked, for waking: each reads
    * what it slept with (`kept`, kept a minute before tick 0) after `late` ms (each its own, by id),

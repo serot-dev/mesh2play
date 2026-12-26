@@ -229,7 +229,7 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
 | De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
 | Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
-| El líder miente: el hash de un tick, o un total que nadie firmó | Sus miembros eligen a otro; queda fuera diez minutos y se informa al hub | Sustituido en menos de un segundo (un hash), de seis (un total); nunca se tomó por mentiroso a un líder honrado |
+| El líder miente: el hash de un tick, un total o una acción que su jugador nunca firmó, o deja fuera a un jugador | Sus miembros eligen a otro; lo que se inventó se deshace; se queda fuera diez minutos y se informa al hub | Sustituido en un segundo (un hash), tres (una acción), seis (un total) o nueve (un jugador que deja fuera); nunca se toma por mentiroso a un líder honrado |
 
 ### Mandatos: por qué nadie puede hacerse pasar por líder
 
@@ -237,7 +237,19 @@ Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba e
 
 ### Un líder que miente
 
-Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le descubre al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo destituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos; el hub se entera). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder la firma de uno que contó; uno que no puede enseñar es un total que se inventó.
+Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le descubre al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo destituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos; el hub se entera). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder las firmas de unos pocos que contó; uno que no puede enseñar es un total que se inventó.
+
+### Cada acción es de su jugador
+
+Cada jugador firma lo que le hace a una cosa compartida, una vez, y corre al momento: nadie espera a una firma. Las comprobaciones vienen después, fuera del hilo del juego, y solo donde hacen falta:
+
+| Cómo le llegó una acción a un miembro | Qué hace |
+|---|---|
+| Directamente de su jugador, por su propio enlace | Nada: el enlace ya dice quién es |
+| Se la pasó otro jugador, o subió por los árboles de una multitud | Se comprueba su firma antes de tomarla |
+| Solo en el tick del líder, y medio segundo después sigue igual | Le pide la firma al líder |
+
+Un líder que no puede enseñar una se la inventó. Se le sustituye como arriba, y lo que se inventó se **deshace**: el nuevo líder corre otra vez los últimos ticks sin ella, así el cofre que cogió en tu nombre vuelve a ser tuyo y se queda cada golpe de verdad. A un líder que nunca corre lo que hace un jugador (lo deja fuera) se le descubre igual: los miembros también tienen esas acciones, las envían otra vez y lo sustituyen. Mientras tanto no se firma ningún botín que diera un tick así.
 
 ### Cada sitio tiene la suya
 
@@ -380,7 +392,7 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 
 ## Lo que todavía no hace
 
-- Una acción que pasa otro jugador, o que va en el tick del líder, es la palabra de ese de que la hizo su jugador: un tramposo podría actuar en nombre de otro sobre una cosa compartida. Los totales, los votos y los regalos van firmados; las acciones lo irán.
+- Dónde están los jugadores cerca de una cosa compartida, como los ve su `step` (`near`), es la palabra del líder: uno podría decir que no hay nadie cerca, y un boss no atacaría a nadie.
 - Dos cuentas que se ponen de acuerdo pueden escribir lo que guardó al dormirse una cosa, sin estar cerca (30 escrituras por minuto cada una como mucho).
 - A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité; lo que ganan lo decide una auditoría de fuera ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).

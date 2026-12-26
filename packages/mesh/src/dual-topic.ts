@@ -70,7 +70,7 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
   // ---- messages to the root: this player's number, and at the root those heard (by either tree)
   private tellSeq = 0;
   private readonly told = new Set<string>();
-  private readonly tellFns = new Set<(by: string, data: unknown, id: string) => void>();
+  private readonly tellFns = new Set<(by: string, data: unknown, id: string, signature?: string) => void>();
 
   constructor(private readonly o: DualTopicOptions) {
     this.now = o.now ?? (() => Date.now());
@@ -112,12 +112,12 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
     };
     this.trees = [make(0), make(1)];
     this.trees.forEach((t, i) => {
-      t.onTell((by, d, id) => {
+      t.onTell((by, d, id, s) => {
         const key = `${by}|${id}`;
         if (this.told.has(key)) return;
         this.told.add(key);
         if (this.told.size > 4096) this.told.delete(this.told.values().next().value!);
-        for (const fn of [...this.tellFns]) fn(by, d, id);
+        for (const fn of [...this.tellFns]) fn(by, d, id, s);
       });
       t.onData((d, n) => this.taken(t, d, n));
       t.onGap(() => this.flush());
@@ -155,14 +155,13 @@ export class DualTopic<D = unknown, V extends TopicValue = number> {
    * Sends something to the root (an action), signed, up both trees (one whose relay went still gets
    * there); the root hears it once (`onTell`). False when it is too big (2 KB of JSON).
    */
-  tell(data: unknown): boolean {
-    const id = `${++this.tellSeq}:${Math.floor(this.now())}`;
-    const a = this.trees[0].tell(data, id);
-    return this.trees[1].tell(data, id) && a;
+  tell(data: unknown, id = `${++this.tellSeq}:${Math.floor(this.now())}`, signature?: string): boolean {
+    const a = this.trees[0].tell(data, id, signature);
+    return this.trees[1].tell(data, id, signature) && a;
   }
 
-  /** At the root: each message a player sent it (`tell`), once, whichever tree it came up. */
-  onTell(fn: (by: string, data: unknown, id: string) => void): () => void {
+  /** At the root: each message a player sent it (`tell`), once, whichever tree it came up, with its signature. */
+  onTell(fn: (by: string, data: unknown, id: string, signature?: string) => void): () => void {
     this.tellFns.add(fn);
     return () => this.tellFns.delete(fn);
   }

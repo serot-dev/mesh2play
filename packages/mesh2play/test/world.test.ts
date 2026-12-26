@@ -1390,6 +1390,65 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of worlds) await w.leave();
   }, 40_000);
 
+  it('every action is its player\'s: a leader that acts in another\'s name is replaced on every screen and told to the hub, what it made up is undone, and nobody honest is; in a room and with a crowd', async () => {
+    type Board = { by: Record<string, number>; stolen: number };
+    for (const crowd of [false, true]) {
+      const { join } = setup(undefined, 40);
+      const worlds: World[] = [], told: string[] = [];
+      for (let i = 0; i < (crowd ? 9 : 5); i++) {
+        const w = await join(crowd ? { things: { ghost }, sight: 25, grain: 10 } : { things: {}, room: i ? { join: worlds[0]!.room!.code } : { create: { type: 'party', visibility: 'private' } } });
+        if (crowd) w.move({ at: [i * 10, 0] });
+        const hub = (w as unknown as { hub: { report(p: string, r: string, note: string): Promise<unknown> } }).hub;
+        hub.report = async (p, _r, note) => void told.push(`${p} ${note.split(': ').pop()!}`);
+        worlds.push(w);
+      }
+      await play(worlds, 1500);
+      const boards = worlds.map((w) => w.shared<Board, { n: number }>('board', {
+        ...(crowd ? { crowd: true } : {}), size: 3, spawn: () => ({ by: {}, stolen: 0 }),
+        step: (b, acts) => {
+          const by = { ...b.by };
+          let stolen = b.stolen;
+          for (const x of acts) if (x.data.n < 100) by[x.by] = (by[x.by] ?? 0) + x.data.n;
+          else stolen += x.data.n;
+          return { by, stolen };
+        },
+      }));
+      await play(worlds, 4000);
+      // Everyone does things for a while: each counts once, for whoever did it, and nobody is accused of anything.
+      const did = new Map(worlds.map((w) => [w.me, 0]));
+      const busy = async (ms: number) => {
+        for (const end = Date.now() + ms; Date.now() < end; ) {
+          for (const [i, w] of worlds.entries()) {
+            boards[i]!.act('do', { n: 1 });
+            did.set(w.me, did.get(w.me)! + 1);
+          }
+          await play(worlds, 200);
+        }
+      };
+      await busy(5000);
+      await play(worlds, 1500);
+      for (const b of boards) expect(b.state, `crowd ${crowd}`).toEqual({ by: Object.fromEntries(did), stolen: 0 });
+      expect(told, `crowd ${crowd}`).toEqual([]);
+      // Its leader acts in the name of a player outside the committee.
+      const li = boards.findIndex((b, i) => b.leader === worlds[i]!.me), liar = worlds[li]!.me;
+      const victim = worlds.find((w) => !boards[li]!.members.includes(w.me))!.me;
+      const c = [...(worlds[li] as unknown as { sharedThings: Map<string, { c: { evidence: { sure(a: unknown, s?: string): void }; take(a: unknown): void } }> }).sharedThings.values()][0]!.c;
+      const a = { id: `${victim.slice(0, 16)}:1:1`.replace(':1:1', `:${Date.now()}:1`), by: victim, name: 'do', data: { n: 5000 }, tick: 1, at: Date.now() };
+      c.evidence.sure(a, 'ab'.repeat(64));
+      c.take(a);
+      await play(worlds, 400);
+      expect(boards[li]!.state.stolen, `crowd ${crowd}`).toBe(5000);
+      await busy(6000);
+      await play(worlds, 3000);
+      expect(new Set(told), `crowd ${crowd}`).toEqual(new Set([`${liar} an action its player never signed`]));
+      for (const [i, b] of boards.entries()) if (i !== li) {
+        expect(b.leader, `crowd ${crowd}`).not.toBe(liar);
+        expect(b.state, `crowd ${crowd}`).toEqual({ by: Object.fromEntries(did), stolen: 0 });
+      }
+      for (const w of worlds) await w.leave();
+    }
+  }, 90_000);
+
   it('the ball (`lead`): its lead goes to whoever kicks it last, on every screen, each kick counted once', async () => {
     type Ball = { holder: string; kicks: number };
     const { join } = setup();

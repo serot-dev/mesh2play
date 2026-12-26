@@ -229,7 +229,7 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
 | Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
 | Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
-| The leader lies: a tick's hash, or a total nobody signed | Its members elect another; it is left out for ten minutes and reported to the hub | Replaced within a second (a hash), within six (a total); an honest leader never taken for a liar |
+| The leader lies: a tick's hash, a total or an action its player never signed, or it leaves a player out | Its members elect another; what it made up is undone; it is left out for ten minutes and reported to the hub | Replaced within a second (a hash), three (an action), six (a total) or nine (a player left out); an honest leader never taken for a liar |
 
 ### Terms and mandates: why nobody can fake a leader
 
@@ -237,7 +237,19 @@ Every leader leads one **term**, a number that only grows. Its mandate is that t
 
 ### A leader that lies
 
-Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is caught at once: a member that gets another hash tells the others what it got, and most of the committee saying the same depose it (they stop following it, elect another and leave it out for ten minutes; the hub hears of it). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signature of one it counted; one it cannot show is a total it made up.
+Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is caught at once: a member that gets another hash tells the others what it got, and most of the committee saying the same depose it (they stop following it, elect another and leave it out for ten minutes; the hub hears of it). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signatures of a few it counted; one it cannot show is a total it made up.
+
+### Every action is its player's
+
+Each player signs what it does to a shared thing, once, and it runs at once: nobody waits for a signature. The checks come after, away from the game's thread, and only where one is needed:
+
+| How a member got an action | What it does |
+|---|---|
+| Straight from its player, over their own link | Nothing: the link already says who it is |
+| Passed on by another player, or up a crowd's trees | Its signature is checked before it is taken |
+| Only in the leader's tick, half a second later still | Asks the leader for the signature |
+
+A leader that cannot show one made it up. It is replaced as above, and what it made up is **undone**: the new leader runs the last ticks again without it, so the chest it took in your name is yours again and every real hit stays. A leader that never runs what a player does (it leaves them out) is caught the same way: the members have those actions too, send them again, and replace it. Meanwhile, no loot is signed that such a tick gave.
 
 ### Each place has its own
 
@@ -380,7 +392,7 @@ Every game works with the home hub alone. Add servers only for what they buy:
 
 ## What it does not do yet
 
-- An action passed on by another player, or in the leader's tick, is that one's word that its player made it: a cheat could act in another's name on a shared thing. Totals, votes and gifts are signed; actions will be.
+- Where the players near a shared thing are, as its step sees it (`near`), is the leader's word: one could say nobody is near, so a boss attacks no one.
 - Two accounts that agree can write what a thing slept with, without being near it (30 writes a minute at most each).
 - Two of three lying together (the leader and a member) are not caught by their committee; an outside audit decides what they win ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).

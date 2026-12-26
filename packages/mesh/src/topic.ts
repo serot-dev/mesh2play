@@ -99,6 +99,8 @@ export interface TopicOptions {
    */
   sign?: (value: unknown) => string;
   verify?: (player: string, value: unknown, signature: string) => boolean;
+  /** As `verify`, off the page's thread where the browser can (`verifyValueLater`): the root checks with it what comes up, so a crowd's totals never hold a frame. */
+  verifyLater?: (player: string, value: unknown, signature: string) => Promise<boolean>;
   /** The name in what is signed (default `name`): the two trees of one thing (`DualTopic`) sign the same. */
   signedAs?: string;
   /**
@@ -300,7 +302,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private readonly tellWait: { m: Record<string, unknown>; at: number }[] = [];
   private readonly told = new Map<string, number>();
   private toldChecks = { n: 0, at: -Infinity };
-  private readonly tellFns = new Set<(by: string, data: unknown, id: string) => void>();
+  private readonly tellFns = new Set<(by: string, data: unknown, id: string, signature?: string) => void>();
 
   // ---- totals
   /** This player's own total, and its last signed copy. */
@@ -367,18 +369,19 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   /**
    * Sends something to the root (an action on what the tree is about), signed, up the tree; the
    * root hears it once (`onTell`). A relay passes on 20 a second from each player, and a player
-   * without a place keeps 64 for two seconds. False when it is too big (2 KB of JSON).
+   * without a place keeps 64 for two seconds. False when it is too big (2 KB of JSON). `signature`:
+   * this player's, made already, of `{ t: signedAs + '/o', by, i: id, d: data }`.
    */
-  tell(data: unknown, id?: string): boolean {
+  tell(data: unknown, id?: string, signature?: string): boolean {
     if (sizeOf(data) > MAX_TELL || (id !== undefined && (typeof id !== 'string' || id.length > 64))) return false;
     const i = id ?? `${++this.tellSeq}:${Math.floor(this.now())}`;
-    const s = this.o.sign?.({ t: `${this.signedAs}/o`, by: this.o.me, i, d: data });
+    const s = signature ?? this.o.sign?.({ t: `${this.signedAs}/o`, by: this.o.me, i, d: data });
     this.tellUp({ k: 'o', by: this.o.me, i, d: data, ...(s !== undefined ? { s } : {}) });
     return true;
   }
 
-  /** At the root: each message a player sent it (`tell`), once, with who sent it (signed) and its id. */
-  onTell(fn: (by: string, data: unknown, id: string) => void): () => void {
+  /** At the root: each message a player sent it (`tell`), once, with who sent it, its id and its signature. */
+  onTell(fn: (by: string, data: unknown, id: string, signature?: string) => void): () => void {
     this.tellFns.add(fn);
     return () => this.tellFns.delete(fn);
   }
@@ -881,11 +884,21 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     if (this.o.verify) {
       if (now - this.toldChecks.at >= 1000) this.toldChecks = { n: 0, at: now };
       if (++this.toldChecks.n > TELL_CHECKS) return;
-      if (typeof m.s !== 'string' || !this.o.verify(by, { t: `${this.signedAs}/o`, by, i, d: m.d }, m.s)) return;
+      if (typeof m.s !== 'string') return;
+      const said = { t: `${this.signedAs}/o`, by, i, d: m.d };
+      if (this.o.verifyLater) return void this.o.verifyLater(by, said, m.s).then((ok) => void (ok && this.isRoot && !this.left && this.hear(by, i, m)), () => {});
+      if (!this.o.verify(by, said, m.s)) return;
     }
-    this.told.set(key, now);
+    this.hear(by, i, m);
+  }
+
+  /** At the root: a message whose signature is good, heard once. */
+  private hear(by: string, i: string, m: Record<string, unknown>): void {
+    const key = `${by}|${i}`;
+    if (this.told.has(key)) return;
+    this.told.set(key, this.now());
     if (this.told.size > TOLD) this.told.delete(this.told.keys().next().value!);
-    for (const fn of [...this.tellFns]) fn(by, m.d, i);
+    for (const fn of [...this.tellFns]) fn(by, m.d, i, typeof m.s === 'string' ? m.s : undefined);
   }
 
   /**
@@ -1433,7 +1446,13 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       this.queue.delete(id);
       if (e.v <= this.countedOf(id)) continue;
       this.tokens--;
-      if (this.signed(id, e)) this.credit(id, e.v, e.s);
+      if (this.o.verify && this.o.verifyLater && typeof e.s === 'string') {
+        void this.o.verifyLater(id, { t: this.signedAs, a: e.v }, e.s).then((ok) => {
+          if (this.left || !this.isRoot) return;
+          if (ok) this.credit(id, e.v, e.s);
+          else this.forged(e.by, id, this.now());
+        }, () => {});
+      } else if (this.signed(id, e)) this.credit(id, e.v, e.s);
       else this.forged(e.by, id, now);
     }
   }

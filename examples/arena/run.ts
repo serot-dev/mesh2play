@@ -136,7 +136,7 @@ function fogged(from: string, to: string, msg: unknown): void {
 const linksAt: number[] = [];
 const start = Date.now();
 for (let frame = 0; frame < SECONDS * 60; frame++) {
-  net.step(1000 / 60);
+  await net.step(1000 / 60);
   worlds.forEach((w, i) => {
     if (w === crashed) return;
     if (frame % 120 === i % 120) heading[i] = heading[i]! + (rng.float() - 0.5) * 2;

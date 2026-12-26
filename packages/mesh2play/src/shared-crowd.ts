@@ -86,7 +86,7 @@ export interface CrowdLinks {
  * Options for `SharedCrowd`: its committee's, all of them (what it gives, who leads it, the order,
  * what it slept with…), and its trees'.
  */
-export interface SharedCrowdOptions<S, A> extends Omit<CommitteeOptions<S, A>, 'links' | 'settleMs' | 'totalsAs' | 'shown' | 'now'> {
+export interface SharedCrowdOptions<S, A> extends Omit<CommitteeOptions<S, A>, 'links' | 'settleMs' | 'totalsAs' | 'actsAs' | 'shown' | 'now'> {
   links: CrowdLinks;
   /** As for `Topic`: players each passes things on to, and totals the root checks a second. */
   fanout?: number;
@@ -132,6 +132,8 @@ export class SharedCrowd<S, A> {
       shown: () => this.following.last,
       // Totals that came up the trees are signed as the trees sign them: their signatures show a member they are real.
       totalsAs: this.name,
+      // And so is what players do: one signature, made once, whichever way it goes.
+      actsAs: `${this.name}/o`,
     }));
     // Whoever its mandates say leads is the root of one tree, its substitute of the other.
     const roots = (this.roots = new MandateRoots(o.id, o.verify, () => o.now() - this.heard, o.now));
@@ -145,6 +147,7 @@ export class SharedCrowd<S, A> {
       ...(o.distance ? { distance: (a: string, b: string) => o.distance!(a, b) } : {}),
       ...(o.sign ? { sign: o.sign } : {}),
       ...(o.verify ? { verify: o.verify } : {}),
+      ...(o.verifyLater ? { verifyLater: o.verifyLater } : {}),
       // At the root: what the committee already counted is not checked again.
       counted: (p) => c.countedOf(p),
       now: o.now,
@@ -179,10 +182,11 @@ export class SharedCrowd<S, A> {
     t.onData((d, _, root) => this.down(d, root));
     // At a root (the leader, or the substitute: it passes them on): actions that came up the trees,
     // signed by their players, to the committee; another committee met in the crowd, to its leader.
-    t.onTell((by, d) => {
+    t.onTell((by, d, id, s) => {
       if (!c.members.includes(o.me) || !d || typeof d !== 'object') return;
       const x = d as { a?: unknown; r?: unknown };
-      if (x.a !== undefined) c.relay(x.a, by);
+      // (Its signature is of the action alone, under its own id: what shows it to the others.)
+      if (x.a !== undefined && x.r === undefined && (x.a as { id?: unknown } | null)?.id === id) c.relay(x.a, by, s);
       if (x.r !== undefined) this.meet(x.r);
     });
     // At a root: each player's total, checked, to the committee (the leader counts it; the
@@ -219,15 +223,15 @@ export class SharedCrowd<S, A> {
    * the trees otherwise (both: whichever gets there first, run once).
    */
   act(name: string, data: A): string {
-    return this.committee.act({ name, data }, (a) => {
-      if (!this.committee.keeping) this.trees.tell({ a });
+    return this.committee.act({ name, data }, (a, s) => {
+      if (!this.committee.keeping) this.trees.tell({ a }, a.id, s);
     });
   }
 
   /** As `act`, and how it went (`Committee.attempt`): heard with the newest attempts that go down the trees. */
   attempt(name: string, data: A): { id: string; outcome: Promise<Outcome> } {
-    return this.committee.attempt({ name, data }, (a) => {
-      if (!this.committee.keeping) this.trees.tell({ a });
+    return this.committee.attempt({ name, data }, (a, s) => {
+      if (!this.committee.keeping) this.trees.tell({ a }, a.id, s);
     });
   }
 

@@ -129,7 +129,7 @@ chain.syncRequest();                              // → POST /v1/offline/sync
 AttemptChain.verify(registro, cabeza);            // detecta manipulación
 ```
 
-En Node ≥ 22.3, `verifyValue` usa Ed25519 nativo de OpenSSL (~10 veces más rápido); en todas partes aplica las reglas estrictas del RFC 8032 para que navegador, Node y PHP/libsodium coincidan en cada firma.
+En Node ≥ 22.3, `verifyValue` usa Ed25519 nativo de OpenSSL (~10 veces más rápido); en todas partes aplica las reglas estrictas del RFC 8032 para que navegador, Node y PHP/libsodium coincidan en cada firma. En un juego, `verifyValueLater(publicKey, value, signature)` contesta lo mismo como promesa, con la criptografía del propio navegador, fuera del hilo de la página: en Chrome cada comprobación retiene la página 0,001 ms en vez de 0,44 ms, y contesta en menos de 0,1 ms. Un navegador sin Ed25519 comprueba como `verifyValue`.
 
 ## Lotes de recibos
 
