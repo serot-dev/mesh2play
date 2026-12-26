@@ -249,9 +249,10 @@ El líder oye un par de cientos de mensajes por segundo en vez de miles de golpe
 
 ## Las salas, encima
 
-Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. En el hub, da a `w:` un límite como a `m:` (`roomLimits` en Node, `room_limits` en PHP): una sala de señalización admite 64 jugadores por defecto.
+Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. El hub deja entrar en ella a tantos como diga el `max` de su tipo.
 
 ## Límites
 
+- El hub deja entrar a 1.000 jugadores a la vez en un mundo abierto. Uno más no ve a nadie hasta que alguien sale (se vuelve a preguntar cada 15 s, y se dice en la consola): sube `w:` y `m:` en el `roomLimits` del hub, o abre más [mundos](/es/recipes/worlds). En [Cuántos jugadores](/es/guide/scaling#cuantos-jugadores) están todos los límites.
 - Cada jugador dice dónde está. Un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play son los que pillan los movimientos imposibles.
 - Las demás cosas de un jugador (un bot) las ve quien ve al jugador, salvo que su tipo tenga `visibleTo`.

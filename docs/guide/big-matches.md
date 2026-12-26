@@ -18,12 +18,13 @@ The browser sets one more limit: it keeps a few tens of WebRTC connections at mo
 
 ## The hub's limit per room
 
-Whatever the model, the hub itself caps every signalling room: `maxRoomPeers` (64 by default) and `roomLimits` by room-name prefix. A newcomer to a full room gets `409 room_full`; those inside are never refused, and on PHP parallel requests never overfill a room. Set your game's real sizes there, so a modified client cannot squeeze more players in:
+Whatever the model, the hub itself caps every signalling room: the open world and the game's mesh hold 1,000 players, a room as many as the biggest of your `roomTypes`, and `roomLimits` sets other numbers by room-name prefix. A newcomer to a full room gets `409 room_full`; those inside are never refused, and on PHP parallel requests never overfill a room. Set your game's real sizes there, so a modified client cannot squeeze more players in:
 
 ```ts
 const hub = createHub({
   secret,
-  roomLimits: { 'r:': 8, 'm:': 1000, 'w:': 1000 },
+  roomTypes: { race: { max: 8, visibility: ['public', 'private'] } }, // a room: 8
+  roomLimits: { 'm:': 5000, 'w:': 5000 }, // a bigger open world, and its mesh
 });
 ```
 

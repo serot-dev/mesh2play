@@ -18,12 +18,13 @@ El navegador pone un límite más: mantiene unas pocas decenas de conexiones Web
 
 ## El límite del hub por sala
 
-Sea cual sea el modelo, el propio hub limita cada sala de señalización: `maxRoomPeers` (64 por defecto) y `roomLimits` por prefijo del nombre de la sala. Quien llega a una sala llena recibe `409 room_full`; a los que ya están dentro nunca se les rechaza, y en PHP las peticiones en paralelo nunca llenan una sala de más. Pon ahí los tamaños reales de tu juego, para que un cliente modificado no pueda meter más jugadores:
+Sea cual sea el modelo, el propio hub limita cada sala de señalización: el mundo abierto y la malla del juego admiten 1.000 jugadores, una sala tantos como el mayor de tus `roomTypes`, y `roomLimits` pone otros números por prefijo del nombre de la sala. Quien llega a una sala llena recibe `409 room_full`; a los que ya están dentro nunca se les rechaza, y en PHP las peticiones en paralelo nunca llenan una sala de más. Pon ahí los tamaños reales de tu juego, para que un cliente modificado no pueda meter más jugadores:
 
 ```ts
 const hub = createHub({
   secret,
-  roomLimits: { 'r:': 8, 'm:': 1000, 'w:': 1000 },
+  roomTypes: { race: { max: 8, visibility: ['public', 'private'] } }, // una sala: 8
+  roomLimits: { 'm:': 5000, 'w:': 5000 }, // un mundo abierto mayor, y su malla
 });
 ```
 

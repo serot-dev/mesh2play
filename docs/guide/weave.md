@@ -96,7 +96,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 ## Hosting and capacity
 
-**Nothing new to host.** Carriers run in the players' browsers; the server only has the hub. All of it works with the PHP hub on ordinary shared web hosting. The mesh room holds 64 players by default (`maxRoomPeers`): raise it with `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); a player who finds it full simply plays without the mesh.
+**Nothing new to host.** Carriers run in the players' browsers; the server only has the hub. All of it works with the PHP hub on ordinary shared web hosting. The mesh room holds 1,000 players: a player who finds it full simply plays without the mesh, and `roomLimits: { 'm:': 5000 }` (PHP: `'room_limits' => ['m:' => 5000]`) makes it bigger.
 
 **How many players at once.** Estimated from the hub's measured numbers ([On a 5 € hosting](/guide/hub#on-a-5-€-hosting-or-a-raspberry-pi)). What a hub pays for is requests:
 
@@ -104,8 +104,9 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 |---|---|---|
 | In a room (waiting or playing) | ~8 requests a minute | ~34 a minute (a poll every 2 s) |
 | In the game's mesh room too | +~2 (its presence read every 30 s; its polls go in the room's) | +~2 (the same; +~12 on a computer with a hub from before 0.5) |
+| In a big open world, its mesh included | ~3.5 | ~3 |
 
-- **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**.
+- **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**, or 3,000 in an open world.
 - **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**.
 
 To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, [edge hubs](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it) take the signalling off the home hub (optional: what they are for, and what they cost).

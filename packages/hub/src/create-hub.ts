@@ -8,7 +8,7 @@ import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, 
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
 import type { AccountView, BanList, CatalogEntry, FriendView, Grant, HubErrorCode, LedgerEntry, Publication, Publications, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
-import { ROOM_RULES, RoomBook, type RoomCaller } from './rooms';
+import { mostSeats, ROOM_RULES, RoomBook, WORLD_PLAYERS, type RoomCaller } from './rooms';
 import { ANCHOR_HELLO_MS, anchorHello, checkAnchors, type AnchorInfo } from './anchors';
 import { WITNESS_RULES, drawSigned, verifyDraw } from './witness';
 import { PUBLICATION_RULES, PublicationBook, isFor, soonest } from './publications';
@@ -108,11 +108,15 @@ export interface HubOptions {
   /**
    * Most players present in one signalling room at once (default 64). A player who is not in the room
    * yet is refused with `room_full` (on announce, and on a poll that would bring it back) until
-   * someone leaves. `roomLimits` sets other limits by the start of the room name (the longest prefix
-   * wins), e.g. `{ 'r:': 8, 'm:': 1000, 'w:': 1000 }` (`m:` is a game's mesh room, `w:` its open world).
+   * someone leaves.
    */
   maxRoomPeers?: number;
-  /** Limits by room-name prefix, over `maxRoomPeers`; see there. */
+  /**
+   * Other limits by the start of the room name (the longest prefix wins), over `maxRoomPeers`. Without
+   * yours, a game's mesh (`m:`) and its open world (`w:`) hold 1,000 players each, and a room with
+   * seats (`r:`) as many as the biggest of `roomTypes` has, spectators too (64 at least). E.g.
+   * `{ 'w:': 5000 }`.
+   */
   roomLimits?: Record<string, number>;
   /**
    * Kinds of room players may create, by name (default: one type `default` with 8 players and every
@@ -1637,7 +1641,7 @@ export function createHub(o: HubOptions) {
     else presence.delete(room);
     return m;
   };
-  const roomPrefixes = Object.entries(o.roomLimits ?? {}).sort((x, y) => y[0].length - x[0].length);
+  const roomPrefixes = Object.entries({ 'm:': WORLD_PLAYERS, 'w:': WORLD_PLAYERS, 'r:': Math.max(o.maxRoomPeers ?? 64, mostSeats(o.roomTypes)), ...o.roomLimits }).sort((x, y) => y[0].length - x[0].length);
   // STUN/TURN for the players (GET /v1/ice), checked once here so a typo fails at start-up.
   const IceUrl = /^(stun|stuns|turn|turns):[^\s]{1,250}$/;
   const iceList: readonly { urls: string | string[]; username?: string; credential?: string }[] = o.iceServers ?? DEFAULT_ICE_SERVERS;

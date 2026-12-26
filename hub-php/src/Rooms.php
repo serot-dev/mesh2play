@@ -31,6 +31,8 @@ final class Rooms
     public const MAX_PERSISTENT_PER_OWNER = 10;
     public const MAX_LIST = 50;
     public const MAX_ADMIN_LIST = 200;
+    /** The players that a game's mesh and its open world hold, unless the hub's `room_limits` say another number. */
+    public const WORLD_PLAYERS = 1000;
     /** Without `room_types`: one type `default`, 8 players, every visibility, guests welcome. */
     public const DEFAULT_TYPES = ['default' => ['max' => 8, 'visibility' => self::VISIBILITIES]];
 
@@ -47,6 +49,12 @@ final class Rooms
         $this->now = \Closure::fromCallable($now);
         $this->sign = \Closure::fromCallable($sign);
         $this->types = self::checkTypes($types ?? self::DEFAULT_TYPES);
+    }
+
+    /** The places of the biggest room there can be, spectators too. */
+    public static function mostSeats(?array $types): int
+    {
+        return max([0, ...array_map(static fn (array $t) => $t['max'] + $t['spectators'], array_values(self::checkTypes($types ?? self::DEFAULT_TYPES)))]);
     }
 
     /** Checks the room types; a mistake fails at once, not in the middle of a match (as in the Node hub). */

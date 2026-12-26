@@ -13,11 +13,14 @@ Update the hub before the game: a 0.4 game works with a 0.5 hub, but a 0.5 game 
 
 - **PHP:** upload the new files over the old ones and keep `config.php`. The first request updates the database.
 - **Node:** the hub is imported from `@mesh2play/hub/server` now: `import { createHub, toNodeHandler } from '@mesh2play/hub/server'`.
+- **Edge hubs**, if you have any: the same, after the main hub.
+- **Check it:** `https://<your hub>/v1/status` has `signIn` in its answer (a 0.4 hub has none).
 
 What the game's owner should look at, in `createHub` (Node) or `config.php` (PHP):
 
 | | What changes |
 |---|---|
+| `roomLimits` / `room_limits` | A game's mesh (`m:`) and its open world (`w:`) hold 1,000 players and a room with seats as many as the biggest type has; before, 64 each. What you set goes first |
 | `roomTypes` / `room_types` | New. Rooms with seats: how many players, who gets in, how long a seat is kept. `joinWorld` needs them to create rooms |
 | `notice`, `noticeUntil` in the status | Gone: publish a `notice` ([News, events and settings](/guide/operations#news-events-and-settings)) |
 | `ratePerMinute` | A signed-in account gets three times as much |

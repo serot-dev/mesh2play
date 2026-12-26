@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públi
 
 ### Salas de señalización
 
-Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, el mundo abierto `w:<juego>` ([El mundo abierto](/es/guide/open-world)), y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). Toda sala de señalización tiene como mucho `maxRoomPeers` jugadores (64), o el límite de su prefijo en `roomLimits` (`{ 'r:': 8, 'm:': 1000, 'w:': 1000 }`): el propio hub rechaza al siguiente con `room_full`, haga lo que haga un cliente modificado.
+Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, el mundo abierto `w:<juego>` ([El mundo abierto](/es/guide/open-world)), y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). El propio hub rechaza con `room_full` a quien llega a una llena, haga lo que haga un cliente modificado: la malla de un juego y su mundo abierto admiten 1.000 jugadores cada uno, una sala con plazas tantos como el mayor de los `roomTypes` (espectadores incluidos, 64 como mínimo) y cualquier otra `maxRoomPeers` (64). `roomLimits` pone otros por el principio del nombre: `{ 'w:': 5000, 'm:': 5000 }`.
 
 ### Invitados
 
@@ -378,7 +378,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
 | `roomTypes` (tipos de sala: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; mira [Salas con plazas](#salas-con-plazas)) | `room_types` (`hold_seconds`) | un tipo `default`: 8 jugadores, todas las visibilidades |
-| `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · ninguno |
+| `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · `m:` y `w:` 1.000, `r:` el mayor de los `roomTypes` |
 | `anchors` (tus [anclas](/es/guide/anchors), opcionales: `url`, `key` y `region` de cada una; se dan a los jugadores con los STUN) | `anchors` | ninguna |
 | `iceServers` (STUN/TURN para los jugadores, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: tu TURN con contraseñas que caducan, añadido como plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN de la API de un proveedor, por jugador) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | STUN públicos gratuitos (Cloudflare, Google) · ninguno (12 h si se pone) · ninguno (4 h si se pone) |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
@@ -482,8 +482,8 @@ const world = await joinWorld({ hub: 'https://api.mijuego.com', game, things, ed
 |---|---|---|
 | Una conexión que nadie conectado a los dos puede señalizar (las primeras que abre un jugador) | De 1 a 2 s por las consultas de un hub PHP | Unos cientos de ms |
 | Conexiones señalizadas a través de otro jugador (del 87 al 99 %, ver [Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)) | Igual: no tocan ningún hub | Igual |
-| Carga del hub principal | Cada consulta de cada jugador (~34 por minuto cada uno en PHP) | Solo inicios de sesión, plazas y guardados |
-| Jugadores a la vez, más o menos | ~200 en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
+| Carga del hub principal | Cada consulta de cada jugador (en PHP, ~34 por minuto cada uno en una sala, ~3 en el mundo abierto) | Solo inicios de sesión, plazas y guardados |
+| Jugadores a la vez, más o menos | ~200 en salas o ~3.000 en un mundo abierto, en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
 
 **Lo que cuesta.**
 - **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub principal. Una cosa más que actualizar y vigilar.
@@ -522,7 +522,7 @@ Medido con `examples/bench/hub-load.ts` en una máquina en la nube de 2 vCPU (co
 | PHP 8.3 + MariaDB, 4 workers | ~1.060 pet/s | ~600 pet/s | ~960 /s | ~8.900 /s |
 | Hub TypeScript en Node 22, 1 proceso | ~7.000–9.900 pet/s | ~6.000–8.900 pet/s | ~800 /s | ~13.000 /s |
 
-Un servidor PHP pequeño aguanta unos **9.000 jugadores conectados inactivos**; con hubs edge recogiendo los sondeos, el hub principal solo ve inicios de sesión, guardados y recibos. Mira [Escalar a millones](/es/guide/scaling) para un plan completo.
+Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con hubs edge recogiendo los sondeos, el hub principal solo ve inicios de sesión, guardados y recibos. Mira [Escalar a millones](/es/guide/scaling) para un plan completo.
 
 ### En un hosting de 5 € o una Raspberry Pi
 
@@ -537,7 +537,8 @@ Medido: el hub PHP con SQLite, limitado a **un núcleo de CPU**, responde unas *
 | Chat cerrado, con `ChatInbox` | 0 (la consulta de señalización trae un aviso de correo) | — |
 | Chat abierto, con `ChatInbox` (3 s con actividad, hasta 30 s en calma) | +2 a +20 | — (un rato por sesión) |
 | Emparejamiento, consultando cada 3 s mientras busca | +20 | — (poco rato por partida) |
-| Jugador de `joinWorld` en el mundo abierto (dos salas consultadas, su malla anunciada cada 30 s) | ~7 | ~1.300 |
-| 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~250 pet./s: un núcleo entero, o hubs edge para las consultas |
+| Jugador de `joinWorld` en una sala (una consulta cada 2 s, para que quien llega entre al momento) | ~34 | ~260 |
+| Jugador de `joinWorld` en un mundo abierto grande (sus dos salas en una consulta) | ~3 | ~3.000 |
+| 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~125 pet./s: casi todo lo que da un hosting barato |
 
 Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade hubs edge para las consultas (ver «Hubs edge» más abajo).

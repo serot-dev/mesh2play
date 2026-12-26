@@ -2,7 +2,7 @@
 
 *Español más abajo.*
 
-Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but never by an independent auditor. This file tells an auditor where the risk is, how to run everything, and what we already know.
+Mesh2Play has been through 265 internal review passes (see `AUDIT.md`), but never by an independent auditor. This file tells an auditor where the risk is, how to run everything, and what we already know.
 
 ## Priorities
 
@@ -30,7 +30,7 @@ Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but neve
 
 ```bash
 npm ci
-npm run check          # typecheck, lint, doc snippets, 400+ tests, build, examples
+npm run check          # typecheck, lint, doc snippets, 900+ tests, build, examples
 npm run native:test    # Rust vs TypeScript vectors, C ABI, C# bindings
 npm run load -- --hub http://127.0.0.1:8080 --admin dev-admin-token   # with `npm run hub:dev` running
 ```
@@ -53,7 +53,7 @@ Use the repository's private vulnerability reporting (see `SECURITY.md`).
 
 # Alcance para una auditoría de seguridad independiente
 
-Mesh2Play ha pasado 263 pasadas de revisión interna (consulta `AUDIT.es.md`), pero nunca lo ha hecho un auditor independiente. Este fichero le indica a un auditor dónde está el riesgo, cómo ejecutarlo todo y qué sabemos ya.
+Mesh2Play ha pasado 265 pasadas de revisión interna (consulta `AUDIT.es.md`), pero nunca lo ha hecho un auditor independiente. Este fichero le indica a un auditor dónde está el riesgo, cómo ejecutarlo todo y qué sabemos ya.
 
 ## Prioridades
 

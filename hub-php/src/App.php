@@ -1481,16 +1481,18 @@ final class App
     /** How many players a room holds at most: the longest `room_limits` prefix, else `max_room_peers`. */
     private function roomLimit(string $room): int
     {
+        $max = (int) ($this->cfg['max_room_peers'] ?? 64);
+        $limits = (array) ($this->cfg['room_limits'] ?? []) + ['m:' => Rooms::WORLD_PLAYERS, 'w:' => Rooms::WORLD_PLAYERS, 'r:' => max($max, Rooms::mostSeats($this->cfg['room_types']))];
         $limit = null;
         $longest = -1;
-        foreach ((array) ($this->cfg['room_limits'] ?? []) as $prefix => $n) {
+        foreach ($limits as $prefix => $n) {
             $prefix = (string) $prefix;
             if (strlen($prefix) > $longest && str_starts_with($room, $prefix)) {
                 $limit = (int) $n;
                 $longest = strlen($prefix);
             }
         }
-        return max(1, $limit ?? (int) ($this->cfg['max_room_peers'] ?? 64));
+        return max(1, $limit ?? $max);
     }
 
     /**

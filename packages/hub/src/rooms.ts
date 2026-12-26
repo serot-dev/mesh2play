@@ -72,6 +72,13 @@ export function roomTypes(types: Readonly<Record<string, RoomType>> | undefined)
   return out;
 }
 
+/** The players that a game's mesh and its open world hold, unless the hub's `roomLimits` say another number. */
+export const WORLD_PLAYERS = 1000;
+
+/** The places of the biggest room there can be, spectators too. */
+export const mostSeats = (types: Readonly<Record<string, RoomType>> | undefined): number =>
+  Math.max(...Object.values(roomTypes(types)).map((t) => t.max + t.spectators));
+
 /** Who asks: the account, whether it is a guest, and whether it is staff with the `rooms` permission. */
 export interface RoomCaller {
   id: string;

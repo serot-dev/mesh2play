@@ -96,7 +96,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 
 ## Alojamiento y capacidad
 
-**Nada nuevo que alojar.** Los relevos funcionan en los navegadores de los jugadores; el servidor solo tiene el hub. Todo funciona con el hub PHP en un alojamiento web compartido corriente. La sala de malla admite 64 jugadores por defecto (`maxRoomPeers`): súbelo con `roomLimits: { 'm:': 1000 }` (PHP: `'room_limits' => ['m:' => 1000]`); un jugador que la encuentra llena juega sin malla.
+**Nada nuevo que alojar.** Los relevos funcionan en los navegadores de los jugadores; el servidor solo tiene el hub. Todo funciona con el hub PHP en un alojamiento web compartido corriente. La sala de malla admite 1.000 jugadores: uno que la encuentra llena juega sin malla, y `roomLimits: { 'm:': 5000 }` (PHP: `'room_limits' => ['m:' => 5000]`) la hace mayor.
 
 **Cuántos jugadores a la vez.** Estimado con los números medidos del hub ([En un hosting de 5 €](/es/guide/hub#en-un-hosting-de-5-€-o-una-raspberry-pi)). Lo que paga un hub son peticiones:
 
@@ -104,8 +104,9 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 |---|---|---|
 | En una sala (esperando o jugando) | ~8 peticiones por minuto | ~34 por minuto (un sondeo cada 2 s) |
 | También en la sala de malla del juego | +~2 (su presencia leída cada 30 s; sus consultas van en las de la sala) | +~2 (lo mismo; +~12 en un ordenador con un hub anterior a la 0.5) |
+| En un mundo abierto grande, con su malla | ~3,5 | ~3 |
 
-- **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**.
+- **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**, o 3.000 en un mundo abierto.
 - **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**.
 
 Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contra tu hub.

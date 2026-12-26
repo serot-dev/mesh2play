@@ -38,7 +38,7 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 
 | Ataque | Defensa | Probado en |
 |---|---|---|
-| Entradas falsificadas o repetidas | Entradas firmadas con Ed25519, números de secuencia, ventanas de ticks | pruebas de `trust`, `sync` |
+| Entradas falsificadas o repetidas | Entradas firmadas con Ed25519, números de secuencia, ventanas de ticks | pruebas de `proof`, `verified` |
 | Crear valor con cuentas nuevas | Los jueces necesitan reputación o confianza del operador; nunca el beneficiario; cuentas distintas | `attacks.test.ts` |
 | Auditorías vagas o copiadas | Exámenes a ciegas, compromiso y revelación, votos (cada desacuerdo debe ser superado), exámenes trampa | `trust.test.ts`, `attacks2.test.ts` |
 | Inflar o hundir la reputación | Solo la dan las cuentas que ya la tienen, una opinión por cuenta y nodo; nada de lo que se diga contra un jugador se la quita | `attacks2.test.ts` |

@@ -28,7 +28,7 @@ A modular TypeScript library for **developing online multiplayer games and real-
 
 ```bash
 npm install
-npm run check       # types + lint + 500+ tests + build + examples
+npm run check       # types + lint + 900+ tests + build + examples
 npm run examples    # rollback duel, dungeon MMO slice, whiteboard, judges, recipes
 npm run bench       # load benchmark: 250 / 1000 / 2000 players in one process
 npm run native:test # Rust core vs TypeScript vectors, C ABI, C# bindings

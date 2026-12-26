@@ -2,6 +2,19 @@
 
 Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar de promesas. Resumen: **miles de jugadores simultáneos en un hosting barato está medido; un millón de jugadores simultáneos necesita unos veinte servidores pequeños y un clúster de base de datos**. La librería no cambia; cambia el despliegue.
 
+## Cuántos jugadores
+
+| Dónde | Cuántos | Qué lo marca |
+|---|---|---|
+| Una sala en la que todos se enlazan con todos | hasta 16 | Cada jugador envía su estado a todos los demás |
+| Una sala mayor (un battle royale), por áreas | el `max` de su tipo, hasta 10.000 | Los `roomTypes` del hub; apiñados, como la fila siguiente |
+| Un mismo sitio, todos apiñados | 1.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
+| Un mundo abierto | 1.000 de serie, unos miles con `roomLimits` | Su sala vive en un solo hub o edge |
+| Todo el juego, un hub | ~200 en salas o ~3.000 en mundos abiertos en un hosting PHP compartido; ~10.000 en un hub o edge de Node pequeño | [Lo que cada jugador le pide al hub](/es/guide/hub#en-un-hosting-de-5-€-o-una-raspberry-pi) |
+| Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edges uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/recipes/worlds) |
+
+Más edges, o más servidores PHP sobre la misma base de datos, dejan jugar a más gente a la vez. Dos hubs principales con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
+
 ## A dónde va la carga
 
 | Trabajo | Quién lo paga | Cómo escala |
@@ -28,7 +41,7 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 
 ## Plan para un millón de jugadores simultáneos
 
-Supuestos: un jugador en reposo sondea dos salas en su edge cada 25 s (la malla de su juego y su escena) y se anuncia en la malla cada 30 s (~0,11 pet/s; sondear lo mantiene presente), y unos 16 ordenadores dan la bienvenida en cada sala (cada 2 a 5 s); un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos.
+Supuestos: un jugador en reposo sondea dos salas en su edge cada 25 s (la malla de su juego y su escena) y lee la presencia de la malla cada 2 minutos (~0,11 pet/s, con las dos salas casi siempre en edges distintos; sondear lo mantiene presente), y unos 16 ordenadores dan la bienvenida en cada sala (cada 2 a 5 s); un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos. Los jugadores están en salas o repartidos en [mundos](/es/recipes/worlds) de unos miles: la sala de un mundo vive en un solo edge.
 
 | Pieza | Carga | Qué montar |
 |---|---|---|

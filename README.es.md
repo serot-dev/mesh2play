@@ -28,7 +28,7 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 ```bash
 npm install
-npm run check       # tipos + lint + más de 500 tests + build + ejemplos
+npm run check       # tipos + lint + más de 900 tests + build + ejemplos
 npm run examples    # duelo con rollback, mazmorra MMO, pizarra, jueces, recetas
 npm run bench       # prueba de carga: 250 / 1000 / 2000 jugadores en un proceso
 npm run native:test # núcleo Rust contra los vectores de TypeScript, ABI de C, bindings de C#

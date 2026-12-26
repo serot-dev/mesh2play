@@ -16,6 +16,8 @@ PHP hub (`config.php`):
 
 TypeScript hub: `createHub({ secret, worlds: [...] })`.
 
+`capacity` is what the picker shows as full. What the hub lets in is `roomLimits`: 1,000 players a world unless you say otherwise (`'room_limits' => ['m:' => 5000, 'w:' => 5000]` for these).
+
 ## One world for everyone
 
 No `world`: every player of the game shares one mesh and one open world, wherever they live. Each one links with the players near it in the game and on the [Netmap](/guide/mesh-network), so ping stays as low as the players' locations allow.

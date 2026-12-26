@@ -43,7 +43,7 @@ One entry point, `joinWorld`, on top of everything: it signs in, links the game'
 ### Added: running the game, in both hubs
 - **The staff page** (`/admin`, English and Spanish, on a phone too): who is online and how they are connected, reports, appeals, players, what is published, the record of what staff did. Accounts with roles.
 - **News, events and settings without a new version** (`adminPublish`): with a schedule, a text per language and an audience, signed by the hub and passed on by the players; every screen turns each on at the same tick.
-- Guests (who become full accounts with an email or with Google), room types and limits, leaderboards that add up (`sumBoards`), that give each player's name and where you are, and that those who played may sign (`committeeBoards`), several worlds of one game, long-poll on both hubs, about 3 requests a minute for each player of a big world.
+- Guests (who become full accounts with an email or with Google), room types and limits (1,000 players in a game's mesh and in its open world, and a room as big as its type says, with nothing to set), leaderboards that add up (`sumBoards`), that give each player's name and where you are, and that those who played may sign (`committeeBoards`), several worlds of one game, long-poll on both hubs, about 3 requests a minute for each player of a big world.
 - **Platform Race** (`projects/platformer`), a complete game, also as a zip: races of up to eight with rooms, bots, five circuits, a shop, sign in with Google, and rankings that hold against modified games (the others run each race again before they sign its time), on a phone or a computer.
 - `ActionInput` (`mesh2play`): keyboard, gamepad and touch by action, with bindings the player can change.
 

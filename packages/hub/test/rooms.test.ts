@@ -1,11 +1,11 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubError, verifyRevocation, verifySeat, type RoomEntry, type RoomJoin } from '@mesh2play/hub';
+import { HubClient, HubError, verifyRevocation, verifySeat, type RoomEntry, type RoomJoin, type RoomType } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair } from '@mesh2play/proof';
 
 /** A hub in memory with these room limits, and a way to make signed-in players with a key. */
-const make = (o: { maxRoomPeers?: number; roomLimits?: Record<string, number> }) => {
+const make = (o: { maxRoomPeers?: number; roomLimits?: Record<string, number>; roomTypes?: Record<string, RoomType> }) => {
   const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, ...o });
   let n = 0;
   return async () => {
@@ -39,6 +39,25 @@ describe('room limits', () => {
       expect(await code(p.c.announce('big', p.key))).toBe('ok');
       expect(await code(p.c.poll('big', p.key, 0))).toBe('ok');
     }
+  });
+
+  it('a room with seats holds as many as the biggest type has, spectators too; the open world, more than any; and roomLimits over both', async () => {
+    const roomTypes: Record<string, RoomType> = { duel: { max: 2, visibility: ['public'] }, royale: { max: 66, spectators: 2, visibility: ['public'] } };
+    const count = async (o: Parameters<typeof make>[0], room: string, tries: number) => {
+      const player = make(o);
+      let n = 0;
+      for (let i = 0; i < tries; i++) {
+        const p = await player();
+        if ((await code(p.c.announce(room, p.key))) === 'ok') n++;
+      }
+      return n;
+    };
+    expect(await count({ roomTypes }, 'r:0123456789abcdef', 70)).toBe(68);
+    expect(await count({}, 'r:0123456789abcdef', 70)).toBe(64);
+    expect(await count({ maxRoomPeers: 3 }, 'w:game', 70)).toBe(70);
+    expect(await count({ roomTypes, roomLimits: { 'r:': 4, 'w:': 5 } }, 'r:0123456789abcdef', 7)).toBe(4);
+    expect(await count({ roomTypes, roomLimits: { 'r:': 4, 'w:': 5 } }, 'w:game', 7)).toBe(5);
+    expect(await count({ roomTypes, roomLimits: { 'r:': 4, 'w:': 5 } }, 'm:game', 70)).toBe(70);
   });
 
   it('roomLimits by prefix: the longest prefix wins, over maxRoomPeers', async () => {

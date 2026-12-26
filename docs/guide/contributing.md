@@ -13,7 +13,7 @@ npm run check            # what CI runs: types, lint, tests, build, examples
 - **Strict TypeScript**, no `any` without a reason.
 - **Short comments in English**: what and why, not how.
 - **TSDoc** on everything exported, with an `@example` when it helps. The API reference is generated from it.
-- **Determinism** in `core`, `ecs`, `world`, `rules`, `sync` and `trust`: no `Math.random`, no `Date.now`, no floats in rules. Lint enforces `Math.random`.
+- **Determinism** in `core`, `game`, `verified` and `proof`: no `Math.random`, no `Date.now`, no floats in rules. Lint enforces `Math.random`.
 - **No side effects on import** (`sideEffects: false`).
 - **Errors**: return codes (`'req_level'`) for gameplay operations; throw only on programming errors.
 - One file, one responsibility. Export everything public from `src/index.ts`.
@@ -51,25 +51,6 @@ A concept example shows one idea in a page with its code beside it. Each one is 
 4. A page in `docs/examples/concepts/` and `docs/es/examples/concepts/` (what it shows, the code with `<<<`, things to try, how to use it in your game), plus its line in the examples index and the sidebar.
 
 `node examples/browser/build.mjs` builds the pages; `npm run e2e:browser` builds and checks them.
-
-## Releasing a version
-
-The release number lives in the root `package.json` and must match every package (and its `@mesh2play/*` dependencies), `VERSION` (exported by `@mesh2play/core` and the SDK), `App::VERSION` in the PHP hub, the Rust crate, the C# bindings, the READMEs and the newest `CHANGELOG.md` entry: `npm run docs:check` lists any place that differs.
-
-1. Change the number everywhere `npm run docs:check` asks, and move "Unreleased" to the new version in `CHANGELOG.md`.
-2. `npm run check`, then push to `main`.
-3. On GitHub, create a release with the tag `v<version>` (e.g. `v0.3.1`) and publish it.
-
-`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the packages on npm with provenance and attaches `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) and `platform-race-<version>.zip` (the game on its own) to the release. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions).
-
-**A new package** must be published once by hand before it can trust the workflow: with the version raised and the checks passed, `npm login`, `npm run build` and `npm publish -w packages/<name> --access public`; then its Trusted Publisher, and the tag. The workflow leaves alone what npm has already. **A package that goes** says where it went: `npm deprecate "@mesh2play/<old>@*" "It is in @mesh2play/<new> now"`.
-
-## Temporary dependency overrides
-
-`package.json` → `overrides` holds fixes for dependencies that are behind. Each one is listed in `scripts/check-overrides.mjs` with why it is there and when it can go, and `npm run docs:check` fails, with the steps to remove it, as soon as one is no longer needed:
-
-- **`typedoc` → `minimatch` 11**, through the adapter in `scripts/minimatch-for-typedoc/` (its README explains it): until `typedoc` depends on `minimatch` 11.
-- **`vitepress` → `vite` 6**: until `vitepress` depends on `vite` 6 (vite 5's `esbuild` lets any website read the dev server).
 
 ## Roadmap
 

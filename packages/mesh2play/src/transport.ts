@@ -338,10 +338,10 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges, 
         // The scene's room polled in the mesh room's polls (when both are on one hub): one request, not two.
         if (ss === sceneSignals) meshSignals.carry(ss);
       } catch (e) {
-        // The open world's room full (more players than the hub's limit): no contacts, the areas
-        // still find their way through the players met later. A room's: it cannot be played
-        // (unless another scene was entered meanwhile).
+        // A room's full: it cannot be played (unless another scene was entered meanwhile). The open
+        // world's: no contacts, and nobody in sight, until there is a place (asked for every 15 s).
         if (next !== 'world' && ss === sceneSignals) throw e;
+        if ((e as { code?: string } | null)?.code === 'room_full') console.warn('Mesh2Play: the open world is full, so this player sees nobody until somebody leaves: raise "w:" in the hub\'s roomLimits, or open more worlds');
       }
     },
     get contacts() {

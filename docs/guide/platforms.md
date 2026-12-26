@@ -85,7 +85,7 @@ If your game must ship as a native engine build with full P2P today, the browser
 | Browsers (Chrome, Edge, Firefox, Safari — desktop and mobile) | ✅ All client packages |
 | Node.js 20+ | ✅ Everything, including WebSocket / WebTransport / WebRTC servers |
 | Bun, Deno | ✅ Pure-TS packages; transports depend on the runtime's APIs |
-| Edge (Cloudflare Workers…) | ✅ `core`, `ecs`, `rules`, `sync`, `trust`, `auth` (uses Web Crypto and `jose`), and the whole Node hub in one Durable Object |
+| Edge (Cloudflare Workers…) | ✅ `core`, `game`, `verified`, `proof`, and the whole Node hub (`@mesh2play/hub/server`) in one Durable Object |
 | Web Workers | ✅ Ideal for auditors and rollback simulation off the main thread |
 
 ## Frameworks
@@ -113,7 +113,7 @@ Engines do not run TypeScript natively, so today there are two routes:
 
 ## Beyond games
 
-`core`, `ecs`, `sync`, `net`, `trust` and `auth` are not game-specific:
+`joinWorld` and what it stands on (`core`, `proof`, `hub`, `weave`, `verified`) are not game-specific; only `@mesh2play/game` is:
 
 - **Collaborative apps** — whiteboards, editors, design tools ([example](/examples/whiteboard)).
 - **Live events and classrooms** — shared state for thousands of viewers with delta replication.

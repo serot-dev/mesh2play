@@ -38,7 +38,7 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 
 | Attack | Defence | Tested in |
 |---|---|---|
-| Forged or replayed inputs | Ed25519 signed inputs, sequence numbers, tick windows | `trust`, `sync` tests |
+| Forged or replayed inputs | Ed25519 signed inputs, sequence numbers, tick windows | `proof`, `verified` tests |
 | Minting value with fresh accounts | Judges need standing or operator trust; never the beneficiary; distinct accounts | `attacks.test.ts` |
 | Lazy or copied audits | Blind tasks, commit-reveal, votes (dissent must be outvoted), canaries | `trust.test.ts`, `attacks2.test.ts` |
 | Reputation farming or tanking | Only accounts with standing give it, one opinion for each account and node; nothing said against a player takes any | `attacks2.test.ts` |

@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms
 
 ### Signalling rooms
 
-Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, the open world `w:<game>` ([The open world](/guide/open-world)), and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). Every signalling room holds at most `maxRoomPeers` players (64), or the limit of its prefix in `roomLimits` (`{ 'r:': 8, 'm:': 1000, 'w:': 1000 }`): the hub itself turns away the next one with `room_full`, whatever a modified client does.
+Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, the open world `w:<game>` ([The open world](/guide/open-world)), and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). The hub itself turns away with `room_full` whoever comes to a full one, whatever a modified client does: a game's mesh and its open world hold 1,000 players each, a room with seats as many as the biggest of `roomTypes` has (spectators too, 64 at least), and any other `maxRoomPeers` (64). `roomLimits` sets others by the start of the name: `{ 'w:': 5000, 'm:': 5000 }`.
 
 ### Guests
 
@@ -378,7 +378,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `roomTypes` (kinds of room: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; see [Rooms with seats](#rooms-with-seats)) | `room_types` (`hold_seconds`) | one type `default`: 8 players, every visibility |
-| `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · none |
+| `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · `m:` and `w:` 1,000, `r:` the biggest of `roomTypes` |
 | `anchors` (your [anchors](/guide/anchors), optional: `url`, `key` and `region` of each; handed to the players with the STUN servers) | `anchors` | none |
 | `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN from a provider's API, per player) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | free public STUN (Cloudflare, Google) · none (12 h when set) · none (4 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
@@ -482,8 +482,8 @@ const world = await joinWorld({ hub: 'https://api.mygame.com', game, things, edg
 |---|---|---|
 | A link that nobody linked to both can signal (the first ones a player opens) | 1 to 2 s through a PHP hub's polls | A few hundred ms |
 | Links signalled through another player (87 to 99 % of them, see [Weave](/guide/weave#links-opened-through-the-mesh)) | Unchanged: they do not touch any hub | Unchanged |
-| Load on the home hub | Every poll of every player (~34 a minute each on PHP) | Logins, seats, saves only |
-| Players at once, roughly | ~200 on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
+| Load on the home hub | Every poll of every player (on PHP, ~34 a minute each in a room, ~3 in the open world) | Logins, seats, saves only |
+| Players at once, roughly | ~200 in rooms, ~3,000 in an open world, on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
 
 **What it costs.**
 - **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the home hub's `secret`. One more thing to update and watch.
@@ -522,7 +522,7 @@ Measured with `examples/bench/hub-load.ts` on a 2 vCPU cloud machine (database o
 | PHP 8.3 + MariaDB, 4 workers | ~1,060 req/s | ~600 req/s | ~960 /s | ~8,900 /s |
 | TypeScript hub on Node 22, 1 process | ~7,000–9,900 req/s | ~6,000–8,900 req/s | ~800 /s | ~13,000 /s |
 
-One small PHP server holds roughly **9,000 connected idle players** (2 vCPU); with edge hubs taking the polls, the home hub only sees logins, saves and receipts. See [Scaling to millions](/guide/scaling) for a full plan.
+By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the home hub only sees logins, saves and receipts. See [Scaling to millions](/guide/scaling) for a full plan.
 
 ### On a 5 € hosting or a Raspberry Pi
 
@@ -537,7 +537,8 @@ Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **6
 | Chat closed, with `ChatInbox` | 0 (the signalling poll carries a mail hint) | — |
 | Chat open, with `ChatInbox` (3 s while busy, up to 30 s when quiet) | +2 to +20 | — (a short time per session) |
 | Matchmaking, polling every 3 s while searching | +20 | — (a short time per match) |
-| `joinWorld` player in the open world (two rooms polled, its mesh announced every 30 s) | ~7 | ~1,300 |
-| 2,000 players in one open world, about 16 computers greeting in each room (saves every 5 min, a receipt batch every 5 s for each 50 players) | — | ~250 req/s: a whole core, or edge hubs for the polls |
+| `joinWorld` player in a room (a poll every 2 s, so newcomers get in at once) | ~34 | ~260 |
+| `joinWorld` player in a big open world (its two rooms in one poll) | ~3 | ~3,000 |
+| 2,000 players in one open world, about 16 computers greeting in each room (saves every 5 min, a receipt batch every 5 s for each 50 players) | — | ~125 req/s: nearly all that a cheap host gives |
 
 A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#edge-hubs-signalling-near-the-players)).

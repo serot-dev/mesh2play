@@ -249,9 +249,10 @@ The leader hears a couple of hundred messages a second instead of thousands of h
 
 ## Rooms on top
 
-A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. In the hub, give `w:` a limit like `m:` (`roomLimits` in Node, `room_limits` in PHP): a signalling room holds 64 players by default.
+A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. The hub lets into it as many as its type's `max`.
 
 ## Limits
 
+- The hub lets 1,000 players into one open world at once. One more sees nobody until somebody leaves (asked again every 15 s, and said in the console): raise `w:` and `m:` in the hub's `roomLimits`, or open more [worlds](/recipes/worlds). [How many players](/guide/scaling#how-many-players) has every limit.
 - Each player says where it is. A cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what catch impossible moves.
 - A player's other things (a bot) are seen by whoever sees the player, unless their kind has `visibleTo`.

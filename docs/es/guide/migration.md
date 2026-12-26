@@ -13,11 +13,14 @@ Actualiza el hub antes que el juego: un juego de la 0.4 funciona con un hub de l
 
 - **PHP:** sube los archivos nuevos encima de los viejos y conserva `config.php`. La primera petición actualiza la base de datos.
 - **Node:** el hub se importa ahora de `@mesh2play/hub/server`: `import { createHub, toNodeHandler } from '@mesh2play/hub/server'`.
+- **Hubs edge**, si tienes alguno: lo mismo, después del hub principal.
+- **Compruébalo:** `https://<tu hub>/v1/status` trae `signIn` en su respuesta (un hub de la 0.4 no).
 
 Lo que tiene que mirar el dueño del juego, en `createHub` (Node) o `config.php` (PHP):
 
 | | Qué cambia |
 |---|---|
+| `roomLimits` / `room_limits` | La malla de un juego (`m:`) y su mundo abierto (`w:`) admiten 1.000 jugadores, y una sala con plazas tantos como el mayor de los tipos; antes, 64 cada una. Lo que tú pongas va primero |
 | `roomTypes` / `room_types` | Nuevo. Salas con plazas: cuántos jugadores, quién entra, cuánto se guarda una plaza. `joinWorld` los necesita para crear salas |
 | `notice`, `noticeUntil` en el estado | Ya no están: publica un `notice` ([Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion)) |
 | `ratePerMinute` | Una cuenta con sesión tiene el triple |

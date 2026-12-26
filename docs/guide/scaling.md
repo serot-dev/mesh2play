@@ -2,6 +2,19 @@
 
 A critical look at where Mesh2Play's limits are, with measured numbers rather than promises. Short version: **thousands of concurrent players on one cheap host is measured; a million concurrent players needs about twenty small servers plus a database cluster** — the library does not change, the deployment does.
 
+## How many players
+
+| Where | How many | What sets it |
+|---|---|---|
+| A room where everyone links with everyone | up to 16 | Each player sends its state to all the others |
+| A bigger room (a battle royale), by areas | the `max` of its type, up to 10,000 | The hub's `roomTypes`; crowded together, as the next row |
+| One spot, all crowded together | 1,000 measured (simulated) | The players' own devices: more hubs change nothing here |
+| One open world | 1,000 as it comes, a few thousand with `roomLimits` | Its room lives on one hub or one edge |
+| The whole game, one hub | ~200 in rooms or ~3,000 in open worlds on shared PHP hosting; ~10,000 on a small Node hub or edge | [What each player asks of the hub](/guide/hub#on-a-5-€-hosting-or-a-raspberry-pi) |
+| The whole game, more servers | a million by the plan below (calculated, not measured) | Edges side by side, PHP servers on one database, and players spread over rooms and [worlds](/recipes/worlds) |
+
+More edges, or more PHP servers on the same database, let more people play the game at once. Two home hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
+
 ## Where the load goes
 
 | Work | Who pays | How it scales |
@@ -28,7 +41,7 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 
 ## A plan for one million concurrent players
 
-Assumptions: an idle player polls two rooms on its edge every 25 s (its game's mesh and its scene) and announces itself in the mesh every 30 s (~0.11 req/s; polling keeps it present), and about 16 computers greet in each room (every 2 to 5 s); an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes.
+Assumptions: an idle player polls two rooms on its edge every 25 s (its game's mesh and its scene) and reads the mesh's presence every 2 minutes (~0.11 req/s, the two rooms usually on different edges; polling keeps it present), and about 16 computers greet in each room (every 2 to 5 s); an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes. The players are in rooms or spread over [worlds](/recipes/worlds) of a few thousand: the room of one world lives on one edge.
 
 | Piece | Load | What to run |
 |---|---|---|

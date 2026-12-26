@@ -85,7 +85,7 @@ Si tu juego tiene que salir hoy con P2P completo, el camino del navegador (una v
 | Navegadores (Chrome, Edge, Firefox, Safari; escritorio y móvil) | ✅ Todos los paquetes de cliente |
 | Node.js 20+ | ✅ Todo, incluidos servidores WebSocket / WebTransport / WebRTC |
 | Bun, Deno | ✅ Paquetes en TS puro; los transportes dependen de las APIs del entorno |
-| Edge (Cloudflare Workers…) | ✅ `core`, `ecs`, `rules`, `sync`, `trust`, `auth` (usa Web Crypto y `jose`), y el hub de Node entero en un Durable Object |
+| Edge (Cloudflare Workers…) | ✅ `core`, `game`, `verified`, `proof`, y el hub de Node entero (`@mesh2play/hub/server`) en un Durable Object |
 | Web Workers | ✅ Ideal para auditores y simulación con rollback fuera del hilo principal |
 
 ## Frameworks
@@ -113,7 +113,7 @@ Los motores no ejecutan TypeScript, así que hoy hay dos caminos:
 
 ## Más allá de los juegos
 
-`core`, `ecs`, `sync`, `net`, `trust` y `auth` no son específicos de juegos:
+`joinWorld` y aquello en lo que se apoya (`core`, `proof`, `hub`, `weave`, `verified`) no son específicos de juegos; solo lo es `@mesh2play/game`:
 
 - **Apps colaborativas**: pizarras, editores, herramientas de diseño ([ejemplo](/es/examples/whiteboard)).
 - **Eventos y aulas en directo**: estado compartido para miles de espectadores con replicación por deltas.

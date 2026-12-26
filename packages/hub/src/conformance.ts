@@ -72,7 +72,7 @@ export interface ConformanceOptions {
    * then expect `rate_limited`), and the tests reach it from one address.
    */
   guests?: { perIpPerHour: number };
-  /** The hub limits signalling rooms starting with `prefix` to `max` players (`roomLimits: { [prefix]: max }`, `max` small, e.g. 2). */
+  /** The hub limits signalling rooms starting with `prefix` to `max` players (`roomLimits: { [prefix]: max }`, `max` small, e.g. 2), and no others. */
   roomCap?: { prefix: string; max: number };
   /**
    * The hub has these room types (`roomTypes` / `room_types`):
@@ -1976,6 +1976,24 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const b = await user();
     const other = (await b.c.iceServers()).iceServers.find((s) => JSON.stringify(s.urls) === JSON.stringify(o.ice!.turn!.urls));
     assert(other!.username!.endsWith(`:${b.id}`) && other!.credential !== turn!.credential, 'per account');
+  });
+
+  if (o.roomCap) await check('rooms: a game\'s mesh and its open world hold more than the 64 players of any other room', async () => {
+    const game = uniq().slice(0, 40), keys = [];
+    for (let i = 0; i < 22; i++) {
+      const u = await user();
+      keys.push([u.c, u.k.publicKey] as const);
+      for (let device = 1; device < 3; device++) {
+        const k = generateKeyPair();
+        await u.c.registerKey(k.secretKey, k.publicKey);
+        keys.push([u.c, k.publicKey] as const);
+      }
+    }
+    for (const room of [`m:${game}`, `w:${game}`]) {
+      let n = 0;
+      for (const [c, k] of keys) n = (await c.announce(room, k)).n ?? 0;
+      assert(n === 66, `${room} holds ${n}`);
+    }
   });
 
   if (o.roomCap) await check('rooms: a full signalling room refuses newcomers (room_full), never those already in', async () => {
