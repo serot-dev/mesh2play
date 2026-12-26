@@ -512,12 +512,13 @@ describe('Rooms.resume: back into the room after the page was closed or reloaded
 
     const second = await open();
     expect(await second.world.rooms.resume(0)).toBeNull(); // too long ago
-    const g = globalThis as { document?: unknown }, had = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+    const g = globalThis as { document?: unknown }, had = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); // (Node 20 has none)
     g.document = {};
     Object.defineProperty(globalThis, 'navigator', { value: { locks: { request: () => Promise.reject(new Error('held by another tab')) } }, configurable: true });
     const busy = await second.world.rooms.resume();
     delete g.document;
-    Object.defineProperty(globalThis, 'navigator', had);
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
+    else delete (globalThis as { navigator?: unknown }).navigator;
     expect(busy).toBeNull();
 
     const c = await join({ room: { join: code } }); // takes its place

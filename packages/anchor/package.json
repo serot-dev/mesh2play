@@ -47,7 +47,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "bin": {
-    "mesh2play-anchor": "./dist/cli.js"
+    "mesh2play-anchor": "dist/cli.js"
   },
   "dependencies": {
     "@mesh2play/core": "0.5.0",

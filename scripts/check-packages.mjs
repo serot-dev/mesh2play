@@ -6,7 +6,7 @@
 // download it, with these packages.
 // Run after `npm run build`: node scripts/check-packages.mjs
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
@@ -29,6 +29,12 @@ const run = (cmd, args, cwd = dir) => {
     process.exit(1);
   }
 };
+
+// npm 12 publishes a package without its commands if their paths begin with `./`, and only warns.
+for (const p of readdirSync(join(root, 'packages'))) {
+  const { name, bin = {} } = JSON.parse(readFileSync(join(root, 'packages', p, 'package.json'), 'utf8'));
+  for (const [command, file] of Object.entries(bin)) if (file.startsWith('./') || !existsSync(join(root, 'packages', p, file))) throw new Error(`${name}: npm would drop its command \`${command}\` (${file})`);
+}
 
 const tgz = join(dir, 'tgz');
 mkdirSync(tgz);
