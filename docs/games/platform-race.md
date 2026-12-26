@@ -4,13 +4,17 @@ A platform racing game for 1 to 8 players per room, and the first complete proje
 
 This page is its design document: what the game is, how to play it on your computer, how it is built and which parts of Mesh2Play it uses.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five circuits, bots and the colour shop. Phase 5 has begun: the documentation's demo now plays on a hub on the internet. Next come rankings ([phases](#phases)).
+A complete game: the race and its network, accounts and rooms, coins and items, five circuits, bots, the colour shop, and rankings that the players themselves confirm ([phases](#phases)).
 
 ## Play
 
 <Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Platform Race" :height="560" />
 
 Online races need a hub: the published demo uses the one set in `PLATFORMER_HUB` (see [Put the demo online](#put-the-demo-online)); without one it offers the time trial. Full screen and a new tab are in the bar above the game.
+
+## Download it
+
+<a href="../downloads/platform-race.zip" download>Platform Race (zip, 14 MB)</a>: the whole game, its circuits, its music and its hub, on its own: no need for the rest of the repository. Unzip it, `npm install`, and follow [Play it on your computer](#play-it-on-your-computer) from that folder; to put it online, [Put the demo online](#put-the-demo-online). The code is MIT: change it, make another game of it. The music is not (it is the author's, or used under licence): bring your own to publish yours.
 
 ## Play it on your computer
 
@@ -117,7 +121,7 @@ One machine serves the page and the hub on the same address, so there is nothing
 ### Option B: the page on GitHub Pages, the hub somewhere else
 
 1. **The hub**, on an address of its own (for example `https://api.example.com`):
-   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and race rooms of eight (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`).
+   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and race rooms of eight (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); and for the rankings, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
    - **Node** (any server, as in option A): `npm run hub` with `HOST=127.0.0.1` behind an HTTPS proxy, and `HUB_ORIGINS=https://you.github.io` so the page may use it.
 2. **Check it:** `https://api.example.com/v1/health` answers `{"ok":true,…}`.
 3. **Tell the page where its hub is.** In your repository on GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, named **`PLATFORMER_HUB`**, with the hub's address. There is one variable per game (`<GAME>_HUB`), so each game can play on its own hub or several can share one.
@@ -125,6 +129,10 @@ One machine serves the page and the hub on the same address, so there is nothing
 5. Any other static hosting works the same way: `PLATFORMER_HUB=https://api.example.com npm run build` in `projects/platformer`, and upload the `dist/` folder.
 
 Without `PLATFORMER_HUB`, the page looks for a hub on its own address (option A), and a link can name one: `…/platformer.html?hub=https://api.example.com`.
+
+### Sign in with Google (optional)
+
+Players can continue with their Google account, with no password to remember. It takes a client id, free, from the [Google Cloud console](https://console.cloud.google.com/apis/credentials): **Create credentials → OAuth client ID → Web application**, with your page's address among the **authorised JavaScript origins**. Give it to the hub (`'google_client_id' => '…'` in `config.php`; `GOOGLE_CLIENT_ID=…` with `npm run hub` or `npm start`) and the button appears by itself: the page asks the hub. Without it everything else works the same, and the page asks Google for nothing.
 
 ### Where to host the hub for free
 
@@ -160,7 +168,7 @@ Someone who only wants to try it at home does not need any of this: `npm run hub
 
 ### Screens
 
-Title → **how do you want to play?** (sign in, create an account, or play as a guest) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, full screen, language and, on a computer, **Help others connect**: whether players who cannot connect to each other may play through it). The settings also open from the **gear** in the corner, on every screen (before signing in too, and in a race, where your runner stops while they are open); in a room or a race they leave out the language, which reloads the page. Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
+Title → **how do you want to play?** (sign in, create an account, play as a guest, or continue with Google if the hub has it) → main menu: **quick race**, **public rooms**, **private room** (create one, with a six-character code and an invite link, or join with a code), **time trial**, **rankings**, **shop**, **profile** (with **delete account**: after "are you sure?", the account is deleted on the hub, the game says so and goes back to the title) and **settings** (controls, sound, full screen, language and, on a computer, **Help others connect**: whether players who cannot connect to each other may play through it). The settings also open from the **gear** in the corner, on every screen (before signing in too, and in a race, where your runner stops while they are open); in a room or a race they leave out the language, which reloads the page. Every screen works with the mouse, a finger, the arrow keys (Enter, Escape) or a gamepad (A / B).
 
 ### A room
 
@@ -194,7 +202,7 @@ Near holes and obstacles every level runs at full speed, so all of them finish e
 | Tall | 3 | 4 | 3 | 2 | Reaches high platforms |
 | Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
 
-Every body adds up to 12 and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3 % apart. Runners push each other according to their weight.
+Every body adds up to 12 and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3 % apart. Runners push each other according to their weight, for a moment: two that stay pressed together go through each other, so nobody blocks the way.
 
 ### Controls
 
@@ -224,7 +232,7 @@ Item boxes come back 3 seconds after being taken. A runner carries two items in 
 | Comet | Rare: after a 2 s warning (on the leader's screen, as with the seeker) it stuns the leader |
 | Magnet | For 8 s it pulls in every coin within four tiles, dropped ones too |
 | Lightning | For the last ones: everyone ahead runs at half speed for 3 s (a shield takes it; a star ignores it) |
-| Swap | Places with the runner just ahead (position, speed, checkpoint). Never for the first three places |
+| Swap | Places with the runner just ahead that has a signal (position, speed, checkpoint); a body too big for where the other was, such as a low tunnel, stands just behind it. Never for the first three places |
 | Star | For those behind: 8 s faster, glowing and sparkling, and nothing hurts it (creatures touched are knocked out); a hole still sends it back |
 | Rocket | For the last ones: 20 s faster, breaking crates whatever the body |
 
@@ -246,11 +254,21 @@ Five circuits of about two minutes: an **athletics track** (flat, full of hurdle
 
 ### Guests
 
-A guest races online with only a runner name. The hub keeps none of its progress (it stays on the device) and it never appears in global rankings, until **Save your progress** adds an email and a password and turns the same runner into a full account. An unused guest is deleted after 7 days.
+A guest races online with only a runner name. The hub keeps none of its progress (it stays on the device) and it never appears in the rankings, until **Save your progress** adds an email and a password, or a Google account, and turns the same runner into a full account. An unused guest is deleted after 7 days.
 
 ### Time trial
 
 Alone against the clock on any circuit, with the best time kept on the device. It needs no hub, and gives no coins and no ranking (nobody checks it).
+
+### Rankings
+
+The best time on each circuit, and the races won, with the names of the best and your own place. A race counts when three or more players with an account run it and stay for the results: nobody's own word is enough, so the others confirm each time.
+
+1. A race is only its rules, its buttons and what the others did to you. When the race is over, each runner's screen hands the others that log (5 to 20 KB).
+2. Each of the others runs it again, a few milliseconds a frame. It confirms the time if the log gives, tick by tick, what that screen saw arrive during the race, and if nobody pushed the runner on or swapped with it but runners who were there. A screen that lost its own signal vouches only for what it can explain.
+3. What two of them say alike is signed by those who raced as a score, and the hub puts it on its board, once (`committeeBoards`).
+
+A modified game that runs faster, jumps ahead or says another time is not confirmed. It only stays out of the rankings: nobody is called a cheat for it. What this cannot tell: a program that presses the right buttons, and three friends who agree on a lie, so places give nothing but the place.
 
 ## Architecture
 
@@ -287,7 +305,7 @@ Nobody waits for anybody ([Verified P2P](/packages/verified), through `joinWorld
 - **What runners do to each other** is worked out by the screen of whoever it happens to, from what it sees (`contacts` in `online.ts`): a fireball, a seeker or a mine that reaches its runner, a push (the lighter runner moves more), a dropped coin (asked from its owner, so two runners never both get it). Items that need the others (lightning, swap, seeker, comet) are aimed by the screen of whoever used them, from the order it sees. The input carries the runner's place, so the item boxes give the same item on every screen.
 - **Bots** are runners too, run by the host's screen; their buttons come from their own state, so the others predict them alike, and they race on if the host goes.
 - **The end and the results** come from each runner as its own screen last sent it (`last` in the view), never from a prediction, so every screen shows the same times and places (`ending` in `online.ts`). When the race ends (last call out, or every person finished), each screen stops its unfinished runners where they are, and the results appear once every runner has finished or stopped (a runner with no signal is not waited for more than 3 s).
-- **Echoes.** A runner silent for 0.6 s races on, on the others' screens, driven like a bot without items, until its signal is back. Nothing stops: the network readout (`?net`) always shows `waits 0`.
+- **Echoes.** A runner silent for 0.6 s races on, on the others' screens, driven like a bot without items, until its signal is back. An Echo is only a drawing of where its runner may be, a little different on each screen: nobody bumps into it, stands on it or swaps with it, and its runner, once back, goes through whoever it is on top of until they part. Nothing stops: the network readout (`?net`) always shows `waits 0`.
 - **Leaving the race** (the pause menu): the others drop this runner at once; back in the room, not ready, until the player presses Ready for the next race. Only players who answer the host's pings start a race.
 
 ### The room protocol
@@ -302,17 +320,19 @@ Around the races, players exchange small messages over the same links. Each one 
 | `pf.pick` | everyone | a player's vote |
 | `pf.ping` · `pf.pong` | the host · everyone | who answers: only they run |
 | `pf.start` | the host | the match id, circuit, runners, the hub time of the start, starting grid and bots: every screen starts the same race at the same moment |
+| `pf.run` | everyone, once the race is over | the runner's log, for the others to check ([Rankings](#rankings)) |
 
 ### What the hub keeps
 
-Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times, colours bought, best place per body and circuit; written over the version read, so a change from another device is never lost), guests, and the rooms with their seats (type `race`: eight places, public or private, a seat kept 30 s for a runner whose signal drops). Nothing about a race.
+Accounts and runner names (one per account, unique), the remembered session, the profile in the cloud save (body, colour, races, wins, coins, best times, colours bought, best place per body and circuit; written over the version read, so a change from another device is never lost), guests, the rooms with their seats (type `race`: eight places, public or private, a seat kept 30 s for a runner whose signal drops), and the rankings. Nothing else about a race.
 
 ## Mesh2Play systems it uses
 
 | Package | Pieces | What the game does with them |
 |---|---|---|
 | [`mesh2play`](/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | This player's world: rooms with seats (quick race, public list, private rooms with a code and an invite link, the queue of a full room), the links to the others (WebRTC with the hub's STUN, through another player or a bridge when there is no direct link), each runner as an `own` thing, Echoes, the network readout |
-| [`mesh2play`](/packages/mesh2play) | `Mesh2Play` | Sign up, sign in, the remembered session, guests and `upgrade`, the profile with `load` and `save` |
+| [`mesh2play`](/packages/mesh2play) | `shared` | The result of each race: who confirmed whose time, kept by those who raced, whose signatures put it on the hub's boards |
+| [`mesh2play`](/packages/mesh2play) | `Mesh2Play` | Sign up, sign in (with Google too), the remembered session, guests and `upgrade`, the profile with `load` and `save` |
 | [`@mesh2play/hub`](/packages/hub) | `createHub`, `HubError` | The local hub (`scripts/hub.ts`, with the `race` room type); readable errors (a taken name, a full room, an expired link) |
 | Hub services | rooms with seats signed by the hub (`roomTypes`), STUN/TURN (`iceServers`), signalling, guests, characters | Players finding each other across networks, rooms, eight runners per room, runner names |
 | [`@mesh2play/weave`](/packages/weave) | `canCarry` | Whether this device is a computer: computers host the votes before phones, and carry for others |
@@ -331,16 +351,16 @@ Six phases, each one playable when it ends.
 2. **The real game** *(done)*: accounts and guests, the profile in the cloud, public and private rooms, the waiting room, the vote, players arriving and leaving.
 3. **Boxes, items and coins** *(done)*: the thirteen items, coins on the track and for the places, hits that drop coins.
 4. **Circuits** *(done)*: the five circuits and their elements, balance between the bodies, bots, and the colour shop with its medal colours.
-5. **Hosted hub and progression** *(in progress)*: a hub on the internet (done: the documentation's demo plays on it), sign in with Google, best-time and win rankings, results signed by the players (and coins from them, see below).
-6. **Release**: a page here with a full-screen **Play** button, a downloadable zip, and the next library version.
+5. **Hosted hub and progression** *(done)*: a hub on the internet (the documentation's demo plays on it), sign in with Google, results signed by the players, best-time and win rankings.
+6. **Release** *(done)*: this page with a full-screen **Play** button, and the game as a [zip](#download-it), with Mesh2Play 0.5.
 
 ## Decisions and risks
 
 - One player per screen, like any online game; the page with several players side by side (`?test=N`) is only for tests and CI.
 - Each race is independent; the prize is coins, spent on colours. The medal colours (bronze, silver, gold) are never sold: they are won on every circuit.
-- Until phase 5, the coins are added by each player's own game to its cloud save, so a modified game could give itself coins. Colours change only the look, so nothing in a race is at stake; with results signed by the players, the coins will come from the hub.
+- The coins are added by each player's own game to its cloud save, so a modified game could give itself coins. It stays so on purpose: they only buy colours, and coins signed by others would be lost in the races most people play (alone with bots, or two friends), where nobody else can sign. A game whose coins are worth something gives them with [`gives`](/guide/how-it-works#what-it-gives), as the rankings here.
 - Each screen predicts up to seven other runners every tick: a runner's race is small (one runner and what it threw), and the tests measure four screens and a bot over a bad network.
 - Pushes and hits are decided by the screen of whoever is pushed or hit, from what it sees: with a lot of lag two screens can see a near miss differently. Corrections are smoothed on screen, and coins are only given by their owner.
-- The time trial has no ranking because nobody checks it; rankings come with results signed by the players (phase 5).
+- The time trial has no ranking because nobody checks it.
 - Waiting for everyone lets one player who walks away hold the room forever; ending soon after the winner cuts off the newest players. The last call after the podium (with a one-minute limit) keeps both away.
 - Sound never touches the race: it only reads what happened, so it cannot make screens disagree.

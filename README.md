@@ -2,7 +2,7 @@
 
 # Mesh2Play
 
-**Version 0.4.0** · developed by **Serot.Dev** · MIT License
+**Version 0.5.0** · developed by **Serot.Dev** · MIT License
 
 A modular TypeScript library for **developing online multiplayer games and real-time experiences**: action RPGs and MMOs, shooters and battle royales, racing, sports and fighting games, survival and crafting, card, board and quiz games, co-op adventures, and collaborative apps. Built on **[Anchored Mesh](docs/guide/anchored-mesh.md)**: players play together over **Verified P2P**, **Proof-of-Play** makes cheating pointless, **[Weave](docs/guide/weave.md)** lets the players themselves carry the few who cannot connect directly, and a minimal **anchor hub** keeps what must last (accounts, progress, economy and the anti-cheat verdict). The low cost and speed of P2P, without its classic problems. Deterministic, secure by design, lag-free feel, and it runs on any low-cost web hosting.
 
@@ -109,7 +109,7 @@ See [AUDIT.md](AUDIT.md) for the latest internal audit: what was found and fixed
 
 ## Roadmap
 
-**0.5 is being designed in [design/](design/README.md):** the [architecture](design/architecture.md) rebuilt around five pieces and one entry point, `joinWorld`, so nobody waits for anybody and no TURN server is needed; its API is checked on every build. See also [Contributing → Roadmap](docs/guide/contributing.md#roadmap). Not done yet and worth knowing: an independent security audit (the material is ready: [threat model](docs/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) and a load test across many real machines and devices (the multi-process test `npm run load` already uses real HTTP and WebRTC).
+[ROADMAP.md](ROADMAP.md) says what comes next (0.6: a network of hubs, documents, asynchronous games) and what could go wrong in each part. Not done yet and worth knowing: an independent security audit (the material is ready: [threat model](docs/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) and a load test across many real machines and devices (the multi-process test `npm run load` already uses real HTTP and WebRTC).
 
 ## Layout
 
@@ -121,7 +121,6 @@ projects/<game>/        complete demo games, each with its README (Platform Race
 hub-php/                the hub for shared hosting (PHP ≥ 8.3, no Composer)
 native/                 Rust core, C header, C# bindings, cross-language vectors
 docs/                   VitePress site (EN at /, ES at /es/) + TypeDoc API
-design/                 the 0.5 design contract: architecture (EN/ES) and API declarations
 ```
 
 ## License

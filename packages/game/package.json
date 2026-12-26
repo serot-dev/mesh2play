@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/game",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional helpers for games with Mesh2Play, with no network inside: rules (stats, items, inventory, combat, loot, quests), maps, paths, voxels, fixed-point physics and an entity-component-system.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/game",
@@ -50,7 +50,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.4.0",
+    "@mesh2play/core": "0.5.0",
     "zod": "^4.6.0"
   }
 }

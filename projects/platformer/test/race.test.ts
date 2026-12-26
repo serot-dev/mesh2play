@@ -535,6 +535,40 @@ describe('coins and items', () => {
     expect(sim.state.puffs).toHaveLength(2);
   });
 
+  it('a swap with a runner inside a low tunnel: a body that does not fit there comes out behind it, and runs on', () => {
+    for (const online of [false, true]) {
+      const sim = race(
+        strip((s) => s.fill(38, 0, 45, 8, '#')),
+        [
+          { id: 'a', body: 'tall' },
+          { id: 'b', body: 'short' },
+        ],
+      );
+      place(sim, 'a', 20);
+      place(sim, 'b', 42);
+      run(sim, 1, () => 0);
+      const [a, b] = [sim.state.runners.a!, sim.state.runners.b!];
+      if (online) {
+        // Each on its own screen: what the other's sends is where it was.
+        const alone = structuredClone(sim.state);
+        Object.assign(alone, { solo: true, order: ['a'], runners: { a: alone.runners.a } });
+        sim.restore(alone);
+        sim.apply('swap', { x: b.x + BODIES.short.w / 2, y: b.y + BODIES.short.h, vx: 0, vy: 0, gate: 0, on: -1, launch: 0, coyote: 0, ground: true, bounce: false }, 'b', false);
+      } else {
+        a.items = ['swap'];
+        use(sim, 'a');
+        expect(Math.floor(b.x / TILE)).toBe(20);
+      }
+      const tall = sim.state.runners.a!;
+      expect(tall.x + BODIES.tall.w).toBeLessThanOrEqual(38 * TILE);
+      expect(tall.x).toBeGreaterThan(36 * TILE);
+      expect(tall.falls).toBe(0);
+      const x = tall.x;
+      run(sim, 20, () => LEFT);
+      expect(sim.state.runners.a!.x).toBeLessThan(x - 50);
+    }
+  });
+
   it('the star: faster, and nothing hurts it (creatures, mines, spikes); a hole still does', () => {
     const sim = race(
       strip((s) => s.fill(30, 9, 32, 9, '^')),

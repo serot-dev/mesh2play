@@ -2,10 +2,11 @@
 // Installs the packed packages (exactly what npm would publish) into a fresh
 // project, type-checks a small app in strict mode, runs it, and bundles the
 // client packages for the browser. Catches missing files, broken exports,
-// wrong types and Node built-ins (or their types) leaking into browser code.
+// wrong types and Node built-ins (or their types) leaking into browser code. And Platform Race as people
+// download it, with these packages.
 // Run after `npm run build`: node scripts/check-packages.mjs
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
@@ -19,7 +20,15 @@ const LIGHT = { '@mesh2play/core': 'VERSION', '@mesh2play/proof': 'latencyWeight
 const MAX_LIGHT = 4 * 1024;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'm2p-consumer-'));
-const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+/** Runs one step; if it fails, says which one and shows the end of what it wrote. */
+const run = (cmd, args, cwd = dir) => {
+  try {
+    return execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  } catch (e) {
+    console.error(`${`${e.stdout ?? ''}${e.stderr ?? ''}`.slice(-4000)}\n${cmd} ${args.slice(0, 3).join(' ')}: failed (${e.status ?? e.signal ?? e.code})`);
+    process.exit(1);
+  }
+};
 
 const tgz = join(dir, 'tgz');
 mkdirSync(tgz);
@@ -30,12 +39,7 @@ for (const f of ['app.ts', 'browser.ts', 'game.ts', 'tsconfig.json', 'tsconfig.b
 
 run('npx', ['tsc', '-p', '.']);
 // A browser game type-checks every package it imports without @types/node (it used to need it).
-try {
-  run('npx', ['tsc', '-p', 'tsconfig.browser.json']);
-} catch (e) {
-  console.error(e.stdout || e.message);
-  throw new Error('the browser app does not type-check without @types/node', { cause: e });
-}
+run('npx', ['tsc', '-p', 'tsconfig.browser.json']);
 console.log('browser app: type-checks with the DOM lib only (no @types/node)');
 console.log('node app:', run('node', ['out/app.js']).trim());
 
@@ -57,3 +61,17 @@ for (const [name, thing] of Object.entries(LIGHT)) {
 console.log(`${Object.keys(LIGHT).length} packages: a game carries only what it uses`);
 if (kept.length) throw new Error(`a game downloads code of the server: ${kept.join(', ')}`);
 if (bytes > MAX_GAME) throw new Error(`a small game is over ${MAX_GAME / 1024} KiB: something its players do not need went in`);
+
+// Platform Race as people download it: unzipped on its own, with these packages in place of npm's, it
+// passes its tests and builds.
+run('node', [join(root, 'scripts/game-zip.mjs'), join(dir, 'game.zip')]);
+run('unzip', ['-q', 'game.zip']);
+const game = join(dir, 'platform-race'), pkg = JSON.parse(readFileSync(join(game, 'package.json'), 'utf8'));
+const packed = Object.fromEntries(readdirSync(tgz).map((f) => [/^(mesh2play)-(?!\d)/.test(f) ? f.replace(/^mesh2play-(.*)-\d.*$/, '@mesh2play/$1') : 'mesh2play', `file:${join(tgz, f)}`]));
+for (const name of Object.keys(pkg.dependencies)) if (!packed[name]) throw new Error(`Platform Race: ${name} is not one of the packages`);
+writeFileSync(join(game, 'package.json'), JSON.stringify({ ...pkg, dependencies: Object.fromEntries(Object.keys(pkg.dependencies).map((n) => [n, packed[n]])), overrides: packed }));
+run('npm', ['install', '--no-audit', '--no-fund'], game);
+run('npm', ['test'], game);
+run('npm', ['run', 'build'], game);
+if (!readdirSync(join(game, 'dist')).includes('index.html')) throw new Error('Platform Race: nothing built');
+console.log('Platform Race, unzipped on its own: installs, passes its tests and builds');

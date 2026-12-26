@@ -55,6 +55,14 @@ export interface HubOptions {
    */
   sumBoards?: string[];
   /**
+   * Leaderboards a committee may put scores on (a race's times, signed by those who ran it): a
+   * `score` receipt signed as its loot is, by two accounts at least besides its player's (a `gives`
+   * of kind `'score'`), a hundred an hour for each player at most, apart from `committeeValuePerHour`.
+   * Board names, or prefixes ending in `*`. Default none: scores need judges with standing. Players
+   * that agree can sign one another's: give it only to boards whose places are worth nothing else.
+   */
+  committeeBoards?: string[];
+  /**
    * Shared spaces a committee writes (`'sleep'`: what a `World` thing nobody keeps slept with):
    * there a player without standing may write a value signed by the keys of two accounts at least,
    * none a guest nor banned, each signing `{ t: 'm2p.shared', space, key, version, data }`. The same
@@ -320,6 +328,8 @@ const HUB_KINDS: ReadonlySet<string> = new Set(['undo', 'restore']);
 type SharedValue = { version: number; data: unknown; at?: number };
 /** What a player may sign for others an hour, in times what one may be given (`committeeValuePerHour`): a group of twenty that all win as much as they may. As the PHP hub. */
 const SIGNS = 20;
+/** Scores a player may be given an hour by players without standing, on the boards of `committeeBoards`. As the PHP hub. */
+const SCORES = 100;
 /** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
 const COSIGNED_PER_MINUTE = 30;
 
@@ -688,7 +698,7 @@ export function createHub(o: HubOptions) {
     accountExists: (id) => accounts.has(id),
   });
 
-  const view = (a: Account): AccountView => ({ id: a.id, email: a.email, keys: [...a.keys], banned: isBanned(a), roles: [...(a.roles ?? [])].sort(), guest: a.guest === true });
+  const view = (a: Account): AccountView => ({ id: a.id, email: a.email, keys: [...a.keys], banned: isBanned(a), roles: [...(a.roles ?? [])].sort(), guest: a.guest === true, hasPassword: !!a.hash });
   /** Banned now? A temporary ban that ran out is lifted here. */
   function isBanned(a: Account): boolean {
     if (a.banned && a.bannedUntil && a.bannedUntil <= now()) {
@@ -705,6 +715,8 @@ export function createHub(o: HubOptions) {
   const gate = (a: { id: string; roles?: string[] }) => {
     if (!mayEnter(a.id, a.roles)) fail(503, 'maintenance');
   };
+  /** Whether a name is in a list of names and prefixes ending in `*`. */
+  const listed = (list: readonly string[] | undefined, name: string) => (list ?? []).some((p) => (p.endsWith('*') ? name.startsWith(p.slice(0, -1)) : name === p));
   const publicStatus = () => ({ rev: status.rev, maintenance: status.maintenance, message: status.maintenance ? status.message : '', clientVersion: status.clientVersion, published: status.published, bans: status.bans });
 
   async function issue(a: Account) {
@@ -1003,14 +1015,15 @@ export function createHub(o: HubOptions) {
    * Signed by players without standing (a committee near a thing): by two accounts at least (a
    * guest's, a banned player's or a retired device's signature counts for none, nor that of one
    * that signed `SIGNS` times the limit this hour), and within what the player may be given an
-   * hour; past it, the staff is told once. Counted when it is. They only give (`grant`)
-   * or note (a quest step): never take, move or change what a player has, nor put a score on a
-   * leaderboard.
+   * hour; past it, the staff is told once. Counted when it is. They only give (`grant`) or note (a
+   * quest step): never take, move or change what a player has, nor put a score on a leaderboard, but
+   * on those of `committeeBoards` (`SCORES` an hour, counted apart from loot).
    */
   function vouch(r: Receipt, signers: readonly string[], witness?: Witnessed): boolean {
     // (An anchor is the owner's own machine: what it saw has no limit.)
-    const cap = witness?.anchor ? Infinity : Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
-    if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || r.kind === 'score') return false;
+    const score = r.kind === 'score';
+    const cap = witness?.anchor ? Infinity : score ? SCORES : Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
+    if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || (score && !(typeof r.data.board === 'string' && listed(o.committeeBoards, r.data.board)))) return false;
     const by = new Set<string>();
     for (const k of signers) {
       const acc = voucher(k);
@@ -1019,9 +1032,9 @@ export function createHub(o: HubOptions) {
     const player = accounts.has(r.player) ? r.player : keyOwner.get(r.player);
     // (A witness is one of the two: of a committee of two, when the other gets it.)
     if (by.size + (witness === undefined ? 0 : 1) < 2 || !by.size || !player) return false;
-    const hour = Math.floor(now() / 3_600_000), w = worth(r);
     if (cap === Infinity) return true;
-    const used = (k: string) => vouched.get(`${k}|${hour}`) ?? 0, add = (k: string, n: number) => void vouched.set(`${k}|${hour}`, used(k) + n);
+    const hour = Math.floor(now() / 3_600_000), w = score ? 1 : worth(r);
+    const key = (k: string) => `${score ? 'score:' : ''}${k}|${hour}`, used = (k: string) => vouched.get(key(k)) ?? 0, add = (k: string, n: number) => void vouched.set(key(k), used(k) + n);
     const may = (a: string) => used(`${a}|s`) + w <= cap * SIGNS;
     const signs = [...by].filter(may);
     if (used(player) + w > cap || signs.length + (witness === undefined ? 0 : 1) < 2 || !signs.length || (witness !== undefined && !may(witness.account))) {
@@ -1097,8 +1110,8 @@ export function createHub(o: HubOptions) {
     }
     scoreOf(id, owner, e.r);
   }
-  /** A `score` receipt, on its leaderboard. */
-  function scoreOf(id: string, owner: string, { kind, data, player }: Receipt) {
+  /** A `score` receipt, on its leaderboard: its player's, whichever of its devices it played on. */
+  function scoreOf(id: string, player: string, { kind, data }: Receipt) {
     // Board names up to 64 bytes, as in the PHP hub (a longer one was kept here and dropped there).
     if (kind === 'score' && typeof data.board === 'string' && utf8.encode(data.board).length <= 64 && Number.isSafeInteger(data.score)) {
       const b = boards.get(data.board) ?? new Map<string, number>();
@@ -1106,7 +1119,7 @@ export function createHub(o: HubOptions) {
       if (next !== null) b.set(player, next);
       boards.set(data.board, b);
       boardTop.delete(data.board);
-      economy.note(id, owner, { board: { name: data.board, player, score, was } });
+      economy.note(id, player, { board: { name: data.board, player, score, was } });
     }
   }
   /** What a leaderboard shows for a player that had `was` (null: nothing) after one more score. */
@@ -1202,9 +1215,9 @@ export function createHub(o: HubOptions) {
   }
 
   /** A board where the lowest score wins (`lowerIsBetter`). */
-  const ascending = (board: string) => (o.lowerIsBetter ?? []).some((p) => (p.endsWith('*') ? board.startsWith(p.slice(0, -1)) : board === p));
+  const ascending = (board: string) => listed(o.lowerIsBetter, board);
   /** A board that adds up (`sumBoards`). */
-  const summed = (board: string) => (o.sumBoards ?? []).some((p) => (p.endsWith('*') ? board.startsWith(p.slice(0, -1)) : board === p));
+  const summed = (board: string) => listed(o.sumBoards, board);
 
   let beaconChain: string[] | null = null;
   async function beacon() {
@@ -1325,8 +1338,8 @@ export function createHub(o: HubOptions) {
 
   // ----- health & accounts -----
   route('GET', '/health', async () => ({ ok: true, version: 'v1', time: now(), st: status.rev }));
-  /** Public: maintenance and its message, the newest client version, when something was last published. */
-  route('GET', '/status', async () => publicStatus());
+  /** Public: maintenance and its message, the newest client version, when something was last published, and the ways in. */
+  route('GET', '/status', async () => ({ ...publicStatus(), signIn: { guests: !!o.guests, ...(o.googleClientId ? { google: o.googleClientId } : {}) } }));
 
   route('POST', '/auth/register', async (req) => {
     if (status.maintenance) fail(503, 'maintenance');
@@ -1360,18 +1373,26 @@ export function createHub(o: HubOptions) {
     return { token: await issue(a!), account: view(a!) };
   });
 
-  route('POST', '/auth/google', async (req) => {
+  /** Who a Google credential says it is; and the account that Google user has here, if any. */
+  async function googleUser(credential: string) {
     if (!o.googleClientId) fail(400, 'google_disabled');
-    const { credential } = await body(req, z.object({ credential: z.string().max(4096) }));
-    const id = await (o.verifyGoogle ?? verifyGoogleIdToken)(credential, o.googleClientId!);
-    if (!id) fail(401, 'google_invalid');
-    let a = [...accounts.values()].find((x) => x.googleSub === id!.sub);
+    const id = (await (o.verifyGoogle ?? verifyGoogleIdToken)(credential, o.googleClientId!)) ?? fail(401, 'google_invalid');
+    return { ...id!, account: [...accounts.values()].find((x) => x.googleSub === id!.sub) };
+  }
+  /** The email an account gets from Google: a verified one, valid by the one rule of both hubs, that no account has (never merged with it). */
+  const googleEmail = (id: GoogleIdentity) => {
+    // (The verifier lower-cases with JavaScript's rules, which differ from PHP's.)
+    const key = id.emailVerified && id.email ? emailKey(id.email) : null;
+    return key && validEmail(key) && ![...accounts.values()].some((x) => x.email === key) ? key : null;
+  };
+  const Credential = z.object({ credential: z.string().max(4096) });
+
+  route('POST', '/auth/google', async (req) => {
+    const id = await googleUser((await body(req, Credential)).credential);
+    let a = id.account;
     if (!a && status.maintenance) fail(503, 'maintenance');
     if (!a) {
-      // The one email rule of both hubs (the verifier lower-cases with JavaScript's rules, which differ from PHP's).
-      const key = id!.emailVerified && id!.email ? emailKey(id!.email) : null;
-      const email = key && validEmail(key) && ![...accounts.values()].some((x) => x.email === key) ? key : null;
-      a = { id: crypto.randomUUID(), email, hash: null, googleSub: id!.sub, keys: [], banned: false, sv: 0 };
+      a = { id: crypto.randomUUID(), email: googleEmail(id), hash: null, googleSub: id.sub, keys: [], banned: false, sv: 0 };
       accounts.set(a.id, a);
     }
     notBanned(a);
@@ -1418,23 +1439,31 @@ export function createHub(o: HubOptions) {
   });
 
   /**
-   * A guest becomes a full account with an email and a password: the same account, characters and
-   * friends. From then on what it earns is kept. Other accounts: 409 `not_guest`.
+   * A guest becomes a full account, with an email and a password or with Google (`credential`): the
+   * same account, characters and friends. From then on what it earns is kept. Other accounts: 409
+   * `not_guest`; a Google user that has an account here already: 409 `google_taken`.
    */
   route('POST', '/auth/upgrade', async (req) => {
     const a = await authed(req);
     if (!a.guest) fail(409, 'not_guest');
-    const { email: raw, password } = await body(req, Creds);
-    const email = emailKey(raw);
-    if (!validEmail(email)) fail(400, 'invalid_email');
-    newPasswordOk(password);
-    const taken = () => [...accounts.values()].some((x) => x.email === email);
-    if (taken()) fail(409, 'email_taken');
-    const hash = await hashPassword(password, o.bcryptCost ?? 12);
-    // Checked again after the (slow) hash, as on sign-up; and the guest may have expired meanwhile.
-    if (taken()) fail(409, 'email_taken');
-    if (!accounts.has(a.id) || !a.guest) fail(409, 'not_guest');
-    Object.assign(a, { email, hash });
+    const b = await body(req, z.union([Credential, Creds]));
+    if ('credential' in b) {
+      const id = await googleUser(b.credential);
+      if (id.account) fail(409, 'google_taken');
+      if (!accounts.has(a.id) || !a.guest) fail(409, 'not_guest');
+      Object.assign(a, { email: googleEmail(id), googleSub: id.sub });
+    } else {
+      const email = emailKey(b.email);
+      if (!validEmail(email)) fail(400, 'invalid_email');
+      newPasswordOk(b.password);
+      const taken = () => [...accounts.values()].some((x) => x.email === email);
+      if (taken()) fail(409, 'email_taken');
+      const hash = await hashPassword(b.password, o.bcryptCost ?? 12);
+      // Checked again after the (slow) hash, as on sign-up; and the guest may have expired meanwhile.
+      if (taken()) fail(409, 'email_taken');
+      if (!accounts.has(a.id) || !a.guest) fail(409, 'not_guest');
+      Object.assign(a, { email, hash });
+    }
     delete a.guest;
     delete a.seen;
     return { token: await issue(a), account: view(a) };
@@ -1820,14 +1849,14 @@ export function createHub(o: HubOptions) {
     const b = await body(req, z.object({
       type: RoomTypeName, visibility: Visibility.optional(), max: z.number().int().min(1).max(ROOM_RULES.maxPlayers).optional(),
       spectators: z.number().int().min(0).max(ROOM_RULES.maxPlayers).optional(), settings: z.record(z.string(), z.unknown()).optional(),
-      invite: z.array(RoomAccount).max(ROOM_RULES.maxInvited).optional(), peer: Peer,
+      invite: z.array(RoomAccount).max(ROOM_RULES.maxInvited).optional(), peer: Peer, tab: Tab.optional(),
     }));
     ownsKey(a, b.peer);
     return roomBook.create(a, b);
   });
 
   route('POST', '/rooms/quick', async (req) => {
-    const b = await body(req, z.object({ type: RoomTypeName, mode: z.string().max(64).optional(), peer: Peer }));
+    const b = await body(req, z.object({ type: RoomTypeName, mode: z.string().max(64).optional(), peer: Peer, tab: Tab.optional() }));
     const a = await caller(req);
     ownsKey(a, b.peer);
     return roomBook.quick(a, b);
@@ -1835,7 +1864,7 @@ export function createHub(o: HubOptions) {
 
   /** The room of the match this account is in (`POST /match`). */
   route('POST', '/rooms/match', async (req) => {
-    const b = await body(req, z.object({ type: RoomTypeName, peer: Peer }));
+    const b = await body(req, z.object({ type: RoomTypeName, peer: Peer, tab: Tab.optional() }));
     const a = await caller(req);
     ownsKey(a, b.peer);
     const m = ticketView(a.id);
@@ -1846,8 +1875,8 @@ export function createHub(o: HubOptions) {
   route('POST', '/rooms/join', async (req) => {
     const a = await caller(req);
     const b = await body(req, z.union([
-      z.object({ code: z.string().regex(/^[A-Za-z0-9]{6}$/), as: As.optional(), peer: Peer }),
-      z.object({ link: z.string().regex(/^[0-9a-f]{24}$/), as: As.optional(), peer: Peer }),
+      z.object({ code: z.string().regex(/^[A-Za-z0-9]{6}$/), as: As.optional(), peer: Peer, tab: Tab.optional() }),
+      z.object({ link: z.string().regex(/^[0-9a-f]{24}$/), as: As.optional(), peer: Peer, tab: Tab.optional() }),
     ]));
     ownsKey(a, b.peer);
     return roomBook.join(a, b);
@@ -1857,12 +1886,15 @@ export function createHub(o: HubOptions) {
 
   route('POST', '/rooms/:id/seat', async (req, _url, [id]) => {
     const a = await caller(req);
-    const { peer } = await body(req, z.object({ peer: Peer }));
-    ownsKey(a, peer);
-    return roomBook.seat(a, RoomId.parse(id), peer);
+    const b = await body(req, z.object({ peer: Peer, tab: Tab.optional() }));
+    ownsKey(a, b.peer);
+    return roomBook.seat(a, RoomId.parse(id), b);
   });
 
-  route('POST', '/rooms/:id/leave', async (req, _url, [id]) => roomBook.leave(await caller(req), RoomId.parse(id)));
+  route('POST', '/rooms/:id/leave', async (req, _url, [id]) => {
+    const a = await caller(req);
+    return roomBook.leave(a, RoomId.parse(id), await body(req, z.object({ tab: Tab.optional() })));
+  });
 
   route('POST', '/rooms/:id/kick', async (req, _url, [id]) => {
     const a = await caller(req);
@@ -2617,15 +2649,15 @@ export function createHub(o: HubOptions) {
 
   // ----- social -----
   route('GET', '/leaderboards/:board', async (req, url, [id]) => {
-    await authed(req);
+    const a = await authed(req);
     const limit = Math.min(100, Math.max(1, qInt(url, 'limit', 20)));
+    const board = boards.get(id!) ?? new Map<string, number>(), up = ascending(id!);
+    const before = (x: { player: string; score: number }, y: { player: string; score: number }) => (up ? x.score < y.score : x.score > y.score) || (x.score === y.score && x.player < y.player);
     let top = boardTop.get(id!);
     if (!top) {
       // The best 100 in one pass (a sorted list of at most 100, binary insertion): no full sort.
-      const up = ascending(id!);
-      const before = (x: { player: string; score: number }, y: { player: string; score: number }) => (up ? x.score < y.score : x.score > y.score) || (x.score === y.score && x.player < y.player);
       top = [];
-      for (const [player, score] of boards.get(id!) ?? new Map<string, number>()) {
+      for (const [player, score] of board) {
         const e = { player, score };
         if (top.length === 100 && !before(e, top[99]!)) continue;
         let lo = 0, hi = top.length;
@@ -2639,7 +2671,14 @@ export function createHub(o: HubOptions) {
       }
       if (boards.has(id!)) boardTop.set(id!, top);
     }
-    return { entries: top.slice(0, limit) };
+    // Where the one that asks is, on the list or not.
+    const mine = { player: a.id, score: board.get(a.id) ?? 0 };
+    let place = 1;
+    if (board.has(a.id)) for (const [player, score] of board) if (before({ player, score }, mine)) place++;
+    return {
+      entries: top.slice(0, limit).map((e) => ({ ...e, ...(myCharacters(e.player)[0] ? { name: myCharacters(e.player)[0]!.name } : {}) })),
+      ...(board.has(a.id) ? { mine: { score: mine.score, place } } : {}),
+    };
   });
 
   const friendList = (id: string) => ({
@@ -2788,7 +2827,7 @@ export function createHub(o: HubOptions) {
     const owner = spaceOwner(space);
     return owner !== null ? owner === a.id || a.keys.some((k) => trusted.has(k)) : a.keys.some(eligibleKey);
   };
-  const committeeSpace = (space: string) => (o.committeeSpaces ?? []).some((p) => (p.endsWith('*') ? space.startsWith(p.slice(0, -1)) : space === p));
+  const committeeSpace = (space: string) => listed(o.committeeSpaces, space);
   /** A value of a committee space not written for `committeeKeepDays`: as if it never was. */
   const lapsed = (space: string, v: { at?: number }) => {
     const days = o.committeeKeepDays ?? 90;
@@ -3569,6 +3608,14 @@ export function createHub(o: HubOptions) {
     if (s.characters) refill(characters, s.characters); // older snapshots have none
     // (An erased account left an empty one before 0.5, which still counted as an account.)
     for (const [id, a] of accounts) if (a.banned && !a.guest && a.email === null && a.hash === null && a.googleSub === null && !a.keys.length) accounts.delete(id);
+    // (A score signed for one of a player's devices used to be that device's, apart from the player's others.)
+    for (const [name, b] of boards) for (const [key, score] of [...b]) {
+      const player = keyOwner.get(key);
+      if (player === undefined) continue;
+      b.delete(key);
+      const v = scored(name, b.get(player) ?? null, score);
+      if (v !== null) b.set(player, v);
+    }
     for (const g of s.given ?? []) given.add(g);
     if (s.offlineLen) refill(offlineLen, s.offlineLen);
     if (s.said) refill(justice.reports, s.said);

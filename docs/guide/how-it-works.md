@@ -316,7 +316,7 @@ Within a tick actions go in the order they were made, not the order they arrived
 
 ### What it gives
 
-`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, up to what a player may be given with them an hour; players without standing only give and note, never take, move or score.
+`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, up to what a player may be given with them an hour; players without standing only give and note, never take or move; and they put a score only on the leaderboards you name (`committeeBoards`: a race's times, signed by those who ran it).
 
 ### Who watches the committee
 
@@ -478,4 +478,4 @@ Every game works with the home hub alone. Add servers only for what they buy:
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).
 - Each player says where it is: a cheater can claim to be elsewhere to see there.
 
-The [roadmap](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.md) keeps every part, what is done and what could go wrong.
+The [roadmap](https://github.com/serot-dev/mesh2play/blob/main/ROADMAP.md) says what comes next.

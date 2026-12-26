@@ -23,7 +23,7 @@ Mesh2Play mezcla dos modelos. El juego se ejecuta entre los jugadores, como en P
 | Latencia | Jugador → servidor → jugador | Directa entre jugadores | Directa entre jugadores de la misma zona |
 | Trampas sobre el valor (oro, objetos, clasificación) | Difícil: decide el servidor | Fácil: decide el anfitrión | Difícil: varios firman cada recibo, hasta un límite; por encima, alguien que sortea el hub |
 | Trampas en tiempo real (puntería, velocidad) | Lo más difícil de engañar | Fácil | Los pares validan entradas y detectan desincronizaciones; más débil que un servidor que decide cada disparo |
-| El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | No hay anfitrión: el siguiente miembro de una cosa compartida toma el relevo (0,5–1 s medidos) |
+| El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | No hay anfitrión: el siguiente miembro de una cosa compartida toma el relevo en menos de un segundo, y la cosa no se para mientras en ninguna pantalla (0,2 s como mucho, [medido](/es/guide/how-it-works#cuando-se-va-el-lider)) |
 | Cuentas, amigos, gremios, chat, tienda | Se construyen o se compran aparte | No incluidos | Incluidos (dos hubs, una API) |
 | Mundo persistente | Sí | No | Sí (guardados, datos compartidos, recibos) |
 | IP de los jugadores | Oculta | Visible para todos | Solo la ven los jugadores cercanos; nadie ejecuta el juego para los demás; se rastrea al atacante. Oculta del todo solo con TURN |

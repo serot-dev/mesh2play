@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/anchor",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "An anchor for Mesh2Play (optional): a server of yours that is always there on the players' mesh. It introduces players to each other in a moment, carries for those that cannot link, and watches what shared things give.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/anchor",
@@ -50,11 +50,11 @@
     "mesh2play-anchor": "./dist/cli.js"
   },
   "dependencies": {
-    "@mesh2play/core": "0.4.0",
-    "@mesh2play/hub": "0.4.0",
-    "@mesh2play/proof": "0.4.0",
-    "@mesh2play/weave": "0.4.0",
-    "mesh2play": "0.4.0",
+    "@mesh2play/core": "0.5.0",
+    "@mesh2play/hub": "0.5.0",
+    "@mesh2play/proof": "0.5.0",
+    "@mesh2play/weave": "0.5.0",
+    "mesh2play": "0.5.0",
     "ws": "^8.23.0"
   }
 }

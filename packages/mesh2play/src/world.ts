@@ -487,7 +487,9 @@ export interface World {
   /**
    * Starts a new match in the room: every own thing spawns again (unless `spawn: false`) and tick 0
    * is `start` (the hub's time; default now). Every player calls it with the same `id` and `start`,
-   * e.g. when a race begins. The others drop this player from the match before at once.
+   * e.g. when a race begins. The others drop this player from the match before at once. `config` is
+   * what `ctx.config` adds for its own things. A shared thing is of the room, not of the match: name
+   * it after the match (`goal:<match>`) for a new one in each.
    */
   match(id: string, options?: { start?: number; config?: Readonly<Record<string, unknown>>; spawn?: boolean }): void;
   /** Runs the ticks that are due (the world's timer does it too). */
@@ -508,8 +510,9 @@ export interface World {
   /** A player is no longer here: it left, was kicked, or went out of sight in the open world (`far`). */
   on(event: 'leave', fn: (player: string, why: 'left' | 'kicked' | 'far') => void): () => void;
   /**
-   * Entered a room, or out of it (`why`): left, kicked, closed by staff, or `lapsed` (the signal was
-   * gone longer than the room keeps a seat, and the place was taken meanwhile).
+   * Entered a room, or out of it (`why`): left, kicked, closed by staff, `lapsed` (the signal was
+   * gone longer than the room keeps a seat, and the place was taken meanwhile) or `elsewhere` (its
+   * account entered it on another device, or in another tab: it is in a room once).
    */
   on(event: 'room', fn: (room: Room | null, why?: LeaveReason) => void): () => void;
   on(event: 'affected', fn: (action: Action<unknown>, kind: string, name: string) => void): () => void;
@@ -928,6 +931,7 @@ class WorldImpl implements World, RoomHost {
       this.watches.close();
       if (this.room) {
         this.verified.leave(); // the others drop this player from the match at once
+        this.seated?.bye();
         if (this.big) this.areas.leave();
         void this.hub.leaveRoom(this.room.id).catch(() => {});
       } else this.leaveWorld();
@@ -1511,6 +1515,7 @@ class WorldImpl implements World, RoomHost {
       if (entry.over || !c.keeping) return;
       entry.seen = { term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(c.awake ? {} : { w: 0 as const }) };
       entry.shown = { d: entry.seen, n, s: st };
+      entry.kept = entry.shown; // (what it goes on from, if it is taken out before the next frame)
       for (const fn of [...fns]) fn(st, n, !predicted && n <= c.confirmed);
     });
     return { wire, entry, c, crowd, ideal, map: crowdOf?.map };
@@ -1716,7 +1721,7 @@ class WorldImpl implements World, RoomHost {
     const signatures = [...r.sigs].map(([node, sig]) => ({ node, sig }));
     void this.hub.submitReceipts([{ receipt: r.receipt, signatures, members: r.members, ...(witness ? { witness } : {}) }]).then(
       ({ results }) => {
-        if (results[0]?.status === 'rejected') this.say(`${e.id}|refused`, `the hub did not take something '${e.id}' gave: fewer than two others signed it (and no witness), more than a player may get an hour (\`committeeValuePerHour\`), for a guest, or given already`);
+        if (results[0]?.status === 'rejected') this.say(`${e.id}|refused`, `the hub did not take something '${e.id}' gave: fewer than two others signed it (and no witness), more than a player may get an hour (\`committeeValuePerHour\`), for a guest, given already, or a score on a board that is not in \`committeeBoards\``);
         // The hub has it (kept, waiting for an audit, or refused): its members stop sending it.
         r.done = true;
         for (const m of r.members) if (m !== this.me) this.links.send(m, { t: GIFT, i: id, k: 'd', r: [rid] }, { reliable: true });
@@ -2420,6 +2425,7 @@ class WorldImpl implements World, RoomHost {
       }),
       // In a big room, a player is here once seated and in sight; it goes out of sight, leaves or is kicked.
       seated.on('join', (p) => {
+        this.verified.readmit(p);
         this.beaconSent = ''; // a newcomer hears this player's rough place and eyes at once
         return this.big ? this.areas.inSight.includes(p) && this.announce(p) : this.emit('join', p);
       }),
@@ -2429,7 +2435,7 @@ class WorldImpl implements World, RoomHost {
       }),
       seated.onMessage((from, msg) => this.big && this.relayArea(from, msg)),
       seated.on('revoked', (p) => this.verified.remove(p)),
-      seated.on('kicked', () => room.kickedOut()),
+      seated.on('out', (why) => room.out(why)),
     );
     for (const r of room.raw.revoked) seated.revoke(r, false);
     this.match('room', { spawn: this.o.spawn });

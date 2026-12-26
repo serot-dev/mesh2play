@@ -13,6 +13,7 @@ import type { World } from 'mesh2play';
 import { BODIES, BODY_IDS, type BodyId } from '../rules/bodies';
 import { HZ, RaceSim, coinsOf, coinsWon, raceTime, seedOf, standings } from '../rules/race';
 import { START_MARGIN_MS } from '../rules/online';
+import { WITNESSES } from '../rules/result';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../rules/bots';
 import {
   MAX_PLAYERS,
@@ -74,8 +75,8 @@ const trackName = (id: string): string =>
 
 /** Messages between players around the races (the race itself goes through the world's runners). */
 type Msg =
-  /** `pc`: a computer (it hosts before phones and tablets, which sleep and change networks). */
-  | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean; pc: boolean }
+  /** `pc`: a computer (it hosts before phones and tablets, which sleep and change networks). `guest`: not for the rankings. */
+  | { t: 'pf.hi'; name: string; look: Loadout; racing: boolean; ready: boolean; pc: boolean; guest: boolean }
   | { t: 'pf.ping'; n: number }
   | { t: 'pf.pong'; n: number }
   | { t: 'pf.vote'; round: string; ends: number }
@@ -113,6 +114,7 @@ function parse(m: unknown, now: number): Msg | null {
             racing: v.racing === true,
             ready: v.ready === true,
             pc: v.pc === true,
+            guest: v.guest !== false,
           }
         : null;
     }
@@ -183,6 +185,8 @@ export interface RoomOptions {
   /** The test page: what arrives from the others is delayed by this many ms (its lag slider). */
   lag?: { ms: number };
   name: string;
+  /** A guest: its results do not count for the rankings. */
+  guest: boolean;
   look: Loadout;
   /** Which gamepad is this player's, or 'any'. */
   pad: number | 'any';
@@ -213,6 +217,8 @@ export interface RoomOptions {
 
 interface Race {
   online: OnlineRace;
+  /** People in it with an account: the rankings take the word of two besides the runner. */
+  accounts: number;
   track: string;
   /** Where each runner was at the tick before the last one and at the last one, and when that ran (to draw in between). */
   prev: Map<string, { x: number; y: number }>;
@@ -228,6 +234,7 @@ interface Peer {
   racing: boolean;
   ready: boolean;
   pc: boolean;
+  guest: boolean;
 }
 
 /** One player in a room: its screen and everything behind it. */
@@ -343,6 +350,7 @@ export class RoomView {
           kicked: t('You were removed from the room.', 'Te han sacado de la sala.'),
           closed: t('The room was closed.', 'La sala se ha cerrado.'),
           lapsed: t('Your connection was gone too long and someone else took your place.', 'Tu conexión estuvo caída demasiado tiempo y otro ocupó tu sitio.'),
+          elsewhere: t('You are in the room on another device now.', 'Ahora estás en la sala en otro dispositivo.'),
           left: undefined,
         }[why ?? 'left'];
         this.leave(note, false);
@@ -390,7 +398,7 @@ export class RoomView {
     switch (m.t) {
       case 'pf.hi':
         this.looks.set(from, { name: m.name, color: paletteColor(m.look.body, m.look.palette) });
-        this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready, pc: m.pc });
+        this.peers.set(from, { look: m.look, racing: m.racing, ready: m.ready, pc: m.pc, guest: m.guest });
         this.refresh();
         break;
       case 'pf.ping':
@@ -438,6 +446,7 @@ export class RoomView {
       racing: this.racingNow,
       ready: this.ready,
       pc: this.pc,
+      guest: this.o.guest,
     };
     this.o.world.send(msg, to);
   }
@@ -923,7 +932,8 @@ export class RoomView {
       runs: true,
       bots: host ? m.bots.map((b) => b.id) : [], // the host runs the bots
     });
-    this.race = { online, track: m.track, prev: new Map(), cur: new Map(), tick: -1, tickAt: performance.now(), recorded: false };
+    const accounts = m.players.filter((p) => (p.id === me ? !this.o.guest : this.peers.get(p.id)?.guest === false)).length;
+    this.race = { online, accounts, track: m.track, prev: new Map(), cur: new Map(), tick: -1, tickAt: performance.now(), recorded: false };
     this.stage.sheet('');
     this.hello();
     this.stage.el.focus();
@@ -1026,6 +1036,12 @@ export class RoomView {
       this.info.textContent = `tick ${state.tick} · ${t('waits', 'esperas')} 0 · ${t('fixes', 'correcciones')} ${net.corrections} · echoes ${net.links.filter((l) => l.echo).length}`;
     }
     if (state.phase === 'done' && !race.recorded) this.finished(race);
+    // Its time, confirmed by the others a moment after the results show.
+    const ranked = race.recorded && race.online.ranked ? this.stage.el.querySelector('[data-ranked]:not(.ok)') : null;
+    if (ranked) {
+      ranked.classList.add('ok');
+      ranked.textContent = this.rankedText(race);
+    }
   }
 
   /**
@@ -1092,6 +1108,18 @@ export class RoomView {
     } else for (const line of lines) this.note(line);
   }
 
+  /** Whether this player's time counts for the rankings, and why not. */
+  private rankedText(race: Race): string {
+    const { online } = race, s = online.known!, me = this.me;
+    if (s.runners[me]!.finish < 0) return '';
+    if (this.o.guest) return t('As a guest, your time is not in the rankings.', 'Como invitado, tu tiempo no entra en las clasificaciones.');
+    if (online.ranked === null || race.accounts <= WITNESSES)
+      return t('Times count for the rankings with three players with an account or more.', 'Los tiempos cuentan para las clasificaciones con tres jugadores con cuenta o más.');
+    return online.ranked
+      ? t('The others confirmed your time: it counts for the rankings.', 'Los demás han confirmado tu tiempo: cuenta para las clasificaciones.')
+      : t('The others are checking your time…', 'Los demás están comprobando tu tiempo…');
+  }
+
   /** The results table of the last race. */
   private results(race: Race): string {
     const s = race.online.known!;
@@ -1104,7 +1132,7 @@ export class RoomView {
         return `<tr${id === this.me ? ' class="me"' : ''}><td>${ordinal(i + 1)}</td><td><span class="dot" style="background:${look.color}"></span> ${escape(look.name)}</td><td>${bodyName(s.runners[id]!.body)}</td><td>${time >= 0 ? seconds(time, HZ) : t('did not finish', 'no llegó')}</td><td class="coins" data-coins="${c.place + c.picked}"><span data-place-coins>${c.place}</span> <span class="picked" data-picked-coins>+${c.picked}</span></td></tr>`;
       })
       .join('');
-    return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table class="results"><thead><tr><th></th><th>${t('Runner', 'Corredor')}</th><th></th><th>${t('Time', 'Tiempo')}</th><th class="coins">${t('Coins: place +picked up', 'Monedas: puesto +recogidas')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return `<h3>${t('Results', 'Resultados')} · ${escape(trackName(race.track))}</h3><table class="results"><thead><tr><th></th><th>${t('Runner', 'Corredor')}</th><th></th><th>${t('Time', 'Tiempo')}</th><th class="coins">${t('Coins: place +picked up', 'Monedas: puesto +recogidas')}</th></tr></thead><tbody>${rows}</tbody></table><p class="hint${race.online.ranked ? ' ok' : ''}" data-ranked>${this.rankedText(race)}</p>`;
   }
 
   /** No race on this screen: the runners in the room on the starting grid, behind the screens. */

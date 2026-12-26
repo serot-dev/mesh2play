@@ -39,5 +39,13 @@ export function signApple(payload: Record<string, unknown>, o: { leaf?: 'leaf.pe
 export const appleTx = (account: string, tx: string, extra: Record<string, unknown> = {}) =>
   signApple({ bundleId: TEST_BUNDLE, environment: 'Sandbox', transactionId: tx, originalTransactionId: tx, productId: 'com.mesh2play.test.gems', appAccountToken: account, type: 'Consumable', ...extra });
 
+/** The key of the test service account, as Google's signing key in the tests of Google sign-in: its public half is what `/google/certs` of `google-play-mock.mjs` gives. */
+export const GOOGLE_CLIENT = 'test-client.apps.googleusercontent.test';
+export function googleCredential(claims: Record<string, unknown>): string {
+  const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000), text = `${enc({ alg: 'RS256', kid: 'test', typ: 'JWT' })}.${enc({ iss: 'https://accounts.google.com', aud: GOOGLE_CLIENT, iat: now, exp: now + 600, ...claims })}`;
+  return `${text}.${sign('sha256', Buffer.from(text), createPrivateKey(readFileSync(new URL('./fixtures/google-test-sa.key', import.meta.url)))).toString('base64url')}`;
+}
+
 /** Google tokens used by the fake API: `gp-<account>-<n>[-refunded]`. */
 export const googleToken = (account: string, n: number, refunded = false) => `gp-${account}-${n}${refunded ? '-refunded' : ''}`;

@@ -60,7 +60,9 @@ El número de versión está en el `package.json` raíz y debe coincidir en cada
 2. `npm run check` y sube los cambios a `main`.
 3. En GitHub, crea una release con la etiqueta `v<versión>` (por ejemplo `v0.3.1`) y publícala.
 
-Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los paquetes en npm con procedencia y adjunta a la release `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions). Un paquete nuevo hay que publicarlo una vez a mano (`npm publish -w packages/<nombre> --access public`) antes de que pueda confiar en el workflow.
+Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los paquetes en npm con procedencia y adjunta a la release `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir) y `platform-race-<versión>.zip` (el juego por su cuenta). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions).
+
+**Un paquete nuevo** hay que publicarlo una vez a mano antes de que pueda confiar en el workflow: con la versión subida y las comprobaciones pasadas, `npm login`, `npm run build` y `npm publish -w packages/<nombre> --access public`; después su Trusted Publisher, y la etiqueta. El workflow no toca lo que npm ya tiene. **Un paquete que desaparece** dice dónde está ahora: `npm deprecate "@mesh2play/<viejo>@*" "It is in @mesh2play/<nuevo> now"`.
 
 ## Overrides temporales de dependencias
 
@@ -71,8 +73,4 @@ Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con 
 
 ## Hoja de ruta
 
-- Núcleo nativo: build en WebAssembly, GDExtension para Godot, plugin de Unreal y paquete de Unity con binarios precompilados, versiones nativas del ECS, las reglas y el runtime de la red (plan en `native/README.md`).
-- Almacenamiento en base de datos para el hub de Node (PostgreSQL, SQLite, Cloudflare D1/Durable Objects); hoy persiste con instantáneas, y los juegos grandes usan el hub PHP.
-- Descarga automática de los reembolsos de Google Play (API de compras anuladas) y comprobación OCSP de Apple.
-- Adaptadores para Phaser y PixiJS.
-- Auditoría de seguridad independiente del protocolo Proof-of-Play.
+Lo que viene, qué puede fallar en cada parte y lo que se decidió, con las reglas que cumple cada pieza: [ROADMAP.es.md](https://github.com/serot-dev/mesh2play/blob/main/ROADMAP.es.md).

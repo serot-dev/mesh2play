@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
+import { parseState, stringifyState } from '../src/persist';
 import { generateKeyPair, signBatch, verifyMerkleProof, MerkleTree, type Receipt } from '@mesh2play/proof';
 
 const ADMIN = 'admin-token-123';
@@ -25,6 +26,18 @@ async function world(hub: ReturnType<typeof createHub>) {
 }
 
 describe('Node hub persistence', () => {
+  it("a snapshot of an older version, with a score for each of a player's devices: one row for the player", async () => {
+    const laps = { ...opts, lowerIsBetter: ['laps'] }, hub = createHub(laps);
+    const { me, judges } = await world(hub);
+    const phone = generateKeyPair();
+    await me.c.registerKey(phone.secretKey, phone.publicKey);
+    const old = parseState<{ boards: Map<string, Map<string, number>> }>(hub.snapshot());
+    for (const board of ['laps', 'most']) old.boards.set(board, new Map([[phone.publicKey, 70], [me.k.publicKey, 90]]));
+    const back = clientOf(createHub({ ...laps, restore: stringifyState(old) }), judges[0]!.c.token!);
+    expect((await back.leaderboard('laps')).entries).toEqual([{ player: me.id, score: 70 }]);
+    expect((await back.leaderboard('most')).entries).toEqual([{ player: me.id, score: 90 }]);
+  });
+
   it('a snapshot restores accounts, sessions, holdings and the ledger exactly', async () => {
     const hub = createHub(opts);
     const { me, judges, submit } = await world(hub);

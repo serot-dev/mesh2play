@@ -54,7 +54,7 @@ Pulsar → verlo es el viaje de ida y vuelta al líder, más la espera hasta el 
 
 - **Tus propias acciones:** predícelas en el cliente (`Reconciler`) para que el jugador las vea al instante; la respuesta del líder solo corrige.
 - **La espera del tick:** pon el combate a 30 o 60 Hz (la espera media es medio tick).
-- **El líder:** `rankByRtt` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, así una caída cuesta un parón de unos 0,5–1 s y no el combate (`leaseMs: 500` con un tick cada 50 ms; medido en `examples/raid`, sin perder ninguna acción).
+- **El líder:** `rankByRtt` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, y hasta entonces enseña lo que viene, así que una caída no cuesta ni un parón ni una acción ([cómo](/es/guide/how-it-works#cuando-se-va-el-lider); `examples/raid` lo mide).
 
 ## Miles en un mismo sitio: un jefe de mundo
 

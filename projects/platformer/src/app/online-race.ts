@@ -3,14 +3,19 @@
 // the others are predicted from what they send, and keep running as Echoes if their signal drops.
 // Every tick this screen works out what happens to its own runners because of the others
 // (`contacts`) and sends it; every frame it puts the whole race together to draw it (`compose`).
-import type { World } from 'mesh2play';
+import type { World, WorldShared } from 'mesh2play';
 import { autopilot } from '../rules/autopilot';
-import { compose, contacts, ending, placeOf, runnerOf, type ContactMemo, type Ending, type Seen } from '../rules/online';
+import { compose, contacts, ending, placeOf, runnerOf, ContactMemo, type Ending, type Seen } from '../rules/online';
 import { BUTTONS, RaceSim, soloStart, standings, withPlace, type RaceSetup, type RaceState } from '../rules/race';
+import { WITNESSES, confirmed, type Claim, type ResultState } from '../rules/result';
+import { isTrackId } from '../rules/room';
+import { RunCheck, RunRecorder, Sightings, readLog, type RunLog } from '../rules/run';
 
 /** The race the world's runner kind steps (set before each race's match starts). */
 export interface RaceHolder {
   setup: RaceSetup | null;
+  /** Whether a player is in the race still (the result's committee). */
+  raced?: (player: string) => boolean;
 }
 
 export interface OnlineRaceOptions {
@@ -26,6 +31,9 @@ export interface OnlineRaceOptions {
   /** Bots this screen runs (the one that started the race). */
   bots: readonly string[];
 }
+
+/** Milliseconds of each frame spent checking the others' runs, once the race is over. */
+const CHECK_MS = 4;
 
 export class OnlineRace {
   readonly setup: RaceSetup;
@@ -45,6 +53,14 @@ export class OnlineRace {
   private ended = false;
   /** Steps the automatic runner's view of this player (the test page). */
   private readonly autoSim: RaceSim;
+  /** For the rankings: this runner's log, what this screen saw of everyone, the logs of the others being checked, and what is said of them. */
+  private readonly recorder = new RunRecorder();
+  private readonly sightings = new Sightings();
+  private readonly logs = new Map<string, RunLog>();
+  private readonly checks = new Map<string, RunCheck>();
+  private readonly result: WorldShared<ResultState, Claim> | null;
+  private pressed = 0;
+  private handedOver = false;
 
   constructor(private readonly o: OnlineRaceOptions) {
     this.setup = o.setup;
@@ -52,9 +68,21 @@ export class OnlineRace {
     this.autoSim = new RaceSim(o.setup);
     this.botIds = new Set((o.setup.bots ?? []).map((b) => b.id));
     o.holder.setup = o.setup;
+    o.holder.raced = (p) => this.people.includes(p) && !this.gone.has(p);
     o.world.match(o.match, { start: o.start, spawn: o.runs });
     for (const b of o.bots) o.world.spawn('runner', b, soloStart(o.setup, b));
-    this.offs.push(o.world.on('tick', () => this.react()));
+    // (The short circuit of the tests has no ranking.)
+    this.result = isTrackId(o.setup.track.id) ? o.world.shared<ResultState, Claim>(`result:${o.match}`) : null;
+    this.offs.push(
+      o.world.on('affected', (a, kind, name) => {
+        if (kind === 'runner' && !name) this.recorder.act(a.tick, a.name, a.data, a.by === this.me);
+      }),
+      o.world.on('tick', (t) => {
+        if (o.runs) this.recorder.tick(t, this.pressed);
+        this.react();
+      }),
+      o.world.on('message', (from, m) => this.receive(from, m)),
+    );
     this.update();
   }
 
@@ -80,7 +108,7 @@ export class OnlineRace {
   input(buttons: number): void {
     if (!this.o.runs || this.ended) return;
     const { place, racers } = placeOf(this.composed, this.me);
-    this.o.world.move(withPlace(buttons & BUTTONS, place, racers));
+    this.o.world.move((this.pressed = withPlace(buttons & BUTTONS, place, racers)));
     for (const b of this.o.bots) {
       const p = placeOf(this.composed, b);
       this.o.world.move(withPlace(0, p.place, p.racers), 'runner', b);
@@ -106,7 +134,20 @@ export class OnlineRace {
   frame(): RaceState | null {
     this.o.world.frame();
     this.update();
+    if (this.end.over) this.confirm();
     return this.composed;
+  }
+
+  /** Whether this runner's time counts for the rankings: two of the others confirmed it (null: it cannot). */
+  get ranked(): boolean | null {
+    const time = this.agreed?.runners[this.me]?.finish ?? -1;
+    if (!this.result || time < 0 || this.people.length <= WITNESSES) return null;
+    return confirmed(this.result.state, { who: this.me, track: this.setup.track.id, time: time - this.agreed!.start });
+  }
+
+  /** The people of the race (no bots), this one included. */
+  private get people(): string[] {
+    return this.setup.players.map((p) => p.id).filter((id) => !this.botIds.has(id));
   }
 
   /** Leaves the race (the pause menu, the room): the others drop this runner at once. */
@@ -118,6 +159,38 @@ export class OnlineRace {
   dispose(): void {
     this.ended = true;
     for (const off of this.offs.splice(0)) off();
+    // (What was agreed a moment ago is still signed and sent.)
+    this.result?.close();
+  }
+
+  // ---- The rankings: each screen runs the others' races again, once this one is over
+
+  private receive(from: string, raw: unknown): void {
+    const m = raw as { t?: unknown; match?: unknown; log?: unknown };
+    if (m?.t !== 'pf.run' || m.match !== this.o.match || this.logs.has(from) || !this.people.includes(from)) return;
+    const log = readLog(m.log);
+    if (log) this.logs.set(from, log);
+  }
+
+  /** The race is over: hands this runner's log over, and checks the others' a little each frame. */
+  private confirm(): void {
+    const { result } = this, { world, match, runs } = this.o, known = this.agreed!;
+    if (!result || this.people.length <= WITNESSES) return;
+    if (!this.handedOver) {
+      this.handedOver = true;
+      if (runs && known.runners[this.me]!.finish >= 0) for (const p of this.people) if (p !== this.me) world.send({ t: 'pf.run', match, log: this.recorder.log }, p);
+    }
+    const until = performance.now() + CHECK_MS;
+    for (const [who, log] of this.logs) {
+      if (!this.checks.has(who)) this.checks.set(who, new RunCheck(this.setup, who, log, this.sightings, this.gone.size));
+      const check = this.checks.get(who)!;
+      if (check.result) continue;
+      const found = check.run(() => performance.now() < until);
+      if (!found) return; // goes on next frame
+      if (!('time' in found)) continue;
+      result.act('saw', { who, track: this.setup.track.id, time: found.time });
+      if (standings(known)[0] === who) result.act('saw', { who, track: this.setup.track.id });
+    }
   }
 
   private update(): void {
@@ -127,6 +200,8 @@ export class OnlineRace {
       const id = v.state.order[0]!;
       now.add(id);
       this.last.set(id, v.last);
+      this.sightings.see(id, v.lastTick, v.last, this.o.world.tick);
+      if (v.echo) this.sightings.guess(id, this.o.world.tick, v.exact);
     }
     // A runner that disappeared left on purpose (or was kicked): it keeps its last state, marked gone.
     for (const [id, s] of this.last) if (!now.has(id) && !this.gone.has(id)) this.gone.set(id, s);
@@ -156,16 +231,17 @@ export class OnlineRace {
     const views = [...world.view<RaceState>('runner').values()];
     this.update();
     const order = this.composed ? standings(this.composed).filter((p) => !this.composed!.runners[p]!.gone) : [];
+    // (As they are, not as they are drawn: a smoothed position is between two, and no rule takes it.)
     const others = (thing: string): Seen[] =>
-      views.filter((v) => v.id !== thing).map((v) => ({ thing: v.id, owner: v.owner, name: v.name, state: v.state }));
+      views.filter((v) => v.id !== thing).map((v) => ({ thing: v.id, owner: v.owner, name: v.name, state: v.exact, echo: v.echo }));
     for (const v of views) {
       if (v.owner !== world.me) continue; // only this screen's own runners
       let memo = this.memo.get(v.id);
-      if (!memo) this.memo.set(v.id, (memo = new Set()));
+      if (!memo) this.memo.set(v.id, (memo = new ContactMemo()));
       // The race is over for everyone: this runner stops where it is (once), so every screen ranks it alike.
       const r = v.state.runners[v.state.order[0]!]!;
-      if (this.end.end >= 0 && v.state.phase === 'race' && v.state.tick >= this.end.end && r.finish < 0 && !memo.has('end')) {
-        memo.add('end');
+      if (this.end.end >= 0 && v.state.phase === 'race' && v.state.tick >= this.end.end && r.finish < 0 && !memo.done.has('end')) {
+        memo.done.add('end');
         world.affect(world.me, 'end', {}, 'runner', v.name);
       }
       for (const c of contacts({ thing: v.id, owner: v.owner, name: v.name, state: v.state }, others(v.id), order, memo)) {

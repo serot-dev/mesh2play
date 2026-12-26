@@ -36,7 +36,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 A `Room` has its `code`, `owner`, `players`, `spectators`, `members` (with `away` while reconnecting), `settings` and this player's `seat`. Its owner can `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` and `invite(accounts)`; anyone makes a `link()` (signed, with an expiry and uses). `leave()` frees the place at once. `on('change')` follows it.
 
-Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. Closing the page leaves the room at once.
+Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. The same account entering on another device, or in another tab, takes its place there, and the first is told: `elsewhere`. Closing the page leaves the room at once.
 
 ## The open world
 
@@ -70,11 +70,11 @@ Entering a room leaves the open world (the others see the player go at once); le
 | `World` | |
 |---|---|
 | `move(input, kind?, name?)`, `guide(value)` | This player's input, and its aim for its Echo |
-| `view(kind)` | What to draw: `state`, `echo`, `owner`, `name` |
+| `view(kind)` | What to draw: `state`, `echo`, `owner`, `name`; `exact`, the state without the smoothing, for the rules (who touches whom); `last`, the last its owner sent |
 | `affect(player, action, data, kind?, thing?)` | Something done to a player's thing, applied by its owner |
 | `spawn(kind, name, state?)`, `despawn` | Another thing this player runs for everybody (a bot) |
 | `presence(kind)` | `set(value)` and `others` |
-| `match(id, { start, config, spawn })` | A new match in the room: tick 0 at `start` on the hub's clock, the same on every screen |
+| `match(id, { start, config, spawn })` | A new match in the room: tick 0 at `start` on the hub's clock, the same on every screen; `config` is what `ctx.config` adds for its own things. A shared thing is of the room: name it after the match (`goal:<match>`) for a new one in each |
 | `send(msg, to?)`, `on('message')` | To the room's players, or to those that see this one in the open world: lobby state, a vote, chat |
 | `players`, `on('join' \| 'leave')` | Players with a valid seat, or in sight in the open world (`leave` says `far` when one goes out of sight) |
 | `scene`, `sight(distance)`, `focus(players)` | In a room, the open world or `alone`; how far it sees; whom it gets at full rate besides the nearest |
@@ -88,7 +88,7 @@ Entering a room leaves the open world (the others see the player go at once); le
 | `published` | What the staff publishes, for this player: `news`, `notices`, `events`, `coming` (events that start within the hour), `config(key, fallback)`, `claim(id)`, `onChange(fn)`, `reader` (its language, tags…). In the rules of a thing, `ctx.config`: the same on every screen at the same tick. See [News, events and settings](/guide/operations#news-events-and-settings) |
 | `status`, `on('status')` | The hub's status: maintenance and its message, the newest version of the game |
 | `on('version')`, `on('banned')` | A player here plays another version of the game: they do not see each other's things, and each version keeps its own shared ones (its rules may differ), so the older one should reload. The hub's staff banned this player (until when), or let it back (`null`): `session.verdicts()` says why ([Reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)); nobody listens to a banned player, and `joinWorld` rejects with `banned` |
-| `on('room')`, `on('tick')`, `on('affected')` | Into or out of a room (`left`, `kicked`, `closed`, `lapsed`); after each tick; actions applied here |
+| `on('room')`, `on('tick')`, `on('affected')` | Into or out of a room (`left`, `kicked`, `closed`, `lapsed`, `elsewhere`); after each tick; actions applied here |
 | `now()`, `net()`, `leave()` | The hub's time; the `?net` readout (each link's route and round trip, Echoes, `waits: 0`, `nat`: this player's network, `nearby`: players in sight, `full`: its [upload is full](/guide/weave#when-a-player-s-upload-is-full)); leave |
 
 Declare a shared thing once, in `things`, and every player of the game knows its rules: those near it run it by its name, and one far from it can [watch what it gives](/guide/how-it-works#who-watches-the-committee) (`witness: false`: this player watches nobody's).
@@ -116,7 +116,8 @@ The account, the device's key, the saves and what is played offline, with safe d
 | API | Purpose |
 |---|---|
 | `Mesh2Play.create({ hubUrl?, store?, fetch?, namespace? })` | Restores session, device key and offline log |
-| `register` / `login` / `loginWithGoogle` / `logout` | Accounts (device key registered automatically) |
+| `register` / `login` / `loginWithGoogle` / `logout` | Accounts (device key registered automatically). `hub.status()` says whether the hub has guests and Google sign-in (`signIn`), and the client id for the button |
+| `playAsGuest` / `upgrade` / `upgradeWithGoogle` | Plays with no email; later the same account, with its characters, becomes a full one ([Guests](/guide/hub#guests)) |
 | `load()` / `save(version, data)` | Cloud save with optimistic versioning |
 | `loot(boxId)` / `claimLoot(boxId)` | Sealed `Rng` (hub, same until claimed) or chained `Rng` (offline); `claimLoot` throws `conflict` if another device of the account already took it |
 | `record(tick, action)` / `sync()` / `attempts()` | Attempt chain and replay detection |

@@ -59,7 +59,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `forget(player)` | Stops showing a player out of sight: its things go, and come back with its next state |
 | `mine(kind, name?)` | This player's own thing as it is now |
 | `frame(now?)` | Runs the ticks due (at most `maxCatchUp`) and returns `{ ran, alpha }` |
-| `view(kind)` | What to draw, by owner: `state`, `echo`, `tick`; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
+| `view(kind)` | What to draw, by owner: `state`, `echo`, `tick`; `exact`: the same without the smoothing (while a correction fades, any number of `state` may be between two values), for the rules between things, such as who touches whom; and `last`, `lastTick`: the last state its owner sent, exact, to decide what every screen must agree on (who won) |
 | `presence(kind)` | `set(value)` and `others` (latest value wins, `rate` per second at most) |
 | `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Players arriving and leaving; actions applied to this player's things; each tick it ran (to look at the others and react) |
 | `stats()` | Players, Echoes, corrections, messages, round trips, and `waits: 0` |

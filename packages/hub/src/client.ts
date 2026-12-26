@@ -8,7 +8,7 @@ import { PUBLICATION_RULES } from './publications';
 import type {
   ReceiptBatchSubmission, WitnessDraw, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
-  AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
+  AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardView, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
   AdminAccountView, AdminRoomView, BanList, NewPublication, Publication, Publications, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
 } from './types';
@@ -183,6 +183,12 @@ export class HubClient {
   /** Turns this guest into a full account with an email and a password: the same account, from now on kept. */
   async upgrade(email: string, password: string): Promise<AuthResponse> {
     const r = await this.call<AuthResponse>('POST', '/auth/upgrade', { email, password });
+    this.token = r.token;
+    return r;
+  }
+  /** The same with Google's button (its `credential`); 409 `google_taken` if that Google user has an account here already. */
+  async upgradeWithGoogle(credential: string): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/upgrade', { credential });
     this.token = r.token;
     return r;
   }
@@ -591,8 +597,9 @@ export class HubClient {
     return this.call<AssetsView>('POST', '/admin/grant', { accountId, grant }, adm(adminToken));
   }
 
+  /** A leaderboard: its best `limit` (100 at most) with their names, and where this player is. */
   leaderboard(id: string, limit = 20) {
-    return this.call<{ entries: LeaderboardEntry[] }>('GET', `/leaderboards/${encodeURIComponent(id)}?limit=${limit}`);
+    return this.call<LeaderboardView>('GET', `/leaderboards/${encodeURIComponent(id)}?limit=${limit}`);
   }
   friends() {
     return this.call<{ friends: FriendView[] }>('GET', '/friends');
@@ -692,25 +699,25 @@ export class HubClient {
   #hubKey?: Promise<string>;
   /** Creates a room of a type the hub allows (`roomTypes`); you are its owner and get the first seat. `peer`: the key you play with. */
   createRoom(peer: string, o: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: string[] }) {
-    return this.call<RoomEntry>('POST', '/rooms', { ...o, peer });
+    return this.call<RoomEntry>('POST', '/rooms', { ...o, peer, tab: this.tab });
   }
   /**
    * Enters a room by its code or an invite link's token. When it is full, a place on its waiting
    * list: ask again every few seconds (the place lapses 20 s after the last ask) until you get a seat.
    */
   joinRoom(peer: string, by: { code: string } | { link: string }, as: 'player' | 'spectator' = 'player') {
-    return this.call<RoomJoin>('POST', '/rooms/join', { ...by, as, peer });
+    return this.call<RoomJoin>('POST', '/rooms/join', { ...by, as, peer, tab: this.tab });
   }
   /**
    * A seat in the room of the match this account was put in (`matchStatus` says `matched`): made by
    * the first of its players that asks, for them alone. Within 2 minutes of the match.
    */
   matchRoom(peer: string, type: string) {
-    return this.call<RoomJoin>('POST', '/rooms/match', { type, peer });
+    return this.call<RoomJoin>('POST', '/rooms/match', { type, peer, tab: this.tab });
   }
   /** Quick play: the fullest public room of `type` with a place (and the same `mode` setting), or a new one. */
   quickPlay(peer: string, type: string, mode?: string) {
-    return this.call<RoomJoin>('POST', '/rooms/quick', { type, peer, ...(mode !== undefined ? { mode } : {}) });
+    return this.call<RoomJoin>('POST', '/rooms/quick', { type, peer, tab: this.tab, ...(mode !== undefined ? { mode } : {}) });
   }
   /** Public rooms of `type` with someone in them and not locked, fullest first (at most 50). `filter`: settings that must match. */
   rooms(type: string, filter: Readonly<Record<string, string | number | boolean>> = {}) {
@@ -721,13 +728,16 @@ export class HubClient {
   room(id: string) {
     return this.call<{ room: RoomView }>('GET', `/rooms/${id}`);
   }
-  /** Renews your seat (every 20 s): kept while you renew and `holdSeconds` after; 404 once it lapsed or the room closed. */
+  /**
+   * Renews your seat (every 20 s): kept while you renew and `holdSeconds` after; 404 once it lapsed or
+   * the room closed, 409 `elsewhere` once your account entered it on another device or in another tab.
+   */
   renewSeat(id: string, peer: string) {
-    return this.call<RoomEntry>('POST', `/rooms/${id}/seat`, { peer });
+    return this.call<RoomEntry>('POST', `/rooms/${id}/seat`, { peer, tab: this.tab });
   }
   /** Leaves a room at once (or its waiting list): the place is free for the next one. Sent with `keepalive`, so it still goes out while a page closes. */
   leaveRoom(id: string) {
-    return this.call<Record<string, never>>('POST', `/rooms/${id}/leave`, {});
+    return this.call<Record<string, never>>('POST', `/rooms/${id}/leave`, { tab: this.tab });
   }
   /** Owner: takes a player out (by its key or account) and voids its seat; pass the revocation on to the others. */
   kickFromRoom(id: string, player: string, ban = false) {

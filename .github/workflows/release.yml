@@ -1,11 +1,11 @@
-# Publishes a version when its tag is pushed (`v<version>`, e.g. `v0.4.0`):
-#   git tag v0.4.0
-#   git push origin v0.4.0
+# Publishes a version when its tag is pushed (`v<version>`, e.g. `v0.5.0`):
+#   git tag v0.5.0
+#   git push origin v0.5.0
 #  1. checks that the tag matches the version in package.json and runs the checks,
 #  2. publishes the packages (`mesh2play` and `@mesh2play/*`) on npm with provenance, without any stored token
 #     (npm trusted publishing: each package trusts this repository and this file, release.yml),
-#  3. creates the GitHub release (its notes from CHANGELOG.md) with the PHP hub attached, ready to
-#     upload to any web hosting.
+#  3. creates the GitHub release (its notes from CHANGELOG.md) with the PHP hub, ready to upload to any
+#     web hosting, and Platform Race attached.
 # How to release: CONTRIBUTING.md → "Releasing a version".
 name: release
 
@@ -51,11 +51,21 @@ jobs:
       - run: npm run docs:check
       - run: npm test
       - run: npm run check:packages
+      # A new package is published by hand the first time (npm trusts this workflow only with packages it
+      # knows), and a run that failed half way is run again: what is there already is left.
       - name: Publish the packages
-        run: npm publish --workspaces --access public --provenance
+        run: |
+          for p in packages/*; do
+            name=$(node -p "require('./$p/package.json').name")
+            if npm view "$name@${GITHUB_REF_NAME#v}" version > /dev/null 2>&1; then
+              echo "$name ${GITHUB_REF_NAME#v}: published already"
+            else
+              npm publish -w "$p" --access public --provenance
+            fi
+          done
 
   php-hub:
-    name: Create the release with the PHP hub
+    name: Create the release with the PHP hub and the game
     runs-on: ubuntu-latest
     needs: npm
     permissions:
@@ -71,6 +81,13 @@ jobs:
           cp LICENSE "dist/$name/"
           (cd dist && zip -qr "$name.zip" "$name")
           echo "ZIP=dist/$name.zip" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build platform-race-<version>.zip
+        run: |
+          node scripts/game-zip.mjs "dist/platform-race-${GITHUB_REF_NAME#v}.zip"
+          echo "GAME=dist/platform-race-${GITHUB_REF_NAME#v}.zip" >> "$GITHUB_ENV"
       - name: The release notes, from CHANGELOG.md
         run: |
           # The section of this version: from its heading to the next one.
@@ -80,12 +97,12 @@ jobs:
             on { print }
           ' CHANGELOG.md > dist/notes.md
           test -s dist/notes.md || echo "See CHANGELOG.md." > dist/notes.md
-      - name: Create the release (or update it, if it exists) with the zip
+      - name: Create the release (or update it, if it exists) with the zips
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" "$GAME" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
+            gh release create "$GITHUB_REF_NAME" "$ZIP" "$GAME" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
           fi
         env:
           GH_TOKEN: ${{ github.token }}

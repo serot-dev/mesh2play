@@ -59,7 +59,7 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 | `forget(player)` | Deja de mostrar a un jugador fuera de la vista: sus cosas se van, y vuelven con su siguiente estado |
 | `mine(kind, name?)` | La cosa propia de este jugador tal como está ahora |
 | `frame(now?)` | Ejecuta los ticks que tocan (como mucho `maxCatchUp`) y devuelve `{ ran, alpha }` |
-| `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick`; y `last`, `lastTick`: el último estado que envió su dueño, exacto, para decidir lo que todas las pantallas deben ver igual (quién ganó) |
+| `view(kind)` | Lo que hay que dibujar, por dueño: `state`, `echo`, `tick`; `exact`: lo mismo sin suavizar (mientras una corrección se desvanece, cualquier número de `state` puede estar entre dos valores), para las reglas entre cosas, como quién toca a quién; y `last`, `lastTick`: el último estado que envió su dueño, exacto, para decidir lo que todas las pantallas deben ver igual (quién ganó) |
 | `presence(kind)` | `set(value)` y `others` (gana el último valor, como mucho `rate` por segundo) |
 | `on('join' \| 'leave' \| 'affected' \| 'tick', fn)` | Jugadores que llegan y se van; acciones aplicadas a las cosas de este jugador; cada tick que ejecutó (para mirar a los demás y reaccionar) |
 | `stats()` | Jugadores, Echoes, correcciones, mensajes, idas y vueltas, y `waits: 0` |

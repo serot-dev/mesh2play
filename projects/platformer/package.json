@@ -1,6 +1,6 @@
 {
   "name": "mesh2play-platform-race",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Platform Race: a 1-8 player online platform racing game built with Mesh2Play. Developed by Serot.Dev.",
@@ -14,11 +14,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mesh2play/core": "^0.4.0",
-    "@mesh2play/game": "^0.4.0",
-    "@mesh2play/hub": "^0.4.0",
-    "@mesh2play/weave": "^0.4.0",
-    "mesh2play": "^0.4.0"
+    "@mesh2play/core": "^0.5.0",
+    "@mesh2play/game": "^0.5.0",
+    "@mesh2play/hub": "^0.5.0",
+    "@mesh2play/weave": "^0.5.0",
+    "mesh2play": "^0.5.0"
   },
   "devDependencies": {
     "tsx": "^4.23.15",

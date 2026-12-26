@@ -60,7 +60,9 @@ The release number lives in the root `package.json` and must match every package
 2. `npm run check`, then push to `main`.
 3. On GitHub, create a release with the tag `v<version>` (e.g. `v0.3.1`) and publish it.
 
-`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the packages on npm with provenance and attaches `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) to the release. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions). A new package must be published once by hand (`npm publish -w packages/<name> --access public`) before it can trust the workflow.
+`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the packages on npm with provenance and attaches `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) and `platform-race-<version>.zip` (the game on its own) to the release. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions).
+
+**A new package** must be published once by hand before it can trust the workflow: with the version raised and the checks passed, `npm login`, `npm run build` and `npm publish -w packages/<name> --access public`; then its Trusted Publisher, and the tag. The workflow leaves alone what npm has already. **A package that goes** says where it went: `npm deprecate "@mesh2play/<old>@*" "It is in @mesh2play/<new> now"`.
 
 ## Temporary dependency overrides
 
@@ -71,8 +73,4 @@ The release number lives in the root `package.json` and must match every package
 
 ## Roadmap
 
-- Native core: WebAssembly build, Godot GDExtension, Unreal plugin and Unity package with prebuilt binaries, native ports of the ECS, rules and mesh runtime (plan in `native/README.md`).
-- Database storage for the Node hub (PostgreSQL, SQLite, Cloudflare D1/Durable Objects); today it persists with snapshots, and large games use the PHP hub.
-- Google Play refunds pulled automatically (voided purchases API), and Apple OCSP checks.
-- Engine adapters for Phaser and PixiJS.
-- Independent security audit of the Proof-of-Play protocol.
+What comes next, what could go wrong in each part and what was decided, with the rules every piece meets: [ROADMAP.md](https://github.com/serot-dev/mesh2play/blob/main/ROADMAP.md).

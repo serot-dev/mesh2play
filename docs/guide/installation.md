@@ -37,7 +37,7 @@ Mesh2Play's tests run against both of them for real.
 
 Each npm package contains only its compiled code, type definitions, source map and README. **Examples, docs, tests, benchmarks, the PHP hub and the Rust core are not installed** — they live in the repository and on this site.
 
-**What the players download is far less**: the smallest online game (`joinWorld`, with a thing of its own) is 333 KiB, 111 KiB compressed. A game carries only what it uses: an inventory alone, 9 KiB. The hub's own code is in `@mesh2play/hub/server`, so no game carries it, and what is heavy is apart too (`@mesh2play/weave/msgpack`, `mesh2play/i18n`).
+**What the players download is far less**: the smallest online game (`joinWorld`, with a thing of its own) is 335 KiB, 111 KiB compressed. A game carries only what it uses: an inventory alone, 9 KiB. The hub's own code is in `@mesh2play/hub/server`, so no game carries it, and what is heavy is apart too (`@mesh2play/weave/msgpack`, `mesh2play/i18n`).
 
 | Package | Download from npm | On disk |
 |---|---|---|

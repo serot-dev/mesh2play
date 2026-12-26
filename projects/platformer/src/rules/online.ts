@@ -60,18 +60,24 @@ export function runnerKind(race: () => RaceSetup | null): OwnKind<RaceState, num
     if (cached?.setup !== setup) cached = { setup, sim: new RaceSim(setup) };
     return cached.sim;
   };
+  // The race's clock is everyone's: on a device that slept (a tab left for a while) its runner stood
+  // still, and the race went on.
+  const at = (state: RaceState, tick: number): RaceSim => {
+    const s = sim();
+    s.restore(state);
+    s.state.tick = tick - 1;
+    return s;
+  };
   return own<RaceState, number>({
     idle: 0,
     spawn: (thing) => soloStart(race()!, runnerOf(thing)),
-    step: (state, input) => {
-      const s = sim();
-      s.restore(state);
+    step: (state, input, ctx) => {
+      const s = at(state, ctx.tick);
       s.step({ [state.order[0]!]: input });
       return s.state;
     },
     affect: (state, action, ctx) => {
-      const s = sim();
-      s.restore(state);
+      const s = at(state, ctx.tick);
       s.apply(action.name, action.data, action.by, action.by === ctx.owner);
       return s.state;
     },
@@ -104,7 +110,19 @@ export interface Contact {
 }
 
 /** What a screen has already handled for one of its runners: blasts, coins asked for and given, aimed items. */
-export type ContactMemo = Set<string>;
+export class ContactMemo {
+  readonly done = new Set<string>();
+  /** Since which tick it has been pressed against each other runner, and the last tick it was. */
+  readonly pressed = new Map<string, { from: number; last: number }>();
+}
+
+/**
+ * Two runners pressed together push each other this many ticks; then they go through each other until
+ * they have been apart for `APART`. So nobody blocks the way (a runner that stands still at the mouth of
+ * a tunnel), and two side by side, each seen a little ahead on the other's screen, do not hold each other back.
+ */
+const PRESSED = 40;
+const APART = 30;
 
 /** Another runner as this screen sees it. */
 export interface Seen {
@@ -112,12 +130,15 @@ export interface Seen {
   owner: string;
   name: string;
   state: RaceState;
+  /** Its signal dropped: a stand-in that each screen shows in a place of its own. */
+  echo?: boolean;
 }
 
 /**
  * What happens to this screen's runner `mine` (a thing of `owner` named `name`) because of the
  * others, as this screen sees them, and the items it used that need them. Pure: the same views give
- * the same contacts.
+ * the same contacts. Nobody bumps into an Echo, stands on it or swaps with it: its runner is not
+ * there, and no other screen would see why this one moved.
  */
 export function contacts(
   me: { thing: string; owner: string; name: string; state: RaceState },
@@ -138,10 +159,11 @@ export function contacts(
   // Items this runner used that need the others: aimed from the order as this screen sees it.
   const racing = order.filter((p) => p === id || (byRunner.get(p)?.state.runners[p]?.finish ?? 0) < 0);
   const ahead = racing.slice(0, racing.indexOf(id));
+  let swapped = false;
   for (const c of s.casts ?? []) {
     const key = `c${c.n}`;
-    if (memo.has(key)) continue;
-    memo.add(key);
+    if (memo.done.has(key)) continue;
+    memo.done.add(key);
     const just = byRunner.get(ahead.at(-1) ?? '');
     if (c.item === 'bolt') for (const p of ahead) {
       const o = byRunner.get(p);
@@ -158,13 +180,15 @@ export function contacts(
         to(just, 'seeker', { at: c.tick + SEEKER_FLIGHT });
       }
     }
-    if (c.item === 'swap' && just) {
-      const o = just.state.runners[just.state.order[0]!]!;
+    const near = byRunner.get(ahead.filter((p) => !byRunner.get(p)?.echo).at(-1) ?? '');
+    if (c.item === 'swap' && near) {
+      const o = near.state.runners[near.state.order[0]!]!;
       if (o.respawn > 0 || o.pipe > 0 || r.respawn > 0 || r.pipe > 0) continue;
       const b = BODIES[o.body];
       const of = (x: Runner, wd: number, ht: number) => ({ x: x.x + wd / 2, y: x.y + ht, vx: x.vx, vy: x.vy, gate: x.gate, on: x.on, launch: x.launch, coyote: x.coyote, ground: x.ground, bounce: x.bounce });
       self('swap', of(o, b.w, b.h));
-      to(just, 'swap', of(r, w, h));
+      to(near, 'swap', of(r, w, h));
+      swapped = true;
     }
   }
 
@@ -172,14 +196,15 @@ export function contacts(
   for (const o of others) {
     for (const g of o.state.gave ?? []) {
       const key = `g${o.thing}:${g.n}`;
-      if (g.to === me.thing && !memo.has(key)) {
-        memo.add(key);
+      if (g.to === me.thing && !memo.done.has(key)) {
+        memo.done.add(key);
         self('coin', {});
       }
     }
   }
 
-  if (r.respawn > 0 || r.pipe > 0 || r.finish >= 0) return out;
+  // (After a swap it is not here any more: what it touches is looked at where it is, next tick.)
+  if (swapped || r.respawn > 0 || r.pipe > 0 || r.finish >= 0) return out;
   const cx = r.x + w / 2;
   for (const o of others) {
     const os = o.state;
@@ -187,16 +212,16 @@ export function contacts(
     // Fireballs and the leader's seekers that reach this runner: hit, and gone for everyone.
     for (const f of os.fireballs) {
       const key = `f${o.thing}:${f.n}`;
-      if (r.safe === 0 && !memo.has(key) && overlap(r.x, r.y, w, h, f.x - 15, f.y - 15, 30, 30)) {
-        memo.add(key);
+      if (r.safe === 0 && !memo.done.has(key) && overlap(r.x, r.y, w, h, f.x - 15, f.y - 15, 30, 30)) {
+        memo.done.add(key);
         self('hit', { kind: 'fireball', vx: Math.sign(f.vx) * 6 });
         to(o, 'gone', { what: 'fireball', n: f.n });
       }
     }
     for (const k of os.seekers) {
       const key = `s${o.thing}:${k.n}`;
-      if (k.target === '' && !memo.has(key) && overlap(r.x, r.y, w, h, k.x - 20, k.y - 20, 40, 40)) {
-        memo.add(key);
+      if (k.target === '' && !memo.done.has(key) && overlap(r.x, r.y, w, h, k.x - 20, k.y - 20, 40, 40)) {
+        memo.done.add(key);
         self('hit', { kind: 'seeker', vx: Math.sign(cx - k.x) * 8 || 8, vy: -16 });
         to(o, 'gone', { what: 'seeker', n: k.n });
       }
@@ -204,17 +229,17 @@ export function contacts(
     // A mine this runner comes close to goes off (its blast reaches it), and someone else's blast.
     for (const m of os.mines) {
       const key = `b${o.thing}:${m.n}`;
-      if (m.falling || os.tick < m.armed || memo.has(key)) continue;
+      if (m.falling || os.tick < m.armed || memo.done.has(key)) continue;
       if (reach(m, r.x, r.y, w, h) <= MINE_TRIGGER) {
-        memo.add(key);
+        memo.done.add(key);
         to(o, 'boom', { n: m.n });
         self('hit', { kind: 'mine', vx: cx < m.x ? -8 : 8, vy: -24 });
       }
     }
     for (const b of os.blasts) {
       const key = `b${o.thing}:${b.n}`;
-      if (!memo.has(key) && os.tick - b.at < 10 && reach(b, r.x, r.y, w, h) <= MINE_BLAST) {
-        memo.add(key);
+      if (!memo.done.has(key) && os.tick - b.at < 10 && reach(b, r.x, r.y, w, h) <= MINE_BLAST) {
+        memo.done.add(key);
         self('hit', { kind: 'mine', vx: cx < b.x ? -8 : 8, vy: -24 });
       }
     }
@@ -222,8 +247,8 @@ export function contacts(
     if (r.stun === 0)
       for (const c of os.loose) {
         const key = `t${o.thing}:${c.n}`;
-        if (!memo.has(key) && overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
-          memo.add(key);
+        if (!memo.done.has(key) && overlap(r.x, r.y, w, h, c.x - 25, c.y - 25, 50, 50)) {
+          memo.done.add(key);
           to(o, 'take', { n: c.n, to: me.thing });
         }
       }
@@ -235,17 +260,27 @@ export function contacts(
     const ox = Math.min(r.x + A.w, p.x + B.w) - Math.max(r.x, p.x);
     const oy = Math.min(r.y + A.h, p.y + B.h) - Math.max(r.y, p.y);
     if (ox <= 0 || oy <= 0) continue;
+    const held = memo.pressed.get(o.thing), touch = held && s.tick - held.last <= APART ? held : { from: s.tick, last: s.tick };
+    if (o.echo) {
+      // (Through it, and through its runner too if it is back while they are in one place.)
+      memo.pressed.set(o.thing, { from: s.tick - PRESSED - 1, last: s.tick });
+      continue;
+    }
     if (oy < ox) {
       if (r.y + A.h / 2 < p.y + B.h / 2 && r.vy >= 0) self('push', { y: p.y - A.h });
       continue;
     }
+    touch.last = s.tick;
+    memo.pressed.set(o.thing, touch);
+    if (s.tick - touch.from > PRESSED) continue;
     const left = r.x * 2 + A.w < p.x * 2 + B.w || (r.x * 2 + A.w === p.x * 2 + B.w && id < oid);
     const [L, R] = left ? [A, B] : [B, A];
     const total = L.weight + R.weight;
     const moveL = Math.floor((ox * R.weight) / total);
     const closing = left ? r.vx - p.vx : p.vx - r.vx;
     const dvx = closing > 0 ? (left ? -Math.trunc((closing * R.weight) / total) : Math.trunc((closing * L.weight) / total)) : 0;
-    self('push', { dx: left ? -moveL : ox - moveL, dvx });
+    const dx = left ? -moveL : ox - moveL;
+    if (dx || dvx) self('push', { dx, dvx });
   }
   return out;
 }

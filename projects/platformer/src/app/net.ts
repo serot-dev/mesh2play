@@ -3,6 +3,7 @@
 // The hub only introduces the players and keeps the rooms; the race itself goes player to player.
 import { connectWeb, joinWorld, type Connect, type GameLinks, type Mesh2Play, type World } from 'mesh2play';
 import { runnerKind } from '../rules/online';
+import { BOARDS, resultKind } from '../rules/result';
 import { bridgeAllowed } from './bridge';
 import type { HubAccess } from './account';
 import type { RaceHolder } from './online-race';
@@ -39,6 +40,7 @@ export async function pageHub(): Promise<HubAccess> {
     bcryptCost: 4,
     ratePerMinute: 1e6,
     iceServers: [], // everyone is on this page: no STUN needed
+    ...BOARDS,
     roomTypes: { [ROOM_TYPE]: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
   });
   return {
@@ -50,7 +52,7 @@ export async function pageHub(): Promise<HubAccess> {
 /** The hub's kind of room for races (its `roomTypes` must have it: up to 8 runners, public or private). */
 export const ROOM_TYPE = 'race';
 /** The rules version: a race only meets players of the same version. */
-export const GAME = { id: 'platform-race', version: '1' };
+export const GAME = { id: 'platform-race', version: '2' };
 
 /**
  * This player's world: rooms with seats signed by the hub, and its runner in each race, run here at
@@ -67,7 +69,7 @@ export function openWorld(game: Mesh2Play, holder: RaceHolder, o: { bridge?: boo
   return joinWorld({
     hub: game,
     game: GAME,
-    things: { runner: runnerKind(() => holder.setup) },
+    things: { runner: runnerKind(() => holder.setup), result: resultKind((p) => holder.raced?.(p) ?? false) },
     spawn: false,
     bridge: o.bridge !== false && bridgeAllowed(),
     // A runner silent for this long moves as an Echo; one silent for 2 minutes has left for good.

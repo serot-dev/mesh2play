@@ -91,7 +91,7 @@ const quick = await hub.quickPlay(me, 'race', 'ranked');         // la sala púb
 const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públicas, de más llena a menos
 ```
 
-- **Plazas.** El hub las da de una en una, así que dos jugadores que cogen la última nunca la consiguen los dos; el otro pasa a la lista de espera. Cada plaza va firmada con la clave Ed25519 del hub (`GET /v1/key`): los jugadores solo aceptan a quien trae una (`verifySeat`), le presente quien le presente. Una plaza dura 10 minutos; se renueva cada 20 s (`renewSeat`). Un jugador que deja de renovar aparece como `away` a los 30 s y conserva su plaza `holdSeconds` (60); después entra el primero de la lista de espera.
+- **Plazas.** El hub las da de una en una, así que dos jugadores que cogen la última nunca la consiguen los dos; el otro pasa a la lista de espera. Cada plaza va firmada con la clave Ed25519 del hub (`GET /v1/key`): los jugadores solo aceptan a quien trae una (`verifySeat`), le presente quien le presente. Una plaza dura 10 minutos; se renueva cada 20 s (`renewSeat`). Un jugador que deja de renovar aparece como `away` a los 30 s y conserva su plaza `holdSeconds` (60); después entra el primero de la lista de espera. **Una cuenta está en una sala una sola vez**, donde entró por última vez: al entrar con el móvil, la plaza pasa a él y el juego del ordenador lo sabe (`elsewhere`).
 - **Visibilidad.** `public`: en la lista y en partida rápida. `private`: con el código o un enlace. `friends` / `guild`: amigos o gremio del dueño. `invite`: solo cuentas invitadas por nombre. Un enlace de invitación (`roomLink`) deja entrar a cualquiera, caduca (un día por defecto) y puede tener un número de usos.
 - **Sitios.** `max` jugadores, `spectators` aparte (miran, no actúan), plazas `reserved` para el equipo del juego y los invitados.
 - **El dueño** expulsa (`kickFromRoom`, con veto si se pide: la respuesta es una revocación firmada para pasar a los demás), cierra la entrada, cede la sala y edita sus ajustes (un objeto JSON de hasta 4 KiB). Si el dueño se va, la sala pasa al jugador que lleva más tiempo. Una sala sin jugadores se cierra, salvo que su tipo sea `persistent`.
@@ -112,10 +112,11 @@ Con `guests` activado, un jugador puede pulsar «jugar como invitado» y entrar 
 await game.playAsGuest();                                   // 400 'guests_disabled' si el hub no los admite
 // … más tarde, desde la pantalla de perfil:
 await game.upgrade('ana@mail.com', 'a-good-password');      // la misma cuenta y los mismos personajes
+// o, con Google: await game.upgradeWithGoogle(response.credential);
 await game.save(0, progresoLocal);                          // ahora el hub lo guarda
 ```
 
-`upgrade` convierte al invitado en una cuenta completa (`409 not_guest` si la cuenta ya tiene correo). Un invitado que no se usa en `ttlDays` días (7 por defecto) se borra con todo lo que tenía y sus nombres de personaje quedan libres; uno que sigue volviendo nunca se borra. Los invitados nuevos tienen un límite por dirección y hora (`perIpPerHour`, 5 por defecto) y un total (`max`, `503 guests_full`).
+`upgrade` convierte al invitado en una cuenta completa (`409 not_guest` si la cuenta no es de invitado; `409 google_taken` si ese usuario de Google ya tiene una cuenta aquí: que entre con ella). Un invitado que no se usa en `ttlDays` días (7 por defecto) se borra con todo lo que tenía y sus nombres de personaje quedan libres; uno que sigue volviendo nunca se borra. Los invitados nuevos tienen un límite por dirección y hora (`perIpPerHour`, 5 por defecto) y un total (`max`, `503 guests_full`).
 
 ## Conectar jugadores por internet: STUN y TURN
 
@@ -179,7 +180,7 @@ const hub = createHub({
 |---|---|
 | `GET /v1/health` | Estado y versión |
 | `POST /v1/auth/register`, `/login`, `/google` | Cuentas (bcrypt, freno de intentos, tokens de Google) |
-| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | Una cuenta de invitado sin correo (si `guests` está activado); un invitado añade correo y contraseña y pasa a ser una cuenta completa |
+| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | Una cuenta de invitado sin correo (si `guests` está activado); un invitado añade correo y contraseña, o su cuenta de Google (`{ credential }`), y pasa a ser una cuenta completa |
 | `POST /v1/auth/renew` | Un token nuevo para una sesión aún válida (sesiones que se renuevan; el SDK lo llama) |
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | Cerrar todas las sesiones de la cuenta; cambiar la contraseña (las demás sesiones se cierran) |
 | `GET /v1/me` | Cuenta actual |
@@ -222,7 +223,7 @@ const hub = createHub({
 | `GET /v1/beacon` | Faro de cadena de hashes (usa drand para aleatoriedad pública) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Semilla de loot sellado (igual hasta reclamarla) |
 | `POST /v1/offline/sync` | Cabeza de la sesión offline (detección de repeticiones) |
-| `GET /v1/leaderboards/:id` | Clasificaciones (con recibos `score` finales; el mejor de cada jugador, o el menor en los tableros de `lowerIsBetter`, como los tiempos de vuelta, o la suma en los tableros de `sumBoards`, como las bajas) |
+| `GET /v1/leaderboards/:id` | Clasificaciones (con recibos `score` finales; el mejor de cada jugador, o el menor en los tableros de `lowerIsBetter`, como los tiempos de vuelta, o la suma en los tableros de `sumBoards`, como las bajas): una fila por jugador, juegue en el dispositivo que juegue, con el nombre (`name`) de su primer personaje; `mine` es la marca y el puesto de quien pregunta, salga o no en la lista |
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Amigos (≤ 100 solicitudes enviadas pendientes, ≤ 500 recibidas, ≤ 1000 amigos); para el jugador bloqueado, un bloqueo parece una cuenta que no existe |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Grupos: un líder, su propia sala, entran juntos en la cola; mira [Emparejamiento](/es/recipes/matchmaking#grupos) |
 | `POST`/`GET /v1/messages` | Mensajes a amigos, a tu gremio, a tu grupo y a canales públicos (`?channels=global`), guardados para quien los lee; mira [Chat](/es/recipes/chat) |
@@ -232,7 +233,7 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente, y cuándo se publicó algo o se vetó a alguien por última vez (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente, cuándo se publicó algo o se vetó a alguien por última vez, y cómo puede entrar un jugador (`signIn`: `guests`, y `google` con el id de cliente) (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
 | `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion), firmados por el hub (`have`: la hora del documento que tienes; la lista se omite mientras es la misma); reclamar un regalo, una vez por cuenta |
 | `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | Lo que está publicado, espera o terminó; publicar; terminar una (permiso `announce`; la configuración, `config`; un regalo, además `grant`) |
 
@@ -371,6 +372,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `lowerIsBetter` (tableros donde gana la puntuación más baja; nombres o `prefijo*`) | `lower_is_better` | `[]` |
 | `committeeSpaces` (espacios compartidos que escribe un comité, `'sleep'` para lo que guardó al dormirse una cosa de `World` que nadie lleva: un jugador sin reputación puede escribir un valor firmado por las claves de dos cuentas como mínimo, ninguna invitada, baneada ni de un dispositivo retirado, cada una firmando `{ t: 'm2p.shared', space, key, version, data }`; cada cuenta firmante, 30 escrituras por minuto como mucho allí; la misma confianza que el botín de un comité) | `committee_spaces` | `[]` |
 | `committeeKeepDays` (días que se guarda un valor de un espacio de comité desde que se escribió por última vez; después se lee como si nunca se hubiera escrito) | `committee_keep_days` | `90` (`0`: para siempre) |
+| `committeeBoards` (clasificaciones donde un comité puede poner una marca: los tiempos de una carrera firmados por quienes la corrieron, dos cuentas como mínimo además de su jugador; solo para clasificaciones que no dan nada de valor; cien por hora para cada jugador, aparte de su botín; nombres o `prefijo*`) | `committee_boards` | `[]` |
 | `sumBoards` (tableros que suman, bajas o los puntos de una temporada: cada recibo `score` final suma su puntuación, un número entero de 1 a 10^12, una vez; un total nunca pasa de 2^53 − 1; nombres o `prefijo*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (ofertas enviadas / anuncios abiertos por cuenta) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (miembros por gremio; `0` = sin límite) | `guild_max_members` | `500` |
@@ -394,7 +396,7 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `bad_request` | 400 | Cuerpo o parámetros no válidos (un número en la consulta que no es entero, un parámetro de ruta con codificación porcentual o UTF-8 no válidos) |
 | `unauthorized` | 401 | Token o firma ausente, inválido o caducado |
 | `forbidden` · `banned` · `muted` | 403 | No permitido (no eres el dueño, autoauditoría) · la cuenta está baneada (`account`: cuál, `HubError.more`; puede [apelar](#avisos-veredictos-y-apelaciones)) · silenciado por un moderador (solo mensajes) |
-| `guest` | 403 | Un invitado no puede hacer eso (guardado, economía, espacios compartidos, gremios, auditorías): antes debe añadir correo y contraseña |
+| `guest` | 403 | Un invitado no puede hacer eso (guardado, economía, espacios compartidos, gremios, auditorías): antes debe pasar a ser una cuenta completa |
 | `not_found` | 404 | Cuenta, objeto, pedido… desconocido |
 | `conflict` | 409 | Conflicto de versión, ya hecho, duplicado |
 | `insufficient` · `item_locked` · `on_hold` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Reglas de economía (`on_hold`: lo dieron hace poco jugadores sin reputación, aún no pasa a otro jugador; `not_accepted`: esa moneda no se puede usar ahí; `too_low`: una puja por debajo de `minBid`) |
@@ -402,10 +404,11 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 | `bad_signature` | 400 | Clave de dispositivo: la prueba no está firmada con esa clave (una sexta clave retira la más antigua en lugar de fallar) |
 | `invalid_purchase` | 400 · 409 | Compra integrada: la tienda no la confirma (400), o se reembolsó o revocó (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Correo o contraseña incorrectos / token de Google no válido |
-| `email_taken` · `name_taken` | 409 | Ya hay una cuenta con ese correo / un personaje con ese nombre |
+| `email_taken` · `google_taken` · `name_taken` | 409 | Ya hay una cuenta con ese correo / con esa cuenta de Google / un personaje con ese nombre |
 | `room_full` | 409 | La sala ya tiene tantos jugadores como permite el hub (`maxRoomPeers`, `roomLimits`), o no le quedan sitios de espectador; a los que ya están dentro nunca se les rechaza |
 | `room_locked` · `room_banned` | 403 | El dueño de la sala cerró la entrada · vetó a esta cuenta en ella |
-| `not_guest` | 409 | Conversión: la cuenta ya tiene correo (o el invitado caducó mientras tanto) |
+| `elsewhere` | 409 | Al renovar una plaza: la cuenta está ahora en esa sala en otro dispositivo, o en otra pestaña |
+| `not_guest` | 409 | Conversión: la cuenta no es de invitado (o el invitado caducó mientras tanto) |
 | `device_limit` · `tab_limit` | 409 | La cuenta ya juega en línea en tantos dispositivos, o en tantas pestañas de este dispositivo, como se permite |
 | `too_large` | 413 | Cuerpo por encima del límite |
 | `locked` · `rate_limited` | 429 | Bloqueo de login / demasiadas peticiones |

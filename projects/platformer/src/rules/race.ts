@@ -139,6 +139,8 @@ const STAR_SPEED = 4;
 /** The rocket: faster and breaking crates, whatever the body, for 20 s. */
 export const ROCKET_TIME = 20 * HZ;
 const ROCKET_SPEED = 3;
+/** How far behind a runner may be put when it does not fit where a swap takes it. */
+const SETTLE = 12 * TILE;
 /** After a swap, both runners are safe from hits this long (and a puff is drawn where each was). */
 const SWAP_SAFE = HZ;
 export const PUFF_TIME = 30;
@@ -158,6 +160,10 @@ const HITS: Readonly<Record<string, readonly [number, number]>> = {
   seeker: [SEEKER_STUN, DROP.seeker],
   comet: [COMET_STUN, DROP.comet],
 };
+/** The fastest a hit throws a runner, along and up. */
+const THROWN = [10, 24] as const;
+/** The most a push moves a runner in a tick: as much as the two widest bodies overlap. */
+const PUSHED = Math.max(...Object.values(BODIES).map((b) => b.w));
 /** Coins for each place at the finish (1st to 8th), on top of the coins picked up. */
 export const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
 
@@ -581,14 +587,15 @@ export class RaceSim {
     switch (name) {
       case 'hit': {
         const hit = typeof d.kind === 'string' && Object.hasOwn(HITS, d.kind) ? HITS[d.kind]! : null;
-        if (self && hit && !busy) this.hurt(id, r, hit[0], hit[1], int(d.vx, 40) ? d.vx : 0, int(d.vy, 40) ? d.vy : 0);
+        if (self && hit && !busy) this.hurt(id, r, hit[0], hit[1], int(d.vx, THROWN[0]) ? d.vx : 0, int(d.vy, THROWN[1]) ? d.vy : 0);
         return;
       }
       case 'push':
         if (!self || busy || r.finish >= 0) return;
-        if (int(d.dx, 200) && d.dx !== 0) this.moveX(r, d.dx, true);
+        if (int(d.dx, PUSHED) && d.dx !== 0) this.moveX(r, d.dx, true);
         if (int(d.dvx, 40)) r.vx += d.dvx;
-        if (int(d.y, 1e7) && r.vy >= 0) {
+        // (On somebody's head: not from afar, if a swap took it elsewhere in the same tick.)
+        if (int(d.y, 1e7) && Math.abs(d.y - r.y) <= PUSHED && r.vy >= 0 && this.fits(r, r.x, d.y)) {
           r.y = d.y;
           r.vy = 0;
           r.ground = true;
@@ -617,11 +624,12 @@ export class RaceSim {
         const { w, h } = BODIES[r.body];
         const gates = this.track.gates.length, movers = this.track.movers.length;
         if (busy || r.finish >= 0 || !int(d.x, 1e7) || !int(d.y, 1e7) || !int(d.vx, 60) || !int(d.vy, 60)) return;
-        if (!int(d.gate, gates) || d.gate < 0 || d.gate >= gates - 1 || !int(d.on, movers) || d.on < -1 || d.on >= movers) return;
+        if (!int(d.gate, gates) || d.gate < 0 || d.gate >= gates - 1 || !int(d.on, movers + 1) || d.on < -1 || d.on >= movers) return;
         if (!int(d.launch, LAUNCH) || d.launch < 0 || !int(d.coyote, COYOTE) || d.coyote < 0 || typeof d.ground !== 'boolean' || typeof d.bounce !== 'boolean') return;
         s.puffs.push({ x: r.x + w / 2, y: r.y + h / 2, at: s.tick });
         Object.assign(r, { x: d.x - w / 2, y: d.y - h, vx: d.vx, vy: d.vy, gate: d.gate, on: d.on, launch: d.launch, coyote: d.coyote, ground: d.ground, bounce: d.bounce });
         r.safe = Math.max(r.safe, SWAP_SAFE);
+        this.settle(r);
         return;
       }
       case 'bolt':
@@ -892,7 +900,25 @@ export class RaceSim {
     return this.colsOf(r.x, w).some((tx) => this.track.icy(tx, below));
   }
 
-  /** Back to the last gate passed, frozen for a moment. */
+  /** Whether a runner would have nothing solid in it there (its feet may be on a step, as when it runs). */
+  private fits(r: Runner, x: number, y: number): boolean {
+    const { w, h } = BODIES[r.body];
+    return this.rowsOf(y, h - STEP).every((ty) => this.colsOf(x, w).every((tx) => !this.solidAt(tx, ty)));
+  }
+
+  /**
+   * After a swap: a body too big for where the other one was (a low tunnel) stands at the nearest
+   * place behind where it fits, or goes back to the checkpoint. Left there, it could never move again.
+   */
+  private settle(r: Runner): void {
+    for (let x = r.x; x >= r.x - SETTLE; x -= TILE >> 2)
+      if (this.fits(r, x, r.y)) {
+        r.x = x;
+        return;
+      }
+    this.fall(r);
+  }
+
   /**
    * The shield takes this hit: it breaks, the runner is thrown up a little, and is safe from hits for
    * a moment (and from spikes for a second). Returns whether there was a shield.
@@ -916,6 +942,7 @@ export class RaceSim {
     this.fall(r);
   }
 
+  /** Back to the last gate passed, frozen for a moment. */
   private fall(r: Runner): void {
     const { w, h } = BODIES[r.body];
     const g = this.track.gates[r.gate]!;
@@ -1284,6 +1311,8 @@ export class RaceSim {
           [ra[k], rb[k]] = [rb[k], ra[k]];
         r.safe = Math.max(r.safe, SWAP_SAFE);
         other.safe = Math.max(other.safe, SWAP_SAFE);
+        this.settle(r);
+        this.settle(other);
         break;
       }
       case 'comet': {

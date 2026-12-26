@@ -91,7 +91,7 @@ const quick = await hub.quickPlay(me, 'race', 'ranked');         // the fullest 
 const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms, fullest first
 ```
 
-- **Seats.** The hub hands them out one at a time, so two players taking the last one never both get it; the other goes on the waiting list. Each seat is signed with the hub's Ed25519 key (`GET /v1/key`): players accept only peers that bring one (`verifySeat`), whoever introduces them. A seat lasts 10 minutes; renew it every 20 s (`renewSeat`). A player that stops renewing shows as `away` after 30 s and keeps its seat `holdSeconds` (60), then the first one waiting gets in.
+- **Seats.** The hub hands them out one at a time, so two players taking the last one never both get it; the other goes on the waiting list. Each seat is signed with the hub's Ed25519 key (`GET /v1/key`): players accept only peers that bring one (`verifySeat`), whoever introduces them. A seat lasts 10 minutes; renew it every 20 s (`renewSeat`). A player that stops renewing shows as `away` after 30 s and keeps its seat `holdSeconds` (60), then the first one waiting gets in. **An account is in a room once**, where it entered last: entering on the phone takes the place from the computer, whose game is told (`elsewhere`).
 - **Visibility.** `public`: listed and in quick play. `private`: with the code or a link. `friends` / `guild`: the owner's friends or guild. `invite`: only accounts invited by name. An invite link (`roomLink`) lets anyone in, expires (a day by default) and can have a number of uses.
 - **Places.** `max` players, `spectators` apart (they watch, they do not act), `reserved` places for staff and invited players.
 - **The owner** kicks (`kickFromRoom`, with a ban if asked: the answer is a signed revocation to pass on to the others), locks, hands the room over and edits its settings (a JSON object up to 4 KiB). When the owner leaves, the player there longest owns it. A room without players closes, unless its type is `persistent`.
@@ -112,10 +112,11 @@ With `guests` on, a player can press "play as a guest" and go online straight aw
 await game.playAsGuest();                                   // 400 'guests_disabled' when the hub has them off
 // … later, from the profile screen:
 await game.upgrade('ana@mail.com', 'a-good-password');      // same account, same characters
+// or, with Google sign-in: await game.upgradeWithGoogle(response.credential);
 await game.save(0, localProgress);                          // now the hub keeps it
 ```
 
-`upgrade` turns the guest into a full account (`409 not_guest` for an account that already has an email). A guest unused for `ttlDays` (7 by default) is deleted with everything it had, and its character names are free again; one that keeps coming back is never deleted. New guests are limited per address and hour (`perIpPerHour`, 5 by default) and in total (`max`, `503 guests_full`).
+`upgrade` turns the guest into a full account (`409 not_guest` for an account that is not a guest's; `409 google_taken` when that Google user already has an account here: sign in with it instead). A guest unused for `ttlDays` (7 by default) is deleted with everything it had, and its character names are free again; one that keeps coming back is never deleted. New guests are limited per address and hour (`perIpPerHour`, 5 by default) and in total (`max`, `503 guests_full`).
 
 ## Connecting players over the internet: STUN and TURN
 
@@ -179,7 +180,7 @@ const hub = createHub({
 |---|---|
 | `GET /v1/health` | Liveness and version |
 | `POST /v1/auth/register`, `/login`, `/google` | Accounts (bcrypt, login throttling, Google ID tokens) |
-| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | A guest account with no email (when `guests` is on); a guest adds an email and password and becomes a full account |
+| `POST /v1/auth/guest` · `POST /v1/auth/upgrade` | A guest account with no email (when `guests` is on); a guest adds an email and password, or its Google account (`{ credential }`), and becomes a full account |
 | `POST /v1/auth/renew` | A fresh token for a session that is still valid (rolling sessions; the SDK calls it) |
 | `POST /v1/auth/logout-all` · `POST /v1/auth/password` | End every session of the account; change the password (other sessions end) |
 | `GET /v1/me` | Current account |
@@ -222,7 +223,7 @@ const hub = createHub({
 | `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Sealed loot seed (same until claimed) |
 | `POST /v1/offline/sync` | Offline session head (replay detection) |
-| `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times, or the sum on boards in `sumBoards`, e.g. kills) |
+| `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times, or the sum on boards in `sumBoards`, e.g. kills): one row a player, whichever of its devices it played on, with the `name` of its first character; `mine` is the score and place of who asks, on the list or not |
 | `GET`/`POST`/`DELETE /v1/friends[/:id]` · `POST /v1/friends/:id/block` | Friends (≤ 100 pending requests sent, ≤ 500 received, ≤ 1000 friends); a block looks like an unknown account to the blocked player |
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Parties: a leader, its own room, queues together; see [Matchmaking](/recipes/matchmaking#parties) |
 | `POST`/`GET /v1/messages` | Messages to friends, your guild, your party and public channels (`?channels=global`), kept for the reader; see [Chat](/recipes/chat) |
@@ -232,7 +233,7 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
 | `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version, and when something was last published or somebody banned (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version, when something was last published or somebody banned, and how a player may sign in (`signIn`: `guests`, and `google` with the client id) (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
 | `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [News, events and settings](/guide/operations#news-events-and-settings), signed by the hub (`have`: the time of the document you have; the list is left out while it is the same); claim a gift, once per account |
 | `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | What is published, waits or ended; publish; end one (permission `announce`; settings, `config`; a gift, `grant` too) |
 
@@ -371,6 +372,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `lowerIsBetter` (boards where the lowest score wins; names or `prefix*`) | `lower_is_better` | `[]` |
 | `committeeSpaces` (shared spaces a committee writes, `'sleep'` for what a `World` thing nobody keeps slept with: a player without standing may write a value signed by the keys of two accounts at least, none a guest, banned or a retired device, each signing `{ t: 'm2p.shared', space, key, version, data }`; each signer account 30 writes a minute at most there; the same trust as committee loot) | `committee_spaces` | `[]` |
 | `committeeKeepDays` (days a value of a committee space is kept after it was last written; then it reads as never written) | `committee_keep_days` | `90` (`0`: for good) |
+| `committeeBoards` (leaderboards where a committee may put a score: a race's times signed by those who ran it, two accounts at least besides its player; only for boards that give nothing of value; a hundred an hour for each player, apart from its loot; names or `prefix*`) | `committee_boards` | `[]` |
 | `sumBoards` (boards that add up, kills or a season's points: each final `score` receipt adds its score, a whole number from 1 to 10^12, once; a total never passes 2^53 − 1; names or `prefix*`) | `sum_boards` | `[]` |
 | `maxOpenTrades` · `maxOpenListings` (open offers sent / listings per account) | `max_open_trades` · `max_open_listings` | `50` · `500` |
 | `guildMaxMembers` (members per guild; `0` = no limit) | `guild_max_members` | `500` |
@@ -394,7 +396,7 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `bad_request` | 400 | Invalid body or parameters (a query number that is not an integer, a path parameter with invalid percent-encoding or UTF-8) |
 | `unauthorized` | 401 | Missing/invalid/expired token or signature |
 | `forbidden` · `banned` · `muted` | 403 | Not allowed (wrong owner, self-auditing) · the account is banned (`account`: which one, `HubError.more`; it may [appeal](#reports-verdicts-and-appeals)) · muted by a moderator (messages only) |
-| `guest` | 403 | A guest cannot do that (saves, economy, shared spaces, guilds, audits): it must add an email and password first |
+| `guest` | 403 | A guest cannot do that (saves, economy, shared spaces, guilds, audits): it must become a full account first |
 | `not_found` | 404 | Unknown account, item, order… |
 | `conflict` | 409 | Version conflict, already done, duplicate |
 | `insufficient` · `item_locked` · `on_hold` · `sold_out` · `expired` · `limit_reached` · `not_accepted` · `too_low` | 409 | Economy rules (`on_hold`: given a short while ago by players without standing, it goes to no other player yet; `not_accepted`: that currency cannot be used there; `too_low`: a bid under `minBid`) |
@@ -402,10 +404,11 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 | `bad_signature` | 400 | Device key: the proof is not signed by that key (a sixth device key retires the oldest instead of failing) |
 | `invalid_purchase` | 400 · 409 | In-app purchase: the store does not confirm it (400), or it was refunded or revoked (409) |
 | `invalid_credentials` · `google_invalid` | 401 | Wrong email or password / Google sign-in token not valid |
-| `email_taken` · `name_taken` | 409 | An account already uses that email / a character already has that name |
+| `email_taken` · `google_taken` · `name_taken` | 409 | An account already uses that email / that Google account / a character already has that name |
 | `room_full` | 409 | The room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`), or has no spectator place left; those inside are never refused |
 | `room_locked` · `room_banned` | 403 | The room's owner locked it · banned this account from it |
-| `not_guest` | 409 | Upgrade: the account already has an email (or the guest expired meanwhile) |
+| `elsewhere` | 409 | Renewing a seat: the account is in that room on another device, or in another tab, now |
+| `not_guest` | 409 | Upgrade: the account is not a guest's (or the guest expired meanwhile) |
 | `device_limit` · `tab_limit` | 409 | The account already plays online on as many devices, or as many tabs of this device, as allowed |
 | `too_large` | 413 | Body over the limit |
 | `locked` · `rate_limited` | 429 | Login lockout / too many requests |

@@ -27,8 +27,22 @@ $db->upsert('m2p_reports', ['reporter' => 'migrate-test', 'node' => str_repeat('
 foreach (['migrate-erased' => null, 'migrate-banned' => 'm@test.dev'] as $id => $email) {
     $db->upsert('m2p_accounts', ['id' => $id, 'email' => $email, 'banned' => 1, 'created' => 1], ['id']);
 }
-$db->migrate();
-$db->migrate(); // idempotent
+// Before schema 33: a score of each of a player's two devices.
+foreach (['a' => 70, 'b' => 90] as $d => $n) {
+    $db->upsert('m2p_keys', ['pk' => str_repeat($d, 64), 'account' => 'migrate-devices'], ['pk']);
+    foreach (['migrate.time', 'migrate.most'] as $board) {
+        $db->upsert('m2p_boards', ['board' => $board, 'player' => str_repeat($d, 64), 'score' => $n], ['board', 'player']);
+    }
+}
+$db->migrate(['migrate.time']);
+$db->migrate(['migrate.time']); // idempotent
+$boards = array_map(static fn ($r) => "{$r['board']} {$r['player']} {$r['score']}", $db->all("SELECT board, player, score FROM m2p_boards WHERE board LIKE 'migrate.%' ORDER BY board"));
+if ($boards !== ['migrate.most migrate-devices 90', 'migrate.time migrate-devices 70']) {
+    fwrite(STDERR, 'migrate: boards ' . implode(', ', $boards) . "\n");
+    exit(1);
+}
+$db->run("DELETE FROM m2p_boards WHERE board LIKE 'migrate.%'");
+$db->run("DELETE FROM m2p_keys WHERE account = 'migrate-devices'");
 $score = (int) $db->one('SELECT score FROM m2p_reputation WHERE node = ?', [str_repeat('e', 64)])['score'];
 $left = array_column($db->all("SELECT id FROM m2p_accounts WHERE id LIKE 'migrate-%'"), 'id');
 if ($score !== 7 || $left !== ['migrate-banned']) {

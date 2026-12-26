@@ -122,8 +122,9 @@ describe('an anchor', () => {
     await anchors[1 - first]!.close();
     await until(() => a.net().anchor === null && !bridged(), 'none left');
     await start(1 - first);
-    await until(() => a.net().anchor !== null && b.net().anchor !== null && bridged(), 'back', 20_000);
-  }, 60_000);
+    // (They ask again later each time, every 30 s at most.)
+    await until(() => a.net().anchor !== null && b.net().anchor !== null && bridged(), 'back', 45_000);
+  }, 90_000);
 
   it('who the staff bans is let go, and not let in again', async () => {
     const { player, anchors } = await game();

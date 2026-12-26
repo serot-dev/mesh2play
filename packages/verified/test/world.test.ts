@@ -205,6 +205,21 @@ describe('VerifiedWorld', () => {
     expect(worst).toBeLessThan(30);
   });
 
+  it('while a correction fades, what is drawn is between two states; `exact` is always one that the rules give', () => {
+    const net = new Net({ delay: 120, jitter: 60, loss: 0.05 });
+    let between = 0;
+    race(net, ['a', 'b'], 12, (t, s) => {
+      const views = s.worlds.get('a')?.view<Runner>('runner', t), v = views?.get('b'), mine = views?.get('a');
+      if (mine) expect(mine.exact).toBe(mine.state);
+      if (!v) return;
+      if (!Number.isInteger(v.state.x) || !Number.isInteger(v.state.v)) between++;
+      else if (JSON.stringify(v.state) === JSON.stringify(v.exact)) return;
+      expect(Number.isInteger(v.exact.x) && Number.isInteger(v.exact.v)).toBe(true);
+      expect(Math.abs(v.exact.v)).toBeLessThanOrEqual(8);
+    });
+    expect(between).toBeGreaterThan(10);
+  });
+
   it('interpolate: drawn a little in the past along a curve, the delay growing with the jitter, never stopping', () => {
     const glide = own<Runner, number>({ ...runner.spec, display: 'interpolate' });
     const net = new Net({ delay: 80, jitter: 40, loss: 0.05 });

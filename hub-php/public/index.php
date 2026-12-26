@@ -78,7 +78,7 @@ try {
 // Upgrades are automatic: new tables/indexes are created once per schema version.
 $schemaFlag = rtrim((string) ($cfg['data_dir'] ?? sys_get_temp_dir()), '/') . '/m2p-schema-' . Db::SCHEMA . '-' . substr(hash('sha256', (string) $cfg['dsn']), 0, 8);
 if (!is_file($schemaFlag)) {
-    $db->migrate();
+    $db->migrate($cfg['lower_is_better'] ?? []);
     @touch($schemaFlag);
 }
 $app = new App($db, $cfg);

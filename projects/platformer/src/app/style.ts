@@ -61,7 +61,7 @@ body.tests { display: block; overflow: auto; padding: 10px; }
 .panel.wide { width: min(100%, 40em); }
 /* Titles, notes and buttons of a panel or a sheet are centred; form fields and their notes stay left. */
 .panel > h2, .sheet > h3 { text-align: center; }
-.panel > .hint, .sheet > .hint, .panel > .error { text-align: center; }
+.panel > .hint, .sheet > .hint, .panel > .error, [data-list] > p { text-align: center; }
 .panel > .row, .sheet > .row { justify-content: center; }
 .sheet > .menu { justify-items: stretch; min-width: min(100%, 16em); margin: 0 auto; }
 .rooms { display: grid; gap: .8cqh; max-height: 45cqh; overflow: auto; }
@@ -78,6 +78,7 @@ button.danger:hover, button.danger:focus-visible { background: #5a1f2c; }
 .title .hint { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.8); font-size: 1em; }
 .title h1 { margin: 0 0 .2em; font-size: 3.4em; font-weight: 900; letter-spacing: .01em; color: #fff; text-shadow: 0 .08em 0 #1b2a52, 0 .18em .4em rgba(0,0,0,.5); }
 .hint { color: #9aa6b8; font-size: .85em; margin: 0; }
+.hint.ok { color: var(--gold); }
 .screen > .hint { max-width: 40em; text-align: center; }
 .error { margin: 0; min-height: 1em; color: #ff8a8a; }
 kbd { display: inline-block; padding: 0 .4em; border: 1px solid #3a4558; border-radius: 4px; background: #161c28; font: .85em/1.6 ui-monospace, monospace; }
@@ -96,7 +97,7 @@ button:hover:not(:disabled) { filter: brightness(1.15); }
 .row.center { justify-content: center; }
 .menu { display: grid; gap: 1.2cqh; }
 .menu.narrow { width: 14em; margin: 2cqh auto 0; }
-.tabs { display: flex; gap: .4em; }
+.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em; }
 .tabs button.on { border-color: var(--gold); color: var(--gold); }
 .runner-name { font-weight: 800; font-size: 1.2em; }
 .coins { color: var(--gold); font-weight: 700; }
@@ -202,6 +203,10 @@ button.link.quiet { font-size: .8em; opacity: .8; }
 .stat-row small { color: #9aa6b8; }
 .records { width: 100%; border-collapse: collapse; }
 .records th, .records td { text-align: left; padding: .3em .5em; border-bottom: 1px solid #1f2633; }
+.ranking td:last-child, .ranking th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.ranking .me { color: var(--gold); font-weight: 700; }
+.google { display: grid; justify-items: center; gap: .4em; color-scheme: light; }
+.google .hint { margin: 0; }
 .spinner { width: 2.4em; height: 2.4em; margin: 0 auto; border-radius: 50%; border: .3em solid #2c3648; border-top-color: var(--gold); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

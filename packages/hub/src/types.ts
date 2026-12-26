@@ -13,7 +13,7 @@ export const HUB_API_VERSION = 'v1';
 export type HubErrorCode =
   | 'bad_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'conflict' | 'too_large' | 'rate_limited'
   | 'invalid_email' | 'too_short' | 'too_long' | 'too_common' | 'email_taken' | 'name_taken' | 'device_limit' | 'tab_limit' | 'invalid_credentials'
-  | 'locked' | 'banned' | 'google_disabled' | 'google_invalid' | 'bad_signature'
+  | 'locked' | 'banned' | 'google_disabled' | 'google_invalid' | 'google_taken' | 'bad_signature'
   | 'insufficient' | 'item_locked'
   /** 409: given a short while ago by players without standing (`committeeHoldSeconds`): it can be used, but not go to another player yet. */
   | 'on_hold'
@@ -36,7 +36,7 @@ export type HubErrorCode =
   /** The signalling room already holds as many players as the hub allows (`maxRoomPeers`, `roomLimits`), or a room has no spectator place left. */
   | 'room_full'
   /** 403: the room's owner locked it, or banned this account from it. */
-  | 'room_locked' | 'room_banned'
+  | 'room_locked' | 'room_banned' | 'elsewhere'
   /** Client side (status 0): the hub did not answer within `HubClientOptions.timeoutMs`. */
   | 'timeout'
   /** 503 from the PHP hub when its database is down, or (client side) any 5xx that is not JSON, e.g. a proxy's 502 page: retry later. */
@@ -57,9 +57,11 @@ export interface AccountView {
   roles: string[];
   /**
    * A guest account (`POST /v1/auth/guest`): plays online, but the hub keeps nothing it earns
-   * until it adds an email and a password (`POST /v1/auth/upgrade`).
+   * until it adds an email and a password, or its Google account (`POST /v1/auth/upgrade`).
    */
   guest: boolean;
+  /** It signs in with a password: a guest, and one made with Google, have none (to delete it, say, nothing to type). */
+  hasPassword: boolean;
 }
 
 /** A page of `GET /v1/admin/online`: who is in a room on this hub now, by room and key. */
@@ -108,6 +110,8 @@ export interface HubStatusView {
   published: number;
   /** When somebody was last banned, or a ban lifted (`GET /v1/bans`; 0: never). */
   bans: number;
+  /** The ways in besides an email and a password: as a guest, and with Google (the hub's OAuth client id, for Google's button). Not from hubs before 0.5. */
+  signIn?: { guests: boolean; google?: string };
 }
 
 /** Answer to a successful login or registration: the session token and the account. */
@@ -293,8 +297,18 @@ export interface BeaconView {
 
 /** One row of a leaderboard. */
 export interface LeaderboardEntry {
+  /** The account, whichever of its devices it played on. */
   player: string;
   score: number;
+  /** The name of its first character, if it has one. */
+  name?: string;
+}
+
+/** A leaderboard, best first; those with the same score one after another, always in the same order. */
+export interface LeaderboardView {
+  entries: LeaderboardEntry[];
+  /** The player that asks: its score and its place (1: the first), though it is not among `entries`. */
+  mine?: { score: number; place: number };
 }
 
 /** A world (shard/realm) the game offers, from the hub's configuration. */

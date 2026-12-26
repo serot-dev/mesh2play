@@ -4,8 +4,6 @@ A platform racing game for 1 to 8 players per room, built with [Mesh2Play](https
 
 Nobody waits for anybody: your runner runs on your screen at once, and the others are predicted exactly from the buttons they send, player to player over WebRTC (the race is deterministic: integers at 60 ticks a second). A runner whose signal drops keeps racing as an Echo; one who leaves is gone from every screen at once. The hub keeps the accounts and the rooms with their seats and introduces the players; it never runs the race.
 
-> **In progress.** Phases 1 to 4 of 6 are done: the race, the network, accounts and rooms, coins and items, five full circuits, bots and the colour shop. Phase 5 has begun: the documentation's demo plays on a hub on the internet. Rankings come next.
-
 **Play it online:** [Platform Race in the documentation](https://serot-dev.github.io/mesh2play/games/platform-race#play) (online races once the demo's hub is up; the time trial always). **On your computer:** [Play it on your computer](#play-it-on-your-computer).
 
 ## Play it on your computer
@@ -39,16 +37,17 @@ If the game says it cannot reach the hub, terminal 1 is not running.
 - **The shop:** win coins racing (against bots, for instance) and buy colours; win on the podium on every circuit for the medal colours.
 - **The time trial:** alone against the clock; it works even without the hub.
 
-Players on other networks connect through the free public STUN servers the hub hands out; players whose networks allow no direct connection (some mobile operators and home routers) play through other players with [Weave](https://serot-dev.github.io/mesh2play/guide/weave): computers carry for others, which the settings can turn off (**Help others connect**). As a last resort, start the hub with a TURN: `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN` for Cloudflare's, or `TURN_URLS` and `TURN_SECRET` for your own (coturn). To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
+Players on other networks connect through the free public STUN servers the hub hands out; players whose networks allow no direct connection (some mobile operators and home routers) play through other players with [Weave](https://serot-dev.github.io/mesh2play/guide/weave): computers carry for others, which the settings can turn off (**Help others connect**). As a last resort, start the hub with a TURN: `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN` for Cloudflare's, or `TURN_URLS` and `TURN_SECRET` for your own (coturn). `GOOGLE_CLIENT_ID` adds **continue with Google**. To put the game online for everyone, see [Put the demo online](https://serot-dev.github.io/mesh2play/games/platform-race#put-the-demo-online). The full design (how a room works, the architecture, the Mesh2Play systems it uses, the phases) is in the documentation: [Platform Race](https://serot-dev.github.io/mesh2play/games/platform-race).
 
-The screens: **title** → **how do you want to play?** (three separate choices: **sign in**, **create an account**, or **play as a guest**: only a runner name) → **main menu**, and from there:
+The screens: **title** → **how do you want to play?** (**sign in**, **create an account**, or **play as a guest**: only a runner name; and **continue with Google**, if the hub has it) → **main menu**, and from there:
 
 - **Quick race**: choose your runner and you go straight into the fullest **public room** with a place (or a new one, if they are all full).
 - **Public rooms**: the public rooms with players in them and how full each is; join one, or open a new one.
 - **Private room**: **create a room** (it gets a six-character code and an invite link) or **join with a code**.
 - **Time trial**: choose your runner and a circuit (with your best time on it), and race alone against the clock. It works without the hub, and has no coins or ranking.
+- **Rankings**: the best times on each circuit and the races won, and your own place. A race counts with three or more players with an account who stay for the results: each time is confirmed by two of the others, whose screens run the race again.
 - **Shop**: colours for your runners, bought with the coins won racing (see [The shop](#the-shop-and-the-colours)).
-- **Profile**: races, wins, coins and best times, and **Delete account**: after "are you sure?" (with the password, for a full account) the account is deleted on the hub for good, the game says so and goes back to the title screen.
+- **Profile**: races, wins, coins and best times, and **Delete account**: after "are you sure?" (with the password, if it has one) the account is deleted on the hub for good, the game says so and goes back to the title screen.
 - **Settings**: the **controls** (every key and every gamepad button can be changed), the **sound** (music and effects, each with its volume and a switch) and the language. All kept on the device.
 
 In any room you wait in the **waiting room**: eight places, who is ready, the code of a private room. Nobody comes in ready: press **Ready** when you are (or **Change runner** first). When everyone in the room is ready (two runners at least, bots included), the vote opens by itself. Players who arrive during a race run in the next one. A room holds eight runners: the hub itself turns away a ninth ("The room is full").
@@ -57,7 +56,7 @@ Every screen works with the mouse, a finger, the arrow keys (Enter to confirm, E
 
 The session is remembered on each device. Your body, colour, races, wins, coins and best times are kept in your account, so they follow you to any device.
 
-A **guest** races online like everyone (quick race, public and private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the global rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
+A **guest** races online like everyone (quick race, public and private rooms, the time trial) with only a runner name, which is reserved like any other. The hub keeps none of a guest's progress and a guest never appears in the rankings: its record stays on that device. **Save your progress** (at the bottom of the menu, and in the profile) adds an email and a password, or a Google account: the same runner becomes a full account and the record kept on the device goes up to the hub. A guest unused for 7 days is deleted and its runner name is free again. On a hub without guests, playing as a guest offers the time trial only. The hub saves everything in `.hub/` every 10 seconds and when it stops (Ctrl+C), so restarting it keeps every account; delete the folder to start over.
 
 ### Bots
 
@@ -117,7 +116,7 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 | Comet | Rare. After a 2-second warning it stuns whoever is leading; the leader sees "Comet coming!" and a mark over its head, as with the seeker |
 | Magnet | For 8 seconds it pulls in every coin within four tiles, on the track and dropped ones |
 | Lightning | For the last ones. Everyone ahead of you runs at half speed for 3 seconds (a shield takes it and breaks; a star is untouched) |
-| Swap | You swap places with the runner just ahead: where each one is, how fast, and the checkpoint passed. Never for the first three places |
+| Swap | You swap places with the runner just ahead: where each one is, how fast, and the checkpoint passed. If your body does not fit where the other was (a low tunnel), you stand just behind it. Never for the first three places |
 | Star | For those behind. For 8 seconds you are faster, glow and sparkle, and nothing hurts you: creatures you touch are knocked out, and mines, fireballs, seekers, comets, lightning and spikes do nothing. A hole still sends you back |
 | Rocket | For the last ones. For 20 seconds you are faster and break crates whatever your body |
 
@@ -131,7 +130,7 @@ You carry up to two, in a queue, shown in the **Items** frame at the top right: 
 | Tall | 3 | 4 | 3 | 2 | Reaches high platforms |
 | Heavy | 3 | 2 | 4 | 3 | Breaks crates, pushes the others |
 
-Every body adds up to 12, and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3% apart.
+Every body adds up to 12, and every circuit has a way through for each one. Run by the automatic runner without items, the three finish each circuit less than 3% apart. Runners push each other according to their weight, for a moment: two that stay pressed together go through each other, so nobody blocks the way.
 
 ## The shop and the colours
 
@@ -161,10 +160,10 @@ All five have crates, low tunnels, walkways, a secret passage and a **passage**:
 
 | Folder | What is in it |
 |---|---|
-| `src/rules/` | The race: bodies, items, circuits, the deterministic step, the room rules (loadouts, the vote), the automatic runner. No browser, no network. |
+| `src/rules/` | The race: bodies, items, circuits, the deterministic step, the room rules (loadouts, the vote), the automatic runner; a race run again to confirm its time (`run.ts`) and its result (`result.ts`). No browser, no network. |
 | `src/tracks/` | The circuits, built from stretches (`course.ts`). |
-| `src/app/` | The page: the screens (title, account, menu, choose your runner, rooms, profile, settings), the room and its races over the network, music and sound effects, the layout for any screen, drawing (circuits, scenery, miniatures), controls and menu navigation with keys or a gamepad. |
+| `src/app/` | The page: the screens (title, account, menu, choose your runner, rooms, rankings, profile, settings), the room and its races over the network, music and sound effects, the layout for any screen, drawing (circuits, scenery, miniatures), controls and menu navigation with keys or a gamepad. |
 | `scripts/hub.ts` | The hub for your network, saved to `.hub/`. |
-| `test/` | Determinism, physics, items, circuit elements, balance, the room rules, 8 players over a bad network, and a check in real Chrome. |
+| `test/` | Determinism, physics, items, circuit elements, balance, the room rules, 8 players over a bad network, the rankings against modified games; and, in the Mesh2Play repository, a check in real Chrome. |
 
 `?test=N` opens a hidden page with N players side by side (each a complete client on a hub inside the page): it is what the browser check uses.

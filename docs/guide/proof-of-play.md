@@ -30,7 +30,7 @@ Whoever signs it, unless an anchor watched, a receipt worth `auditAboveValue` or
 
 Start with the first row and a low number: what a good player wins in an hour, not worth cheating for. Count what a whole kill gives to one player, not to the group: each may sign for the others up to 20 times that. Past the limit the hub refuses the gift, the console of whoever sent it says so, and `/admin` shows `gift_over_limit` once an hour for each player: if honest ones appear there, the number is too low. Add the next rows when what your game gives is worth more. The game's code is the same in all four.
 
-Players without standing only **give**: a `grant`, or a note in the ledger (a quest step). What takes or changes what a player has (`consume`, `modify`, `transact`) and what goes on a leaderboard (`score`) needs judges, or a [route of your hub](/guide/extending).
+Players without standing only **give**: a `grant`, or a note in the ledger (a quest step). What takes or changes what a player has (`consume`, `modify`, `transact`) needs judges, or a [route of your hub](/guide/extending). So does what goes on a leaderboard (`score`), except on those you name in `committeeBoards`: there two players of the committee are enough, a hundred scores an hour for each player. Friends can agree on a time, so name only boards whose places win nothing. [Platform Race](/games/platform-race#rankings) keeps its best times that way.
 
 ## Judges
 

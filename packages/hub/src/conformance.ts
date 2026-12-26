@@ -61,6 +61,10 @@ export interface ConformanceOptions {
   anchor?: { url: string; region?: string; secret: string };
   /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
   committeeKeepMs?: number;
+  /** The hub has `committeeBoards: ['race.*']`: checks what a committee may put on a leaderboard. */
+  committeeBoards?: boolean;
+  /** Google sign-in under test: the hub's client id, and a credential for it signed by a key that the hub trusts. */
+  google?: { clientId: string; credential(claims: { sub: string; email?: string; email_verified?: boolean; aud?: string; exp?: number }): string };
   /** The hub has `committeeSpaces: ['sleep']` (and `guestAccounts` on, for the guest that may not sign). */
   committeeSpaces?: boolean;
   /**
@@ -409,7 +413,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const board = `erase-${uniq()}`;
     const batch: Receipt[] = [gone.id, gone.k.publicKey, 'someone-else'].map((player, i) => ({ kind: 'score', player, data: { board, score: 50 - i }, sector: 3, tick: 7 + i, checkpoint: `cp-${board}`, value: 1 }));
     await members[0]!.c.submitBatch({ receipts: batch, signatures: members.map((m) => signBatch(m.k.secretKey, m.k.publicKey, batch)), members: keys });
-    assert((await members[0]!.c.leaderboard(board)).entries.length === 3, 'three scores');
+    assert((await members[0]!.c.leaderboard(board)).entries.length === 2, 'its best, and the other');
     await gone.c.deleteMe('a-good-password');
     const { entries } = await members[0]!.c.leaderboard(board);
     assert(JSON.stringify(entries) === JSON.stringify([{ player: 'someone-else', score: 48 }]), `after erasure ${JSON.stringify(entries)}`);
@@ -2020,6 +2024,21 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert(listed && listed.players === 2 && listed.code === r.code, `listed ${JSON.stringify(listed)}`);
     assert(!(await b.c.rooms(type, { map: 'snow' })).rooms.some((x) => x.id === r.id), 'filtered out');
     assert((await b.c.renewSeat(r.id, b.k.publicKey)).seat.player === b.k.publicKey, 'renewed');
+    // An account is in a room once, where it entered last: another device, or another tab of the same
+    // one, takes its place; the one before can neither renew it nor give it up.
+    const phone = o.client(), k = generateKeyPair();
+    await phone.login(b.email, b.password);
+    await phone.registerKey(k.secretKey, k.publicKey);
+    const moved = seated(await phone.joinRoom(k.publicKey, { code: r.code }));
+    assert(moved.seat.player === k.publicKey && moved.room.members.length === 2 && moved.room.members.some((m) => m.account === b.id && m.player === k.publicKey) && moved.room.rev > again.room.rev, 'the place is on the phone now');
+    await expectError(b.c.renewSeat(r.id, b.k.publicKey), 'elsewhere');
+    await b.c.leaveRoom(r.id);
+    assert((await phone.renewSeat(r.id, k.publicKey)).room.members.length === 2, 'leaving there does not take it from here');
+    const tab = o.client();
+    await tab.login(b.email, b.password);
+    seated(await tab.joinRoom(k.publicKey, { code: r.code }));
+    await expectError(phone.renewSeat(r.id, k.publicKey), 'elsewhere');
+    seated(await b.c.joinRoom(b.k.publicKey, { code: r.code })); // back on the first: its place again
     await expectError(b.c.createRoom(a.k.publicKey, { type }), 'forbidden'); // someone else's key
     await expectError(b.c.createRoom(b.k.publicKey, { type: 'no-such-type' }), 'bad_request');
     await expectError(b.c.updateRoom(r.id, { map: 'x' }), 'forbidden'); // only the owner
@@ -2191,6 +2210,20 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       await c.registerKey(k.secretKey, k.publicKey);
     }
   };
+  if (o.google) await check('Google sign-in: the hub says its client id; the same Google user, the same account; never merged with an account by its email; a credential of another site, expired or not signed by Google, never', async () => {
+    const { clientId, credential } = o.google!, sub = `g-${uniq()}`, email = `g${uniq()}@test.dev`, c = o.client();
+    assert((await c.status()).signIn?.google === clientId, 'the client id, for the button');
+    const first = (await c.loginWithGoogle(credential({ sub, email: ` ${email.toUpperCase()}`, email_verified: true }))).account;
+    assert(first.email === email && first.guest === false && first.hasPassword === false, `an account of its own (${JSON.stringify(first)})`);
+    assert((await o.client().loginWithGoogle(credential({ sub, email: 'other@test.dev', email_verified: true }))).account.id === first.id, 'the same account');
+    const taken = `t${uniq()}@test.dev`, owner = (await o.client().register(taken, 'a-good-password')).account;
+    assert(owner.hasPassword, 'that one has a password');
+    const twin = (await o.client().loginWithGoogle(credential({ sub: `${sub}-b`, email: taken, email_verified: true }))).account;
+    assert(twin.id !== owner.id && twin.email === null, 'not merged with the account of that email');
+    assert((await o.client().loginWithGoogle(credential({ sub: `${sub}-c`, email: `n${uniq()}@test.dev`, email_verified: false }))).account.email === null, 'an email nobody checked is not kept');
+    for (const bad of [credential({ sub, aud: 'another-site' }), credential({ sub, exp: Math.floor(Date.now() / 1000) - 60 }), credential({ sub }).slice(0, -8), 'junk', '']) await expectError(o.client().loginWithGoogle(bad), 'google_invalid');
+  });
+
   if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {
     const g = await guest();
     assert((await g.c.me()).guest === true, 'me says guest');
@@ -2235,6 +2268,20 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await again.login(email, 'a-good-password');
     assert((await again.me()).id === g.id, 'signs in with the new email and password');
     await expectError(g.c.upgrade(`z${uniq()}@test.dev`, 'a-good-password'), 'not_guest');
+    if (o.google) {
+      // With Google too: the same account; a Google user that has an account here already keeps that one.
+      const sub = `up-${uniq()}`, h = await guest(), mail = `h${uniq()}@test.dev`, credential = o.google.credential({ sub, email: mail, email_verified: true });
+      await expectError(g.c.upgradeWithGoogle(credential), 'not_guest');
+      await expectError(h.c.upgradeWithGoogle('junk'), 'google_invalid');
+      await o.client().loginWithGoogle(o.google.credential({ sub: `${sub}-had` }));
+      await expectError(h.c.upgradeWithGoogle(o.google.credential({ sub: `${sub}-had` })), 'google_taken');
+      const full = (await h.c.upgradeWithGoogle(credential)).account;
+      assert(full.id === h.id && full.guest === false && full.email === mail, `upgraded with Google ${JSON.stringify(full)}`);
+      const back = o.client();
+      assert((await back.loginWithGoogle(credential)).account.id === h.id, 'signs in with Google from then on');
+      // It has no password to confirm with: its session is enough to delete it.
+      assert(!(await back.me()).hasPassword && (await back.deleteMe()).deleted, 'deleted');
+    }
   });
 
   if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, a banned player, a retired device, another value or another space, never; two that agree, 30 a minute at most; what nobody writes for long lapses', async () => {
@@ -2378,6 +2425,33 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       for (const by of [[g, banned], [g, h, banned]]) assert((await g.c.submitReceipts([signed(grant(1, `chest-${by.length}`, to.k.publicKey), by)])).results[0]!.status === 'rejected', 'with a banned player');
       await o.client().adminBan(o.adminToken, banned.id, false);
     }
+  });
+
+  if (o.adminToken) await check('leaderboards: one row for each player, whichever of its devices it played on, with the name of its first character; and where the one that asks is, on the list or not', async () => {
+    const members = [await judge(), await judge(), await judge()], keys = members.map((m) => m.k.publicKey), board = `devices-${uniq()}`;
+    const p = await user(), q = await user(), phone = generateKeyPair(), name = `L${uniq()}`.slice(0, 20);
+    await p.c.registerKey(phone.secretKey, phone.publicKey);
+    await p.c.createCharacter(name);
+    await p.c.createCharacter(`Z${uniq()}`.slice(0, 20));
+    const batch: Receipt[] = [[p.k.publicKey, 40], [phone.publicKey, 70], [p.id, 50], [q.k.publicKey, 60]].map(([player, score], i) => ({ kind: 'score', player: String(player), data: { board, score }, sector: 4, tick: i, checkpoint: `cp-${board}`, value: 1 }));
+    const r = await members[0]!.c.submitBatch({ receipts: batch, signatures: members.map((m) => signBatch(m.k.secretKey, m.k.publicKey, batch)), members: keys });
+    assert(r.results.every((x) => x.status === 'final'), `statuses ${r.results.map((x) => x.status)}`);
+    assert(canonicalJson(await q.c.leaderboard(board, 1)) === canonicalJson({ entries: [{ player: p.id, score: 70, name }], mine: { score: 60, place: 2 } }), `one row, its best (${JSON.stringify(await q.c.leaderboard(board, 1))})`);
+    assert(canonicalJson(await p.c.leaderboard(board)) === canonicalJson({ entries: [{ player: p.id, score: 70, name }, { player: q.id, score: 60 }], mine: { score: 70, place: 1 } }), 'both, and it is the first');
+    assert((await members[0]!.c.leaderboard(board)).mine === undefined, 'nothing for one with no score');
+  });
+
+  if (o.committeeBoards) await check('committee boards: those who ran a race put its times on the boards the operator says, two accounts at least, once, a hundred an hour for each player; on no other board', async () => {
+    const a = await user(), b = await user(), winner = await user(), race = `race-${uniq()}`, board = `race.${uniq()}`;
+    const score = (n: number, tag: string, on = board): Receipt => ({ kind: 'score', player: winner.k.publicKey, data: { board: on, score: n }, sector: -1, tick: 0, checkpoint: `${race}/${tag}`, value: 0 });
+    const send = async (r: Receipt[], by = [a, b]) => (await a.c.submitReceipts(r.map((receipt) => ({ receipt, members: by.map((x) => x.k.publicKey), signatures: by.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, receipt)) })))).results.map((x) => x.status);
+    const [ok, alone, other, twice] = [await send([score(70, 'time')]), await send([score(99, 'alone')], [a]), await send([score(99, 'other', `kills.${race}`)]), await send([score(99, 'time')])];
+    assert([ok, alone, other, twice].join() === 'final,rejected,rejected,rejected', `statuses ${[ok, alone, other, twice].join()}`);
+    const top = (await b.c.leaderboard(board)).entries;
+    assert(top.length === 1 && top[0]!.score === 70, `on the board once (${JSON.stringify(top)})`);
+    const many: string[] = [];
+    for (let i = 0; i < 6; i++) many.push(...(await send([...Array(20).keys()].map((k) => score(1, `more-${i}-${k}`)))));
+    assert(many.filter((x) => x === 'final').length === 99, `a hundred an hour (${many.filter((x) => x === 'final').length + 1})`);
   });
 
   if (o.committeeCap && o.witnessedCap) await check('witnesses: the hub draws them among the computers there, the same for whoever asks again; with one, a committee gives more and nothing is on hold; not with one it did not draw, for another thing, one of its own, a guest, nor one that says another thing', async () => {

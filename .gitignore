@@ -11,6 +11,7 @@ hub-state.json*
 examples/worldboss/frames/
 packages/*/LICENSE
 docs/public/demos/
+docs/public/downloads/
 hub-php/data/*
 !hub-php/data/.htaccess
 .hub/

@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 32; // 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 33; // 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -243,8 +243,10 @@ final class Db
      * Creates every table if missing (idempotent). Several workers (or several hub servers) that
      * start on a new schema at once take turns: on MySQL an upgrade can rewrite whole tables, and
      * doing it twice at the same time only makes both slower.
+     *
+     * @param list<string> $lowerIsBetter the hub's `lower_is_better`
      */
-    public function migrate(): void
+    public function migrate(array $lowerIsBetter = []): void
     {
         // The database holds password hashes: owner-only. PDO creates the file with the process
         // umask (often world-readable), and other accounts on a shared host could read it. SQLite
@@ -267,7 +269,7 @@ final class Db
             $this->pdo->query($lock[0])->fetchAll();
         }
         try {
-            $this->migrateNow();
+            $this->migrateNow($lowerIsBetter);
         } finally {
             if ($lock) {
                 $this->pdo->query($lock[1])->fetchAll();
@@ -275,7 +277,8 @@ final class Db
         }
     }
 
-    private function migrateNow(): void
+    /** @param list<string> $lowerIsBetter */
+    private function migrateNow(array $lowerIsBetter): void
     {
         $auto = match ($this->driver) {
             'mysql' => 'BIGINT AUTO_INCREMENT PRIMARY KEY',
@@ -354,7 +357,7 @@ final class Db
             "m2p_ledger (seq $auto, player VARCHAR(128) NOT NULL, receipt CHAR(64) NOT NULL UNIQUE, at BIGINT NOT NULL)",
             // Rooms with seats (Rooms.php): a type, a visibility, an owner and settings; members hold seats.
             "m2p_rooms (id CHAR(16) PRIMARY KEY, code CHAR(6) NOT NULL UNIQUE, rtype VARCHAR(32) NOT NULL, visibility VARCHAR(8) NOT NULL, owner VARCHAR(36) NOT NULL, guild VARCHAR(36) NULL, max_players INT NOT NULL, spectators INT NOT NULL, reserved INT NOT NULL, hold_ms BIGINT NOT NULL, locked INT NOT NULL, persistent INT NOT NULL, settings $text NOT NULL, created BIGINT NOT NULL, rev INT NOT NULL)",
-            "m2p_room_members (room CHAR(16) NOT NULL, account VARCHAR(36) NOT NULL, player CHAR(64) NOT NULL, role VARCHAR(10) NOT NULL, since BIGINT NOT NULL, pos INT NOT NULL, seen BIGINT NOT NULL, PRIMARY KEY (room, account))",
+            "m2p_room_members (room CHAR(16) NOT NULL, account VARCHAR(36) NOT NULL, player CHAR(64) NOT NULL, tab VARCHAR(64) NULL, role VARCHAR(10) NOT NULL, since BIGINT NOT NULL, pos INT NOT NULL, seen BIGINT NOT NULL, PRIMARY KEY (room, account))",
             "m2p_room_waiting (id $auto, room CHAR(16) NOT NULL, account VARCHAR(36) NOT NULL, player CHAR(64) NOT NULL, seen BIGINT NOT NULL, UNIQUE (room, account))",
             // Per room: banned (b) and invited (i) accounts.
             "m2p_room_lists (room CHAR(16) NOT NULL, kind CHAR(1) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (room, kind, account))",
@@ -407,6 +410,8 @@ final class Db
             ['m2p_items', 'sold', "$text NULL"],
             ['m2p_vouched', 'signed', 'BIGINT NOT NULL DEFAULT 0'],
             ['m2p_vouched', 'refused', 'INT NOT NULL DEFAULT 0'],
+            // The tab each member of a room plays from: an account is in a room once.
+            ['m2p_room_members', 'tab', 'VARCHAR(64) NULL'],
             // What each player says about its device and connections (GET /v1/admin/online).
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
         ];
@@ -479,13 +484,20 @@ final class Db
             }
         }
         // Before schema 30 a report against a node took its reputation with no proof: given back, once.
-        $this->tx(function () {
+        $this->tx(function () use ($lowerIsBetter) {
             foreach ($this->all('SELECT node, SUM(value) AS n FROM m2p_reports WHERE value < 0 GROUP BY node') as $r) {
                 $this->run('UPDATE m2p_reputation SET score = CASE WHEN score + ? > 10000 THEN 10000 ELSE score + ? END WHERE node = ?', [-(int) $r['n'], -(int) $r['n'], $r['node']]);
             }
             $this->run('DELETE FROM m2p_reports WHERE value < 0');
             // And an erased account left an empty row, which still counted as an account.
             $this->run('DELETE FROM m2p_accounts WHERE banned = 1 AND email IS NULL AND hash IS NULL AND google_sub IS NULL AND id NOT IN (SELECT account FROM m2p_keys)');
+            // Before schema 33 a score signed for one of a player's devices was that device's, apart from the player's others.
+            foreach ($this->all('SELECT b.board, b.player, b.score, k.account FROM m2p_boards b JOIN m2p_keys k ON k.pk = b.player') as $r) {
+                $had = $this->one('SELECT score FROM m2p_boards WHERE board = ? AND player = ?', [$r['board'], $r['account']]);
+                $both = [(int) $r['score'], (int) ($had['score'] ?? $r['score'])];
+                $this->run('DELETE FROM m2p_boards WHERE board = ? AND player = ?', [$r['board'], $r['player']]);
+                $this->upsert('m2p_boards', ['board' => $r['board'], 'player' => $r['account'], 'score' => App::listed($lowerIsBetter, $r['board']) ? min($both) : max($both)], ['board', 'player']);
+            }
         });
     }
 }

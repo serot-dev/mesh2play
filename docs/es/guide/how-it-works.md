@@ -316,7 +316,7 @@ Dentro de un tick las acciones van en el orden en que se hicieron, no en el que 
 
 ### Lo que da
 
-`gives(before, after, tick)` dice lo que da un tick: botín (`items`, monedas) o una nota en el libro de cuentas del jugador (un paso de una misión). Cuando el tick está confirmado, cada miembro salvo el que lo recibe firma un recibo, y el líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, hasta lo que un jugador puede recibir así por hora; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan.
+`gives(before, after, tick)` dice lo que da un tick: botín (`items`, monedas) o una nota en el libro de cuentas del jugador (un paso de una misión). Cuando el tick está confirmado, cada miembro salvo el que lo recibe firma un recibo, y el líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, hasta lo que un jugador puede recibir así por hora; los jugadores sin reputación solo dan y anotan, nunca quitan ni mueven; y solo ponen marcas en las clasificaciones que tú digas (`committeeBoards`: los tiempos de una carrera, firmados por quienes la corrieron).
 
 ### Quién vigila al comité
 
@@ -478,4 +478,4 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
 - Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí.
 
-La [hoja de ruta](https://github.com/serot-dev/mesh2play/blob/main/design/roadmap.es.md) recoge cada parte, lo que está hecho y lo que podría fallar.
+La [hoja de ruta](https://github.com/serot-dev/mesh2play/blob/main/ROADMAP.es.md) dice lo que viene.

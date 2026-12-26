@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/proof",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Proof-of-Play for Mesh2Play: signatures, receipts and their batches, private draws (VRF), sealed randomness, checkpoints, votes, audits, disputes, bonds and reputation.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/proof",
@@ -50,7 +50,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.4.0",
+    "@mesh2play/core": "0.5.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0"
   }

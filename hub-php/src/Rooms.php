@@ -201,7 +201,7 @@ final class Rooms
                 'INSERT INTO m2p_rooms (id, code, rtype, visibility, owner, guild, max_players, spectators, reserved, hold_ms, locked, persistent, settings, created, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1)',
                 [$id, $code, $b['type'], $visibility, $who['id'], $visibility === 'guild' ? $guild : null, $max, $spectators, min($t['reserved'], $max - 1), $t['hold_seconds'] * 1000, $persistent ? 1 : 0, json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $now]
             );
-            $this->db->run('INSERT INTO m2p_room_members (room, account, player, role, since, pos, seen) VALUES (?, ?, ?, ?, ?, 1, ?)', [$id, $who['id'], $b['peer'], 'player', $now, $now]);
+            $this->db->run('INSERT INTO m2p_room_members (room, account, player, tab, role, since, pos, seen) VALUES (?, ?, ?, ?, ?, ?, 1, ?)', [$id, $who['id'], $b['peer'], $b['tab'] ?? null, 'player', $now, $now]);
             foreach ($invited as $a) {
                 $this->db->run("INSERT INTO m2p_room_lists (room, kind, account) VALUES (?, 'i', ?)", [$id, $a]);
             }
@@ -210,7 +210,7 @@ final class Rooms
     }
 
     /**
-     * Enters by code or link; a member asking again just renews. When the room is full, a place on its
+     * Enters by code or link; a member asking again keeps its place. When the room is full, a place on its
      * waiting list. `areFriends(owner, account)` and `guildOf(account)` come from the hub.
      */
     public function join(array $who, array $b, callable $areFriends, callable $guildOf): array
@@ -229,9 +229,13 @@ final class Rooms
             if ($r === null) {
                 throw new Fail(404, 'not_found');
             }
-            // A member asking again (a reload, a second tab) just renews, whatever became of the link.
+            // A member asking again keeps its place, whatever became of the link: here from now on, if it
+            // was on another device or in another tab (that one lets go: `elsewhere`).
             if ($this->member($id, $who['id'])) {
-                $this->db->run('UPDATE m2p_room_members SET player = ?, seen = ? WHERE room = ? AND account = ?', [$b['peer'], $now, $id, $who['id']]);
+                if ($this->db->run('UPDATE m2p_room_members SET player = ? WHERE room = ? AND account = ? AND player <> ?', [$b['peer'], $id, $who['id'], $b['peer']])->rowCount() > 0) {
+                    $this->db->run('UPDATE m2p_rooms SET rev = rev + 1 WHERE id = ?', [$id]);
+                }
+                $this->db->run('UPDATE m2p_room_members SET tab = ?, seen = ? WHERE room = ? AND account = ?', [$b['tab'] ?? null, $now, $id, $who['id']]);
                 return $this->entry($r, $who['id']);
             }
             if ($link && (int) $link['expires'] < $now) {
@@ -281,7 +285,7 @@ final class Rooms
                     throw new Fail(409, 'room_full');
                 }
                 $use();
-                return $this->admit($r, $who['id'], $b['peer'], 'spectator', $now);
+                return $this->admit($r, $who['id'], $b, 'spectator', $now);
             }
             $privileged = $who['staff'] || $invited || $owner;
             $cap = $privileged ? (int) $r['max_players'] : (int) $r['max_players'] - (int) $r['reserved'];
@@ -292,7 +296,7 @@ final class Rooms
                     $this->db->run('DELETE FROM m2p_room_waiting WHERE room = ? AND account = ?', [$id, $who['id']]);
                 }
                 $use();
-                return $this->admit($r, $who['id'], $b['peer'], 'player', $now);
+                return $this->admit($r, $who['id'], $b, 'player', $now);
             }
             if ($waiting !== false) {
                 $this->db->run('UPDATE m2p_room_waiting SET seen = ?, player = ? WHERE room = ? AND account = ?', [$now, $b['peer'], $id, $who['id']]);
@@ -305,7 +309,7 @@ final class Rooms
     }
 
     /** Quick play: the fullest public room of the type with a place (and the same `mode`), else a new one. */
-    public function quick(array $who, string $type, ?string $mode, string $peer, callable $areFriends, callable $guildOf, ?string $guild): array
+    public function quick(array $who, string $type, ?string $mode, string $peer, ?string $tab, callable $areFriends, callable $guildOf, ?string $guild): array
     {
         $t = array_key_exists($type, $this->types) ? $this->types[$type] : throw new Fail(400, 'bad_request');
         if (!in_array('public', $t['visibility'], true)) {
@@ -330,7 +334,7 @@ final class Rooms
                 continue;
             }
             if ($r['mine'] === 'player') {
-                return $this->join($who, ['code' => $r['code'], 'peer' => $peer], $areFriends, $guildOf);
+                return $this->join($who, ['code' => $r['code'], 'peer' => $peer, 'tab' => $tab], $areFriends, $guildOf);
             }
             if (!(int) $r['locked'] && !(int) $r['banned'] && !(int) $r['nw'] && (int) $r['np'] < (int) $r['max_players'] - (int) $r['reserved']) {
                 $open[] = $r;
@@ -338,13 +342,13 @@ final class Rooms
         }
         $best = self::order($open)[0] ?? null;
         if ($best) {
-            return $this->join($who, ['code' => $best['code'], 'peer' => $peer], $areFriends, $guildOf);
+            return $this->join($who, ['code' => $best['code'], 'peer' => $peer, 'tab' => $tab], $areFriends, $guildOf);
         }
         $settings = new \stdClass();
         if ($mode !== null) {
             $settings->mode = $mode;
         }
-        return $this->create($who, ['type' => $type, 'visibility' => 'public', 'settings' => $settings, 'peer' => $peer], $guild);
+        return $this->create($who, ['type' => $type, 'visibility' => 'public', 'settings' => $settings, 'peer' => $peer, 'tab' => $tab], $guild);
     }
 
     /**
@@ -352,17 +356,17 @@ final class Rooms
      * id comes from the match and the type, so the others find it; one that asks for another type is
      * alone in its own.
      */
-    public function matched(array $who, string $match, array $players, string $type, string $peer, callable $areFriends, callable $guildOf): array
+    public function matched(array $who, string $match, array $players, string $type, string $peer, ?string $tab, callable $areFriends, callable $guildOf): array
     {
         $id = substr(hash('sha256', "$match|$type"), 0, 16);
-        return $this->db->tx(function () use ($who, $id, $players, $type, $peer, $areFriends, $guildOf) {
+        return $this->db->tx(function () use ($who, $id, $players, $type, $peer, $tab, $areFriends, $guildOf) {
             $this->db->lockRows('m2p_rooms', 'id', [$id]);
             $r = $this->live($id);
             if ($r) {
-                return $this->join($who, ['code' => $r['code'], 'peer' => $peer], $areFriends, $guildOf);
+                return $this->join($who, ['code' => $r['code'], 'peer' => $peer, 'tab' => $tab], $areFriends, $guildOf);
             }
             try {
-                return $this->create($who, ['type' => $type, 'visibility' => 'invite', 'max' => count($players), 'invite' => $players, 'peer' => $peer, 'match' => $id], null);
+                return $this->create($who, ['type' => $type, 'visibility' => 'invite', 'max' => count($players), 'invite' => $players, 'peer' => $peer, 'tab' => $tab, 'match' => $id], null);
             } catch (\PDOException $e) {
                 throw Db::isUniqueViolation($e) ? new Retry() : $e; // another of its players made it just now
             }
@@ -370,26 +374,28 @@ final class Rooms
     }
 
     /** Renews this player's seat (every 20 s): it stays while it renews, and is kept `hold_seconds` after. */
-    public function seat(array $who, string $id, string $peer): array
+    public function seat(array $who, string $id, string $peer, ?string $tab): array
     {
-        return $this->db->tx(function () use ($who, $id, $peer) {
+        return $this->db->tx(function () use ($who, $id, $peer, $tab) {
             $this->db->lockRows('m2p_rooms', 'id', [$id]);
             $r = $this->live($id) ?? throw new Fail(404, 'not_found');
-            if (!$this->member($id, $who['id'])) {
-                throw new Fail(404, 'not_found');
+            $m = $this->seated($id, $who['id']) ?? throw new Fail(404, 'not_found');
+            if ($m['player'] !== $peer || !self::sameTab($m, $tab)) {
+                throw new Fail(409, 'elsewhere');
             }
-            $this->db->run('UPDATE m2p_room_members SET player = ?, seen = ? WHERE room = ? AND account = ?', [$peer, $this->now(), $id, $who['id']]);
+            $this->db->run('UPDATE m2p_room_members SET seen = ? WHERE room = ? AND account = ?', [$this->now(), $id, $who['id']]);
             return $this->entry($r, $who['id']);
         });
     }
 
     /** Leaves at once (the place is free for the next one); leaving a room one is not in is fine. */
-    public function leave(array $who, string $id): array
+    public function leave(array $who, string $id, ?string $tab): array
     {
-        return $this->db->tx(function () use ($who, $id) {
+        return $this->db->tx(function () use ($who, $id, $tab) {
             $this->db->lockRows('m2p_rooms', 'id', [$id]);
             $r = $this->live($id);
-            if ($r === null) {
+            // (Not the place it has now on another device, or in another tab.)
+            if ($r === null || !self::sameTab($this->seated($id, $who['id']), $tab)) {
                 return [];
             }
             $this->db->run('DELETE FROM m2p_room_waiting WHERE room = ? AND account = ?', [$id, $who['id']]);
@@ -624,12 +630,25 @@ final class Rooms
         return (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_room_members m JOIN m2p_rooms r ON r.id = m.room WHERE m.account = ? AND m.seen + r.hold_ms >= ?', [$account, $this->now()])['n'];
     }
 
-    private function admit(array $r, string $account, string $player, string $role, int $now): array
+    /** An account's place in a room, if it has one. */
+    private function seated(string $id, string $account): ?array
+    {
+        return $this->db->one('SELECT player, tab FROM m2p_room_members WHERE room = ? AND account = ?', [$id, $account]);
+    }
+
+    /** Whether a member asks from the tab that it plays from (an older client says none). */
+    private static function sameTab(?array $m, ?string $tab): bool
+    {
+        return ($m['tab'] ?? null) === null || $tab === null || $m['tab'] === $tab;
+    }
+
+    /** @param array<string, mixed> $b `peer`, the key it plays with, and its `tab` */
+    private function admit(array $r, string $account, array $b, string $role, int $now): array
     {
         // `pos`: the room's revision when it came in, for who came first within one millisecond.
         $this->db->run('UPDATE m2p_rooms SET rev = rev + 1 WHERE id = ?', [$r['id']]);
         $pos = (int) $this->db->one('SELECT rev FROM m2p_rooms WHERE id = ?', [$r['id']])['rev'];
-        $this->db->run('INSERT INTO m2p_room_members (room, account, player, role, since, pos, seen) VALUES (?, ?, ?, ?, ?, ?, ?)', [$r['id'], $account, $player, $role, $now, $pos, $now]);
+        $this->db->run('INSERT INTO m2p_room_members (room, account, player, tab, role, since, pos, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [$r['id'], $account, $b['peer'], $b['tab'] ?? null, $role, $now, $pos, $now]);
         return $this->entry($this->row((string) $r['id']), $account);
     }
 

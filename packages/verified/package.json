@@ -1,6 +1,6 @@
 {
   "name": "@mesh2play/verified",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Verified P2P for Mesh2Play: every player runs what it controls and sees it at once; nobody waits for anybody. Echoes, committees for what many share, and rollback for one-on-one games.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/verified",
@@ -49,7 +49,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "dependencies": {
-    "@mesh2play/core": "0.4.0",
-    "@mesh2play/weave": "0.4.0"
+    "@mesh2play/core": "0.5.0",
+    "@mesh2play/weave": "0.5.0"
   }
 }

@@ -4,8 +4,6 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, hecho con [Mesh
 
 Nadie espera a nadie: tu corredor va en tu pantalla al instante, y los demás se predicen exactamente a partir de los botones que envían, de jugador a jugador por WebRTC (la carrera es determinista: enteros a 60 ticks por segundo). Quien pierde la señal sigue corriendo como un Eco; quien se va desaparece de todas las pantallas al instante. El hub guarda las cuentas y las salas con sus plazas, y presenta a los jugadores; nunca ejecuta la carrera.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, cuentas y salas, monedas y objetos, cinco circuitos completos, los bots y la tienda de colores. La fase 5 ha empezado: la demo de la documentación juega en un hub en internet. Después vienen las clasificaciones.
-
 **Juega online:** [Carrera de plataformas en la documentación](https://serot-dev.github.io/mesh2play/es/games/platform-race#jugar) (carreras online cuando el hub de la demo esté en marcha; la contrarreloj siempre). **En tu ordenador:** [Jugar en tu ordenador](#jugar-en-tu-ordenador).
 
 ## Jugar en tu ordenador
@@ -39,16 +37,17 @@ Si el juego dice que no encuentra el hub, la terminal 1 no está en marcha.
 - **La tienda:** gana monedas corriendo (contra bots, por ejemplo) y compra colores; queda en el podio en todos los circuitos para los colores de medalla.
 - **La contrarreloj:** solo contra el reloj; funciona incluso sin el hub.
 
-Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; los jugadores cuyas redes no permiten conexión directa (algunas operadoras móviles y routers de casa) juegan a través de otros jugadores con [Weave](https://serot-dev.github.io/mesh2play/es/guide/weave): los ordenadores llevan a otros, algo que se puede quitar en los ajustes (**Ayudar a otros a conectarse**). Como último recurso, arranca el hub con un TURN: `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN` para el de Cloudflare, o `TURN_URLS` y `TURN_SECRET` para uno propio (coturn). Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
+Los jugadores de otras redes se conectan gracias a los servidores STUN públicos y gratuitos que reparte el hub; los jugadores cuyas redes no permiten conexión directa (algunas operadoras móviles y routers de casa) juegan a través de otros jugadores con [Weave](https://serot-dev.github.io/mesh2play/es/guide/weave): los ordenadores llevan a otros, algo que se puede quitar en los ajustes (**Ayudar a otros a conectarse**). Como último recurso, arranca el hub con un TURN: `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN` para el de Cloudflare, o `TURN_URLS` y `TURN_SECRET` para uno propio (coturn). `GOOGLE_CLIENT_ID` añade **continuar con Google**. Para poner el juego online para todos, ver [Publicar la demo](https://serot-dev.github.io/mesh2play/es/games/platform-race#publicar-la-demo). El diseño completo (cómo funciona una sala, la arquitectura, los sistemas de Mesh2Play que usa, las fases) está en la documentación: [Carrera de plataformas](https://serot-dev.github.io/mesh2play/es/games/platform-race).
 
-Las pantallas: **título** → **¿cómo quieres jugar?** (tres opciones separadas: **iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor) → **menú principal**, y desde ahí:
+Las pantallas: **título** → **¿cómo quieres jugar?** (**iniciar sesión**, **crear cuenta** o **jugar como invitado**: solo un nombre de corredor; y **continuar con Google**, si el hub lo tiene) → **menú principal**, y desde ahí:
 
 - **Partida rápida**: eliges corredor y entras directamente en la **sala pública** más llena con sitio (o en una nueva, si todas están llenas).
 - **Salas públicas**: las salas públicas con jugadores y cuántos hay en cada una; entra en una o abre una nueva.
 - **Sala privada**: **crear sala** (tiene un código de seis caracteres y un enlace de invitación) o **entrar con un código**.
 - **Contrarreloj**: eliges corredor y circuito (con tu récord en él) y corres solo contra el reloj. Funciona sin el hub y no tiene monedas ni clasificación.
+- **Clasificaciones**: los mejores tiempos de cada circuito y las carreras ganadas, y tu propio puesto. Una carrera cuenta con tres o más jugadores con cuenta que se queden a los resultados: cada tiempo lo confirman dos de los demás, cuyas pantallas vuelven a ejecutar la carrera.
 - **Tienda**: colores para tus corredores, comprados con las monedas ganadas corriendo (ver [La tienda](#la-tienda-y-los-colores)).
-- **Perfil**: carreras, victorias, monedas y mejores tiempos, y **Borrar cuenta**: tras «¿seguro?» (con la contraseña, en una cuenta completa) la cuenta se borra del hub para siempre, el juego lo dice y vuelve a la pantalla de título.
+- **Perfil**: carreras, victorias, monedas y mejores tiempos, y **Borrar cuenta**: tras «¿seguro?» (con la contraseña, si la tiene) la cuenta se borra del hub para siempre, el juego lo dice y vuelve a la pantalla de título.
 - **Ajustes**: los **controles** (se puede cambiar cada tecla y cada botón del mando), el **sonido** (música y efectos, cada uno con su volumen y su interruptor) y el idioma. Todo se guarda en el dispositivo.
 
 En cualquier sala esperas en la **sala de espera**: ocho huecos, quién está listo y el código si es privada. Nadie entra listo: pulsa **Listo** cuando lo estés (o antes **Cambiar corredor**). Cuando todos los de la sala están listos (dos corredores como mínimo, contando los bots), la votación se abre sola. Quien llega durante una carrera corre en la siguiente. En una sala caben ocho corredores: el propio hub rechaza al noveno («La sala está llena»).
@@ -57,7 +56,7 @@ Todas las pantallas se manejan con el ratón, el dedo, las flechas (Intro para a
 
 La sesión se recuerda en cada dispositivo. Tu cuerpo, tu color, carreras, victorias, monedas y mejores tiempos se guardan en tu cuenta, así que te siguen a cualquier dispositivo. El hub lo guarda todo en `.hub/` cada 10 segundos y al pararlo (Ctrl+C), así que al reiniciarlo se conservan todas las cuentas; borra la carpeta para empezar de cero.
 
-Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones globales: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
+Un **invitado** corre en línea como todos (partida rápida, salas públicas y privadas, contrarreloj) solo con un nombre de corredor, que queda reservado como cualquier otro. El hub no guarda nada del progreso de un invitado y un invitado nunca aparece en las clasificaciones: su historial se queda en ese dispositivo. **Guardar tu progreso** (abajo en el menú y en el perfil) añade un email y una contraseña, o una cuenta de Google: el mismo corredor pasa a ser una cuenta completa y el historial del dispositivo sube al hub. Un invitado que no se usa en 7 días se borra y su nombre de corredor queda libre. En un hub sin invitados, jugar como invitado ofrece solo la contrarreloj.
 
 ### Bots
 
@@ -117,7 +116,7 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Cometa | Raro. Tras un aviso de 2 segundos aturde a quien va primero; el primero ve «¡Viene un cometa!» y una marca sobre su cabeza, igual que con el buscador |
 | Imán | Durante 8 segundos atrae todas las monedas a cuatro casillas, las de la pista y las que se han soltado |
 | Rayo | Para los últimos. Todos los que van delante de ti corren a media velocidad durante 3 segundos (un escudo lo para y se rompe; a una estrella no le hace nada) |
-| Intercambio | Cambias el sitio con el corredor que va justo delante: dónde está cada uno, a qué velocidad y el punto de control pasado. Nunca para los tres primeros puestos |
+| Intercambio | Cambias el sitio con el corredor que va justo delante: dónde está cada uno, a qué velocidad y el punto de control pasado. Si tu cuerpo no cabe donde estaba el otro (un túnel bajo), quedas justo detrás. Nunca para los tres primeros puestos |
 | Estrella | Para los de atrás. Durante 8 segundos vas más rápido, brillas y sueltas destellos, y nada te hace daño: las criaturas que tocas caen, y minas, bolas de fuego, buscadores, cometas, rayos y pinchos no te hacen nada. Un agujero te sigue devolviendo al punto de control |
 | Cohete | Para los últimos. Durante 20 segundos vas más rápido y rompes las cajas sea cual sea tu cuerpo |
 
@@ -131,7 +130,7 @@ Llevas hasta dos, en cola, en el marco **Objetos** de arriba a la derecha: el hu
 | Alto | 3 | 4 | 3 | 2 | Llega a plataformas altas |
 | Pesado | 3 | 2 | 4 | 3 | Rompe cajas, empuja a los demás |
 
-Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia.
+Cada cuerpo suma 12, y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia. Los corredores se empujan según su peso, durante un momento: dos que siguen pegados se atraviesan, así que nadie cierra el paso.
 
 ## La tienda y los colores
 
@@ -161,10 +160,10 @@ El **barro** reduce tu velocidad a la mitad, y el salto desde él llega a poco m
 
 | Carpeta | Qué hay |
 |---|---|
-| `src/rules/` | La carrera: cuerpos, objetos, circuitos, el paso determinista, las reglas de la sala (equipamiento, la votación), el corredor automático. Sin navegador ni red. |
+| `src/rules/` | La carrera: cuerpos, objetos, circuitos, el paso determinista, las reglas de la sala (equipamiento, la votación), el corredor automático; una carrera ejecutada otra vez para confirmar su tiempo (`run.ts`) y su resultado (`result.ts`). Sin navegador ni red. |
 | `src/tracks/` | Los circuitos, construidos por tramos (`course.ts`). |
-| `src/app/` | La página: las pantallas (título, cuenta, menú, elegir corredor, salas, perfil, ajustes), la sala y sus carreras por la red, la música y los efectos de sonido, la colocación para cualquier pantalla, el dibujo (circuitos, decorado, miniaturas), los controles y la navegación de menús con teclas o mando. |
+| `src/app/` | La página: las pantallas (título, cuenta, menú, elegir corredor, salas, clasificaciones, perfil, ajustes), la sala y sus carreras por la red, la música y los efectos de sonido, la colocación para cualquier pantalla, el dibujo (circuitos, decorado, miniaturas), los controles y la navegación de menús con teclas o mando. |
 | `scripts/hub.ts` | El hub para tu red, guardado en `.hub/`. |
-| `test/` | Determinismo, física, objetos, elementos de los circuitos, equilibrio, reglas de la sala, 8 jugadores con mala red y una comprobación en Chrome real. |
+| `test/` | Determinismo, física, objetos, elementos de los circuitos, equilibrio, reglas de la sala, 8 jugadores con mala red, las clasificaciones contra juegos modificados; y, en el repositorio de Mesh2Play, una comprobación en Chrome real. |
 
 `?test=N` abre una página oculta con N jugadores lado a lado (cada uno un cliente completo, con un hub dentro de la página): es la que usa la comprobación en el navegador.

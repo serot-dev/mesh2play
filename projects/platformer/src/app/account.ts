@@ -2,7 +2,8 @@
 // The player's account on the hub: signing up and in (the session is remembered on this device),
 // the runner name (the account's one character, unique on the hub) and the profile in the cloud save.
 // A guest plays online the same way, but the hub keeps nothing it earns: its profile stays on this
-// device until it adds an email and a password, and is then uploaded to the cloud save.
+// device until it adds an email and a password, or its Google account, and is then uploaded to the
+// cloud save.
 import { Mesh2Play, MemoryStore } from 'mesh2play';
 import { HubError } from '@mesh2play/hub';
 import { addRace, merge, readProfile, type Profile, type RaceOutcome } from './profile';
@@ -26,6 +27,8 @@ export class Account {
   /** The runner name, once the account has one (a new account picks it right after signing up). */
   runnerName: string | null = null;
   profile: Profile = readProfile(null);
+  /** The client id for Google's button, on a hub that signs players in with Google. */
+  google: string | null = null;
 
   private constructor(
     readonly game: Mesh2Play,
@@ -45,7 +48,9 @@ export class Account {
       store: remember ? localStorage : local,
     });
     const account = new Account(game, local);
+    const status = game.hub!.status().then((s) => void (account.google = s.signIn?.google ?? null), () => {});
     if (game.account || (await game.reconnect().catch(() => false))) await account.loadName();
+    await status;
     return account;
   }
 
@@ -72,11 +77,26 @@ export class Account {
    * Adds an email and a password to this guest: the same account and runner name, now a full one. The
    * profile kept on this device goes up to the cloud save, added to whatever is there.
    */
-  async upgrade(email: string, password: string): Promise<void> {
+  upgrade(email: string, password: string): Promise<void> {
+    return this.becomeFull(() => this.game.upgrade(email.trim(), password));
+  }
+
+  /** As `upgrade`, with a Google account. Fails with `google_taken` if that one already has a runner here. */
+  upgradeWithGoogle(credential: string): Promise<void> {
+    return this.becomeFull(() => this.game.upgradeWithGoogle(credential));
+  }
+
+  private async becomeFull(upgrade: () => Promise<unknown>): Promise<void> {
     const kept = this.readLocal();
-    await this.game.upgrade(email.trim(), password);
+    await upgrade();
     await this.update((p) => merge(p, kept));
     this.local.remove(this.localKey());
+  }
+
+  /** Signs in with Google; a new account has no runner name yet. */
+  async loginWithGoogle(credential: string): Promise<void> {
+    await this.game.loginWithGoogle(credential);
+    await this.loadName();
   }
 
   /** Creates the account and its runner name. If the name is taken, the account stays signed in with no runner name yet. */
@@ -99,7 +119,7 @@ export class Account {
 
   /**
    * Deletes this account on the hub for good (its runner name, coins, colours and records; a full
-   * account confirms with its password), then signs out and forgets it on this device.
+   * account with a password confirms with it), then signs out and forgets it on this device.
    */
   async deleteAccount(password?: string): Promise<void> {
     await this.game.hub!.deleteMe(password);
@@ -202,6 +222,12 @@ export function explain(e: unknown): string {
         'There is already an account with that email. Sign in instead.',
         'Ya hay una cuenta con ese email. Entra con ella.',
       ),
+    google_invalid: () => t('Google did not confirm it. Try again.', 'Google no lo ha confirmado. Inténtalo de nuevo.'),
+    google_taken: () =>
+      t(
+        'That Google account already has a runner here. To play with it, sign out and continue with Google.',
+        'Esa cuenta de Google ya tiene un corredor aquí. Para jugar con él, sal de la cuenta y continúa con Google.',
+      ),
     invalid_email: () => t('That email does not look right.', 'Ese email no parece correcto.'),
     too_short: () =>
       t('The password needs at least 8 characters.', 'La contraseña necesita al menos 8 caracteres.'),
@@ -243,7 +269,7 @@ export function explain(e: unknown): string {
     not_guest: () =>
       t('This account already has an email. Sign in with it.', 'Esta cuenta ya tiene email. Entra con ella.'),
     guest: () =>
-      t('Add an email and a password to keep this.', 'Añade un email y una contraseña para guardar esto.'),
+      t('Save your progress first (an email, or Google) to keep this.', 'Guarda antes tu progreso (un email, o Google) para conservar esto.'),
     maintenance: () =>
       t('The hub is under maintenance. Try again later.', 'El hub está en mantenimiento. Prueba más tarde.'),
   };

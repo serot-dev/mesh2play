@@ -105,7 +105,7 @@ export interface RoomHost {
   readonly me: string;
   /** Enters the room on the mesh (links, seats, match). */
   entered(room: RoomImpl): Promise<void>;
-  /** Left on purpose, kicked, closed by staff, or the seat lapsed and the place was taken meanwhile. */
+  /** Left on purpose, kicked, closed by staff, the seat lapsed and the place was taken meanwhile, or the account is in it elsewhere. */
   left(room: RoomImpl, why: LeaveReason): void;
   /** The room as the hub saw it at `asked` (the hub's time the request went out): who is in it. */
   changed(room: RoomImpl, asked: number): void;
@@ -118,7 +118,7 @@ export interface RoomHost {
 }
 
 /** Why this player is no longer in a room. */
-export type LeaveReason = 'left' | 'kicked' | 'closed' | 'lapsed';
+export type LeaveReason = 'left' | 'kicked' | 'closed' | 'lapsed' | 'elsewhere';
 
 const RENEW_MS = 20_000;
 const WAIT_POLL_MS = 3000;
@@ -183,6 +183,7 @@ export class RoomImpl implements Room {
       this.apply(await this.host.hub.renewSeat(this.id, this.host.me), asked);
       this.host.renewed();
     } catch (e) {
+      if (e instanceof HubError && e.code === 'elsewhere') return this.end('elsewhere');
       if (!(e instanceof HubError) || e.status !== 404 || this.gone) return; // the hub is away: try again later
       if (this.view.revoked.some((r) => r.player === this.host.me)) return this.end('kicked');
       // The seat lapsed (the signal was gone longer than the room keeps a seat): back in if the room
@@ -256,9 +257,9 @@ export class RoomImpl implements Room {
     return () => this.fns.delete(fn);
   }
 
-  /** A kick signed by the hub reached this player: out of the room at once. */
-  kickedOut(): void {
-    this.end('kicked');
+  /** A kick signed by the hub reached this player, or its own seat on another device: out of the room at once. */
+  out(why: 'kicked' | 'elsewhere'): void {
+    this.end(why);
   }
 
   /** Stops renewing (the world left the room some other way). */

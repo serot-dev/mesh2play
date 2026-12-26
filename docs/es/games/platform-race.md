@@ -4,13 +4,17 @@ Un juego de carreras de plataformas de 1 a 8 jugadores por sala, y el primer pro
 
 Esta página es su documento de diseño: qué es el juego, cómo jugarlo en tu ordenador, cómo está hecho y qué partes de Mesh2Play usa.
 
-> **En desarrollo.** Están hechas las fases 1 a 4 de 6: la carrera, la red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots y la tienda de colores. La fase 5 ha empezado: la demo de la documentación ya juega en un hub en internet. Faltan los rankings ([fases](#fases)).
+Un juego completo: la carrera y su red, las cuentas y las salas, las monedas y los objetos, cinco circuitos, los bots, la tienda de colores y unas clasificaciones que confirman los propios jugadores ([fases](#fases)).
 
 ## Jugar
 
 <Demo src="/demos/platformer.html" code="projects/platformer/src/main.ts" title="Carrera de plataformas" :height="560" />
 
 Las carreras online necesitan un hub: la demo publicada usa el de `PLATFORMER_HUB` (ver [Publicar la demo](#publicar-la-demo)); sin él ofrece la contrarreloj. La pantalla completa y abrir en otra pestaña están en la barra de encima del juego.
+
+## Descárgalo
+
+<a href="../../downloads/platform-race.zip" download>Platform Race (zip, 14 MB)</a>: el juego entero, sus circuitos, su música y su hub, por su cuenta: no hace falta el resto del repositorio. Descomprímelo, `npm install`, y sigue [Jugar en tu ordenador](#jugar-en-tu-ordenador) desde esa carpeta; para ponerlo en línea, [Publicar la demo](#publicar-la-demo). El código es MIT: cámbialo, haz otro juego con él. La música no (es del autor, o se usa con licencia): pon la tuya para publicar el tuyo.
 
 ## Jugar en tu ordenador
 
@@ -117,7 +121,7 @@ Una sola máquina sirve la página y el hub en la misma dirección, así que no 
 ### Opción B: la página en GitHub Pages y el hub en otro sitio
 
 1. **El hub**, en una dirección propia (por ejemplo `https://api.ejemplo.com`):
-   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y salas de carrera de ocho (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`).
+   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y salas de carrera de ocho (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); y para las clasificaciones, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
    - **Node** (cualquier servidor, como en la opción A): `npm run hub` con `HOST=127.0.0.1` detrás de un proxy HTTPS, y `HUB_ORIGINS=https://tu-usuario.github.io` para que la página pueda usarlo.
 2. **Compruébalo:** `https://api.ejemplo.com/v1/health` responde `{"ok":true,…}`.
 3. **Dile a la página dónde está su hub.** En tu repositorio de GitHub: Settings → Secrets and variables → Actions → Variables → **New repository variable**, llamada **`PLATFORMER_HUB`**, con la dirección del hub. Hay una variable por juego (`<JUEGO>_HUB`), así cada juego puede usar su propio hub o compartir uno.
@@ -125,6 +129,10 @@ Una sola máquina sirve la página y el hub en la misma dirección, así que no 
 5. Cualquier otro hosting estático funciona igual: `PLATFORMER_HUB=https://api.ejemplo.com npm run build` en `projects/platformer`, y sube la carpeta `dist/`.
 
 Sin `PLATFORMER_HUB`, la página busca un hub en su propia dirección (opción A), y un enlace puede indicar uno: `…/platformer.html?hub=https://api.ejemplo.com`.
+
+### Entrar con Google (opcional)
+
+Los jugadores pueden continuar con su cuenta de Google, sin otra contraseña que recordar. Hace falta un id de cliente, gratis, de la [consola de Google Cloud](https://console.cloud.google.com/apis/credentials): **Crear credenciales → ID de cliente de OAuth → Aplicación web**, con la dirección de tu página entre los **orígenes de JavaScript autorizados**. Dáselo al hub (`'google_client_id' => '…'` en `config.php`; `GOOGLE_CLIENT_ID=…` con `npm run hub` o `npm start`) y el botón aparece solo: la página se lo pregunta al hub. Sin él todo lo demás funciona igual, y la página no le pide nada a Google.
 
 ### Dónde alojar el hub gratis
 
@@ -160,7 +168,7 @@ Quien solo quiere probarlo en casa no necesita nada de esto: `npm run hub` y `np
 
 ### Pantallas
 
-Título → **¿cómo quieres jugar?** (entrar, crear cuenta o jugar como invitado) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, pantalla completa, idioma y, en un ordenador, **Ayudar a otros a conectarse**: si los jugadores que no pueden conectarse entre sí pueden jugar a través de él). Los ajustes también se abren desde la **ruedecita** de la esquina, en todas las pantallas (también antes de entrar, y en una carrera, donde tu corredor se para mientras están abiertos); en una sala o una carrera no incluyen el idioma, que recarga la página. Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
+Título → **¿cómo quieres jugar?** (entrar, crear cuenta, jugar como invitado o continuar con Google si el hub lo tiene) → menú principal: **partida rápida**, **salas públicas**, **sala privada** (crear una, con un código de seis caracteres y un enlace de invitación, o entrar con un código), **contrarreloj**, **clasificaciones**, **tienda**, **perfil** (con **borrar cuenta**: tras «¿seguro?», la cuenta se borra del hub, el juego lo dice y vuelve al título) y **ajustes** (controles, sonido, pantalla completa, idioma y, en un ordenador, **Ayudar a otros a conectarse**: si los jugadores que no pueden conectarse entre sí pueden jugar a través de él). Los ajustes también se abren desde la **ruedecita** de la esquina, en todas las pantallas (también antes de entrar, y en una carrera, donde tu corredor se para mientras están abiertos); en una sala o una carrera no incluyen el idioma, que recarga la página. Todas las pantallas funcionan con el ratón, con el dedo, con las flechas (Intro, Escape) o con el mando (A / B).
 
 ### Una sala
 
@@ -194,7 +202,7 @@ Cerca de agujeros y obstáculos todos los niveles corren a tope, así que todos 
 | Alto | 3 | 4 | 3 | 2 | Llega a las plataformas altas |
 | Pesado | 3 | 2 | 4 | 3 | Rompe cajas, aparta a los demás |
 
-Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia. Los corredores se empujan según su peso.
+Todos los cuerpos suman 12 y cada circuito tiene un camino para cada uno. Con el corredor automático y sin objetos, los tres terminan cada circuito con menos de un 3 % de diferencia. Los corredores se empujan según su peso, durante un momento: dos que siguen pegados se atraviesan, así que nadie cierra el paso.
 
 ### Controles
 
@@ -224,7 +232,7 @@ Las cajas vuelven 3 segundos después de cogerlas. Cada corredor lleva dos objet
 | Cometa | Raro: tras un aviso de 2 s (en la pantalla del primero, como con el buscador) aturde al primero |
 | Imán | Durante 8 s atrae todas las monedas a cuatro casillas, también las soltadas |
 | Rayo | Para los últimos: todos los que van delante corren a media velocidad 3 s (un escudo lo para; a una estrella no le afecta) |
-| Intercambio | Cambia el sitio con el corredor justo delante (posición, velocidad, punto de control). Nunca para los tres primeros puestos |
+| Intercambio | Cambia el sitio con el corredor con señal justo delante (posición, velocidad, punto de control); un cuerpo que no cabe donde estaba el otro, como en un túnel bajo, queda justo detrás. Nunca para los tres primeros puestos |
 | Estrella | Para los de atrás: 8 s más rápido, brillando y con destellos, y nada le hace daño (las criaturas que toca caen); un agujero sí lo devuelve |
 | Cohete | Para los últimos: 20 s más rápido y rompiendo cajas sea cual sea el cuerpo |
 
@@ -246,11 +254,21 @@ Cinco circuitos de unos dos minutos: una **pista de atletismo** (llana, llena de
 
 ### Invitados
 
-Un invitado corre online solo con un nombre de corredor. El hub no guarda nada de su progreso (se queda en el dispositivo) y nunca sale en los rankings globales, hasta que **Guarda tu progreso** le añade un email y una contraseña y convierte al mismo corredor en una cuenta completa. Un invitado sin usar se borra a los 7 días.
+Un invitado corre online solo con un nombre de corredor. El hub no guarda nada de su progreso (se queda en el dispositivo) y nunca sale en las clasificaciones, hasta que **Guarda tu progreso** le añade un email y una contraseña, o una cuenta de Google, y convierte al mismo corredor en una cuenta completa. Un invitado sin usar se borra a los 7 días.
 
 ### Contrarreloj
 
-Solo contra el reloj en cualquier circuito, con el mejor tiempo guardado en el dispositivo. No necesita hub y no da monedas ni ranking (nadie la comprueba).
+Solo contra el reloj en cualquier circuito, con el mejor tiempo guardado en el dispositivo. No necesita hub y no da monedas ni clasificación (nadie la comprueba).
+
+### Clasificaciones
+
+El mejor tiempo de cada circuito y las carreras ganadas, con los nombres de los mejores y tu propio puesto. Una carrera cuenta cuando la corren tres o más jugadores con cuenta y se quedan a los resultados: la palabra de uno no basta, así que los demás confirman cada tiempo.
+
+1. Una carrera es solo sus reglas, sus botones y lo que te hicieron los demás. Cuando acaba, la pantalla de cada corredor pasa a los demás ese registro (de 5 a 20 KB).
+2. Cada uno de los demás la vuelve a ejecutar, unos milisegundos por fotograma. Confirma el tiempo si el registro da, tick a tick, lo que esa pantalla vio llegar durante la carrera, y si nadie empujó al corredor hacia delante ni cambió el sitio con él salvo corredores que estaban allí. Una pantalla que perdió su propia señal solo responde de lo que puede explicar.
+3. Lo que dos de ellos dicen igual lo firman quienes corrieron como una marca, y el hub la pone en su clasificación, una vez (`committeeBoards`).
+
+Un juego modificado que corre más, salta hacia delante o dice otro tiempo no se confirma. Solo se queda fuera de las clasificaciones: a nadie se le llama tramposo por ello. Lo que esto no distingue: un programa que pulsa los botones justos, y tres amigos que se ponen de acuerdo en una mentira; por eso los puestos no dan nada más que el puesto.
 
 ## Arquitectura
 
@@ -287,7 +305,7 @@ Nadie espera a nadie ([Verified P2P](/es/packages/verified), con `joinWorld` de 
 - **Lo que los corredores se hacen** lo decide la pantalla de a quien le pasa, con lo que ve (`contacts` en `online.ts`): una bola de fuego, un buscador o una mina que alcanza a su corredor, un empujón (el más ligero se mueve más), una moneda caída (se pide a su dueño, así que dos corredores nunca se la llevan a la vez). Los objetos que necesitan a los demás (rayo, intercambio, buscador, cometa) los apunta la pantalla de quien los usa, con el orden que ve. La entrada lleva el puesto del corredor, así que las cajas dan el mismo objeto en todas las pantallas.
 - **Los bots** también son corredores, llevados por la pantalla del anfitrión; sus botones salen de su propio estado, así que los demás los predicen igual, y siguen corriendo si el anfitrión se va.
 - **El final y los resultados** salen de cada corredor tal como lo envió su propia pantalla por última vez (`last` en la vista), nunca de una predicción, así que todas las pantallas muestran los mismos tiempos y puestos (`ending` en `online.ts`). Cuando acaba la carrera (se agota el último aviso, o han llegado todas las personas), cada pantalla para donde están a sus corredores sin terminar, y los resultados aparecen cuando todos han llegado o se han parado (a un corredor sin señal no se le espera más de 3 s).
-- **Ecos.** Un corredor del que no llega nada en 0,6 s sigue corriendo en las demás pantallas, conducido como un bot sin objetos, hasta que vuelve su señal. Nada se para: la lectura de red (`?net`) siempre marca `waits 0`.
+- **Ecos.** Un corredor del que no llega nada en 0,6 s sigue corriendo en las demás pantallas, conducido como un bot sin objetos, hasta que vuelve su señal. Un Eco es solo el dibujo de dónde puede estar su corredor, algo distinto en cada pantalla: nadie choca con él, se sube encima ni le cambia el sitio, y su corredor, al volver, atraviesa a quien tenga encima hasta que se separan. Nada se para: la lectura de red (`?net`) siempre marca `waits 0`.
 - **Abandonar la carrera** (el menú de pausa): los demás quitan a este corredor al instante; de vuelta en la sala, sin estar listo, hasta que el jugador pulse Listo para la siguiente. Solo empiezan una carrera los jugadores que contestan a los pings del anfitrión.
 
 ### El protocolo de la sala
@@ -302,17 +320,19 @@ Alrededor de las carreras, los jugadores se mandan mensajes pequeños por las mi
 | `pf.pick` | todos | el voto de un jugador |
 | `pf.ping` · `pf.pong` | el anfitrión · todos | quién contesta: solo ellos corren |
 | `pf.start` | el anfitrión | id de la partida, circuito, corredores, la hora del hub de la salida, parrilla y bots: todas las pantallas empiezan la misma carrera en el mismo momento |
+| `pf.run` | todos, al acabar la carrera | el registro del corredor, para que lo comprueben los demás ([Clasificaciones](#clasificaciones)) |
 
 ### Qué guarda el hub
 
-Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos, colores comprados, mejor puesto por cuerpo y circuito; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados y las salas con sus plazas (tipo `race`: ocho sitios, pública o privada, una plaza guardada 30 s para quien pierde la señal). Nada de las carreras.
+Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión recordada, el perfil en el guardado en la nube (cuerpo, color, carreras, victorias, monedas, mejores tiempos, colores comprados, mejor puesto por cuerpo y circuito; se escribe sobre la versión leída, así que nunca se pierde un cambio hecho desde otro dispositivo), los invitados las salas con sus plazas (tipo `race`: ocho sitios, pública o privada, una plaza guardada 30 s para quien pierde la señal) y las clasificaciones. Nada más de las carreras.
 
 ## Sistemas de Mesh2Play que usa
 
 | Paquete | Piezas | Para qué las usa el juego |
 |---|---|---|
 | [`mesh2play`](/es/packages/mesh2play) | `joinWorld`, `own`, `connectWeb` | El mundo de este jugador: salas con plazas (carrera rápida, lista pública, salas privadas con código y enlace de invitación, la cola de una sala llena), las conexiones con los demás (WebRTC con el STUN del hub, a través de otro jugador o de un puente si no hay enlace directo), cada corredor como cosa `own`, Ecos, la lectura de red |
-| [`mesh2play`](/es/packages/mesh2play) | `Mesh2Play` | Registro, entrada, sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
+| [`mesh2play`](/es/packages/mesh2play) | `shared` | El resultado de cada carrera: quién confirmó el tiempo de quién, llevado por quienes corrieron, cuyas firmas lo ponen en las clasificaciones del hub |
+| [`mesh2play`](/es/packages/mesh2play) | `Mesh2Play` | Registro, entrada (también con Google), sesión recordada, invitados y `upgrade`, el perfil con `load` y `save` |
 | [`@mesh2play/hub`](/es/packages/hub) | `createHub`, `HubError` | El hub local (`scripts/hub.ts`, con el tipo de sala `race`); errores legibles (nombre ocupado, sala llena, enlace caducado) |
 | Servicios del hub | salas con plazas firmadas por el hub (`roomTypes`), STUN/TURN (`iceServers`), señalización, invitados, personajes | Que los jugadores se encuentren entre redes distintas, salas, ocho corredores por sala, nombres de corredor |
 | [`@mesh2play/weave`](/es/packages/weave) | `canCarry` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles, y llevan a otros |
@@ -331,16 +351,16 @@ Seis fases, cada una jugable al terminar.
 2. **El juego de verdad** *(hecha)*: cuentas e invitados, el perfil en la nube, salas públicas y privadas, la sala de espera, la votación, jugadores que entran y salen.
 3. **Cajas, objetos y monedas** *(hecha)*: los trece objetos, monedas en la pista y por puesto, golpes que hacen soltar monedas.
 4. **Circuitos** *(hecha)*: los cinco circuitos y sus elementos, el equilibrio entre cuerpos, los bots y la tienda de colores con sus colores de medalla.
-5. **Hub publicado y progresión** *(en curso)*: un hub en internet (hecho: la demo de la documentación juega en él), entrar con Google, rankings de mejor tiempo y de victorias, resultados firmados por los jugadores (y de ahí las monedas, ver abajo).
-6. **Entrega**: una página aquí con el botón **Jugar** a pantalla completa, un zip descargable y la siguiente versión de la librería.
+5. **Hub publicado y progresión** *(hecha)*: un hub en internet (la demo de la documentación juega en él), entrar con Google, resultados firmados por los jugadores y clasificaciones de mejor tiempo y de victorias.
+6. **Entrega** *(hecha)*: esta página con el botón **Jugar** a pantalla completa y el juego en un [zip](#descargalo), con Mesh2Play 0.5.
 
 ## Decisiones y riesgos
 
 - Un jugador por pantalla, como cualquier juego online; la página con varios jugadores a la vez (`?test=N`) es solo para pruebas y para el CI.
 - Cada carrera es independiente; el premio son monedas, que se gastan en colores. Los colores de medalla (bronce, plata, oro) nunca se venden: se ganan en todos los circuitos.
-- Hasta la fase 5, las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Los colores solo cambian el aspecto, así que en la carrera no hay nada en juego; con los resultados firmados por los jugadores, las monedas vendrán del hub.
+- Las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Se queda así a propósito: solo compran colores, y unas monedas firmadas por otros se perderían en las carreras que más se juegan (solo con bots, o dos amigos), donde nadie más puede firmar. Un juego cuyas monedas valgan algo las da con [`gives`](/es/guide/how-it-works#lo-que-da), como aquí las clasificaciones.
 - Cada pantalla predice hasta siete corredores más en cada tick: la carrera de un corredor es pequeña (un corredor y lo que ha lanzado), y los tests miden cuatro pantallas y un bot con mala red.
 - Los empujones y los golpes los decide la pantalla de quien los recibe, con lo que ve: con mucho lag dos pantallas pueden ver distinto un roce. Las correcciones se suavizan en pantalla, y las monedas solo las da su dueño.
-- La contrarreloj no tiene ranking porque nadie la comprueba; los rankings llegan con los resultados firmados por los jugadores (fase 5).
+- La contrarreloj no tiene clasificación porque nadie la comprueba.
 - Esperar a todos deja que un jugador que se va retenga la sala para siempre; acabar poco después del ganador deja fuera a los más nuevos. La cuenta final tras el podio (con un límite de un minuto) evita las dos cosas.
 - El sonido nunca toca la carrera: solo lee lo que ha pasado, así que no puede hacer que las pantallas difieran.

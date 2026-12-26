@@ -30,7 +30,7 @@ Lo firme quien lo firme, salvo que mirara un ancla, un recibo que valga `auditAb
 
 Empieza por la primera fila con un número bajo: lo que gana en una hora un buen jugador, y que no compense hacer trampas. Cuenta lo que da una muerte entera a un jugador, no al grupo: cada uno puede firmar para los demás hasta 20 veces eso. Por encima del límite el hub rechaza el regalo, lo dice la consola de quien lo envió, y `/admin` muestra `gift_over_limit` una vez por hora para cada jugador: si ahí aparecen jugadores honrados, el número es demasiado bajo. Añade las siguientes cuando lo que da tu juego valga más. El código del juego es el mismo en las cuatro.
 
-Los jugadores sin reputación solo **dan**: un `grant`, o una nota en el libro (un paso de misión). Lo que quita o cambia algo de un jugador (`consume`, `modify`, `transact`) y lo que va a una clasificación (`score`) necesita jueces, o una [ruta de tu hub](/es/guide/extending).
+Los jugadores sin reputación solo **dan**: un `grant`, o una nota en el libro (un paso de misión). Lo que quita o cambia algo de un jugador (`consume`, `modify`, `transact`) necesita jueces, o una [ruta de tu hub](/es/guide/extending). También lo que va a una clasificación (`score`), salvo en las que nombres en `committeeBoards`: ahí bastan dos jugadores del comité, cien marcas por hora para cada jugador. Unos amigos pueden ponerse de acuerdo en un tiempo, así que nombra solo clasificaciones cuyos puestos no den nada. [Platform Race](/es/games/platform-race#clasificaciones) guarda así sus mejores tiempos.
 
 ## Jueces
 

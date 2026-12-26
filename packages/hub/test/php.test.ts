@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { runConformance } from '@mesh2play/hub/server';
-import { appleTx, googleToken } from './iap-fixture';
+import { GOOGLE_CLIENT, appleTx, googleCredential, googleToken } from './iap-fixture';
 import { CF_TOKEN, CF_TURN_URLS } from './cloudflare-turn-mock.mjs';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from '../src/admin-page';
 
@@ -22,6 +22,7 @@ describe.skipIf(!url)('PHP hub', () => {
       leadRole: process.env.M2P_PHP_STAFF === '1',
       lowerBoards: process.env.M2P_PHP_LOWER === '1',
       sumBoards: process.env.M2P_PHP_LOWER === '1',
+      ...(process.env.M2P_PHP_COMMITTEE !== undefined ? { committeeBoards: true, google: { clientId: GOOGLE_CLIENT, credential: googleCredential } } : {}),
       committeeSpaces: process.env.M2P_PHP_COMMITTEE !== undefined, ...(process.env.M2P_PHP_COMMITTEE !== undefined ? { committeeKeepMs: 15_000 } : {}),
       guildCap: Number(process.env.M2P_PHP_GUILD_CAP ?? 0) || undefined,
       committeeCap: Number(process.env.M2P_PHP_COMMITTEE ?? 0) || undefined,

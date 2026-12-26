@@ -54,7 +54,7 @@ Press → seen is the round trip to the leader, plus waiting for the next tick, 
 
 - **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the leader's answer only corrects.
 - **The tick wait:** run the fight at 30 or 60 Hz (the wait averages half a tick).
-- **The leader:** `rankByRtt` puts the closest player first; the other member takes over when it crashes, so a crash costs a freeze of about 0.5–1 s, not the fight (`leaseMs: 500` with a tick every 50 ms; measured in `examples/raid`, no action lost).
+- **The leader:** `rankByRtt` puts the closest player first; the other member takes over when it crashes, and shows what comes next until it does, so a crash costs neither a freeze nor an action ([how](/guide/how-it-works#when-the-leader-goes); `examples/raid` measures it).
 
 ## Thousands in one place: a world boss
 

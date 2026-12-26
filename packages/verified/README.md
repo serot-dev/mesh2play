@@ -24,4 +24,4 @@ Docs: [English](https://serot-dev.github.io/mesh2play/packages/verified) · [Esp
 
 ---
 
-Mesh2Play 0.4.0 · developed by Serot.Dev · MIT License
+Mesh2Play 0.5.0 · developed by Serot.Dev · MIT License

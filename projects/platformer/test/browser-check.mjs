@@ -1,4 +1,4 @@
-/* global document, Event, setTimeout, localStorage, innerWidth, innerHeight */
+/* global Buffer, document, Event, setTimeout, localStorage, innerWidth, innerHeight */
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Plays Platform Race (docs/public/demos/platformer.html, built by examples/browser/build.mjs) in real
 // Chrome. The page is served together with a real hub on the same address, as `npm run hub` and
@@ -16,6 +16,8 @@
 //   2. playing online as a guest with only a runner name, then saving the progress with an email;
 //      two quick races meeting in the same public room, and the room list counting down at once
 //      when one of them closes the tab;
+//   2d. a guest saving its progress with Google's button (a stand-in for Google's script), signing
+//      out and back in with it, and the rankings with its place;
 //   3. with no hub: the time trial and its pause menu, and the settings changing a key;
 //   4. on the hidden test page (players side by side): the keys move your runner, and races of
 //      automatic runners end with the same results on every screen, with and without lag.
@@ -24,7 +26,9 @@ import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
+import { HubClient } from '@mesh2play/hub';
 import { createHub, toNodeHandler } from '@mesh2play/hub/server';
+import { generateKeyPair, signBatch } from '@mesh2play/proof';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const file = path.join(root, 'docs/public/demos/platformer.html');
@@ -36,6 +40,12 @@ const hub = createHub({
   guests: { perIpPerHour: 100 },
   roomTypes: { race: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
   roomLimits: { 'r:': 8 },
+  adminToken: 'browser-check-admin',
+  lowerIsBetter: ['race.time.*'],
+  sumBoards: ['race.wins'],
+  // Google, as far as this check goes: a credential says who it is of.
+  googleClientId: 'browser-check',
+  verifyGoogle: async (credential) => ({ sub: credential, email: `${credential}@test.invalid`, emailVerified: true }),
 });
 const toHub = toNodeHandler(hub.fetch);
 /** How many times the game asked the hub for its STUN/TURN servers (GET /v1/ice). */
@@ -581,6 +591,84 @@ async function pressReady(page) {
   await page.close();
 }
 
+// 2d. A guest saves its progress with Google, signs out and is back with the same button; then the
+//     rankings: the best times and wins with their names, and this player's row wherever it is.
+{
+  const page = await (await browser.createBrowserContext()).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewport({ width: 1300, height: 1000 });
+  const cdp = await page.createCDPSession();
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://accounts.google.com/*' }] });
+  const script = `let on; globalThis.google = { accounts: { id: { initialize: (o) => (on = o.client_id === 'browser-check' ? o.callback : null),
+    renderButton: (el) => { const b = document.createElement('button'); b.dataset.google = ''; b.textContent = 'Google'; b.type = 'button'; b.onclick = () => on({ credential: 'gina' }); el.append(b); } } } };`;
+  cdp.on('Fetch.requestPaused', (e) =>
+    void cdp.send('Fetch.fulfillRequest', {
+      requestId: e.requestId,
+      responseCode: 200,
+      responseHeaders: [{ name: 'content-type', value: 'text/javascript' }],
+      body: Buffer.from(script).toString('base64'),
+    }),
+  );
+  await page.goto(`${online.base}?lang=en`);
+  await page.waitForSelector('[data-play]');
+  await click(page, '[data-play]');
+  await page.waitForSelector('[data-choice=guest]');
+  await click(page, '[data-choice=guest]');
+  await page.waitForSelector('form [name=runner]');
+  await page.type('form [name=runner]', 'Gina');
+  await click(page, 'form button[type=submit]');
+  await page.waitForSelector('[data-guest]', { timeout: 10000 });
+  await click(page, '[data-bottom]'); // "Save your progress"
+  const full = () => document.querySelector('.runner-name')?.textContent === 'Gina' && !document.querySelector('[data-guest]');
+  if (!(await page.waitForSelector('[data-google]', { timeout: 5000 }).catch(() => null)))
+    failures.push('google: no button to save the progress with');
+  else {
+    await click(page, '[data-google]');
+    if (!(await until(page, full, 5000))) failures.push(`google: not a full account after saving the progress (${await text(page, '.error')})`);
+    await click(page, '[data-bottom]'); // "Sign out"
+    await page.waitForSelector('[data-play]');
+    await click(page, '[data-play]');
+    await page.waitForSelector('[data-google]', { timeout: 5000 });
+    await click(page, '[data-google]');
+    if (!(await until(page, full, 5000))) failures.push('google: signing in again is not the same runner');
+    // Scores as the hub keeps them, signed here by judges of the check: Gina is third of the best times.
+    const call = (path, init) => hub.fetch(new globalThis.Request(`http://hub.test${path}`, init));
+    const people = [];
+    for (let i = 0; i < 5; i++) {
+      const c = new HubClient({ url: 'http://hub.test', fetch: (u, init) => hub.fetch(new globalThis.Request(u, init)) });
+      const { account } = await c.register(`judge${i}@test.invalid`, 'a good password');
+      const k = generateKeyPair();
+      await c.registerKey(k.secretKey, k.publicKey);
+      await c.createCharacter(`Fast ${i}`);
+      if (i < 3) await call('/v1/admin/trust', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': 'browser-check-admin' }, body: JSON.stringify({ key: k.publicKey, trusted: true }) });
+      people.push({ c, k, id: account.id });
+    }
+    const gina = await page.evaluate(() => localStorage.getItem('m2p.account'));
+    const judges = people.slice(0, 3);
+    const receipts = [[people[3].id, 'race.time.athletics', 4000], [people[4].id, 'race.time.athletics', 4100], [gina, 'race.time.athletics', 4210], [gina, 'race.wins', 1]].map(([player, board, score], i) => ({ kind: 'score', player, data: { board, score }, sector: 1, tick: i, checkpoint: 'check', value: 1 }));
+    await people[0].c.submitBatch({ receipts, members: judges.map((j) => j.k.publicKey), signatures: judges.map((j) => signBatch(j.k.secretKey, j.k.publicKey, receipts)) });
+    await click(page, '[data-go=ranking]');
+    const rows = () => page.evaluate(() => [...document.querySelectorAll('.ranking tbody tr')].map((r) => `${r.className}|${[...r.children].map((c) => c.textContent).join('|')}`).join(' '));
+    await until(page, () => document.querySelectorAll('.ranking tbody tr').length === 1, 5000);
+    if ((await rows()) !== 'me|1st|Gina|1') failures.push(`rankings: wins ${await rows()}`);
+    await click(page, '[data-board="race.time.athletics"]');
+    await until(page, () => document.querySelectorAll('.ranking tbody tr').length === 3, 5000);
+    if ((await rows()) !== '|1st|Fast 3|66.67 s |2nd|Fast 4|68.33 s me|3rd|Gina|70.17 s') failures.push(`rankings: times ${await rows()}`);
+    // Deleting an account made with Google asks for no password.
+    await click(page, '[data-back]');
+    await click(page, '[data-go=profile]');
+    await page.waitForSelector('[data-delete]', { timeout: 5000 });
+    await click(page, '[data-delete]');
+    await page.waitForSelector('[data-yes]');
+    if (await page.$('[data-confirm] [name=password]')) failures.push('google: deleting the account asks for a password it does not have');
+    await click(page, '[data-yes]');
+    if (!(await until(page, () => !!document.querySelector('[data-deleted]'), 5000))) failures.push('google: the account was not deleted');
+  }
+  if (errors.length) failures.push(`google: page errors: ${errors.join(' | ')}`);
+  await page.close();
+}
+
 // 2b. Quick race: two players who press it at about the same time meet in the same public room.
 {
   const runners = [];
@@ -940,5 +1028,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(
-  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a player of another room linked to them on the game mesh, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
+  'platform race: sign-up, remembered session, a private room joined through the invite link and with its code, the vote held back while someone changes runner and then opening for everyone, bots that everyone in the room sees and can take out, racing two bots with the circuit music, the pause menu and the sound settings, a phone upright and sideways, a quick race meeting in a public room, a player of another room linked to them on the game mesh, a guest who then saves the progress and deletes the account, a colour bought in the shop and worn, another who saves it with Google and finds itself in the rankings, the time trial without a hub and its pause menu, the settings changing a key and switching "help others connect", the keys, and races of 3 automatic runners (no lag and 100 ms) with the same results on every screen',
 );

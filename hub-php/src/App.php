@@ -26,7 +26,7 @@ final class Fail extends \Exception
 final class App
 {
     /** The Mesh2Play release this hub belongs to (the same as the npm packages). */
-    public const VERSION = '0.4.0';
+    public const VERSION = '0.5.0';
     private const HEX64 = '/^[0-9a-f]{64}$/D';
     /** Flags kept for the admin (newest); same number as the Node hub. */
     private const MAX_FLAGS = 10000;
@@ -68,7 +68,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => 100, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => 100, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_boards' => [], 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -315,7 +315,7 @@ final class App
     {
         return [
             ['GET', '/health', fn () => ['ok' => true, 'version' => 'v1', 'time' => $this->now(), 'st' => $this->status()['rev']]],
-            ['GET', '/status', fn () => $this->publicStatus()],
+            ['GET', '/status', fn () => $this->publicStatus() + ['signIn' => ['guests' => is_array($this->cfg['guests'])] + ((string) $this->cfg['google_client_id'] === '' ? [] : ['google' => (string) $this->cfg['google_client_id']])]],
             ['POST', '/auth/register', fn ($c) => $this->register($c)],
             ['POST', '/auth/login', fn ($c) => $this->login($c)],
             ['POST', '/auth/renew', fn ($c) => $this->renew($c)],
@@ -339,7 +339,7 @@ final class App
             ['POST', '/rooms/join', fn ($c) => $this->roomJoin($c)],
             ['GET', '/rooms/([\w-]{1,36})', fn ($c, $id) => $this->rooms()->get($this->roomCaller($c), self::match(self::ROOM_ID, $id))],
             ['POST', '/rooms/([\w-]{1,36})/seat', fn ($c, $id) => $this->roomSeat($c, $id)],
-            ['POST', '/rooms/([\w-]{1,36})/leave', fn ($c, $id) => $this->rooms()->leave($this->roomCaller($c), self::match(self::ROOM_ID, $id))],
+            ['POST', '/rooms/([\w-]{1,36})/leave', fn ($c, $id) => $this->rooms()->leave($this->roomCaller($c), self::match(self::ROOM_ID, $id), self::tabOf($this->json($c)))],
             ['POST', '/rooms/([\w-]{1,36})/kick', fn ($c, $id) => $this->roomKick($c, $id)],
             ['POST', '/rooms/([\w-]{1,36})/lock', fn ($c, $id) => $this->roomLock($c, $id)],
             ['POST', '/rooms/([\w-]{1,36})/transfer', fn ($c, $id) => $this->roomTransfer($c, $id)],
@@ -768,7 +768,7 @@ final class App
         $keys = array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL ORDER BY pk', [$a['id']]), 'pk');
         $roles = self::rolesOf($a);
         sort($roles, SORT_STRING);
-        return ['id' => $a['id'], 'email' => $a['email'], 'keys' => $keys, 'banned' => $this->isBanned($a), 'roles' => $roles, 'guest' => (bool) (int) ($a['guest'] ?? 0)];
+        return ['id' => $a['id'], 'email' => $a['email'], 'keys' => $keys, 'banned' => $this->isBanned($a), 'roles' => $roles, 'guest' => (bool) (int) ($a['guest'] ?? 0), 'hasPassword' => ($a['hash'] ?? null) !== null];
     }
 
     /** A board where the lowest score wins (`lower_is_better`, as the Node hub's `lowerIsBetter`). */
@@ -785,8 +785,17 @@ final class App
 
     private function boardIn(string $board, string $option): bool
     {
-        foreach ($this->cfg[$option] ?? [] as $p) {
-            if (str_ends_with($p, '*') ? str_starts_with($board, substr($p, 0, -1)) : $board === $p) {
+        return self::listed($this->cfg[$option] ?? [], $board);
+    }
+
+    /**
+     * Whether a list of names, or prefixes ending in `*`, has this one.
+     * @param list<string> $list
+     */
+    public static function listed(array $list, string $name): bool
+    {
+        foreach ($list as $p) {
+            if (str_ends_with($p, '*') ? str_starts_with($name, substr($p, 0, -1)) : $name === $p) {
                 return true;
             }
         }
@@ -1034,7 +1043,10 @@ final class App
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
 
-    /** A guest becomes a full account with an email and a password: the same account, characters and friends. */
+    /**
+     * A guest becomes a full account, with an email and a password or with Google (`credential`): the
+     * same account, characters and friends. A Google user that has an account here already: `google_taken`.
+     */
     private function upgrade(array $c): array
     {
         $a = $this->authed($c);
@@ -1042,20 +1054,30 @@ final class App
             throw new Fail(409, 'not_guest');
         }
         $b = $this->json($c);
-        $email = strtolower(trim(self::str($b->email ?? null, 254)));
-        $pw = self::str($b->password ?? null, 200);
-        if (!self::validEmail($email)) {
-            throw new Fail(400, 'invalid_email');
+        $sub = $hash = null;
+        if (isset($b->credential)) {
+            [$claims, $has] = $this->googleUser($b->credential);
+            if ($has) {
+                throw new Fail(409, 'google_taken');
+            }
+            $sub = $claims['sub'];
+            $email = $this->googleEmail($claims);
+        } else {
+            $email = strtolower(trim(self::str($b->email ?? null, 254)));
+            $pw = self::str($b->password ?? null, 200);
+            if (!self::validEmail($email)) {
+                throw new Fail(400, 'invalid_email');
+            }
+            self::checkPassword($pw);
+            if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email])) {
+                throw new Fail(409, 'email_taken');
+            }
+            $hash = password_hash($pw, PASSWORD_BCRYPT, ['cost' => (int) $this->cfg['bcrypt_cost']]);
         }
-        self::checkPassword($pw);
-        if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email])) {
-            throw new Fail(409, 'email_taken');
-        }
-        $hash = password_hash($pw, PASSWORD_BCRYPT, ['cost' => (int) $this->cfg['bcrypt_cost']]);
         try {
-            $n = $this->db->run('UPDATE m2p_accounts SET email = ?, hash = ?, guest = 0, seen = 0 WHERE id = ? AND guest = 1', [$email, $hash, $a['id']])->rowCount();
+            $n = $this->db->run('UPDATE m2p_accounts SET email = ?, hash = ?, google_sub = ?, guest = 0, seen = 0 WHERE id = ? AND guest = 1', [$email, $hash, $sub, $a['id']])->rowCount();
         } catch (\PDOException) {
-            throw new Fail(409, 'email_taken'); // race on the unique index
+            throw new Fail(409, $sub === null ? 'email_taken' : 'google_taken'); // race on the unique index
         }
         if ($n === 0) {
             throw new Fail(409, 'not_guest'); // upgraded (or expired) meanwhile
@@ -1269,8 +1291,8 @@ final class App
         if ($this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email])) {
             throw new Fail(409, 'email_taken');
         }
-        $a = ['id' => $this->uuid(), 'email' => $email, 'banned' => 0, 'sv' => 0];
         $hash = password_hash($pw, PASSWORD_BCRYPT, ['cost' => (int) $this->cfg['bcrypt_cost']]);
+        $a = ['id' => $this->uuid(), 'email' => $email, 'hash' => $hash, 'banned' => 0, 'sv' => 0];
         try {
             $this->db->run('INSERT INTO m2p_accounts (id, email, hash, banned, sv, created) VALUES (?, ?, ?, 0, 0, ?)', [$a['id'], $email, $hash, $this->now()]);
         } catch (\PDOException) {
@@ -1325,34 +1347,50 @@ final class App
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
 
-    /** Verifies a Google ID token (RS256) against Google's public keys. */
-    private function google(array $c): array
+    /**
+     * Who a Google credential says it is (an ID token, RS256, checked against Google's public keys);
+     * its claims, and the account that Google user has here, if any.
+     *
+     * @return array{array<string, mixed>, array<string, mixed>|null}
+     */
+    private function googleUser(mixed $credential): array
     {
         $clientId = (string) $this->cfg['google_client_id'];
         if ($clientId === '') {
             throw new Fail(400, 'google_disabled');
         }
-        $jwt = self::str($this->json($c)->credential ?? null, 4096);
+        $jwt = self::str($credential, 4096);
         $claims = Jwt::verifyRs256($jwt, Jwt::jwks((string) $this->cfg['google_jwks'], (string) $this->cfg['data_dir']));
         if (!$claims || ($claims['aud'] ?? null) !== $clientId || !in_array($claims['iss'] ?? '', ['https://accounts.google.com', 'accounts.google.com'], true)
             || (int) ($claims['exp'] ?? 0) < intdiv($this->now(), 1000) || !is_string($claims['sub'] ?? null)) {
             throw new Fail(401, 'google_invalid');
         }
-        $a = $this->db->one('SELECT * FROM m2p_accounts WHERE google_sub = ?', [$claims['sub']]);
+        return [$claims, $this->db->one('SELECT * FROM m2p_accounts WHERE google_sub = ?', [$claims['sub']]) ?: null];
+    }
+
+    /**
+     * The email an account gets from Google, as the Node hub: a verified one (`email_verified` may come
+     * as true or "true"), valid by the one rule of both hubs (trimmed, A–Z lowered), that no account
+     * has (never merged with it); null otherwise.
+     *
+     * @param array<string, mixed> $claims
+     */
+    private function googleEmail(array $claims): ?string
+    {
+        $verified = in_array($claims['email_verified'] ?? false, [true, 'true'], true);
+        $email = $verified && is_string($claims['email'] ?? null) ? strtolower(trim($claims['email'])) : '';
+        return self::validEmail($email) && !$this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email]) ? $email : null;
+    }
+
+    /** Signs in with Google; the first time, an account of its own. */
+    private function google(array $c): array
+    {
+        [$claims, $a] = $this->googleUser($this->json($c)->credential ?? null);
         if (!$a && $this->status()['maintenance']) {
             throw new Fail(503, 'maintenance');
         }
         if (!$a) {
-            // As the Node hub: `email_verified` may come as true or "true"; the email gets the one rule of
-            // both hubs (trimmed, A–Z lowered) and must be a valid one, or the account has none.
-            $verified = in_array($claims['email_verified'] ?? false, [true, 'true'], true);
-            $email = $verified && is_string($claims['email'] ?? null) ? strtolower(trim($claims['email'])) : null;
-            if ($email !== null && !$this->validEmail($email)) {
-                $email = null;
-            }
-            if ($email && $this->db->one('SELECT 1 FROM m2p_accounts WHERE email = ?', [$email])) {
-                $email = null; // never auto-merge with an existing email account
-            }
+            $email = $this->googleEmail($claims);
             $a = ['id' => $this->uuid(), 'email' => $email, 'banned' => 0, 'sv' => 0];
             $this->db->run('INSERT INTO m2p_accounts (id, email, google_sub, banned, sv, created) VALUES (?, ?, ?, 0, 0, ?)', [$a['id'], $email, $claims['sub'], $this->now()]);
         }
@@ -1557,6 +1595,7 @@ final class App
             'settings' => self::opt($b, 'settings', static fn ($v) => $v instanceof \stdClass),
             'invite' => self::opt($b, 'invite', static fn ($v) => is_array($v) && count($v) <= Rooms::MAX_INVITED && !array_filter($v, static fn ($a) => !is_string($a) || !preg_match(Rooms::ACCOUNT, $a))),
             'peer' => self::match(self::HEX64, $b->peer ?? null),
+            'tab' => self::tabOf($b),
         ];
         $this->ownsKey($who['row'], $body['peer']);
         return $this->rooms()->create($who, $body, $this->guildOf($who['id']));
@@ -1574,7 +1613,7 @@ final class App
             throw new Fail(400, 'bad_request');
         }
         $this->ownsKey($who['row'], $peer);
-        return $this->rooms()->join($who, ($code !== null ? ['code' => $code] : ['link' => $link]) + ['as' => $as, 'peer' => $peer], fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
+        return $this->rooms()->join($who, ($code !== null ? ['code' => $code] : ['link' => $link]) + ['as' => $as, 'peer' => $peer, 'tab' => self::tabOf($b)], fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
     }
 
     /** The room of the match this account is in (`POST /match`): {type, peer}. */
@@ -1583,13 +1622,14 @@ final class App
         $b = $this->json($c);
         $type = self::str($b->type ?? null, 32);
         $peer = self::match(self::HEX64, $b->peer ?? null);
+        $tab = self::tabOf($b);
         $who = $this->roomCaller($c);
         $this->ownsKey($who['row'], $peer);
         $m = $this->ticketView($who['id']);
         if ($m['status'] !== 'matched') {
             throw new Fail(404, 'not_found');
         }
-        return $this->rooms()->matched($who, $m['room'], $m['players'], $type, $peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
+        return $this->rooms()->matched($who, $m['room'], $m['players'], $type, $peer, $tab, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a));
     }
 
     /** Quick play by room type ({type, mode?, peer}). */
@@ -1600,17 +1640,26 @@ final class App
         if (!is_string($b->type ?? null) || strlen($b->type) > 32 || !($mode === null && !property_exists($b, 'mode') || is_string($mode) && mb_strlen($mode) <= 64) || !is_string($b->peer ?? null) || !preg_match(self::HEX64, $b->peer)) {
             throw new Fail(400, 'bad_request');
         }
+        $tab = self::tabOf($b);
         $who = $this->roomCaller($c);
         $this->ownsKey($who['row'], $b->peer);
-        return $this->rooms()->quick($who, $b->type, $mode, $b->peer, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a), $this->guildOf($who['id']));
+        return $this->rooms()->quick($who, $b->type, $mode, $b->peer, $tab, fn ($a, $x) => $this->areFriends($a, $x), fn ($a) => $this->guildOf($a), $this->guildOf($who['id']));
     }
 
     private function roomSeat(array $c, string $id): array
     {
         $who = $this->roomCaller($c);
-        $peer = self::match(self::HEX64, $this->json($c)->peer ?? null);
+        $b = $this->json($c);
+        $peer = self::match(self::HEX64, $b->peer ?? null);
+        $tab = self::tabOf($b);
         $this->ownsKey($who['row'], $peer);
-        return $this->rooms()->seat($who, self::match(self::ROOM_ID, $id), $peer);
+        return $this->rooms()->seat($who, self::match(self::ROOM_ID, $id), $peer, $tab);
+    }
+
+    /** The tab a room is asked from (none: an older client). */
+    private static function tabOf(\stdClass $b): ?string
+    {
+        return property_exists($b, 'tab') ? self::match(self::TAB, $b->tab) : null;
     }
 
     private function roomKick(array $c, string $id): array
@@ -2328,7 +2377,7 @@ final class App
             }
         }
         $this->db->run('DELETE FROM m2p_loot_counts WHERE account = ?', [$id]);
-        $this->db->run('DELETE FROM m2p_vouched WHERE account = ?', [$id]);
+        $this->db->run('DELETE FROM m2p_vouched WHERE account IN (?, ?)', [$id, self::scoreKey($id)]);
         $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
         // The pseudonymous id stays only in receipts and orders (fraud and accounting records).
         $this->db->run('DELETE FROM m2p_accounts WHERE id = ?', [$id]);
@@ -2447,21 +2496,20 @@ final class App
         $this->scoreOf($id, $owner, $r);
     }
 
-    /** A `score` receipt, on its leaderboard. */
-    private function scoreOf(string $id, string $owner, \stdClass $r): void
+    /** A `score` receipt, on its leaderboard: its player's, whichever of its devices it played on. */
+    private function scoreOf(string $id, string $player, \stdClass $r): void
     {
         $board = $r->data->board ?? null;
         $score = $r->data->score ?? null;
         if (($r->kind ?? '') === 'score' && is_string($board) && strlen($board) <= 64 && is_int($score)) {
-            $player = (string) $r->player;
-            $this->db->tx(function () use ($id, $owner, $board, $player, $score) {
+            $this->db->tx(function () use ($id, $board, $player, $score) {
                 // (A row nobody reads until it has a score: what makes two at once take turns.)
                 $none = $this->summed($board) ? 0 : ($this->ascending($board) ? PHP_INT_MAX : -PHP_INT_MAX);
                 $this->db->upsert('m2p_boards', ['board' => $board, 'player' => $player, 'score' => $none], ['board', 'player'], []);
                 $was = (int) $this->db->one('SELECT score FROM m2p_boards WHERE board = ? AND player = ?' . $this->db->forUpdate(), [$board, $player])['score'];
                 $was = $was === $none ? null : $was;
                 $this->putScore($board, $player, $this->scored($board, $was, $score));
-                $this->economy()->note($id, $owner, [], ['name' => $board, 'player' => $player, 'score' => $score, 'was' => $was]);
+                $this->economy()->note($id, $player, [], ['name' => $board, 'player' => $player, 'score' => $score, 'was' => $was]);
             });
         }
     }
@@ -3299,15 +3347,18 @@ final class App
      * Signed by players without standing (a committee near a thing): by two accounts at least (as
      * `voucher` counts them, and not one that signed `SIGNS` times the limit this hour), and within
      * what the player may be given an hour (`committee_value_per_hour`; with a witness,
-     * `witnessed_value_per_hour`); past it, the staff is told once. Counted when it is.
+     * `witnessed_value_per_hour`; a score on `committee_boards`, `SCORES`, counted apart); past it,
+     * the staff is told once. Counted when it is.
      */
     private function vouch(\stdClass $r, array $signers, ?string $witness = null, bool $anchor = false): bool
     {
         // (An anchor is the owner's own machine: what it saw has no limit.)
-        $cap = $anchor ? PHP_INT_MAX : max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0));
-        // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score.
         $kind = (string) ($r->kind ?? '');
-        if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact', 'score'], true)) {
+        $score = $kind === 'score';
+        $cap = $anchor ? PHP_INT_MAX : ($score ? self::SCORES : max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0)));
+        // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score, but on `committee_boards`.
+        if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact'], true)
+            || ($score && !(is_string($r->data->board ?? null) && $this->boardIn($r->data->board, 'committee_boards')))) {
             return false;
         }
         $by = [];
@@ -3325,11 +3376,14 @@ final class App
         if ($anchor) {
             return true;
         }
-        $gets = (string) $player['id'];
-        $by = array_map(strval(...), array_keys($by));
+        $key = fn (string $a) => $score ? self::scoreKey($a) : $a;
+        $account = (string) $player['id'];
+        $gets = $key($account);
+        $by = array_map(fn ($a) => $key((string) $a), array_keys($by));
+        $witness = $witness === null ? null : $key($witness);
         $hour = intdiv($this->now(), 3_600_000);
-        $w = $this->worth($r);
-        return $this->db->tx(function () use ($r, $by, $gets, $witness, $hour, $w, $cap) {
+        $w = $score ? 1 : $this->worth($r);
+        return $this->db->tx(function () use ($r, $by, $account, $gets, $witness, $hour, $w, $cap) {
             $who = array_values(array_unique([...$by, $gets, ...($witness === null ? [] : [$witness])]));
             foreach ($who as $a) {
                 $this->db->upsert('m2p_vouched', ['account' => $a, 'hour' => $hour, 'value' => 0, 'signed' => 0, 'refused' => 0], ['account', 'hour'], []);
@@ -3341,7 +3395,7 @@ final class App
             $row = $used($gets);
             if ((int) $row['value'] + $w > $cap || count($signs) + ($witness === null ? 0 : 1) < 2 || !$signs || ($witness !== null && !$may($witness))) {
                 if (!(int) $row['refused']) {
-                    $this->flag($gets, 'gift_over_limit', "$w {$r->checkpoint}");
+                    $this->flag($account, 'gift_over_limit', "$w {$r->checkpoint}");
                 }
                 $this->db->run('UPDATE m2p_vouched SET refused = 1 WHERE account = ? AND hour = ?', [$gets, $hour]);
                 return false;
@@ -3354,6 +3408,12 @@ final class App
             $this->db->run('DELETE FROM m2p_vouched WHERE hour < ?', [$hour]);
             return true;
         });
+    }
+
+    /** Where an account's scores are counted in `m2p_vouched`, apart from its loot (its id without dashes, so it fits the column). */
+    private static function scoreKey(string $account): string
+    {
+        return 's' . str_replace('-', '', $account);
     }
 
     /**
@@ -3809,11 +3869,27 @@ final class App
 
     private function leaderboard(array $c, string $id): array
     {
-        $this->authed($c);
+        $a = $this->authed($c);
         $limit = min(100, max(1, self::qInt($c['query'], 'limit', 20)));
-        $order = $this->ascending($id) ? 'ASC' : 'DESC';
+        [$order, $better] = $this->ascending($id) ? ['ASC', '<'] : ['DESC', '>'];
         $rows = $this->db->all("SELECT player, score FROM m2p_boards WHERE board = ? ORDER BY score $order, player ASC LIMIT $limit", [$id]);
-        return ['entries' => array_map(static fn ($r) => ['player' => $r['player'], 'score' => (int) $r['score']], $rows)];
+        // The name of each one's first character.
+        $names = [];
+        if ($rows) {
+            $marks = implode(',', array_fill(0, count($rows), '?'));
+            foreach ($this->db->all("SELECT account, name FROM m2p_characters WHERE account IN ($marks) ORDER BY account, pos", array_column($rows, 'player')) as $r) {
+                $names[$r['account']] ??= $r['name'];
+            }
+        }
+        $out = ['entries' => array_map(static fn ($r) => ['player' => $r['player'], 'score' => (int) $r['score'], ...(isset($names[$r['player']]) ? ['name' => $names[$r['player']]] : [])], $rows)];
+        // Where the one that asks is, on the list or not.
+        $mine = $this->db->one('SELECT score FROM m2p_boards WHERE board = ? AND player = ?', [$id, $a['id']]);
+        if ($mine) {
+            $s = (int) $mine['score'];
+            $before = $this->db->one("SELECT COUNT(*) AS n FROM m2p_boards WHERE board = ? AND (score $better ? OR (score = ? AND player < ?))", [$id, $s, $s, $a['id']]);
+            $out['mine'] = ['score' => $s, 'place' => (int) $before['n'] + 1];
+        }
+        return $out;
     }
 
     private function friendList(string $id): array
@@ -3927,6 +4003,8 @@ final class App
     private const SHARED_KEYS = 100000;
     /** What a player may sign for others an hour, in times what one may be given (`committee_value_per_hour`). As the Node hub. */
     private const SIGNS = 20;
+    /** Scores a player may be given an hour by players without standing, on `committee_boards`. As the Node hub. */
+    private const SCORES = 100;
     /** Writes each signer account makes a minute at most in committee spaces (`committee_spaces`), as the Node hub. */
     private const COSIGNED_PER_MINUTE = 30;
     private const PLAYER_KEYS = 1000;
@@ -3975,12 +4053,7 @@ final class App
 
     private function committeeSpace(string $space): bool
     {
-        foreach ($this->cfg['committee_spaces'] as $p) {
-            if (str_ends_with($p, '*') ? str_starts_with($space, substr($p, 0, -1)) : $space === $p) {
-                return true;
-            }
-        }
-        return false;
+        return self::listed($this->cfg['committee_spaces'], $space);
     }
 
     /** Values of a committee space last written before this (ms) read as never written (`committee_keep_days`); 0 in the others. */

@@ -63,6 +63,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
 | `sum_boards` | `[]` | Leaderboards that add up (kills): each final `score` receipt adds its score, a whole number from 1 to 10^12; names or `prefix*` |
 | `committee_spaces` | `[]` | Shared spaces a committee writes (`'sleep'`: what a thing nobody keeps slept with): a player without standing may write a value signed by two accounts at least, none a guest, banned or a retired device; 30 writes a minute at most for each signer account |
+| `committee_boards` | `[]` | Leaderboards where a committee may put a score (names or `prefix*`): two accounts at least besides its player, a hundred an hour for each player, apart from its loot; only for boards that give nothing of value |
 | `committee_keep_days` | `90` | Days a value of a committee space is kept after it was last written; then it reads as never written. 0: for good |
 | `staff_roles` | `admin` (all), `gm`, `moderator` | Role → permissions on `/v1/admin/*` with the staff member's own session (`grant`, `resolve`, `undo`, `judge`, `trust`, `ban`, `mute`, `kick`, `flags`, `announce`, `maintenance`, `roles`, `rooms`, `*`) |
 | `currencies` | `[]` | Rules per currency: `['gems' => ['earnable' => false, 'tradeable' => false]]` |
@@ -103,4 +104,4 @@ Documentation: see the "The hub (PHP / cPanel)" guide in the Mesh2Play docs. Lic
 
 ---
 
-Mesh2Play 0.4.0 · developed by Serot.Dev · MIT License
+Mesh2Play 0.5.0 · developed by Serot.Dev · MIT License

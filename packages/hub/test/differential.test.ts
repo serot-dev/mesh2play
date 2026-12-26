@@ -58,6 +58,12 @@ function normaliser() {
       if (key === 'entries' && typeof score(out[0]) === 'number') out.sort((a, b) => score(b)! - score(a)! || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
       return out;
     }
+    // (And the place of whoever asks among those: any of the tie's.)
+    const l = v as { entries?: { score: number }[]; mine?: { score: number; place: number } } | null;
+    if (l && typeof l === 'object' && l.mine && Array.isArray(l.entries)) {
+      const first = 1 + l.entries.filter((e) => e.score > l.mine!.score).length, tied = l.entries.filter((e) => e.score === l.mine!.score).length;
+      if (l.mine.place > first && l.mine.place < first + tied) v = { ...l, mine: { ...l.mine, place: first } };
+    }
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, walk(x, k, key)]));
     if (['created', 'expires', 'at', 'time', 'now', 'since', 'until'].includes(key) && typeof v === 'number') return 'T';
     if (['id', 'cursor', 'seq'].includes(key) && typeof v === 'number') return 'N'; // message ids, ledger lines: each hub counts its own
@@ -368,6 +374,7 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
     expect(diffs).toEqual([]);
   }, 600_000);
 
+  // (A setting withdrawn goes on for a minute: run again sooner on the same PHP hub, those of the run before still fill its limit.)
   it('publications: the same are taken, refused and shown', async () => {
     const run = Date.now().toString(36), T = { 'x-admin-token': ADMIN };
     const sides = [nodeHub()(), new HubClient({ url: PHP! })];

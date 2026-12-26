@@ -36,7 +36,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 Una `Room` tiene su `code`, `owner`, `players`, `spectators`, `members` (con `away` mientras se reconecta), `settings` y la `seat` de este jugador. Su dueño puede `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` e `invite(accounts)`; cualquiera crea un `link()` (firmado, con caducidad y usos). `leave()` libera el sitio al instante. `on('change')` la sigue.
 
-Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Cerrar la página sale de la sala al instante.
+Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Si la misma cuenta entra en otro dispositivo, o en otra pestaña, su plaza pasa allí y el primero lo sabe: `elsewhere`. Cerrar la página sale de la sala al instante.
 
 ## El mundo abierto
 
@@ -70,11 +70,11 @@ Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al mom
 | `World` | |
 |---|---|
 | `move(input, kind?, name?)`, `guide(value)` | La entrada de este jugador, y su rumbo para su Eco |
-| `view(kind)` | Lo que hay que dibujar: `state`, `echo`, `owner`, `name` |
+| `view(kind)` | Lo que hay que dibujar: `state`, `echo`, `owner`, `name`; `exact`, el estado sin suavizar, para las reglas (quién toca a quién); `last`, el último que envió su dueño |
 | `affect(player, action, data, kind?, thing?)` | Algo que se hace a una cosa de un jugador; lo aplica su dueño |
 | `spawn(kind, name, state?)`, `despawn` | Otra cosa que este jugador lleva para todos (un bot) |
 | `presence(kind)` | `set(value)` y `others` |
-| `match(id, { start, config, spawn })` | Una partida nueva en la sala: el tick 0 en `start` del reloj del hub, igual en todas las pantallas |
+| `match(id, { start, config, spawn })` | Una partida nueva en la sala: el tick 0 en `start` del reloj del hub, igual en todas las pantallas; `config` es lo que `ctx.config` añade para sus cosas propias. Una cosa compartida es de la sala: ponle el nombre de la partida (`goal:<partida>`) para tener una nueva en cada una |
 | `send(msg, to?)`, `on('message')` | A los jugadores de la sala, o a quienes ven a este jugador en el mundo abierto: estado de la sala de espera, una votación, chat |
 | `players`, `on('join' \| 'leave')` | Jugadores con plaza válida, o a la vista en el mundo abierto (`leave` dice `far` cuando uno sale de la vista) |
 | `scene`, `sight(distance)`, `focus(players)` | En una sala, en el mundo abierto o `alone`; hasta dónde ve; a quién recibe a ritmo completo además de los más cercanos |
@@ -88,7 +88,7 @@ Entrar en una sala saca del mundo abierto (los demás ven irse al jugador al mom
 | `published` | Lo que publica el staff, para este jugador: `news`, `notices`, `events`, `coming` (eventos que empiezan en la próxima hora), `config(key, fallback)`, `claim(id)`, `onChange(fn)`, `reader` (su idioma, etiquetas…). En las reglas de una cosa, `ctx.config`: lo mismo en todas las pantallas en el mismo tick. Mira [Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion) |
 | `status`, `on('status')` | El estado del hub: mantenimiento y su mensaje, la versión más nueva del juego |
 | `on('version')`, `on('banned')` | Un jugador de aquí juega otra versión del juego: no ven las cosas del otro, y cada versión lleva sus propias cosas compartidas (sus reglas pueden ser otras), así que la más vieja debería recargar. El staff del hub baneó a este jugador (hasta cuándo), o lo deja volver (`null`): `session.verdicts()` dice por qué ([Avisos, veredictos y apelaciones](/es/guide/hub#avisos-veredictos-y-apelaciones)); a un jugador baneado nadie lo escucha, y `joinWorld` falla con `banned` |
-| `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`); después de cada tick; acciones aplicadas aquí |
+| `on('room')`, `on('tick')`, `on('affected')` | Entrar o salir de una sala (`left`, `kicked`, `closed`, `lapsed`, `elsewhere`); después de cada tick; acciones aplicadas aquí |
 | `now()`, `net()`, `leave()` | La hora del hub; la lectura `?net` (ruta y tiempo de ida y vuelta de cada enlace, Ecos, `waits: 0`, `nat`: la red de este jugador, `nearby`: jugadores a la vista, `full`: su [subida está llena](/es/guide/weave#cuando-la-subida-de-un-jugador-esta-llena)); salir |
 
 Declara una cosa compartida una vez, en `things`, y todos los jugadores del juego conocen sus reglas: los que están cerca la corren por su nombre, y uno que está lejos puede [vigilar lo que da](/es/guide/how-it-works#quien-vigila-al-comite) (`witness: false`: este jugador no vigila las de nadie).
@@ -116,7 +116,8 @@ La cuenta, la clave del dispositivo, los guardados y lo que se juega sin conexi�
 | API | Para qué |
 |---|---|
 | `Mesh2Play.create({ hubUrl?, store?, fetch?, namespace? })` | Restaura sesión, clave del dispositivo y registro offline |
-| `register` / `login` / `loginWithGoogle` / `logout` | Cuentas (la clave del dispositivo se registra sola) |
+| `register` / `login` / `loginWithGoogle` / `logout` | Cuentas (la clave del dispositivo se registra sola). `hub.status()` dice si el hub admite invitados y entrar con Google (`signIn`), y el id de cliente para el botón |
+| `playAsGuest` / `upgrade` / `upgradeWithGoogle` | Jugar sin correo; más tarde la misma cuenta, con sus personajes, pasa a ser completa ([Invitados](/es/guide/hub#invitados)) |
 | `load()` / `save(version, data)` | Partida en la nube con versiones optimistas |
 | `loot(boxId)` / `claimLoot(boxId)` | `Rng` sellado (hub, igual hasta reclamarlo) o encadenado (offline); `claimLoot` lanza `conflict` si otro dispositivo de la cuenta ya lo recogió |
 | `record(tick, action)` / `sync()` / `attempts()` | Cadena de intentos y detección de repeticiones |

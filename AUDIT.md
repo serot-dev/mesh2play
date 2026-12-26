@@ -7,8 +7,8 @@ Audit carried out by **Serot.Dev**.
 | | |
 |---|---|
 | Review passes | 265 |
-| Findings recorded | **449** |
-| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **404** |
+| Findings recorded | **450** |
+| Fixed in code (most with an automated test, the rest checked by hand; most in both hubs) | **405** |
 | Reviewed with nothing to fix (no defect: angles checked and kept as tests) | 3 (#238, #240, #243) |
 | Open | 0 known |
 | Tests at the end | 419 TypeScript tests (also on Node 20 and 24), the 15 concept examples and the rollback duel played in real Chrome, the Node hub under Bun, Deno and workerd, two real Chrome pages over WebRTC (data, voice, a TURN relay, a hub outage), 200 players with real WebRTC on the PHP hub with MariaDB and with PostgreSQL, the PHP hub under Apache with MariaDB, behind nginx + PHP-FPM and on PHP 8.4 and 8.5, the packed npm packages in an empty project, the conformance suite on Node and on PHP with SQLite, MariaDB and PostgreSQL (every gated check included), 82 PHP suite tests per database, the four fuzzers, 11 Rust tests, the C ABI and C# binding run against the native library, 430 checked doc snippets; since publication, the CI on GitHub: Node 20, 22 and 24, and PHP 8.3, 8.4 and 8.5 each with SQLite, MariaDB 11 and PostgreSQL 16 (`en_US.UTF-8`) |
@@ -961,3 +961,4 @@ The concept examples were played by hand on a desktop browser, and what felt wro
 | 447 | both hubs · an erased account still counted | Found while writing verdicts: `DELETE /v1/me` left an empty account, which staff could ban, mute or grant things to, a trade could be offered to, and a receipt still waiting for an audit credited | The account goes; its id stays in receipts and orders only; empty ones left before are removed on updating. Conformance test: acting on an erased account is `not_found`; `migrate.php` |
 | 448 | Node hub · the oldest flags first | Found while making the staff panel: `GET /v1/admin/flags` gave the last 500 from the oldest to the newest, and the PHP hub from the newest | The newest first in both. Conformance test |
 | 449 | Node hub · a failure inside left no trace | Found while testing the staff panel: an error inside the hub, or in one of your own routes, answered `500 internal` and nothing else; the guide says that its detail is in the server's log, as it is in the PHP hub | It is, with the route and where it failed, without the query (it may hold an email). Test: a broken route, and a wrong handler given to `toNodeHandler` |
+| 450 | both hubs · one player, several rows on a leaderboard | Found while making the race game's rankings: a score signed for one of a player's devices was that device's, so who plays on a phone and a computer was twice on the board | A score is the player's, whichever of its devices it played on; the rows made before become one on updating. Conformance test: an account with two devices; `persist.test.ts` and `migrate.php` |

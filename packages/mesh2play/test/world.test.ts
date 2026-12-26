@@ -127,6 +127,52 @@ describe('joinWorld', () => {
     expect(b.view<Runner>('runner').get(a.me)!.state.x).toBeGreaterThan(5);
   });
 
+  it('a player who left, or was kicked, and comes back to the room is seen again, with its things', async () => {
+    const { join } = setup();
+    const a = await join({ room: { create: { type: 'party' } } });
+    const b = await join({ room: { join: a.room!.code } });
+    const code = a.room!.code;
+    for (const out of [() => b.room!.leave(), () => a.room!.kick(b.me), () => b.room!.leave()]) {
+      await play([a, b], 300);
+      expect(a.view('runner').has(b.me)).toBe(true);
+      await out();
+      await play([a, b], 300);
+      expect(a.view('runner').has(b.me)).toBe(false);
+      expect(a.players).toEqual([]); // at once, not at its next look at the room
+      await b.rooms.join(code);
+      b.move(1);
+      await play([a, b], 1000);
+      expect(a.players).toEqual([b.me]);
+    }
+    expect(a.view<Runner>('runner').get(b.me)?.state.x).toBeGreaterThan(5);
+    expect(b.view('runner').has(a.me)).toBe(true);
+  });
+
+  it('one account, one place in a room: entering it on another device (or in another tab) takes the place there, and the first is told', async () => {
+    const { join, fetch } = setup();
+    const a = await join({ room: { create: { type: 'party' } } });
+    const [computer, phone] = [await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch }), await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch })];
+    await computer.register('two@test.dev', 'a-good-password');
+    await phone.login('two@test.dev', 'a-good-password');
+    const b = await join({ hub: computer, room: { join: a.room!.code } });
+    await play([a, b], 300);
+    const out: unknown[] = [], seen: unknown[] = [];
+    b.on('room', (r, why) => out.push([r, why]));
+    a.on('leave', (p) => seen.push(['leave', p]));
+    a.on('join', (p) => seen.push(['join', p]));
+    const p = await join({ hub: phone, room: { join: a.room!.code } });
+    expect(p.me).not.toBe(b.me);
+    await play([a, b, p], 1500);
+    expect(out).toEqual([[null, 'elsewhere']]);
+    expect(a.players).toEqual([p.me]);
+    expect(seen).toEqual([['leave', b.me], ['join', p.me]]);
+    expect([...a.view('runner').keys()].sort()).toEqual([a.me, p.me].sort());
+    expect([...p.room!.players].sort()).toEqual([a.me, p.me].sort());
+    // Its closing the game there does not take the place from the phone.
+    await b.leave();
+    expect((await p.session.hub!.room(p.room!.id)).room.members).toHaveLength(2);
+  });
+
   it('a seat that lapses (signal gone too long): the others drop it at once; back, it gets in again if there is a place, else it is told', async () => {
     const clock = { t: Date.now() };
     const { join } = setup(clock);
@@ -1078,7 +1124,8 @@ describe('joinWorld: a shared thing (a committee)', () => {
     await admin.adminAppeal(ADMIN, verdict!.id, false, 'Sorry');
     const last = await join({ things: { ghost }, sight: 300, grain: 10, account: true });
     last.move({ at: [70, 0] });
-    await play([...ws, late, last], 3000);
+    // (At once, as a rule; one that had not heard yet when it greeted the others greets them again in 3 s.)
+    for (let k = 0; k < 100 && (told.length < 2 || !rest.every((w) => w.players.includes(out.me))); k++) await play([...ws, late, last], 100);
     expect(told).toEqual([0, null]);
     for (const w of rest) expect(w.players).toContain(out.me);
     for (const w of [...ws, late, last]) await w.leave();

@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { toHex, type Rng } from '@mesh2play/core';
-import { HubClient, HubError, type AccountView, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type Verdict, type WorldView } from '@mesh2play/hub';
+import { HubClient, HubError, type AccountView, type AuthResponse, type LootReveal, type OfflineSyncRequest, type OfflineSyncResult, type Receipt, type Verdict, type WorldView } from '@mesh2play/hub';
 import { AttemptChain, generateKeyPair, publicKeyOf, sealedRng, type AttemptEntry, type KeyPair } from '@mesh2play/proof';
 
 /** Key/value storage (localStorage, AsyncStorage, a file…). */
@@ -392,8 +392,17 @@ export class Mesh2Play {
    * Turns this guest into a full account with an email and a password: the same account, characters and
    * friends, and from now on what it earns is kept. `account.guest` becomes false.
    */
-  async upgrade(email: string, password: string): Promise<AccountView> {
-    const r = await this.needHub().upgrade(email, password);
+  upgrade(email: string, password: string): Promise<AccountView> {
+    return this.upgraded(this.needHub().upgrade(email, password));
+  }
+
+  /** The same with Google (the `credential` of its button's callback). */
+  upgradeWithGoogle(credential: string): Promise<AccountView> {
+    return this.upgraded(this.needHub().upgradeWithGoogle(credential));
+  }
+
+  private async upgraded(call: Promise<AuthResponse>): Promise<AccountView> {
+    const r = await call;
     await this.store.set(this.k('token'), r.token);
     this.renewedAt = Date.now();
     this.account = r.account;

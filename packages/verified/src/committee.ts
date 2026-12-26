@@ -326,7 +326,8 @@ export interface Gift {
   /**
    * Instead of loot, a note the hub keeps in the player's ledger (`'quest'`, `'kill'`; 32
    * characters at most), with its `data` (`{ quest: 'wolves', step: 2 }`); the game rebuilds a
-   * quest's progress from it. Never one that takes or moves what a player has (`consume`,
+   * quest's progress from it. `'score'` (`{ board, score }`) goes on a leaderboard, if the hub lets
+   * a committee (`committeeBoards`). Never one that takes or moves what a player has (`consume`,
    * `modify`, `transact`): those are not signed.
    */
   readonly kind?: string;

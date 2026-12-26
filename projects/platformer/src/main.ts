@@ -35,6 +35,7 @@ import { TrialView } from './app/trial';
 import { addStyles } from './app/style';
 import { t } from './app/i18n';
 import { audio } from './app/audio';
+import { rankingScreen } from './app/ranking';
 import { shopScreen } from './app/shop';
 import { FREE_PALETTES, newMedals, wearable } from './rules/skins';
 import { medalName } from './app/shop';
@@ -130,10 +131,11 @@ async function play(): Promise<void> {
 
   /** How to play: sign in, create an account, or play as a guest. */
   const choose = (): void =>
-    accountScreen(app, {
+    accountScreen(app, account!, {
       login: () => login(),
       register: () => register(),
       guest: () => guestPlay(),
+      google: () => afterSignIn(),
       back: title,
     });
   const guestPlay = (): void =>
@@ -146,7 +148,7 @@ async function play(): Promise<void> {
       register: () => register(),
       back: choose,
     });
-  /** A guest adds an email and a password; back to where it came from. */
+  /** A guest adds an email and a password, or Google; back to where it came from. */
   const upgrade = (back: () => void): void =>
     upgradeScreen(app, account!, {
       done: () => {
@@ -200,6 +202,7 @@ async function play(): Promise<void> {
               back: menu,
             }),
           trial: () => trial(),
+          ranking: () => rankingScreen(app, online, menu, () => upgrade(menu)),
           shop: () => shopScreen(app, online, menu),
           profile: () => profileScreen(app, online, menu, () => upgrade(menu), title),
           settings: () => openSettings(game),
@@ -284,6 +287,7 @@ async function play(): Promise<void> {
         world: w,
         holder,
         name: account!.runnerName!,
+        guest: account!.guest,
         look,
         chosen,
         pad: 'any',
@@ -388,6 +392,7 @@ async function testPage(count: number): Promise<void> {
       holder,
       lag,
       name: names[i]!,
+      guest: false,
       look: { body: BODY_IDS[i % BODY_IDS.length]!, palette: Math.floor(i / BODY_IDS.length) % 3 },
       chosen: true,
       pad: count === 1 ? 'any' : i,

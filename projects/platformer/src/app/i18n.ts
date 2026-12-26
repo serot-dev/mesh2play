@@ -38,8 +38,8 @@ export const ordinal = (n: number): string => {
   return `${n}${teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 };
 
-/** Seconds with one decimal, in the page's style ("29.9 s" / "29,9 s"). */
-export const seconds = (ticks: number, hz: number): string => {
-  const s = (ticks / hz).toFixed(1);
+/** Seconds with one decimal (or `decimals`), in the page's style ("29.9 s" / "29,9 s"). */
+export const seconds = (ticks: number, hz: number, decimals = 1): string => {
+  const s = (ticks / hz).toFixed(decimals);
   return `${lang === 'es' ? s.replace('.', ',') : s} s`;
 };

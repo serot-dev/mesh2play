@@ -69,7 +69,13 @@ export interface ThingView<S> {
   readonly owner: string;
   /** '' for the player's own thing, else the name it was spawned with. */
   readonly name: string;
+  /** What to draw. While a correction fades out, any of its numbers may be between two values. */
   readonly state: S;
+  /**
+   * `state` with no smoothing: where this screen works out that it is now, as its rules left it. For
+   * the rules between things (who touches whom, a swap of places). Mine: `state` itself.
+   */
+  readonly exact: S;
   /** Moved by an Echo: its player has gone silent. */
   readonly echo: boolean;
   /** The owner's tick of `state`. */
@@ -158,6 +164,9 @@ const keyOf = (kind: string, name: string) => (name ? `${kind}/${name}` : kind);
 const NAME = /^[\w.:-]{1,64}$/;
 /** States sent every this many ticks by an `interpolate` kind. */
 const EVERY = 3;
+/** What a player sent before leaving can still arrive for this long; and one that says goodbye may be back after this. */
+const STRAY_MS = 1000;
+const BYE_MS = 3000;
 
 /** A thing of this player's as it was at `tick`: the newest kept at or before it (the latest for a later tick). */
 function pastOf(m: Mine, tick: number): unknown {
@@ -190,8 +199,8 @@ export class VerifiedWorld {
   private readonly peers = new Map<string, Peer>();
   private readonly values = new Map<string, { v: unknown; sentAt: number; dirty: boolean }>();
   private readonly seen = new Set<string>();
-  /** Players who said goodbye or were removed: what still arrives from them (late, out of order) is ignored. */
-  private readonly left = new Set<string>();
+  /** Players who said goodbye or were removed, when, and until when what arrives from them (late, out of order) is ignored. */
+  private readonly left = new Map<string, { at: number; until: number }>();
   private seq = 0;
   private pingAt = -Infinity;
   private counts = { corrections: 0, sent: 0, received: 0 };
@@ -294,7 +303,7 @@ export class VerifiedWorld {
   /** Who did an action: its sender, or the author of an action carried by someone else (signature checked). */
   private authorOf(from: string, raw: Msg): string | null {
     if (raw.b === undefined || raw.b === from) return from;
-    if (typeof raw.b !== 'string' || typeof raw.s !== 'string' || !this.o.verify || this.left.has(raw.b)) return null;
+    if (typeof raw.b !== 'string' || typeof raw.s !== 'string' || !this.o.verify || this.gone(raw.b)) return null;
     const rest: Msg = { ...raw };
     delete rest.t;
     delete rest.s;
@@ -325,10 +334,23 @@ export class VerifiedWorld {
     return this.owned.get(keyOf(kind, name))?.state as S | undefined;
   }
 
-  /** Forgets a player at once (it was kicked): its things go and nothing more from it is read in this match. */
+  /** Forgets a player at once (it was kicked): its things go and nothing more from it is read in this match, unless `readmit` lets it back. */
   remove(player: string): void {
-    this.left.add(player);
+    this.left.set(player, { at: this.now(), until: Infinity });
     this.drop(player);
+  }
+
+  /** A player that left or was removed is back (it has a new seat): it is read again, once nothing of before can arrive. */
+  readmit(player: string): void {
+    const l = this.left.get(player);
+    if (l) l.until = Math.min(l.until, l.at + STRAY_MS);
+  }
+
+  private gone(player: string): boolean {
+    const l = this.left.get(player);
+    if (l && this.now() < l.until) return true;
+    this.left.delete(player);
+    return false;
   }
 
   /** Stops showing a player for now (out of sight): its things go, and come back with its next state. */
@@ -360,7 +382,7 @@ export class VerifiedWorld {
     for (const m of this.owned.values()) {
       if (m.kind !== kind) continue;
       const id = m.name ? `${this.me}/${m.name}` : this.me;
-      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, echo: false, tick: this.ticks, last: m.state as S, lastTick: this.ticks });
+      out.set(id, { id, kind, owner: this.me, name: m.name, state: m.state as S, exact: m.state as S, echo: false, tick: this.ticks, last: m.state as S, lastTick: this.ticks });
     }
     for (const [owner, p] of this.peers) {
       const silent = now - p.heard > (this.o.silence ?? 600);
@@ -369,7 +391,7 @@ export class VerifiedWorld {
         const shown = spec.display === 'interpolate' ? this.between(spec, owner, p, r, now) : this.smoothed(spec, r, now);
         r.shown = shown.tick;
         const id = r.name ? `${owner}/${r.name}` : owner;
-        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, echo: silent, tick: shown.tick, last: r.base.s as S, lastTick: r.base.n });
+        out.set(id, { id, kind, owner, name: r.name, state: shown.state as S, exact: r.cur as S, echo: silent, tick: shown.tick, last: r.base.s as S, lastTick: r.base.n });
       }
     }
     return out;
@@ -487,12 +509,12 @@ export class VerifiedWorld {
   // ------------------------------------------------------------------ the others
 
   private receive(from: string, raw: unknown): void {
-    if (this.closed || from === this.me || this.left.has(from) || !isObj(raw) || raw.t !== TAG || raw.w !== (this.o.match ?? 'world')) return;
+    if (this.closed || from === this.me || this.gone(from) || !isObj(raw) || raw.t !== TAG || raw.w !== (this.o.match ?? 'world')) return;
     if (raw.to !== undefined && raw.to !== this.me) return;
     const now = this.now();
     this.counts.received++;
     if (raw.o === 'bye') {
-      this.left.add(from);
+      this.left.set(from, { at: now, until: now + BYE_MS });
       return this.drop(from);
     }
     let p = this.peers.get(from);

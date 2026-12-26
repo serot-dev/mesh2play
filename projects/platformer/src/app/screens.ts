@@ -7,6 +7,7 @@ import { HZ } from '../rules/race';
 import { TRACKS } from '../tracks';
 import { HubError } from '@mesh2play/hub';
 import { explain, type Account } from './account';
+import { googleButton } from './google';
 import { isCode } from './net';
 import { navigable, screen, escape } from './ui';
 import { lang, seconds, setLanguage, t } from './i18n';
@@ -27,6 +28,19 @@ function submit(form: HTMLFormElement, action: () => Promise<void>): void {
       button.disabled = false;
     }
   };
+}
+
+/** Google's button before `next`, on a hub that has it: runs `action` with what Google gives. */
+function withGoogle(next: HTMLElement, account: Account, action: (credential: string) => Promise<void>): void {
+  if (!account.google) return;
+  const box = document.createElement('div');
+  box.innerHTML = '<p class="error" role="alert"></p>';
+  next.before(box);
+  const error = box.querySelector<HTMLElement>('.error')!;
+  void googleButton(box, account.google, (credential) => {
+    error.textContent = '';
+    action(credential).catch((e: unknown) => (error.textContent = explain(e)));
+  });
 }
 
 const field = (form: HTMLFormElement, name: string) =>
@@ -62,14 +76,17 @@ export interface AccountChoices {
   register: () => void;
   /** Play online right away with only a runner name; nothing is kept on the hub until an email is added. */
   guest: () => void;
+  /** Signed in with Google (a new account has no runner name yet). */
+  google: () => void;
   back: () => void;
 }
 
 /**
- * How to play: three separate, clearly different ways in, each with its own screen. A guest only
- * chooses a runner name and plays online; its progress stays on this device until it adds an email.
+ * How to play: three separate, clearly different ways in, each with its own screen, and Google's
+ * button if the hub has it. A guest only chooses a runner name and plays online; its progress stays
+ * on this device until it adds an email or its Google account.
  */
-export function accountScreen(host: HTMLElement, go: AccountChoices): void {
+export function accountScreen(host: HTMLElement, account: Account, go: AccountChoices): void {
   const el = screen(
     host,
     `<h2>${t('How do you want to play?', '¿Cómo quieres jugar?')}</h2>
@@ -80,6 +97,10 @@ export function accountScreen(host: HTMLElement, go: AccountChoices): void {
      </div>
      <button data-back class="link">${t('Back', 'Volver')}</button>`,
   );
+  withGoogle(el.querySelector('[data-back]')!, account, async (credential) => {
+    await account.loginWithGoogle(credential);
+    go.google();
+  });
   for (const b of el.querySelectorAll<HTMLButtonElement>('[data-choice]'))
     b.onclick = () => go[b.dataset.choice as 'login' | 'register' | 'guest']();
   el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = go.back;
@@ -173,7 +194,7 @@ export function guestScreen(
        <h2>${t('Play as a guest', 'Jugar como invitado')}</h2>
        <form>
          ${PILOT_FIELD()}
-         <p class="hint">${t('You race online like everyone, but you do not appear in the global rankings, and your records and coins stay on this device until you add an email and a password.', 'Corres en línea como todos, pero no apareces en las clasificaciones globales, y tus récords y monedas se quedan en este dispositivo hasta que añadas un email y una contraseña.')}</p>
+         <p class="hint">${t('You race online like everyone, but you do not appear in the rankings, and your records and coins stay on this device until you save your progress.', 'Corres en línea como todos, pero no apareces en las clasificaciones, y tus récords y monedas se quedan en este dispositivo hasta que guardes tu progreso.')}</p>
          <p class="error" role="alert"></p>
          <button type="submit" class="main">${t('Play', 'Jugar')}</button>
        </form>
@@ -199,7 +220,7 @@ export function guestScreen(
 }
 
 /**
- * Saving a guest's progress: an email and a password make it a full account (the same runner), and
+ * Saving a guest's progress: an email and a password, or Google, make it a full account (the same runner), and
  * what it kept on this device goes up to the hub. Signing out instead loses the guest for good.
  */
 export function upgradeScreen(
@@ -212,8 +233,8 @@ export function upgradeScreen(
     `<div class="panel">
        <h2>${t('Save your progress', 'Guarda tu progreso')}</h2>
        <p class="hint">${t(
-         `Add an email and a password to ${escape(account.runnerName ?? '')}: your records and coins are kept on the hub, you appear in the global rankings, and you can play from any device.`,
-         `Añade un email y una contraseña a ${escape(account.runnerName ?? '')}: tus récords y monedas se guardan en el hub, apareces en las clasificaciones globales y puedes jugar desde cualquier dispositivo.`,
+         `Add an email and a password to ${escape(account.runnerName ?? '')}: your records and coins are kept on the hub, you appear in the rankings, and you can play from any device.`,
+         `Añade un email y una contraseña a ${escape(account.runnerName ?? '')}: tus récords y monedas se guardan en el hub, apareces en las clasificaciones y puedes jugar desde cualquier dispositivo.`,
        )}</p>
        <form>
          <label>Email <input name="email" type="email" required autocomplete="username" autofocus></label>
@@ -229,6 +250,10 @@ export function upgradeScreen(
   const form = el.querySelector('form')!;
   submit(form, async () => {
     await account.upgrade(field(form, 'email'), field(form, 'password'));
+    go.done();
+  });
+  withGoogle(el.querySelector('[data-back]')!, account, async (credential) => {
+    await account.upgradeWithGoogle(credential);
     go.done();
   });
   el.querySelector<HTMLButtonElement>('[data-back]')!.onclick = go.back;
@@ -260,6 +285,7 @@ export interface MenuActions {
   public: () => void;
   private: () => void;
   trial: () => void;
+  ranking: () => void;
   shop: () => void;
   profile: () => void;
   settings: () => void;
@@ -291,6 +317,7 @@ export function menuScreen(
        ${item('public', t('Public rooms', 'Salas públicas'), t('Choose one, or open a new one', 'Elige una o abre una nueva'))}
        ${item('private', t('Private room', 'Sala privada'), t('Create one or join with a code', 'Crea una o entra con un código'))}
        ${item('trial', t('Time trial', 'Contrarreloj'), t('You against the clock', 'Tú contra el reloj'), !go.quick)}
+       ${item('ranking', t('Rankings', 'Clasificaciones'), t('Best times and wins', 'Mejores tiempos y victorias'))}
        ${item('shop', t('Shop', 'Tienda'), t('Colours for your runners', 'Colores para tus corredores'))}
        ${item('profile', t('Profile', 'Perfil'), t('Races, wins, coins, records', 'Carreras, victorias, monedas, récords'))}
        ${item('settings', t('Settings', 'Ajustes'), t('Keys and gamepad, sound, language', 'Teclas y mando, sonido, idioma'))}
@@ -429,8 +456,8 @@ export function profileScreen(
        }
        ${
          account?.guest && upgrade
-           ? `<div class="notice"><p>${t('As a guest, this record is only on this device and you are not in the global rankings.', 'Como invitado, este historial solo está en este dispositivo y no apareces en las clasificaciones globales.')}</p>
-              <button data-upgrade>${t('Save your progress: add email and password', 'Guardar tu progreso: añade email y contraseña')}</button></div>`
+           ? `<div class="notice"><p>${t('As a guest, this record is only on this device and you are not in the rankings.', 'Como invitado, este historial solo está en este dispositivo y no apareces en las clasificaciones.')}</p>
+              <button data-upgrade>${t('Save your progress', 'Guardar tu progreso')}</button></div>`
            : ''
        }
        <div class="row">
@@ -450,7 +477,7 @@ export function profileScreen(
 }
 
 /**
- * Deleting the account: are you sure? (a full account confirms with its password). Yes deletes it on
+ * Deleting the account: are you sure? (one with a password confirms with it). Yes deletes it on
  * the hub, says so, and leaves the game for the title screen (`deleted`); No goes `back`.
  */
 function deleteAccountScreen(
@@ -459,7 +486,7 @@ function deleteAccountScreen(
   back: () => void,
   deleted: () => void,
 ): void {
-  const guest = account.guest;
+  const password = account.game.account?.hasPassword !== false;
   const el = screen(
     host,
     `<form class="panel" data-confirm>
@@ -468,7 +495,7 @@ function deleteAccountScreen(
          `Your runner ${escape(account.runnerName ?? '')}, your coins, colours and records are deleted for good. This cannot be undone.`,
          `Tu corredor ${escape(account.runnerName ?? '')}, tus monedas, colores y récords se borran para siempre. No se puede deshacer.`,
        )}</p>
-       ${guest ? '' : `<label>${t('Your password, to confirm', 'Tu contraseña, para confirmar')} <input name="password" type="password" required autocomplete="current-password"></label>`}
+       ${password ? `<label>${t('Your password, to confirm', 'Tu contraseña, para confirmar')} <input name="password" type="password" required autocomplete="current-password"></label>` : ''}
        <p class="error" role="alert"></p>
        <div class="row">
          <button type="button" data-no class="main" autofocus>${t('No, keep it', 'No, mantenerla')}</button>
@@ -482,8 +509,7 @@ function deleteAccountScreen(
     e.preventDefault();
     const yes = el.querySelector<HTMLButtonElement>('[data-yes]')!;
     yes.disabled = true;
-    const password = guest ? undefined : (form.elements.namedItem('password') as HTMLInputElement).value;
-    account.deleteAccount(password).then(
+    account.deleteAccount(password ? field(form, 'password') : undefined).then(
       () => {
         const done = screen(
           host,

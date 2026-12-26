@@ -14,7 +14,8 @@
 // TRUST_PROXY (1 behind a proxy that sets X-Forwarded-For: on by default on 127.0.0.1, where only a
 // proxy can reach it), TURN_URLS and TURN_SECRET (a TURN of your own), CF_TURN_KEY_ID and
 // CF_TURN_API_TOKEN (Cloudflare's TURN: each player gets its own short-lived password; the token
-// stays here).
+// stays here), GOOGLE_CLIENT_ID (adds "Sign in with Google": the client id of your page's address,
+// from the Google Cloud console).
 //
 // Accounts, runner names and profiles are kept in `.hub/state.json` (saved every 10 s and when the hub
 // stops), with the hub's secret in `.hub/secret`: restarting the hub keeps every account and every
@@ -25,6 +26,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cloudflareTurn, createHub, toNodeHandler } from '@mesh2play/hub/server';
+import { BOARDS } from '../src/rules/result';
 
 const dir = process.env.HUB_DIR ?? '.hub';
 /** `--serve`: also serve the built game (`dist/`, from `npm run build`) on the same address. */
@@ -58,6 +60,9 @@ const hub = createHub({
   roomTypes: { race: { max: 8, visibility: ['public', 'private'], holdSeconds: 30 } },
   // Signalling rooms of the races: never more than the room's players.
   roomLimits: { 'r:': 8 },
+  // The rankings: times and wins, signed by those who raced (two accounts at least besides the runner).
+  ...BOARDS,
+  ...(process.env.GOOGLE_CLIENT_ID ? { googleClientId: process.env.GOOGLE_CLIENT_ID } : {}),
   // STUN/TURN for the players (GET /v1/ice). The default, free public STUN, is enough on your own
   // network and for most players over the internet; TURN_URLS and TURN_SECRET add your own TURN
   // (coturn with use-auth-secret) for the few networks that allow no direct connection.

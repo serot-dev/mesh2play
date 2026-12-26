@@ -23,7 +23,7 @@ Mesh2Play mixes two models. The game runs between the players, as in P2P. What h
 | Latency | Player → server → player | Direct between players | Direct between players in the same zone |
 | Cheating on value (gold, items, ranking) | Hard: the server decides | Easy: the host decides | Hard: several sign each receipt, up to a limit; past it, somebody the hub draws |
 | Cheating in real time (aim, speed) | Hardest to cheat | Easy | Peers validate inputs and detect desyncs; weaker than a server that decides every shot |
-| The host leaves or is attacked | — (the server stays) | The match ends or stalls | There is no host: a shared thing's next member takes over (0.5–1 s measured) |
+| The host leaves or is attacked | — (the server stays) | The match ends or stalls | There is no host: a shared thing's next member takes over within a second, and the thing never stops on any screen meanwhile (0.2 s at most, [measured](/guide/how-it-works#when-the-leader-goes)) |
 | Accounts, friends, guilds, chat, store | Built or bought apart | Not included | Included (two hubs, one API) |
 | Persistent world | Yes | No | Yes (saves, shared data, receipts) |
 | Players' IP addresses | Hidden | Visible to everyone | Seen only by the players near it; nobody runs the game for the others; attackers are traced. Fully hidden only with TURN |

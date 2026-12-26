@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 One entry point, `joinWorld`, on top of everything: it signs in, links the game's players with each other, puts them in rooms or in the open world, and keeps what they share, with nobody waiting for anybody and no game server. [How it works](docs/guide/how-it-works.md) goes through every system; [From 0.4 to 0.5](docs/guide/migration.md) says what to change.
 
 ### Breaking
@@ -15,7 +17,7 @@ One entry point, `joinWorld`, on top of everything: it signs in, links the game'
 - `RollbackSession` takes late inputs as far back as its `history`; `BeaconVerifier` refuses a value more than `maxGap` epochs ahead (100,000), and `InputLedger` one that is not a whole number (`'malformed'`).
 
 ### Added: playing together
-- **`joinWorld({ hub, game, things })`**: a stored session or a guest, the hub's clock, and the game's players linked at once. `world.rooms`: rooms with seats (a six-letter code, invite links with an expiry and uses, public lists, quick play, matches with players close in skill, waiting lists, spectators, kicks), a seat kept while a player reconnects. `world.net()` tells how it is doing.
+- **`joinWorld({ hub, game, things })`**: a stored session or a guest, the hub's clock, and the game's players linked at once. `world.rooms`: rooms with seats (a six-letter code, invite links with an expiry and uses, public lists, quick play, matches with players close in skill, waiting lists, spectators, kicks), a seat kept while a player reconnects, and one place in a room for each account, on the device where it entered last. `world.net()` tells how it is doing.
 - **Your own things, at once** (`own`): each player runs what it controls and the others predict it exactly between its changes of input. A player that goes quiet goes on as an Echo; nobody stops. A shot is checked against where its target was when the shooter saw it (`ctx.at(action.seen)`).
 - **Shared things** (`world.shared`): a boss, the ball, a door, a chest, a board, kept by a small committee of the players near it. One leads and the others run every tick too; its substitute shows what comes next while it is late, so nobody sees the thing stop when it goes, and no action is lost or run twice. The lead goes to the member nearest the others (a computer before a phone), or to whom the state says (`lead`: the player with the ball). `attempt` says how an action went (`confirmed`, `conflict`, `undone`), `add` counts points exactly, `fair` puts who was first first, `sleep` keeps the thing on the hub while nobody is there.
 - **In turns** (`turns`, `world.turns`): chess, cards, a quiz, a vote. Moves run one by one, each checked with your rules on what the one before left; yours shows at once and is taken back if it is refused; a time per turn, and chess clocks. [In turns](docs/guide/turns.md).
@@ -41,15 +43,15 @@ One entry point, `joinWorld`, on top of everything: it signs in, links the game'
 ### Added: running the game, in both hubs
 - **The staff page** (`/admin`, English and Spanish, on a phone too): who is online and how they are connected, reports, appeals, players, what is published, the record of what staff did. Accounts with roles.
 - **News, events and settings without a new version** (`adminPublish`): with a schedule, a text per language and an audience, signed by the hub and passed on by the players; every screen turns each on at the same tick.
-- Guests, room types and limits, leaderboards that add up (`sumBoards`), several worlds of one game, long-poll on both hubs, about 3 requests a minute for each player of a big world.
-- **Platform Race** (`projects/platformer`), a complete game: races of up to eight with rooms, bots, five circuits, a shop, music and a gamepad, on a phone or a computer.
+- Guests (who become full accounts with an email or with Google), room types and limits, leaderboards that add up (`sumBoards`), that give each player's name and where you are, and that those who played may sign (`committeeBoards`), several worlds of one game, long-poll on both hubs, about 3 requests a minute for each player of a big world.
+- **Platform Race** (`projects/platformer`), a complete game, also as a zip: races of up to eight with rooms, bots, five circuits, a shop, sign in with Google, and rankings that hold against modified games (the others run each race again before they sign its time), on a phone or a computer.
 - `ActionInput` (`mesh2play`): keyboard, gamepad and touch by action, with bindings the player can change.
 
 ### Fixed
 Bugs of 0.4, each with its number in [AUDIT.md](AUDIT.md):
 - **Links.** Signals could be lost on the PHP hub with MySQL or PostgreSQL (#397), delivered twice (#398) or left waiting for up to 25 s (#399); a lost offer or answer took 20 s to be tried again (#440); a link that gave up, or that the other side had started over, stayed open for one of them (#420, #421); a message over 256 KiB broke the link (#442); WebTransport that failed could stop a Node process (#441), and did not reconnect after a drop (#430); `HubSignaler` did not start again after a limit (#434).
 - **Rollback.** `Netplay`: two players that dropped each other both stopped (#400); a screen that slept stayed frozen (#422); a player leaving could freeze the match (#436) and took seconds to be let go (#437).
-- **Hubs.** The contents of hidden holdings were shown (#417); signals could be sent from outside a room (#418); no limit of players in a room (#392); an account's rate limit was too low for playing (#404), and shared by a school's players (#439); a judge could sign for its own device key (#443), and what was given to a device key was lost (#444); a report took reputation with no proof (#446); three connections down at once flagged a whole crowd (#445); an erased account still counted as one (#447); a failure in the Node hub was not logged (#449).
+- **Hubs.** The contents of hidden holdings were shown (#417); signals could be sent from outside a room (#418); no limit of players in a room (#392); an account's rate limit was too low for playing (#404), and shared by a school's players (#439); a judge could sign for its own device key (#443), and what was given to a device key was lost (#444); a report took reputation with no proof (#446); three connections down at once flagged a whole crowd (#445); an erased account still counted as one (#447); a failure in the Node hub was not logged (#449); a player with two devices was twice on a leaderboard (#450).
 - **Rules.** `ipow` rounded past 2^53 (#429); `History.at` could go back further than `maxRewind` (#431); a beacon value from far ahead froze its verifier (#432); `InputLedger` took a sequence that was not a number (#433); a judge listed twice counted twice (#435).
 - **Docs.** The recipes linked players with no STUN server, so most could not play over the internet (#393).
 

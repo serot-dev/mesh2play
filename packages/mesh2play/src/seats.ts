@@ -11,6 +11,8 @@ import type { GameLinks } from './transport';
 const SEAT = 'm2p.seat';
 const WHO = 'm2p.who';
 const REVOKE = 'm2p.revoke';
+/** Out of the room: a link may stay open (two neighbours of the mesh), so it is said. */
+const OUT = 'm2p.out';
 /** Messages of a match a spectator may not send: states, actions on others, things leaving. */
 const ACTS = new Set(['s', 'a', 'rm']);
 
@@ -45,7 +47,7 @@ export class SeatedLinks {
     join: new Set<(p: string) => void>(),
     leave: new Set<(p: string, why: 'left' | 'kicked') => void>(),
     revoked: new Set<(p: string) => void>(),
-    kicked: new Set<() => void>(),
+    out: new Set<(why: 'kicked' | 'elsewhere') => void>(),
   };
   private readonly offs: (() => void)[];
 
@@ -85,12 +87,13 @@ export class SeatedLinks {
 
   /**
    * A player shows a valid seat (`join`), goes or is kicked (`leave`); a kick of another player
-   * arrived, whether or not it was still here (`revoked`); this player was kicked (`kicked`).
+   * arrived, whether or not it was still here (`revoked`); this player is out (`out`): kicked, or its
+   * account entered on another device.
    */
   on(event: 'join' | 'revoked', fn: (player: string) => void): () => void;
   on(event: 'leave', fn: (player: string, why: 'left' | 'kicked') => void): () => void;
-  on(event: 'kicked', fn: () => void): () => void;
-  on(event: 'join' | 'leave' | 'revoked' | 'kicked', fn: Fn): () => void {
+  on(event: 'out', fn: (why: 'kicked' | 'elsewhere') => void): () => void;
+  on(event: 'join' | 'leave' | 'revoked' | 'out', fn: Fn): () => void {
     const set = this.fns[event] as Set<Fn>;
     set.add(fn);
     return () => set.delete(fn);
@@ -108,7 +111,7 @@ export class SeatedLinks {
     this.revoked.set(r.player, r.before);
     if (pass) this.o.links.broadcast({ t: REVOKE, r });
     if (r.player === this.o.me) {
-      if (this.o.seat().at < r.before) this.emit('kicked');
+      if (this.o.seat().at < r.before) this.emit('out', 'kicked');
       return;
     }
     const s = this.seated.get(r.player);
@@ -126,15 +129,25 @@ export class SeatedLinks {
    */
   keep(accounts: ReadonlySet<string>, asked: number): void {
     for (const [p, s] of this.seated) {
-      if (accounts.has(s.account) || s.at >= asked) continue;
-      this.seated.delete(p);
-      this.emit('leave', p, 'left');
-      this.emit('revoked', p);
+      if (!accounts.has(s.account) && s.at < asked) this.drop(p);
     }
   }
 
+  /** Tells everyone seated that this player is out of the room. */
+  bye(): void {
+    this.broadcast({ t: OUT }, { reliable: true });
+  }
+
   close(): void {
+    this.bye();
     for (const off of this.offs) off();
+  }
+
+  /** A player is out: its things go too. */
+  private drop(player: string): void {
+    if (!this.seated.delete(player)) return;
+    this.emit('leave', player, 'left');
+    this.emit('revoked', player);
   }
 
   private show(peer: string): void {
@@ -147,6 +160,7 @@ export class SeatedLinks {
     if (m.t === SEAT) return this.admit(from, m.seat);
     if (m.t === WHO) return this.show(from);
     if (m.t === REVOKE) return this.revoke(m.r as Revocation);
+    if (m.t === OUT) return this.drop(from);
     const s = this.players.get(from);
     if (!s) {
       // Someone without a seat here yet (its seat may be on its way): ask, at most every 2 s.
@@ -168,6 +182,14 @@ export class SeatedLinks {
     const known = this.seated.has(from);
     const prev = this.seated.get(from);
     if (prev && prev.at > seat.at) return; // an older seat arriving late
+    // An account has one place, on the device where it entered last: this player's own, or another's.
+    const mine = this.o.seat();
+    if (seat.account === mine.account) return seat.at > mine.at ? this.emit('out', 'elsewhere') : undefined;
+    for (const [p, s] of this.seated) {
+      if (p === from || s.account !== seat.account) continue;
+      if (s.at > seat.at) return;
+      this.drop(p);
+    }
     this.seated.set(from, { account: seat.account, as: seat.as, until: seat.until, at: seat.at });
     if (!known) {
       this.show(from); // it may not know this player's seat yet
@@ -188,8 +210,8 @@ export class SeatedLinks {
 
   private emit(event: 'join' | 'revoked', p: string): void;
   private emit(event: 'leave', p: string, why: 'left' | 'kicked'): void;
-  private emit(event: 'kicked'): void;
-  private emit(event: 'join' | 'leave' | 'revoked' | 'kicked', ...a: unknown[]): void {
+  private emit(event: 'out', why: 'kicked' | 'elsewhere'): void;
+  private emit(event: 'join' | 'leave' | 'revoked' | 'out', ...a: unknown[]): void {
     for (const fn of [...(this.fns[event] as Set<Fn>)]) (fn as (...x: unknown[]) => void)(...a);
   }
 }

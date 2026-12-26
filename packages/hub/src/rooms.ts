@@ -82,12 +82,17 @@ export interface RoomCaller {
 interface Member {
   account: string;
   player: string;
+  /** The tab it plays from (`HubClient.tab`): an account is in a room once, where it entered last. */
+  tab?: string;
   as: As;
   since: number;
   /** The room's `rev` when it came in: who came first when two came in the same millisecond. */
   pos: number;
   seen: number;
 }
+
+/** Whether a member asks from the tab that it plays from (an older client says none). */
+const sameTab = (m: { tab?: string } | undefined, b: { tab?: string }): boolean => m?.tab === undefined || b.tab === undefined || m.tab === b.tab;
 
 interface Waiter {
   account: string;
@@ -200,7 +205,7 @@ export class RoomBook {
   /** `match`: the room of a match (`matched`), with this id: whatever visibilities its type has, and gone with its players. */
   async create(
     who: RoomCaller,
-    b: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: readonly string[]; peer: string; match?: string },
+    b: { type: string; visibility?: RoomVisibility; max?: number; spectators?: number; settings?: Record<string, unknown>; invite?: readonly string[]; peer: string; tab?: string; match?: string },
   ): Promise<RoomEntry> {
     const { fail } = this.o;
     const t = Object.hasOwn(this.types, b.type) ? this.types[b.type]! : fail(400, 'bad_request');
@@ -218,7 +223,7 @@ export class RoomBook {
     const r: Room = {
       id: b.match ?? this.freshId(), code: this.freshCode(), type: b.type, visibility, owner: who.id, guild, max, spectators,
       reserved: Math.min(t.reserved, max - 1), holdMs: t.holdSeconds * 1000, locked: false, persistent, settings, created: now, rev: 1,
-      members: new Map([[who.id, { account: who.id, player: b.peer, as: 'player', since: now, pos: 1, seen: now }]]),
+      members: new Map([[who.id, { account: who.id, player: b.peer, tab: b.tab, as: 'player', since: now, pos: 1, seen: now }]]),
       waiting: [], banned: new Set(), invited: new Set((b.invite ?? []).filter((a) => a !== who.id)), revoked: [],
     };
     if (r.invited.size > ROOM_RULES.maxInvited) fail(409, 'limit_reached');
@@ -227,8 +232,8 @@ export class RoomBook {
     return this.entry(r, who.id);
   }
 
-  /** Enters by code or link; a member asking again just renews. When the room is full, a place on its waiting list. */
-  async join(who: RoomCaller, b: { code?: string; link?: string; as?: As; peer: string }): Promise<RoomJoin> {
+  /** Enters by code or link; a member asking again keeps its place. When the room is full, a place on its waiting list. */
+  async join(who: RoomCaller, b: { code?: string; link?: string; as?: As; peer: string; tab?: string }): Promise<RoomJoin> {
     const { fail } = this.o;
     const now = this.o.now();
     let r: Room | undefined, link: Link | undefined;
@@ -240,10 +245,13 @@ export class RoomBook {
       r = id === undefined ? undefined : this.live(id);
     }
     if (!r) return fail(404, 'not_found');
-    // A member asking again (a reload, a second tab) just renews, whatever became of the link.
+    // A member asking again keeps its place, whatever became of the link: here from now on, if it was
+    // on another device or in another tab (that one lets go: `elsewhere`).
     const mine = r.members.get(who.id);
     if (mine) {
+      if (mine.player !== b.peer) r.rev++;
       mine.player = b.peer;
+      mine.tab = b.tab;
       mine.seen = now;
       return this.entry(r, who.id);
     }
@@ -271,7 +279,7 @@ export class RoomBook {
     if ((b.as ?? 'player') === 'spectator') {
       if (this.count(r, 'spectator') >= r.spectators) fail(409, 'room_full');
       use();
-      return this.admit(r, who.id, b.peer, 'spectator', now);
+      return this.admit(r, who.id, b, 'spectator', now);
     }
     const privileged = who.staff || invited || owner;
     const cap = privileged ? r.max : r.max - r.reserved;
@@ -280,7 +288,7 @@ export class RoomBook {
     if (free > 0 && (privileged || position < free)) {
       if (waiting >= 0) r.waiting.splice(waiting, 1);
       use();
-      return this.admit(r, who.id, b.peer, 'player', now);
+      return this.admit(r, who.id, b, 'player', now);
     }
     if (waiting >= 0) {
       r.waiting[waiting]!.seen = now;
@@ -293,7 +301,7 @@ export class RoomBook {
   }
 
   /** Quick play: the fullest public room of the type with a place (and the same `mode`), else a new one. */
-  async quick(who: RoomCaller, b: { type: string; mode?: string; peer: string }): Promise<RoomJoin> {
+  async quick(who: RoomCaller, b: { type: string; mode?: string; peer: string; tab?: string }): Promise<RoomJoin> {
     const { fail } = this.o;
     const t = Object.hasOwn(this.types, b.type) ? this.types[b.type]! : fail(400, 'bad_request');
     if (!t.visibility.includes('public')) fail(400, 'bad_request');
@@ -303,12 +311,12 @@ export class RoomBook {
     for (const id of [...this.rooms.keys()]) {
       const r = this.live(id);
       if (!r || !fits(r)) continue;
-      if (r.members.get(who.id)?.as === 'player') return this.join(who, { code: r.code, peer: b.peer });
+      if (r.members.get(who.id)?.as === 'player') return this.join(who, { code: r.code, peer: b.peer, tab: b.tab });
       if (!r.locked && !r.banned.has(who.id) && !r.waiting.length && this.count(r, 'player') < r.max - r.reserved) open.push(r);
     }
     const best = this.order(open)[0];
-    if (best) return this.join(who, { code: best.code, peer: b.peer });
-    return this.create(who, { type: b.type, visibility: 'public', settings: b.mode === undefined ? {} : { mode: b.mode }, peer: b.peer });
+    if (best) return this.join(who, { code: best.code, peer: b.peer, tab: b.tab });
+    return this.create(who, { type: b.type, visibility: 'public', settings: b.mode === undefined ? {} : { mode: b.mode }, peer: b.peer, tab: b.tab });
   }
 
   /**
@@ -316,25 +324,26 @@ export class RoomBook {
    * id comes from the match and the type, so the others find it; one that asks for another type is
    * alone in its own.
    */
-  async matched(who: RoomCaller, b: { match: string; players: readonly string[]; type: string; peer: string }): Promise<RoomJoin> {
+  async matched(who: RoomCaller, b: { match: string; players: readonly string[]; type: string; peer: string; tab?: string }): Promise<RoomJoin> {
     const id = sha256(`${b.match}|${b.type}`).slice(0, 16);
     const r = this.live(id);
-    return r ? this.join(who, { code: r.code, peer: b.peer }) : this.create(who, { type: b.type, visibility: 'invite', max: b.players.length, invite: b.players, peer: b.peer, match: id });
+    return r ? this.join(who, { code: r.code, peer: b.peer, tab: b.tab }) : this.create(who, { type: b.type, visibility: 'invite', max: b.players.length, invite: b.players, peer: b.peer, tab: b.tab, match: id });
   }
 
   /** Renews this player's seat (every 20 s): it stays while it renews, and is kept `holdSeconds` after. */
-  async seat(who: RoomCaller, id: string, peer: string): Promise<RoomEntry> {
+  async seat(who: RoomCaller, id: string, b: { peer: string; tab?: string }): Promise<RoomEntry> {
     const r = this.live(id) ?? this.o.fail(404, 'not_found');
     const m = r.members.get(who.id) ?? this.o.fail(404, 'not_found');
-    m.player = peer;
+    if (m.player !== b.peer || !sameTab(m, b)) this.o.fail(409, 'elsewhere');
     m.seen = this.o.now();
     return this.entry(r, who.id);
   }
 
   /** Leaves at once (the place is free for the next one); leaving a room one is not in is fine. */
-  leave(who: RoomCaller, id: string): Record<string, never> {
+  leave(who: RoomCaller, id: string, b: { tab?: string } = {}): Record<string, never> {
     const r = this.live(id);
-    if (!r) return {};
+    // (Not the place it has now on another device, or in another tab.)
+    if (!r || !sameTab(r.members.get(who.id), b)) return {};
     const i = r.waiting.findIndex((w) => w.account === who.id);
     if (i >= 0) r.waiting.splice(i, 1);
     if (r.members.delete(who.id)) this.changed(r);
@@ -497,9 +506,9 @@ export class RoomBook {
     return rooms.sort((x, y) => this.count(y, 'player') - this.count(x, 'player') || x.created - y.created || (x.id < y.id ? -1 : 1));
   }
 
-  private admit(r: Room, account: string, player: string, as: As, now: number): Promise<RoomEntry> {
+  private admit(r: Room, account: string, { peer, tab }: { peer: string; tab?: string }, as: As, now: number): Promise<RoomEntry> {
     r.rev++;
-    r.members.set(account, { account, player, as, since: now, pos: r.rev, seen: now });
+    r.members.set(account, { account, player: peer, tab, as, since: now, pos: r.rev, seen: now });
     return this.entry(r, account);
   }
 

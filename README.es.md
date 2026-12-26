@@ -2,7 +2,7 @@
 
 # Mesh2Play
 
-**Versión 0.4.0** · desarrollada por **Serot.Dev** · licencia MIT
+**Versión 0.5.0** · desarrollada por **Serot.Dev** · licencia MIT
 
 Librería modular en TypeScript para **desarrollar juegos multijugador y experiencias online en tiempo real**: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas. Construida sobre **[Anchored Mesh](docs/es/guide/anchored-mesh.md)**: los jugadores juegan juntos mediante **P2P verificado**, **Proof-of-Play** hace inútil hacer trampas, **[Weave](docs/es/guide/weave.md)** hace que los propios jugadores lleven a los pocos que no pueden conectarse directamente y un **hub ancla** mínimo guarda lo que debe perdurar (cuentas, progreso, economía y el veredicto anti-trampas). El bajo coste y la velocidad del P2P, sin sus problemas clásicos. Determinista, segura por diseño, sin lag perceptible y funciona en cualquier hosting web de bajo coste.
 
@@ -107,7 +107,7 @@ Mira [AUDIT.es.md](AUDIT.es.md): la última auditoría interna, qué se encontr�
 
 ## Hoja de ruta
 
-**La 0.5 se está diseñando en [design/](design/README.es.md):** la [arquitectura](design/architecture.es.md) rehecha alrededor de cinco piezas y una sola entrada, `joinWorld`, para que nadie espere a nadie y no haga falta un servidor TURN; su API se comprueba en cada build. Mira también [Contribuir → Hoja de ruta](docs/es/guide/contributing.md#hoja-de-ruta). Aún sin hacer y conviene saberlo: una auditoría de seguridad independiente (el material está listo: [modelo de amenazas](docs/es/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) y una prueba de carga con muchas máquinas y dispositivos reales (la prueba multiproceso `npm run load` ya usa HTTP y WebRTC reales).
+[ROADMAP.es.md](ROADMAP.es.md) dice lo que viene (0.6: una red de hubs, documentos, partidas asíncronas) y qué puede fallar en cada parte. Aún sin hacer y conviene saberlo: una auditoría de seguridad independiente (el material está listo: [modelo de amenazas](docs/es/guide/threat-model.md), [AUDIT-SCOPE.md](AUDIT-SCOPE.md)) y una prueba de carga con muchas máquinas y dispositivos reales (la prueba multiproceso `npm run load` ya usa HTTP y WebRTC reales).
 
 El código, los comentarios y la API están en inglés para facilitar la adopción; la documentación está en inglés y en español.
 
@@ -121,7 +121,6 @@ projects/<juego>/       juegos de demostración completos, cada uno con su READM
 hub-php/                el hub para hosting compartido (PHP ≥ 8.3, sin Composer)
 native/                 núcleo Rust, cabecera C, bindings de C#, vectores entre lenguajes
 docs/                   web VitePress (EN en /, ES en /es/) + API con TypeDoc
-design/                 el contrato de diseño de la 0.5: arquitectura (EN/ES) y declaraciones de la API
 ```
 
 ## Licencia
