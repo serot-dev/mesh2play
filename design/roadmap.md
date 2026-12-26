@@ -53,18 +53,16 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Part | Status | What could go wrong, and how it is guarded |
 |---|---|---|
 | `own`, `presence`, Echoes, adaptive buffer, shots checked against what the shooter saw (2) | done | |
-| Committees for shared things (3d-1): `world.shared` | done | Of three, the leader and another going at the same moment leave it waiting (safe, never two leaders); a leader that lies (a tick's hash, a total nobody signed) is replaced by most of its committee; terms past 2^40 are refused |
+| Committees for shared things (3d-1): `world.shared` | done | Whoever leaves says so and the others go on at once; most of them gone without a word, those left go on after 10 s; all of them, those that were shown it take it over. Two that meet: the older thing goes on. Each room has its own; a leader that lies (a tick's hash, a total nobody signed) is replaced by most of its committee; terms past 2^40 are refused |
 | Fair order of actions | done | Within a tick by when they were made (each one's time, 250 ms back at most from when it came); with `fair`, an action runs only once that long since it was made, so being near the leader gives no edge (every action waits that much more) |
 | Control follows contact (the ball) | done | `lead(state)`: the lead is handed to the player the state says (it joins the committee first), a second apart at least, never two at once; while someone holds it, the lead does not go to a nearer member |
 | Continuous prediction (`predict`) | done | A member shows the tick due by the clock, predicted from the actions it has, and what a prediction showed that the leader's tick did not take yet stays shown (nothing goes back); a screen outside the committee shows the newest state and runs it on by itself while the next is late (no actions, no positions: what the thing does on its own). A leader handing over shows its own prediction meanwhile. Over a thousand seeds of each fault no member showed the same thing for more than 170 ms (250 ms before); in the world boss no screen waited more than 0.20 to 0.23 s after its leader crashed (0.47 to 0.63 s before) |
 | Leader by latency | done | The members stay chosen by the weighted hash (each thing on other players); the substitute is the nearest of those that carry as much (`latency`: the mean round trip on the Netmap to the players near it), and the lead goes to it, handed over, once it is nearer by 20 ms and a fifth for 3 s running, past a leader's first 10 s. A member whose claimed place does not fit the round trip the leader measures to it is never taken for near; a leader that lies about its own place keeps the lead it has (it could anyway refuse to hand it over) |
 | Tick rate by kind of thing | done | A guide in [the open world](../docs/guide/open-world.md#how-often-it-ticks): a fight 50 ms, a boss 100 ms (the default), a door or a chest 250 to 500 ms; fewer ticks are fewer messages, and with continuous prediction nobody waits for them |
 | Few candidates | partly | A first committee waits for as many as it asks for (`waitMs`), then plays with those there are and says it is `provisional` (fewer than its importance asks for, whoever is there); to do: what it gives of value kept provisional until an outside audit (with Proof-of-Play) |
-| Sleep and wake | done | `sleep` (in the open world): after players do something to it, once they stop for 2 s (every 30 s while they go on; what time alone does is never kept), its committee signs its state and when (each member checks the time against its own clock) and its leader keeps it on the hub (`committeeSpaces`, both hubs: two accounts' signatures, none a guest, banned or a retired device, a version each, 30 writes a minute at most for each signer). The next committee that starts from `spawn` reads it, what players do waiting 1.5 s at most; what time did to it is the game's (`wake(state, sleptMs)`: healed, moved, loot gone, or undefined: no longer valid), the same on every member, which reads the hub and runs the leader's wake tick itself (a leader that wakes it otherwise is replaced). Kept by another `version`: not woken. Two that wake it at once meet and one gives way; the hub keeps each version once. A committee of one keeps nothing |
+| Sleep and wake | done | `sleep` (in the open world): after players do something to it, once they stop for 2 s (every 30 s while they go on; what time alone does is never kept), its committee signs its state and when (each member checks the time against its own clock) and its leader keeps it on the hub (`committeeSpaces`, both hubs: two accounts' signatures, none a guest, banned or a retired device, a version each, 30 writes a minute at most for each signer). The next committee that starts from `spawn` reads it, what players do waiting 1.5 s at most (the hub slower or down: on as spawned meanwhile, giving nothing and never kept over it, and all that players did runs on what it slept with once that is read); what time did to it is the game's (`wake(state, sleptMs)`: healed, moved, loot gone, or undefined: no longer valid), the same on every member, which reads the hub and runs the leader's wake tick itself (a leader that wakes it otherwise is replaced). Kept by another `version`: not woken. Two that wake it at once meet and one gives way; the hub keeps each version once. A committee of one keeps nothing. Lapses after 90 days without being written (`committeeKeepDays`) |
 | Quiet while nothing changes | done | After three ticks that change nothing, a committee's leader sends its members a tick only every half a lease (those between changed nothing) and the others get the state once a second; the first action wakes it. A committee of three nobody touched: 10 messages a second instead of 42; a door in a room of six: 10 to 12 instead of 39. A leader that goes while quiet is replaced within two leases |
-| `turns` | to do | Moves in logical-clock order, checked with the rules; live, or asynchronous kept on the hub (both hubs) |
-| `doc` | to do | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
-| `secret` | to do | Commit, then reveal; nobody reads or changes it before its time |
+| `turns`, live | to do | Moves in logical-clock order, checked with the rules (asynchronous games, kept on the hub: 0.6) |
 | Lockstep for the match (`match: { lockstep }`) | to do | Rollback for fighting games on `RollbackSession`; orders only for real-time strategy |
 | Ambient things (`world.ambient`) | done | No owner and no message: every screen works out the state from the hub's time with `at(tick, ctx)`, random numbers the same everywhere for the same tick; a `shared` thing of importance `ambient` is refused |
 
@@ -81,6 +79,8 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Receipts from committees (`gives`) | done | What a confirmed tick gives of value becomes a `grant` receipt signed by the committee but whoever gets it, sent to the hub by its leader (again by the next if it leaves), kept once. A receipt's beneficiary may be a device key: it goes to its account (AUDIT #443, #444) |
 | Value a committee can give | done | `committeeValuePerHour` (default 0: only judges with standing): receipts signed by players without standing need two signer accounts, none a guest, each signer and the beneficiary within that value an hour (both hubs); a committee of two whose other member gets the loot gives nothing |
 | Quests and drops on committees | done | Drops and rewards: `gives`, from confirmed ticks only; a quest's step (a kill, a pickup, a delivery) is a gift with a `kind` and `data`, a note signed by the committee in the player's ledger, never what a screen says; players without standing only give and note, never take, move or score (both hubs) |
+| Actions signed by their player | to do | Today an action passed on by another player, or in the leader's tick, is that one's word that its player made it: a cheat could act in another's name on a shared thing. Members check the signature of those that did not come straight from their player; the cost of a signature for each action measured first |
+| Each gift given once, to one player | done | Both hubs keep which gifts of committees were given (`checkpoint` of a receipt with `sector` -1, or signed by players without standing): two committees cut from each other, or two players that agree, never give one chest to two players |
 | Reputation, appeals, verdicts and reports in the panel, signed ban lists in the mesh | to do | |
 
 ### 4 · The hub and running the game (phase 5)
@@ -89,12 +89,9 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 |---|---|---|
 | Accounts, guests, rooms with seats, saves, economy, STUN/TURN, who is online, panel (from 0.4 and 0.5) | done | |
 | Publications: news, events, configuration and notices signed by the hub, with an id, a version and a schedule | to do | Every screen turns them on at the same time with the shared clock, with no scheduled task on the server |
-| Telemetry | to do | Opt-in, without personal data |
-| Web Push | to do | |
-| The full panel | to do | Verdicts, reports, publications, telemetry |
+| The full panel | to do | Verdicts, reports, publications (telemetry: 0.6) |
 | Sum rankings in both hubs | done | `sumBoards` (`sum_boards`): each final `score` receipt adds its score once, a whole number from 1 to 10^12; a total never passes 2^53 − 1; conformance: a receipt sent again, zero, negative, fractional, too large or a string add nothing |
 | Worlds (the server picker) with `joinWorld` | done | `joinWorld({ world })`: its players have their own mesh and open world (`m:<world>:<game>`, `w:<world>:<game>`), counted as the world's players online in both hubs |
-| Asynchronous games and documents kept on the hub | to do | For `turns` and `doc` |
 
 ### 5 · Packages, old code and documentation
 
@@ -124,7 +121,19 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 
 0.5.0 when every row above is done, with the full CI, a test on real devices (two phones, two computers), and the version raised everywhere.
 
-## 0.6: a network of hubs
+## 0.6: a network of hubs, documents and asynchronous games
+
+Moved here from 0.5: new features that can be added later without changing anything of 0.5 (it keeps what stops pauses, lowers latency and keeps data right, and every change of names).
+
+| Part | What could go wrong, and how it is guarded |
+|---|---|
+| `doc` | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
+| `secret` | Commit, then reveal; nobody reads or changes it before its time |
+| Asynchronous games and documents kept on the hub (both hubs) | For `turns` and `doc` |
+| Telemetry, and its part of the panel | Opt-in, without personal data |
+| Web Push | |
+
+The network of hubs:
 
 | Part | What could go wrong, and how it is guarded |
 |---|---|

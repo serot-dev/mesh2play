@@ -51,6 +51,8 @@ export interface ConformanceOptions {
   guildCap?: number;
   /** The hub's `committeeValuePerHour` (`committee_value_per_hour`) when it is set: 1000 in the tests. */
   committeeCap?: number;
+  /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
+  committeeKeepMs?: number;
   /** The hub has `committeeSpaces: ['sleep']` (and `guestAccounts` on, for the guest that may not sign). */
   committeeSpaces?: boolean;
   /**
@@ -1765,17 +1767,25 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     });
   }
 
-  if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {
-    let made = 0;
-    const guest = async () => {
-      const c = o.client();
-      const r = await c.guest();
-      made++;
-      assert(r.account.guest === true && r.account.email === null && r.token, `guest payload ${JSON.stringify(r.account)}`);
+  /** A guest with a device key (`perIpPerHour` of them at most from here in all the checks: the last one uses up the rest). */
+  let guestsMade = 0;
+  const guest = async () => {
+    const c = o.client();
+    const r = await c.guest();
+    guestsMade++;
+    assert(r.account.guest === true && r.account.email === null && r.token, `guest payload ${JSON.stringify(r.account)}`);
+    const k = generateKeyPair();
+    await c.registerKey(k.secretKey, k.publicKey);
+    return { c, id: r.account.id, k };
+  };
+  /** Five more devices: the one the account had is retired. */
+  const retire = async (c: HubClient) => {
+    for (let i = 0; i < 5; i++) {
       const k = generateKeyPair();
       await c.registerKey(k.secretKey, k.publicKey);
-      return { c, id: r.account.id, k };
-    };
+    }
+  };
+  if (o.guests) await check('guests: play online, keep nothing on the hub, never reach the leaderboards, upgrade to a full account', async () => {
     const g = await guest();
     assert((await g.c.me()).guest === true, 'me says guest');
     // Online like anyone: a character with a unique name, rooms and signalling, matchmaking.
@@ -1819,12 +1829,9 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await again.login(email, 'a-good-password');
     assert((await again.me()).id === g.id, 'signs in with the new email and password');
     await expectError(g.c.upgrade(`z${uniq()}@test.dev`, 'a-good-password'), 'not_guest');
-    // Nobody makes guests by the thousand: `perIpPerHour` from one address.
-    while (made < o.guests!.perIpPerHour) await guest();
-    await expectError(o.client().guest(), 'rate_limited');
   });
 
-  if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, a banned player, another value or another space, never; two that agree, 30 a minute at most', async () => {
+  if (o.committeeSpaces) await check('committee spaces: a value signed by two accounts is written by a player without standing; one signature, a guest, a banned player, a retired device, another value or another space, never; two that agree, 30 a minute at most; what nobody writes for long lapses', async () => {
     const a = await user(), b = await user(), writer = await user();
     const key = `boss-${uniq()}`;
     const signed = (version: number, data: unknown, by: (typeof a)[], space = 'sleep') => by.map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space, key, version, data })] as [string, string]);
@@ -1844,14 +1851,11 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await expectError(put(0, state, signed(0, state, [a, b])), 'conflict');
     await expectError(put(1, state, signed(0, state, [a, b])), 'forbidden');
     assert((await put(1, { ...state, at: 2 }, signed(1, { ...state, at: 2 }, [a, b]))).version === 2, 'the next one');
-    // A guest's signature counts for nothing (when one more guest may be made from here: the guests' check uses them up).
-    const g = o.client();
-    if (o.guests && (await g.guest().then(() => true, (e: unknown) => (e instanceof HubError && e.code === 'rate_limited' ? false : Promise.reject(e))))) {
-      const k = generateKeyPair();
-      await g.registerKey(k.secretKey, k.publicKey);
-      const withGuest: [string, string][] = [signed(2, state, [a])[0]!, [k.publicKey, signValue(k.secretKey, { t: 'm2p.shared', space: 'sleep', key, version: 2, data: state })]];
-      await expectError(put(2, state, withGuest), 'forbidden');
-    }
+    // A guest's signature counts for nothing, nor a retired device's.
+    if (o.guests) await expectError(put(2, state, signed(2, state, [a, await guest()])), 'forbidden');
+    const old = await user();
+    await retire(old.c);
+    await expectError(put(2, state, signed(2, state, [a, old])), 'forbidden');
     // Nor a banned player's.
     if (o.adminToken) {
       await o.client().adminBan(o.adminToken, b.id, true);
@@ -1864,9 +1868,25 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const sign2 = (version: number) => [c, d].map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space: 'sleep', key: many, version, data: version })] as [string, string]);
     for (let v = 0; v < 30; v++) await writer.c.sharedPut('sleep', many, v, v, sign2(v));
     await expectError(writer.c.sharedPut('sleep', many, 30, 30, sign2(30)), 'rate_limited');
+    // Not written for `committeeKeepDays`: as if it never was (and written again from nothing).
+    if (o.committeeKeepMs) {
+      const e = await user(), f = await user(), gone = `gone-${uniq()}`;
+      assert((await put(2, state, signed(2, state, [e, f]))).version === 3, 'kept until then');
+      const signGone = (version: number) => [e, f].map((x) => [x.k.publicKey, signValue(x.k.secretKey, { t: 'm2p.shared', space: 'sleep', key: gone, version, data: version })] as [string, string]);
+      await writer.c.sharedPut('sleep', gone, 0, 0, signGone(0));
+      await writer.c.sharedPut('sleep', gone, 1, 1, signGone(1));
+      const has = async () => (await writer.c.call<{ entries: { key: string }[] }>('GET', `/shared/sleep?after=${gone.slice(0, -1)}`)).entries.some((x) => x.key === gone);
+      assert(await has(), 'listed');
+      await new Promise((r) => setTimeout(r, o.committeeKeepMs! + 1000));
+      const back2 = await writer.c.sharedGet('sleep', gone);
+      assert(back2.version === 0 && back2.data === null, `lapsed (${JSON.stringify(back2)})`);
+      assert(!(await has()), 'not listed');
+      await expectError(writer.c.sharedPut('sleep', gone, 2, 2, signGone(2)), 'conflict');
+      assert((await writer.c.sharedPut('sleep', gone, 0, 0, signGone(0))).version === 1, 'written again');
+    }
   });
 
-  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least (none with a banned player), never to one of them; they never take, nor score', async () => {
+  if (o.committeeCap) await check('committees: players without standing give loot within what each vouches for an hour, two accounts at least (that of a guest or of a retired device counts for none; nothing with a banned player), never to one of them; they never take, nor score', async () => {
     const a = await user(), b = await user(), c = await user(), winner = await user();
     const fight = `fight-${uniq()}`;
     const grant = (n: number, tag: string, to = winner.k.publicKey): Receipt => ({ kind: 'grant', player: to, data: { items: [...Array(n).keys()].map(() => ({ kind: 'loot.chest' })) }, sector: 0, tick: 1, checkpoint: `${fight}/${tag}`, value: 1 });
@@ -1891,6 +1911,16 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const again = await b.c.submitReceipts([signed(first, [a, b])]);
     assert(again.results[0]!.status === 'final' && again.results[0]!.id === ok.results[0]!.id, 'the same receipt');
     assert((await winner.c.assets()).items.length === 10, 'ten items in all');
+    // The same gift to somebody else (another committee for the same thing, cut from the first): refused, whoever signs; also by judges with standing.
+    const else1 = await user(), else2 = await user(), else3 = await user();
+    const twice = await else1.c.submitReceipts([signed(grant(3, 'chest-1', else3.k.publicKey), [else1, else2])]);
+    assert(twice.results[0]!.status === 'rejected', 'a gift is given once');
+    if (o.adminToken) {
+      const js = [await judge(), await judge(), await judge()];
+      const gift = (to: string, sector = -1): Receipt => ({ ...grant(1, 'chest-judged', to), sector });
+      const by = async (r: Receipt) => (await js[0]!.c.submitReceipts([{ receipt: r, members: js.map((x) => x.k.publicKey), signatures: js.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)) }])).results[0]!.status;
+      assert((await by(gift(else1.k.publicKey))) === 'final' && (await by(gift(else2.k.publicKey))) === 'rejected', 'once, with judges too');
+    }
     // A quest step: kept in the player's ledger (worth nothing).
     const d = await user(), e = await user(), victim = await user();
     const quest: Receipt = { kind: 'quest', player: victim.k.publicKey, data: { quest: 'wolves', step: 1 }, sector: 0, tick: 0, checkpoint: `${fight}/quest`, value: 0 };
@@ -1906,6 +1936,15 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     ];
     for (const r of takes) assert((await d.c.submitReceipts([signed(r, [d, e])])).results[0]!.status === 'rejected', `a ${r.kind} is refused`);
     assert((await victim.c.assets()).balances.gold === 50, 'the gold is still there');
+    // A guest's or a retired device's signature counts for none: not enough with one other, no harm with two.
+    const old = await user(), p = await user(), q = await user(), lucky = await user();
+    await retire(old.c);
+    for (const [i, none] of [old, ...(o.guests ? [await guest()] : [])].entries()) {
+      const status = async (by: (typeof a)[], tag: string) => (await p.c.submitReceipts([signed(grant(1, tag, lucky.k.publicKey), by)])).results[0]!.status;
+      assert((await status([p, none as typeof a], `none-${i}`)) === 'rejected', `one signature that counts is not enough (${i})`);
+      const with2 = await status([p, q, none as typeof a], `two-${i}`);
+      assert(with2 === 'final', `two that count are (${i}: ${with2})`);
+    }
     // Nothing from a committee with a banned player in it.
     if (o.adminToken) {
       const g = await user(), h = await user(), banned = await user(), to = await user();
@@ -1924,6 +1963,12 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     await owner.c.leaveGuild(g.id);
     await late.c.joinGuild(g.id); // a place freed up
     assert((await late.c.guild(g.id)).members.length === o.guildCap, 'full again');
+  });
+
+  // Last: it uses up the guests this address may make.
+  if (o.guests) await check('guests: nobody makes them by the thousand (`perIpPerHour` from one address)', async () => {
+    while (guestsMade < o.guests!.perIpPerHour) await guest();
+    await expectError(o.client().guest(), 'rate_limited');
   });
 
   return results;

@@ -51,6 +51,12 @@ export interface HubOptions {
    * trust as committee loot: give it only to spaces whose values are not worth more than that.
    */
   committeeSpaces?: string[];
+  /**
+   * Days a value of a committee space is kept after it was last written (default 90; 0: for good).
+   * Then it reads as never written, so things nobody has come back to do not fill the space (100,000
+   * keys). `World` writes a sleeping thing again when players wake it, after a week.
+   */
+  committeeKeepDays?: number;
   /** Open trade offers / market listings per account (default 50 / 500; 0 = no limit). */
   maxOpenTrades?: number;
   /** Members one guild may have (default 500; 0 = no limit): `/me` and `GET /guilds/:id` list them all. */
@@ -269,6 +275,10 @@ export interface ExtraRoute {
 
 /** Keys per shared space; a player's own spaces together: 1,000 keys and 4 MiB (the same in the PHP hub). */
 const SHARED_KEYS = 100_000, PLAYER_KEYS = 1000, PLAYER_BYTES = 4 * 1024 * 1024;
+/** The `sector` of a receipt for a committee's gift: its `checkpoint` says which, and it is kept once, whoever signs it. */
+const GIFT_SECTOR = -1;
+/** A value of a shared space, its version, and when it was written (`committeeKeepDays`; none: before 0.5). */
+type SharedValue = { version: number; data: unknown; at?: number };
 /** Writes each signer account makes a minute at most in committee spaces (`committeeSpaces`), as the PHP hub. */
 const COSIGNED_PER_MINUTE = 30;
 
@@ -590,7 +600,7 @@ export function createHub(o: HubOptions) {
   const boxes = new Map<string, Mail[]>();
   const mailSeq = { n: 0 };
   // Shared data: what a world keeps between sessions (chunks of a map, a town's buildings…).
-  const shared = new Map<string, Map<string, { version: number; data: unknown }>>(); // space → key → value
+  const shared = new Map<string, Map<string, SharedValue>>(); // space → key → value
   const flags: { account: string; kind: string; detail: string; at: number }[] = [];
   const lim = (v: number | undefined, def: number, max: number) => (v === undefined ? def : Number.isSafeInteger(v) && v >= 1 && v <= max ? v : (() => { throw new Error('Invalid chatLimits'); })());
   const MAIL_MAX = lim(o.chatLimits?.maxLength, 500, 4000), MAIL_PER_MINUTE = lim(o.chatLimits?.perMinute, 30, 10_000);
@@ -902,6 +912,8 @@ export function createHub(o: HubOptions) {
   }
   /** What each account moved this hour with receipts signed by players without standing: `account|hour` → value. */
   const vouched = new Map<string, number>();
+  /** Gifts of committees given (`kind|checkpoint`): each once, for good. */
+  const given = new Set<string>();
   /**
    * The account a player's key signs for when it vouches (a committee's receipt, a value it keeps):
    * one of its devices now (not one it retired), of an account that is no guest and not banned.
@@ -943,7 +955,13 @@ export function createHub(o: HubOptions) {
     if ((accounts.get(r.player) ?? accounts.get(keyOwner.get(r.player) ?? ''))?.guest) return 'rejected';
     // Value-moving receipts need judges with standing (fresh Sybil accounts cannot mint), or the
     // players of a committee within what each may vouch for an hour (`committeeValuePerHour`).
-    if (members.filter(eligibleKey).length < Math.floor(members.length / 2) + 1 && !vouch(r, signers)) return 'rejected';
+    const standing = members.filter(eligibleKey).length >= Math.floor(members.length / 2) + 1;
+    // A committee's gift is given once, to one player: another committee for the same thing (cut from
+    // that one, or two players that agree) cannot give it to somebody else.
+    const gift = !standing || r.sector === GIFT_SECTOR ? `${r.kind}|${r.checkpoint}` : undefined;
+    if (gift !== undefined && given.has(gift)) return 'rejected';
+    if (!standing && !vouch(r, signers)) return 'rejected';
+    if (gift !== undefined) given.add(gift);
     return worth(r) >= (o.auditAboveValue ?? 1000) ? 'pending_audit' : 'final';
   }
 
@@ -2411,16 +2429,27 @@ export function createHub(o: HubOptions) {
     const owner = spaceOwner(space);
     return owner !== null ? owner === a.id || a.keys.some((k) => trusted.has(k)) : a.keys.some(eligibleKey);
   };
+  const committeeSpace = (space: string) => (o.committeeSpaces ?? []).some((p) => (p.endsWith('*') ? space.startsWith(p.slice(0, -1)) : space === p));
+  /** A value of a committee space not written for `committeeKeepDays`: as if it never was. */
+  const lapsed = (space: string, v: { at?: number }) => {
+    const days = o.committeeKeepDays ?? 90;
+    return days > 0 && v.at !== undefined && now() - v.at > days * 86_400_000 && committeeSpace(space);
+  };
+  const kept = (space: string, key: string) => {
+    const v = shared.get(space)?.get(key);
+    return v && !lapsed(space, v) ? v : undefined;
+  };
   route('GET', '/shared/:space/:key', async (req, _u, [space, key]) => {
     await authed(req);
-    return shared.get(space!)?.get(key!) ?? { version: 0, data: null };
+    const v = kept(space!, key!);
+    return { version: v?.version ?? 0, data: v?.data ?? null };
   });
   /** Keys of a space in order, with their versions, after `after` (100 at most): to load a world piece by piece. */
   route('GET', '/shared/:space', async (req, url, [space]) => {
     await authed(req);
     const after = qStr(url, 'after', 128) ?? '';
     const limit = Math.min(100, Math.max(1, qInt(url, 'limit', 100)));
-    const keys = [...(shared.get(space!) ?? new Map()).entries()].filter(([k]) => k > after).sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, limit);
+    const keys = [...(shared.get(space!) ?? new Map()).entries()].filter(([k, v]) => k > after && !lapsed(space!, v)).sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, limit);
     return { entries: keys.map(([key, v]) => ({ key, version: v.version })), cursor: keys.length ? keys[keys.length - 1]![0] : after };
   });
   /**
@@ -2429,7 +2458,7 @@ export function createHub(o: HubOptions) {
    * at most there (two that agree cannot rewrite a whole world).
    */
   const cosigned = (space: string, key: string, version: number, data: unknown, signed: readonly (readonly [string, string])[] | undefined) => {
-    if (!signed || !(o.committeeSpaces ?? []).some((p) => (p.endsWith('*') ? space.startsWith(p.slice(0, -1)) : space === p))) return false;
+    if (!signed || !committeeSpace(space)) return false;
     const value = { t: 'm2p.shared', space, key, version, data };
     const by = new Set<string>();
     for (const [k, s] of signed) {
@@ -2447,9 +2476,10 @@ export function createHub(o: HubOptions) {
     if (!canWrite(a, space!) && !cosigned(space!, key!, version, data ?? null, signed)) fail(403, 'forbidden');
     const size = utf8.encode(canonicalJson(data ?? null)).length;
     if (size > 65_536) fail(413, 'too_large');
-    const sp = shared.get(space!) ?? new Map<string, { version: number; data: unknown }>();
-    const cur = sp.get(key!) ?? { version: 0, data: null };
-    if (cur.version !== version) fail(409, 'conflict');
+    const sp = shared.get(space!) ?? new Map<string, SharedValue>();
+    if ((kept(space!, key!)?.version ?? 0) !== version) fail(409, 'conflict');
+    // Full: what lapsed leaves its place.
+    if (!sp.has(key!) && sp.size >= SHARED_KEYS) for (const [k, v] of sp) if (lapsed(space!, v)) sp.delete(k);
     if (!sp.has(key!) && sp.size >= SHARED_KEYS) fail(409, 'limit_reached');
     const owner = spaceOwner(space!);
     if (owner !== null) {
@@ -2462,10 +2492,9 @@ export function createHub(o: HubOptions) {
       }
       if (keys + 1 > PLAYER_KEYS || bytes > PLAYER_BYTES) fail(409, 'limit_reached');
     }
-    const next = { version: version + 1, data: data ?? null };
-    sp.set(key!, next);
+    sp.set(key!, { version: version + 1, data: data ?? null, at: now() });
     shared.set(space!, sp);
-    return next;
+    return { version: version + 1, data: data ?? null };
   });
 
   // ----- parties (a group that plays together: its own room, queues together) -----
@@ -2954,7 +2983,7 @@ export function createHub(o: HubOptions) {
   /** Everything that must survive a restart (signalling and rate limits are ephemeral). */
   const persistent = () => ({
     accounts, keyOwner, reputation, saves, receipts, loot, offline, boards, friends, guilds, guildOf, flags,
-    trusted, reports, revocations, archivedIds, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
+    trusted, reports, revocations, archivedIds, given, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
     shared, boxes, mailSeq: mailSeq.n, characters, offlineLen, status, staffLog, rooms: roomBook.dump(),
   });
   if (o.restore) {
@@ -2965,6 +2994,7 @@ export function createHub(o: HubOptions) {
     for (const k of ['accounts', 'keyOwner', 'reputation', 'saves', 'receipts', 'loot', 'offline', 'boards', 'friends', 'guilds', 'guildOf', 'flags', 'trusted', 'reports', 'revocations', 'archivedIds', 'shared', 'boxes'] as const)
       refill(me[k] as Map<unknown, unknown>, s[k] as Map<unknown, unknown>);
     if (s.characters) refill(characters, s.characters); // older snapshots have none
+    for (const g of s.given ?? []) given.add(g);
     if (s.offlineLen) refill(offlineLen, s.offlineLen);
     if (s.status) Object.assign(status, s.status);
     if (s.staffLog) staffLog.push(...s.staffLog);

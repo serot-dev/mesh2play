@@ -18,6 +18,7 @@ describe('world boss kept by a crowd', () => {
     // Nobody saw the boss stop: every screen runs it on to the tick due by the clock (and its
     // substitute predicts) while the next leader takes over.
     expect(r.committee.stallMs!).toBeLessThanOrEqual(300);
+    expect(r.committee.back).toBe(0); // nobody saw an older state of it, whoever came into its committee or left it
     expect(r.committee.fewestAfter).toBe(r.committee.size); // it took another member
     // One count on every screen: every hit sent, but perhaps the last one the crashed leader sent.
     expect(r.hits.shown).toHaveLength(1);

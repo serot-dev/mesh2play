@@ -60,7 +60,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1, 'min_reputation_to_host' => 100,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
+            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => null, 'committee_value_per_hour' => 0, 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -2344,7 +2344,7 @@ final class App
                     $signers[$node] = true;
                 }
             }
-            $status = $this->decide($receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
+            $status = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
@@ -2522,8 +2522,19 @@ final class App
         });
     }
 
+    /** Whether a gift is this receipt's to give: the first that comes for it, for good. */
+    private function give(string $gift, string $id): bool
+    {
+        return $this->db->tx(function () use ($gift, $id) {
+            $this->db->upsert('m2p_given', ['k' => $gift, 'receipt' => $id], ['k'], []);
+            // (A current read: under MariaDB's repeatable read a plain SELECT may not see the row another submission just committed.)
+            $lock = $this->db->driver === 'sqlite' ? '' : ' FOR UPDATE';
+            return ($this->db->one("SELECT receipt FROM m2p_given WHERE k = ?$lock", [$gift])['receipt'] ?? null) === $id;
+        });
+    }
+
     /** Status of a receipt: judges must be distinct, standing accounts that do not benefit from it. */
-    private function decide(\stdClass $r, bool $quorumOk, array $members, array $signers = []): string
+    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = []): string
     {
         if (!$quorumOk) {
             return 'rejected';
@@ -2549,7 +2560,15 @@ final class App
         }
         // Judges without standing (fresh Sybil accounts) cannot mint, but the players of a committee
         // may within what each vouches for an hour (`committee_value_per_hour`).
-        if ($eligible < intdiv(count($members), 2) + 1 && !$this->vouch($r, $signers)) {
+        $standing = $eligible >= intdiv(count($members), 2) + 1;
+        // A committee's gift is given once, to one player: another committee for the same thing (cut
+        // from that one, or two players that agree) cannot give it to somebody else.
+        $gift = !$standing || (int) $r->sector === self::GIFT_SECTOR ? hash('sha256', $r->kind . '|' . $r->checkpoint) : null;
+        if ($gift !== null && !$this->give($gift, $id)) {
+            return 'rejected';
+        }
+        if (!$standing && !$this->vouch($r, $signers)) {
+            $this->db->run('DELETE FROM m2p_given WHERE k = ? AND receipt = ?', [$gift, $id]);
             return 'rejected';
         }
         return $this->worth($r) >= (int) $this->cfg['audit_above_value'] ? 'pending_audit' : 'final';
@@ -2600,7 +2619,7 @@ final class App
                     $results[] = ['id' => $id, 'status' => $existing['status']];
                     continue;
                 }
-                $status = $this->decide($r, $ok, $members, array_keys($signers));
+                $status = $this->decide($id, $r, $ok, $members, array_keys($signers));
                 $won = $this->storeReceipt($id, $r, $status, $members);
                 if (!$won && $status !== 'rejected') {
                     // A current read: under MariaDB's repeatable read a plain SELECT would not see the row a
@@ -3034,6 +3053,8 @@ final class App
     // A persistent world: chunks of a map, a town's buildings… `player:<id>` (and `player:<id>:…`)
     // is that player's to write; the rest is for accounts with standing (hosts, judges, your
     // servers). Writes carry the version they replace. Same rules as the Node hub.
+    /** The `sector` of a receipt for a committee's gift: its `checkpoint` says which, and it is kept once, whoever signs it (as the Node hub). */
+    private const GIFT_SECTOR = -1;
     private const SHARED_KEYS = 100000;
     /** Writes each signer account makes a minute at most in committee spaces (`committee_spaces`), as the Node hub. */
     private const COSIGNED_PER_MINUTE = 30;
@@ -3061,8 +3082,8 @@ final class App
     private function sharedGet(array $c, string $space, string $key): array
     {
         $this->authed($c);
-        $row = $this->db->one('SELECT version, data FROM m2p_shared WHERE k = ?', [self::sharedId($space, $key)]);
-        return $row ? ['version' => (int) $row['version'], 'data' => json_decode($row['data'], false)] : ['version' => 0, 'data' => null];
+        $row = $this->db->one('SELECT version, data, at FROM m2p_shared WHERE k = ?', [self::sharedId($space, $key)]);
+        return $row && ((int) $row['at'] === 0 || (int) $row['at'] >= $this->lapsedBefore($space)) ? ['version' => (int) $row['version'], 'data' => json_decode($row['data'], false)] : ['version' => 0, 'data' => null];
     }
 
     /** Keys of a space in order, with their versions, after `after` (100 at most). */
@@ -3076,9 +3097,26 @@ final class App
         }
         $limit = min(100, max(1, self::qInt($q, 'limit', 100)));
         $prefix = bin2hex($space) . ':';
-        $rows = $this->db->all("SELECT k, version FROM m2p_shared WHERE k > ? AND k < ? ORDER BY k LIMIT $limit", [$prefix . bin2hex($after), bin2hex($space) . ';']);
+        $rows = $this->db->all("SELECT k, version FROM m2p_shared WHERE k > ? AND k < ? AND (at = 0 OR at >= ?) ORDER BY k LIMIT $limit", [$prefix . bin2hex($after), bin2hex($space) . ';', $this->lapsedBefore($space)]);
         $entries = array_map(static fn ($r) => ['key' => (string) hex2bin(substr($r['k'], strlen($prefix))), 'version' => (int) $r['version']], $rows);
         return ['entries' => $entries, 'cursor' => $entries ? end($entries)['key'] : $after];
+    }
+
+    private function committeeSpace(string $space): bool
+    {
+        foreach ($this->cfg['committee_spaces'] as $p) {
+            if (str_ends_with($p, '*') ? str_starts_with($space, substr($p, 0, -1)) : $space === $p) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Values of a committee space last written before this (ms) read as never written (`committee_keep_days`); 0 in the others. */
+    private function lapsedBefore(string $space): int
+    {
+        $days = (float) $this->cfg['committee_keep_days'];
+        return $days > 0 && $this->committeeSpace($space) ? (int) floor($this->now() - $days * 86400000) : 0;
     }
 
     /**
@@ -3091,11 +3129,7 @@ final class App
         if (!is_array($signed) || count($signed) > 9) {
             return false;
         }
-        $listed = false;
-        foreach ($this->cfg['committee_spaces'] ?? [] as $p) {
-            $listed = $listed || (str_ends_with($p, '*') ? str_starts_with($space, substr($p, 0, -1)) : $space === $p);
-        }
-        if (!$listed) {
+        if (!$this->committeeSpace($space)) {
             return false;
         }
         $value = (object) ['t' => 'm2p.shared', 'space' => $space, 'key' => $key, 'version' => $version, 'data' => $data];
@@ -3151,21 +3185,29 @@ final class App
                     throw new Fail(409, 'limit_reached');
                 }
             }
+            $lapsed = $this->lapsedBefore($space);
+            $this->db->run('DELETE FROM m2p_shared WHERE k = ? AND at > 0 AND at < ?', [$id, $lapsed]);
             $cur = $this->db->one('SELECT version FROM m2p_shared WHERE k = ?', [$id]);
             if ((int) ($cur['version'] ?? 0) !== $version) {
                 throw new Fail(409, 'conflict');
             }
             if ($cur) {
-                if ($this->db->run('UPDATE m2p_shared SET version = ?, data = ?, size = ? WHERE k = ? AND version = ?', [$version + 1, $encoded, strlen($encoded), $id, $version])->rowCount() !== 1) {
+                if ($this->db->run('UPDATE m2p_shared SET version = ?, data = ?, size = ?, at = ? WHERE k = ? AND version = ?', [$version + 1, $encoded, strlen($encoded), $this->now(), $id, $version])->rowCount() !== 1) {
                     throw new Fail(409, 'conflict');
                 }
             } else {
                 $prefix = bin2hex($space) . ':';
-                if ((int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_shared WHERE k > ? AND k < ?', [$prefix, bin2hex($space) . ';'])['n'] >= self::SHARED_KEYS) {
-                    throw new Fail(409, 'limit_reached');
+                $range = [$prefix, bin2hex($space) . ';'];
+                $full = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_shared WHERE k > ? AND k < ?', $range)['n'] >= self::SHARED_KEYS;
+                if ($full()) {
+                    // What lapsed leaves its place.
+                    $this->db->run('DELETE FROM m2p_shared WHERE k > ? AND k < ? AND at > 0 AND at < ?', [...$range, $lapsed]);
+                    if ($full()) {
+                        throw new Fail(409, 'limit_reached');
+                    }
                 }
                 try {
-                    $this->db->run('INSERT INTO m2p_shared (k, version, data, size) VALUES (?, ?, ?, ?)', [$id, 1, $encoded, strlen($encoded)]);
+                    $this->db->run('INSERT INTO m2p_shared (k, version, data, size, at) VALUES (?, ?, ?, ?, ?)', [$id, 1, $encoded, strlen($encoded), $this->now()]);
                 } catch (\PDOException $e) {
                     if (Db::isUniqueViolation($e)) {
                         throw new Fail(409, 'conflict'); // another writer was first

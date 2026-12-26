@@ -10,7 +10,7 @@ import { HubClock, HubError, type HubClient, type Revocation } from '@mesh2play/
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, type Receipt } from '@mesh2play/trust';
-import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type Gift, type Importance, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Outcome, type Links, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -453,8 +453,14 @@ const ROOTS_QUIET_MS = 2000;
 const GIFT = 'm2p.gf';
 /** A receipt not taken by the hub within this long is let go (its gift is lost: a member keeps trying meanwhile). */
 const GIFT_KEEP_MS = 10 * 60_000;
-/** What a sleeping thing keeps on the hub: its state, the version of what it holds (`sleep.version`), and when it was kept. */
-type SleepData = { s: unknown; sv: number; at: number };
+/**
+ * What a sleeping thing keeps on the hub: its state, the version of what it holds (`sleep.version`),
+ * when it was kept, and what had run and been counted by then (`Committee.counts`: a total or an
+ * action sent again to those that wake it is not counted twice).
+ */
+type SleepData = { s: unknown; sv: number; at: number; c?: ReturnType<Committee<unknown, unknown>['counts']> };
+/** Bytes a sleeping thing's data may take on the hub (it takes 64 KiB): what is left past its state is for what was counted. */
+const SLEEP_BYTES = 60_000;
 /** A sleeping thing's key on the hub: as it is when the hub takes it, else a hash of it. */
 const sleepKey = (k: string) => (/^[\w.:-]{1,128}$/.test(k) ? k : `h-${hashValue(k).slice(0, 48)}`);
 /** A committee's signatures of what a thing slept with go between its leader and its members. */
@@ -465,6 +471,8 @@ const SLEEP = 'm2p.sl';
  * signs it with a time this near its own.
  */
 const SLEEP_QUIET_MS = 2000, SLEEP_BUSY_MS = 30_000, SLEEP_EVERY_MS = 5000, SLEEP_CLOCK_MS = 5000;
+/** A thing woken from what was kept this long ago is kept again, though nobody did anything to it: the hub lets go of what nobody writes for long (`committeeKeepDays`). */
+const SLEEP_RENEW_MS = 7 * 86_400_000;
 
 /** A list of attempts and how they went, `[id, tick, refused]`, as a leader sends it (64 at most). */
 const triedOf = (v: unknown): [string, number, 0 | 1][] => {
@@ -479,7 +487,11 @@ const TAKES = new Set(['consume', 'modify', 'transact']);
  * last sent, or its substitute predicted), when this one last sent it.
  */
 type SharedEntry = {
+  /** The game's id for it (its key in the map is the wire's, which says its room too). */
+  id: string;
   c: Committee<unknown, unknown>;
+  /** This player went to another place: only what it gave is still signed and sent (for that match). */
+  over?: { at: number; matchId: string };
   seen?: SharedDown;
   /** Outside the committee: what this screen shows, run on from `seen` (`d`) to tick `n`; when `seen` came, and how many ticks behind the clock its states usually come. */
   shown?: { d: SharedDown; n: number; s: unknown };
@@ -504,7 +516,7 @@ type SharedEntry = {
   /** At the leader: to whom it showed its mandates in this term (with its first few states). */
   mdTo?: Map<string, { term: number; n: number }>;
   /** Kept on the hub while nobody keeps it (`sleep`): where, its version there, what it last kept, and the signatures being gathered. */
-  sleep?: { space: string; key: string; sv: number; version?: number; kept?: string; at: number; acted: number; dirty?: number; asking?: { v: number; h: string; at: number; n: number; data: SleepData; sigs: Map<string, string>; sent?: boolean } };
+  sleep?: { space: string; key: string; sv: number; version?: number; kept?: string; at: number; acted: number; newer?: boolean; renew?: boolean; dirty?: number; asking?: { v: number; h: string; at: number; n: number; data: SleepData; sigs: Map<string, string>; sent?: boolean } };
 };
 type GiftReceipt = { receipt: Receipt; members: string[]; sigs: Map<string, string>; at: number; done: boolean; sending: boolean; triedAt: number };
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
@@ -565,8 +577,13 @@ class WorldImpl implements World, RoomHost {
   private readonly announced = new Set<string>();
   /** The trees this player is in (`topic`), by name. */
   private readonly topics = new Map<string, Topic<unknown, TopicValue> | DualTopic<unknown, TopicValue>>();
-  /** Shared things: each one's committee, what its leader last sent (to a player not in it), and when the leader last sent it. */
+  /**
+   * The shared things of this place, by their id on the wire (a room's are its own: `boss@room`), and
+   * those left a moment ago with loot still to sign.
+   */
   private readonly sharedThings = new Map<string, SharedEntry>();
+  /** Every shared thing the game asked for (`shared`), to start it again in each place. */
+  private readonly sharedAsked = new Map<string, { start(): void; stop(): void }>();
   /** Things nobody owns (`ambient`): each tells its listeners when its tick changes. */
   private readonly ambients = new Map<string, { frame(): void }>();
   private topicsAt = -Infinity;
@@ -704,6 +721,7 @@ class WorldImpl implements World, RoomHost {
     // Closing or reloading the page leaves at once: the room's place is free, the neighbours know.
     const g = globalThis as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
     const hide = () => {
+      this.stopSharedThings();
       if (this.room) {
         this.verified.leave(); // the others drop this player from the match at once
         if (this.big) this.areas.leave();
@@ -955,7 +973,93 @@ class WorldImpl implements World, RoomHost {
 
   shared<S, A = unknown>(id: string, o: WorldSharedOptions<S, A>): WorldShared<S, A> {
     if (o.importance === 'ambient') throw new Error(`shared ${id}: an ambient thing has no committee (use world.ambient)`);
-    this.sharedThings.get(id)?.crowd?.leave();
+    this.sharedAsked.get(id)?.stop();
+    const fns = new Set<(state: S, tick: number, confirmed: boolean) => void>();
+    const me = this.me;
+    // It is of the place it is in: the open world's boss is not the one of a room. Going to another
+    // place starts that one's (this player joins its committee, or follows it).
+    let at = this.startShared(id, o, fns);
+    const asked = {
+      start: () => void (at = this.startShared(id, o, fns)),
+      stop: () => this.stopShared(at.wire, at.entry),
+    };
+    this.sharedAsked.set(id, asked);
+    const mine = () => at.c.keeping || !at.entry.seen;
+    // Outside the committee: what it shows, run on from the newest state it got (or that state).
+    const shown = () => (at.entry.shown?.d === at.entry.seen ? at.entry.shown : undefined);
+    return {
+      id,
+      get state() {
+        return (mine() ? at.c.view : (shown()?.s ?? at.entry.seen!.s)) as S;
+      },
+      get tick() {
+        return mine() ? at.c.viewAt : (shown()?.n ?? at.entry.seen!.n);
+      },
+      get confirmed() {
+        return mine() ? at.c.confirmed : at.entry.seen!.c;
+      },
+      get predicted() {
+        return mine() ? at.c.predicted : at.entry.seen!.b !== undefined || (shown()?.n ?? -Infinity) > at.entry.seen!.n;
+      },
+      get newest() {
+        return mine() ? at.c.at : (at.entry.seen!.b ?? at.entry.seen!.n);
+      },
+      get provisional() {
+        const m = mine();
+        return (m ? !at.c.awake : at.entry.seen!.w === 0) || (m ? at.c.members : at.entry.seen!.m).length < at.ideal();
+      },
+      get leader() {
+        return at.c.leader;
+      },
+      get members() {
+        return at.c.members;
+      },
+      act: (name, data) => (at.crowd ? at.crowd.act(name, data) : at.c.act({ name, data })),
+      attempt: (name, data) => (at.crowd ? at.crowd.attempt(name, data) : at.c.attempt({ name, data })),
+      add: (amount) => (at.crowd ? at.crowd.add(amount) : at.c.add(amount)),
+      get depth() {
+        return at.crowd ? at.crowd.trees.depth : at.c.members.includes(me) ? 0 : 1;
+      },
+      map: () => (at.crowd && at.map ? cellsOf(at.crowd.trees.census, at.map) : undefined),
+      onState: (fn) => (fns.add(fn), () => fns.delete(fn)),
+      close: () => {
+        if (this.sharedAsked.get(id) !== asked) return;
+        this.sharedAsked.delete(id);
+        asked.stop();
+      },
+    };
+  }
+
+  /** The shared things of the place left stop here (its other players go on with them). */
+  private stopSharedThings(): void {
+    for (const a of this.sharedAsked.values()) a.stop();
+  }
+
+  /** Those of the place this player is in now start. */
+  private startSharedThings(): void {
+    for (const a of this.sharedAsked.values()) a.start();
+  }
+
+  private stopShared(wire: string, e: SharedEntry): void {
+    if (this.sharedThings.get(wire) !== e || e.over) return;
+    // Its committee is told: it goes on at once.
+    if (!e.crowd) e.c.leave();
+    if (e.crowd) {
+      e.crowd.leave();
+      const name = `m2p.sh:${wire}`;
+      if (this.topics.get(name) === (e.crowd.trees as unknown as Topic<unknown, TopicValue>)) this.topics.delete(name);
+      this.holdTopicLinks();
+    }
+    // What it gave a moment ago is still signed and sent to the hub.
+    if ([...e.gifts.values()].some((r) => !r.done)) e.over = { at: this.clock(), matchId: this.matchId };
+    else this.sharedThings.delete(wire);
+  }
+
+  /** A shared thing in this place: its committee (and trees), its messages under the place's own id. */
+  private startShared<S, A>(id: string, o: WorldSharedOptions<S, A>, fns: Set<(state: S, tick: number, confirmed: boolean) => void>) {
+    const wire = this.room ? `${id}@${this.room.id}` : id;
+    // (A room's things end with it: none sleeps.)
+    const sleep = this.room ? undefined : o.sleep;
     const tickMs = o.tickMs ?? 100;
     // Who may keep it: this player (if it may) and those here (the room's players, or those it
     // sees, and the members it is linked with); a phone counts less. In the open world, also those
@@ -967,7 +1071,7 @@ class WorldImpl implements World, RoomHost {
       const out: { id: string; weight?: number; far?: boolean }[] = may(this.me) ? [{ id: this.me, weight: canCarry() ? 1 : 0.3 }] : [];
       const here = new Set(this.players);
       const linked = new Set(this.links.peers);
-      for (const p of this.sharedThings.get(id)?.c.members ?? []) if (p !== this.me && linked.has(p)) here.add(p);
+      for (const p of this.sharedThings.get(wire)?.c.members ?? []) if (p !== this.me && linked.has(p)) here.add(p);
       for (const p of here) if (may(p)) out.push({ id: p });
       if (this.byAreas) {
         const now = this.clock();
@@ -1000,11 +1104,11 @@ class WorldImpl implements World, RoomHost {
     // How many it asks for whoever is here: with fewer, it is provisional (what it gives of value waits).
     const ideal = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: Infinity });
     const common = {
-      me: this.me, id, tickMs, spec: { spawn: o.spawn, step: o.step }, candidates, size, ideal, may,
+      me: this.me, id: wire, tickMs, spec: { spawn: (_, ctx) => o.spawn(id, ctx), step: o.step } satisfies CommitteeSpec<S, A>, candidates, size, ideal, may,
       ...(o.near ? { near: o.near } : {}),
       ...(o.gives ? { gives: o.gives as (before: unknown, after: unknown, tick: number) => readonly Gift[] } : {}),
       // What it slept with, read from the hub when a committee starts from spawn.
-      ...(o.sleep ? { slept: () => this.slept(id), wake: (kept: unknown, ms: number) => this.woken(kept, ms, o.sleep as NonNullable<WorldSharedOptions<S, A>['sleep']>) } : {}),
+      ...(sleep ? { slept: () => this.slept(wire), wake: (kept: unknown, ms: number) => this.woken(kept, ms, sleep) } : {}),
       ...(o.predict ? { predict: o.predict } : {}),
       ...(o.lead ? { lead: o.lead as (state: unknown) => string | null | undefined } : {}),
       ...(o.fair ? { fair: o.fair } : {}),
@@ -1039,82 +1143,46 @@ class WorldImpl implements World, RoomHost {
           ...(this.links.placeOf ? { distance: this.distanceOf } : {}),
         })
       : undefined;
-    const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, links: { send: (p, m, x) => links.send(p, m, x) } });
-    const entry: SharedEntry = { c: c as unknown as Committee<unknown, unknown>, follow: crowd ? crowd.following : new Following(tickMs), sentAt: -Infinity, tickMs, fns: new Set(), gifts: new Map(), ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
+    const follow = crowd ? crowd.following : new Following(tickMs);
+    const c = crowd ? crowd.committee : new Committee<S, A>({ ...common, shown: () => follow.last, links: { send: (p, m, x) => links.send(p, m, x) } });
+    // (Here again a moment after leaving: what it gave then is still to be signed and sent.)
+    const gifts = this.sharedThings.get(wire)?.gifts ?? new Map<string, GiftReceipt>();
+    const entry: SharedEntry = { id, c: c as unknown as Committee<unknown, unknown>, follow, sentAt: -Infinity, tickMs, fns: fns as unknown as SharedEntry['fns'], gifts, ...(crowd ? { crowd: crowd as unknown as SharedCrowd<unknown, unknown> } : {}) };
     // Outside its committee (without a crowd, whose trees check them): followed by the leader's mandates.
-    if (!crowd) entry.roots = new MandateRoots(id, verifyValue, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
-    if (o.sleep) entry.sleep = { space: o.sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), sv: o.sleep.version ?? 1, at: -Infinity, acted: 0 };
+    if (!crowd) entry.roots = new MandateRoots(wire, verifyValue, () => this.clock() - (entry.rootAt ?? -Infinity), this.clock, ROOTS_QUIET_MS);
+    if (sleep) entry.sleep = { space: sleep.space ?? 'sleep', key: sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`), sv: sleep.version ?? 1, at: -Infinity, acted: 0 };
     // What a confirmed tick gave: a receipt this member signs (unless it gets it), to the leader, which sends it to the hub.
-    if (o.gives) c.onGift((g) => this.gave(id, entry, g));
-    this.sharedThings.set(id, entry);
-    const topicName = `m2p.sh:${id}`;
+    if (o.gives) c.onGift((g) => this.gave(wire, entry, g));
+    this.sharedThings.set(wire, entry);
     if (crowd) {
       // Its state down the trees: what a player outside its committee shows.
       crowd.onDown((d) => {
         entry.seen = d;
         this.followed(entry);
       });
-      this.topics.set(topicName, crowd.trees as unknown as Topic<unknown, TopicValue>);
+      this.topics.set(`m2p.sh:${wire}`, crowd.trees as unknown as Topic<unknown, TopicValue>);
     }
-    // In the committee: what it shows, ticks and (while the leader's are late) predictions.
+    // In the committee: what it shows, ticks and (while the leader's are late) predictions. Going in or
+    // out of it, the screen goes on from the last it showed.
     c.onView((st, n, predicted) => {
-      if (!c.members.includes(this.me)) return;
-      for (const fn of [...entry.fns]) fn(st, n, !predicted && n <= c.confirmed);
+      if (entry.over || !c.keeping) return;
+      entry.seen = { term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(c.awake ? {} : { w: 0 as const }) };
+      entry.shown = { d: entry.seen, n, s: st };
+      for (const fn of [...fns]) fn(st, n, !predicted && n <= c.confirmed);
     });
-    const mine = () => c.members.includes(this.me) || !entry.seen;
-    // Outside the committee: what it shows, run on from the newest state it got (or that state).
-    const shown = () => (entry.shown?.d === entry.seen ? entry.shown : undefined);
-    const me = this.me;
-    return {
-      id,
-      get state() {
-        return (mine() ? c.view : (shown()?.s ?? entry.seen!.s)) as S;
-      },
-      get tick() {
-        return mine() ? c.viewAt : (shown()?.n ?? entry.seen!.n);
-      },
-      get confirmed() {
-        return mine() ? c.confirmed : entry.seen!.c;
-      },
-      get predicted() {
-        return mine() ? c.predicted : entry.seen!.b !== undefined || (shown()?.n ?? -Infinity) > entry.seen!.n;
-      },
-      get newest() {
-        return mine() ? c.at : (entry.seen!.b ?? entry.seen!.n);
-      },
-      get provisional() {
-        return (mine() ? c.members : entry.seen!.m).length < ideal();
-      },
-      get leader() {
-        return c.leader;
-      },
-      get members() {
-        return c.members;
-      },
-      act: (name, data) => (crowd ? crowd.act(name, data) : c.act({ name, data })),
-      attempt: (name, data) => (crowd ? crowd.attempt(name, data) : c.attempt({ name, data })),
-      add: (amount) => (crowd ? crowd.add(amount) : c.add(amount)),
-      get depth() {
-        return crowd ? crowd.trees.depth : c.members.includes(me) ? 0 : 1;
-      },
-      map: () => (crowd && crowdOf?.map ? cellsOf(crowd.trees.census, crowdOf.map) : undefined),
-      onState: (fn) => (entry.fns.add(fn as (s: unknown, n: number, ok: boolean) => void), () => entry.fns.delete(fn as (s: unknown, n: number, ok: boolean) => void)),
-      close: () => {
-        if (this.sharedThings.get(id) !== entry) return;
-        this.sharedThings.delete(id);
-        if (crowd) {
-          crowd.leave();
-          if (this.topics.get(topicName) === (crowd.trees as unknown as Topic<unknown, TopicValue>)) this.topics.delete(topicName);
-          this.holdTopicLinks();
-        }
-      },
-    };
+    return { wire, entry, c, crowd, ideal, map: crowdOf?.map };
   }
 
   /** The committees tick; a leader sends each new state to the players here that are not in its committee. */
   private tickShared(): void {
     const now = this.clock();
     for (const [id, e] of this.sharedThings) {
+      // Left for another place: only what it gave is still signed and sent, a minute at most.
+      if (e.over) {
+        this.giftsTick(id, e, now);
+        if (now - e.over.at > 60_000 || ![...e.gifts.values()].some((r) => !r.done)) this.sharedThings.delete(id);
+        continue;
+      }
       // Outside the committee: what it shows runs on while the leader's states are late.
       this.followed(e);
       if (e.gifts.size) this.giftsTick(id, e, now);
@@ -1133,7 +1201,7 @@ class WorldImpl implements World, RoomHost {
       if (lead && e.c.changedAt <= (e.sentN ?? -1) && now - e.sentAt < QUIET_SEND_MS) continue;
       e.sentAt = now;
       e.sentN = e.c.viewAt;
-      const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}) };
+      const msg = { t: SHARED, i: id, term: e.c.currentTerm, m: e.c.members, n: e.c.viewAt, s: e.c.view, c: e.c.confirmed, z: e.c.origin, ...(sub ? { b: e.c.at } : {}), ...(e.c.awake ? {} : { w: 0 }) };
       const term = e.c.currentTerm;
       for (const p of this.players) {
         if (e.c.members.includes(p)) continue;
@@ -1156,7 +1224,7 @@ class WorldImpl implements World, RoomHost {
   private sharedIn(from: string, msg: Record<string, unknown>): void {
     const e = this.sharedThings.get(msg.i as string);
     const term = msg.term, n = msg.n, c = msg.c, m = msg.m, b = msg.b, z = msg.z;
-    if (!e || typeof term !== 'number' || typeof n !== 'number' || typeof c !== 'number' || !Array.isArray(m) || m.length > 16 || (b !== undefined && typeof b !== 'number')) return;
+    if (!e || e.over || typeof term !== 'number' || typeof n !== 'number' || typeof c !== 'number' || !Array.isArray(m) || m.length > 16 || (b !== undefined && typeof b !== 'number')) return;
     if (z !== undefined && (typeof z !== 'number' || !Number.isFinite(z))) return;
     const members = m.filter((x): x is string => typeof x === 'string');
     // A leader's state (from the leader it names); a prediction from the substitute it names.
@@ -1176,7 +1244,7 @@ class WorldImpl implements World, RoomHost {
       }
       e.rootAt = this.clock();
     }
-    const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}) };
+    const d: SharedDown = { term, n, s: msg.s, c, m: members, ...(b !== undefined ? { b } : {}), ...(z !== undefined ? { z } : {}), ...(msg.w === 0 ? { w: 0 as const } : {}) };
     // How this player's attempts went (from the leader, with its state).
     if (b === undefined && z !== undefined) e.c.heard(triedOf(msg.o), typeof msg.os === 'number' ? msg.os : n, c, z);
     if (!e.follow.take(d, from, members[0] ?? null, members[1] ?? null, this.clock())) return;
@@ -1197,9 +1265,10 @@ class WorldImpl implements World, RoomHost {
     } catch {
       return;
     }
-    const scope = `${this.matchId}|${id}|${g.id}`;
-    // (`tick` 0: the hub keeps a gift once, whatever tick gave it.)
-    const receipt: Receipt = { kind, player: g.player, data, sector: 0, tick: 0, checkpoint: scope.length <= 128 ? scope : `#${hashValue(scope)}`, value: 0 };
+    // (Each world of the game has its own chests.)
+    const scope = `${this.o.world ? `${this.o.world}/` : ''}${e.over?.matchId ?? this.matchId}|${e.id}|${g.id}`;
+    // (`sector` -1: a gift, which the hub keeps once by its `checkpoint`, whatever tick gave it and whoever it went to.)
+    const receipt: Receipt = { kind, player: g.player, data, sector: -1, tick: 0, checkpoint: scope.length <= 128 ? scope : `#${hashValue(scope)}`, value: 0 };
     const rid = receiptId(receipt);
     const had = e.gifts.get(rid);
     // Those that must sign: the committee but the one that gets it (nine at most, as the hub takes).
@@ -1235,17 +1304,22 @@ class WorldImpl implements World, RoomHost {
     );
   }
 
-  /** What a thing slept with (`sleep`), read from the hub by each member of a committee that starts from spawn. */
-  private async slept(id: string): Promise<{ v: number; at: number; s: unknown } | undefined> {
+  /**
+   * What a thing slept with (`sleep`), read from the hub by each member of a committee that starts
+   * from spawn (it rejects while the hub does not answer: it is asked again).
+   */
+  private async slept(id: string): Promise<{ v: number; at: number; s: unknown; c?: unknown } | undefined> {
     const s = this.sharedThings.get(id)?.sleep;
-    // (A room's things end with it: none sleeps.)
-    if (!s || this.room) return undefined;
+    if (!s) return undefined;
     const r = await this.hub.sharedGet(s.space, s.key);
-    s.version ??= r.version;
+    s.version = r.version;
     const d = r.data as Partial<SleepData> | null;
     if (!r.version || !d || typeof d !== 'object' || typeof d.at !== 'number' || !Number.isFinite(d.at)) return undefined;
-    s.kept ??= hashValue(d.s);
-    return { v: r.version, at: d.at, s: d };
+    // Kept by a newer version of the game: not woken here, nor written over.
+    s.newer = typeof d.sv === 'number' && d.sv > s.sv;
+    s.kept = hashValue([d.s, d.c ?? null]);
+    s.renew = this.clock() - d.at > SLEEP_RENEW_MS;
+    return { v: r.version, at: d.at, s: d, ...(d.c ? { c: d.c } : {}) };
   }
 
   /** What it slept with, woken (the same on every member): undefined if kept with another version, or no longer valid. */
@@ -1254,6 +1328,12 @@ class WorldImpl implements World, RoomHost {
     if (!d || typeof d !== 'object' || d.sv !== (o.version ?? 1) || !('s' in d)) return undefined;
     const s = structuredClone(d.s) as S;
     return o.wake ? o.wake(s, ms) : s;
+  }
+
+  /** What a thing keeps on the hub now, the same on every member at the same tick. */
+  private sleepData(e: SharedEntry, at: number): SleepData {
+    const c = e.c.counts(SLEEP_BYTES - JSON.stringify(e.c.state ?? null).length);
+    return { s: e.c.state, sv: e.sleep!.sv, at, ...(c ? { c } : {}) };
   }
 
   /** What the committee signs to keep a thing on the hub: as the hub checks it (`committeeSpaces`). */
@@ -1273,7 +1353,7 @@ class WorldImpl implements World, RoomHost {
       if (s.asking.sent || now - s.asking.at <= 3000) return;
       s.asking = undefined;
     }
-    if (this.room || !c.awake || c.members.length < 2 || c.actedAt <= s.acted) return;
+    if (s.newer || !c.awake || c.members.length < 2 || (c.actedAt <= s.acted && !s.renew)) return;
     // Since when players did what is not kept yet: kept once they stop a while, or after a while if they go on.
     s.dirty ??= now;
     if (now - s.at < SLEEP_EVERY_MS || ((c.at - c.actedAt) * e.tickMs < SLEEP_QUIET_MS && now - s.dirty < SLEEP_BUSY_MS)) return;
@@ -1282,18 +1362,20 @@ class WorldImpl implements World, RoomHost {
     if (s.version === undefined) {
       void this.hub.sharedGet(s.space, s.key).then((r) => {
         s.version ??= r.version;
-        const d = r.data as { s?: unknown } | null;
-        if (d && typeof d === 'object' && 's' in d) s.kept ??= hashValue(d.s);
+        const d = r.data as Partial<SleepData> | null;
+        if (!d || typeof d !== 'object' || !('s' in d)) return;
+        s.newer = typeof d.sv === 'number' && d.sv > s.sv;
+        s.kept ??= hashValue([d.s, d.c ?? null]);
       }, () => {});
       return;
     }
-    const h = hashValue(c.state);
-    if (h === s.kept) {
+    const data = this.sleepData(e, now);
+    const h = hashValue([data.s, data.c ?? null]);
+    if (h === s.kept && !s.renew) {
       s.acted = c.actedAt;
       s.dirty = undefined;
       return;
     }
-    const data: SleepData = { s: c.state, sv: s.sv, at: now };
     s.asking = { v: s.version, h, at: now, n: c.actedAt, data, sigs: new Map([[this.me, signValue(this.secret, this.sleepValue(s, s.version, data))]]) };
     for (const m of c.members) if (m !== this.me) this.links.send(m, { t: SLEEP, i: id, k: 'p', v: s.version, h, at: now }, { reliable: true });
   }
@@ -1308,8 +1390,10 @@ class WorldImpl implements World, RoomHost {
     if (!e || !s || typeof m.v !== 'number' || typeof m.h !== 'string') return;
     if (m.k === 'p') {
       // The same state here, kept at about this time (it is how long it slept when it wakes).
-      if (e.c.leader !== from || !e.c.members.includes(this.me) || typeof m.at !== 'number' || Math.abs(m.at - this.clock()) > SLEEP_CLOCK_MS || hashValue(e.c.state) !== m.h) return;
-      const sig = signValue(this.secret, this.sleepValue(s, m.v, { s: e.c.state, sv: s.sv, at: m.at }));
+      if (e.c.leader !== from || !e.c.awake || !e.c.members.includes(this.me) || typeof m.at !== 'number' || Math.abs(m.at - this.clock()) > SLEEP_CLOCK_MS) return;
+      const data = this.sleepData(e, m.at);
+      if (hashValue([data.s, data.c ?? null]) !== m.h) return;
+      const sig = signValue(this.secret, this.sleepValue(s, m.v, data));
       this.links.send(from, { t: SLEEP, i: m.i, k: 's', v: m.v, h: m.h, s: sig }, { reliable: true });
       return;
     }
@@ -1322,6 +1406,7 @@ class WorldImpl implements World, RoomHost {
       (r) => {
         s.version = r.version;
         s.kept = a.h;
+        s.renew = false;
         s.acted = Math.max(s.acted, a.n);
         s.dirty = undefined;
         if (s.asking === a) s.asking = undefined;
@@ -1386,7 +1471,7 @@ class WorldImpl implements World, RoomHost {
    */
   private followed(e: SharedEntry): void {
     const d = e.seen;
-    if (!d || e.c.members.includes(this.me)) return;
+    if (!d || e.c.keeping) return;
     const now = this.clock();
     const was = e.shown, same = was?.d === d;
     if (!same) e.seenAt = now;
@@ -1415,7 +1500,7 @@ class WorldImpl implements World, RoomHost {
     const need = new Set<string>();
     for (const t of this.topics.values()) for (const p of t.peers) need.add(p);
     // The other members of each committee this player is in: kept linked, whoever it sees.
-    for (const e of this.sharedThings.values()) if (e.c.members.includes(this.me)) for (const p of e.c.members) if (p !== this.me) need.add(p);
+    for (const e of this.sharedThings.values()) if (!e.over && e.c.members.includes(this.me)) for (const p of e.c.members) if (p !== this.me) need.add(p);
     for (const p of need) if (!this.topicLinks.has(p)) {
       this.topicLinks.add(p);
       if (this.links.hold) this.links.hold(p);
@@ -1764,6 +1849,7 @@ class WorldImpl implements World, RoomHost {
     }
     if (isMsg(msg) && msg.t === COMMITTEE_TAG) {
       const e = this.sharedThings.get(msg.i as string);
+      if (e?.over) return;
       return void (e?.crowd ? e.crowd.receive(from, msg) : e?.c.receive(from, msg));
     }
     if (isMsg(msg) && msg.t === SHARED) return this.sharedIn(from, msg);
@@ -1786,6 +1872,7 @@ class WorldImpl implements World, RoomHost {
 
   async entered(room: RoomImpl): Promise<void> {
     const seq = ++this.moves;
+    this.stopSharedThings();
     if (this.room) {
       const old = this.room;
       old.stop();
@@ -1826,6 +1913,7 @@ class WorldImpl implements World, RoomHost {
     );
     for (const r of room.raw.revoked) seated.revoke(r, false);
     this.match('room', { spawn: this.o.spawn });
+    this.startSharedThings();
     if (big) this.placeHere();
     this.emit('room', room);
   }
@@ -1840,10 +1928,12 @@ class WorldImpl implements World, RoomHost {
       this.big = false;
     }
     const seq = ++this.moves;
+    this.stopSharedThings();
     this.dropSeats();
     this.room = null;
     this.scene = 'alone';
     this.match('solo', { spawn: this.o.spawn });
+    this.startSharedThings();
     this.emit('room', null, why);
     const next = () => {
       if (seq !== this.moves || this.stopped) return;
@@ -1906,7 +1996,9 @@ class WorldImpl implements World, RoomHost {
 
   async leave(): Promise<void> {
     for (const t of this.topics.values()) t.leave();
+    this.stopSharedThings();
     this.topics.clear();
+    this.sharedAsked.clear();
     this.sharedThings.clear();
     if (this.room) await this.room.leave();
     this.leaveWorld();

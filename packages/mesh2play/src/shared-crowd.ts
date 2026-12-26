@@ -12,11 +12,14 @@
  * counted twice. `World` uses it; tests run it on `SimNet`.
  */
 import { DualTopic, TOPIC_TAG, type TopicLinks } from '@mesh2play/mesh';
-import { COMMITTEE_TAG, Committee, type CommitteeOptions, type CommitteeSpec, type Outcome, type Position } from '@mesh2play/verified';
+import { COMMITTEE_TAG, Committee, type CommitteeOptions, type Outcome } from '@mesh2play/verified';
 import { MandateRoots } from './mandates';
 
-/** A shared thing's state as its committee sends it to those outside it: its leader's, or, with `b`, one its substitute predicted on top of tick `b`. */
-export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number; z?: number; o?: readonly (readonly [string, string, number, 0 | 1])[]; os?: number };
+/**
+ * A shared thing's state as its committee sends it to those outside it: its leader's, or, with `b`,
+ * one its substitute predicted on top of tick `b`. `w` (0): as spawned, until what it slept with is read.
+ */
+export type SharedDown = { term: number; n: number; s: unknown; c: number; m: string[]; b?: number; z?: number; w?: 0; o?: readonly (readonly [string, string, number, 0 | 1])[]; os?: number };
 
 /** What goes down a tree: a state, or the leader's own signed message passed on by the substitute (`f`). */
 type Down = SharedDown | { f: { e: number; n: number; d: SharedDown; s?: string } };
@@ -38,6 +41,12 @@ export class Following {
   private realAt = -Infinity;
 
   constructor(private readonly tickMs: number) {}
+
+  /** The newest state of its leader here, and when it came: what its followers go on from if all its keepers go (`CommitteeOptions.shown`). */
+  get last(): { s: unknown; n: number; z: number; at: number; awake: boolean } | undefined {
+    const r = this.real;
+    return r?.z === undefined ? undefined : { s: r.s, n: r.n, z: r.z, at: this.realAt, awake: r.w !== 0 };
+  }
 
   /** What to show now. */
   get shown(): SharedDown | undefined {
@@ -73,28 +82,12 @@ export interface CrowdLinks {
   readonly peers: readonly string[];
 }
 
-/** Options for `SharedCrowd`: its committee's (`gives`, `lead`, `fair`, `sameNetwork`, `onLie` as for `Committee`), and its trees'. */
-export interface SharedCrowdOptions<S, A> extends Pick<CommitteeOptions<S, A>, 'gives' | 'lead' | 'fair' | 'sameNetwork' | 'onLie'> {
-  me: string;
-  id: string;
-  spec: CommitteeSpec<S, A>;
+/**
+ * Options for `SharedCrowd`: its committee's, all of them (what it gives, who leads it, the order,
+ * what it slept with…), and its trees'.
+ */
+export interface SharedCrowdOptions<S, A> extends Omit<CommitteeOptions<S, A>, 'links' | 'settleMs' | 'totalsAs' | 'shown' | 'now'> {
   links: CrowdLinks;
-  /** Players that may keep it (this one too, if it may), with what each can carry. */
-  candidates(): Iterable<{ id: string; weight?: number; far?: boolean }>;
-  /** Who may keep it (the game's `keep`): another committee met through the crowd is followed only if its leader may. */
-  may?(player: string): boolean;
-  size?: number | (() => number);
-  /** How many its importance asks for whoever is here: with fewer, it is provisional. */
-  ideal?: number | (() => number);
-  /** As for `Committee`: how long the first committee waits for as many candidates as it wants. */
-  waitMs?: number;
-  tickMs?: number;
-  leaseMs?: number;
-  near?(): readonly Position[];
-  /** As for `Committee`: what a member shows (default `'always'`, the tick due by the clock). */
-  predict?: 'always' | 'late';
-  /** As for `Committee`: how far a member is from the players near the thing (the nearest leads). */
-  latency?(member: string): number | undefined;
   /** As for `Topic`: players each passes things on to, and totals the root checks a second. */
   fanout?: number;
   checks?: number;
@@ -102,8 +95,6 @@ export interface SharedCrowdOptions<S, A> extends Pick<CommitteeOptions<S, A>, '
   cell?(): string | undefined;
   /** As for `Topic`: the round trip between two players (ms), to place each where things reach it soonest. */
   distance?(a: string, b: string): number | undefined;
-  sign?(value: unknown): string;
-  verify?(player: string, value: unknown, signature: string): boolean;
   now(): number;
 }
 
@@ -134,27 +125,13 @@ export class SharedCrowd<S, A> {
     this.following = new Following(tickMs);
     this.name = `m2p.sh:${o.id}`;
     const c = (this.committee = new Committee<S, A>({
-      me: o.me, id: o.id, spec: o.spec, links: { send: (p, m, x) => o.links.send(p, m, x) },
-      candidates: o.candidates, settleMs: SETTLE_MS, now: o.now,
-      ...(o.may ? { may: o.may } : {}),
-      ...(o.size !== undefined ? { size: o.size } : {}),
-      ...(o.ideal !== undefined ? { ideal: o.ideal } : {}),
-      ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}),
-      ...(o.tickMs !== undefined ? { tickMs: o.tickMs } : {}),
-      ...(o.leaseMs !== undefined ? { leaseMs: o.leaseMs } : {}),
-      ...(o.near ? { near: o.near } : {}),
-      ...(o.predict ? { predict: o.predict } : {}),
-      ...(o.latency ? { latency: o.latency } : {}),
-      // What it gives, who leads it, the order and the networks, and what a leader that lies leads to: as for any committee.
-      ...(o.gives ? { gives: o.gives } : {}),
-      ...(o.lead ? { lead: o.lead } : {}),
-      ...(o.fair ? { fair: o.fair } : {}),
-      ...(o.sameNetwork ? { sameNetwork: o.sameNetwork } : {}),
-      ...(o.onLie ? { onLie: o.onLie } : {}),
+      // Its committee's options as given (what it gives, who leads it, the order, what it slept with…): as for any committee.
+      ...o,
+      links: { send: (p, m, x) => o.links.send(p, m, x) },
+      settleMs: SETTLE_MS,
+      shown: () => this.following.last,
       // Totals that came up the trees are signed as the trees sign them: their signatures show a member they are real.
       totalsAs: this.name,
-      ...(o.sign ? { sign: o.sign } : {}),
-      ...(o.verify ? { verify: o.verify } : {}),
     }));
     // Whoever its mandates say leads is the root of one tree, its substitute of the other.
     const roots = (this.roots = new MandateRoots(o.id, o.verify, () => o.now() - this.heard, o.now));
@@ -243,14 +220,14 @@ export class SharedCrowd<S, A> {
    */
   act(name: string, data: A): string {
     return this.committee.act({ name, data }, (a) => {
-      if (!this.committee.members.includes(this.o.me)) this.trees.tell({ a });
+      if (!this.committee.keeping) this.trees.tell({ a });
     });
   }
 
   /** As `act`, and how it went (`Committee.attempt`): heard with the newest attempts that go down the trees. */
   attempt(name: string, data: A): { id: string; outcome: Promise<Outcome> } {
     return this.committee.attempt({ name, data }, (a) => {
-      if (!this.committee.members.includes(this.o.me)) this.trees.tell({ a });
+      if (!this.committee.keeping) this.trees.tell({ a });
     });
   }
 
@@ -268,7 +245,7 @@ export class SharedCrowd<S, A> {
     if (!c.isLeader && c.substitute === this.o.me && mine !== undefined && c.late && c.predicted && c.viewAt > this.predN && now - this.predAt >= (this.o.tickMs ?? 100) / 2) {
       this.predAt = now;
       this.predN = c.viewAt;
-      this.trees.publish({ term: c.currentTerm, n: c.viewAt, s: c.view, c: c.confirmed, m: [...c.members], b: c.at, z: c.origin });
+      this.trees.publish({ term: c.currentTerm, n: c.viewAt, s: c.view, c: c.confirmed, m: [...c.members], b: c.at, z: c.origin, ...(c.awake ? {} : { w: 0 as const }) });
     }
     if (!c.isLeader || mine === undefined || now - this.sentAt < (this.o.tickMs ?? 100)) return;
     // Nothing changed since the last it published (a scoreboard nobody scores on): once a second,
@@ -281,7 +258,7 @@ export class SharedCrowd<S, A> {
     this.sentAt = now;
     this.sentN = c.at;
     const tr = c.triedAll(64);
-    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(tr.tried.length ? { o: tr.tried, os: tr.since } : {}) });
+    this.trees.publish({ term: c.currentTerm, n: c.at, s: c.state, c: c.confirmed, m: [...c.members], z: c.origin, ...(c.awake ? {} : { w: 0 as const }), ...(tr.tried.length ? { o: tr.tried, os: tr.since } : {}) });
     const sub = c.substitute;
     const msg = this.trees.messageOf(mine);
     if (sub && sub !== this.o.me && msg && this.trees.rootOf((1 - mine) as 0 | 1) === sub) this.o.links.send(sub, { t: COMMITTEE_TAG, i: this.o.id, k: 'f', f: msg }, { reliable: false });
@@ -300,6 +277,7 @@ export class SharedCrowd<S, A> {
   }
 
   leave(): void {
+    this.committee.leave();
     this.trees.leave();
   }
 

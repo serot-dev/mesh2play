@@ -138,7 +138,8 @@ export interface SharedSpec<S, A> {
    * Kept while nobody is near: signed by its committee after each change, kept on the hub (`space`,
    * default `'sleep'`); the next committee that starts from `spawn` wakes from it, each member
    * itself: `wake` gives what time did to it (undefined: no longer valid, as spawned). Kept by
-   * another `version`: not woken.
+   * another `version`: not woken. A hub that is slow or down stops nobody: the thing goes on as spawned
+   * meanwhile, `provisional`, and what players did runs on what it slept with once that is read.
    */
   sleep?: { readonly space?: string; readonly version?: number; wake?(state: S, sleptMs: number): S | undefined };
 }

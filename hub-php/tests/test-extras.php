@@ -30,6 +30,8 @@ $c['sum_boards'] = ['kills.*'];
 $c['guild_max_members'] = 3;
 $c['committee_value_per_hour'] = 1000;
 $c['committee_spaces'] = ['sleep'];
+// (Short, so that the conformance sees a value lapse.)
+$c['committee_keep_days'] = 15 / 86400;
 $c['guests'] = ['ttl_days' => 7, 'per_ip_per_hour' => 4, 'max' => 100000];
 $c['room_limits'] = ['cap-' => 2];
 $c['room_types'] = ['duel' => ['max' => 2, 'spectators' => 1, 'visibility' => ['public', 'private', 'friends', 'guild', 'invite'], 'hold_seconds' => 10], 'trio' => ['max' => 3, 'reserved' => 1, 'visibility' => ['private']], 'hall' => ['max' => 20, 'visibility' => ['guild', 'invite'], 'persistent' => true, 'guests' => false]];

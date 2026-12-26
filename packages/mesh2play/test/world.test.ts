@@ -778,6 +778,64 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of worlds) await w.leave();
   }, 30_000);
 
+  it('a player that goes into the committee, or out of it, never sees an older state: it goes on from the last it showed', async () => {
+    type Clock = { t: number };
+    for (const crowd of [false, true]) {
+      const { join } = setup(undefined, 120);
+      const worlds: World[] = [];
+      if (crowd) {
+        // Each sees only the nearest: who is chosen may have no link with the leader yet.
+        for (let i = 0; i < 9; i++) {
+          const w = await join({ things: { ghost }, sight: 25, grain: 10 });
+          w.move({ at: [i * 10, 0] });
+          worlds.push(w);
+        }
+      } else {
+        worlds.push(await join({ room: { create: { type: 'party', visibility: 'private' } } }));
+        for (let i = 0; i < 5; i++) worlds.push(await join({ room: { join: worlds[0]!.room!.code } }));
+      }
+      await play(worlds, 1500);
+      const out = new Set<string>();
+      const things = worlds.map((w) => w.shared<Clock, never>('clock', {
+        ...(crowd ? { crowd: true } : {}), spawn: () => ({ t: 0 }), step: (_, __, ___, ctx) => ({ t: ctx.tick }), size: 3, keep: (p) => !out.has(p),
+      }));
+      await play(worlds, 4000);
+      const last = things.map((x) => ({ n: x.tick, at: Date.now() }));
+      let back = 0, stopped = 0, wrong = 0, ins = 0, outs = 0;
+      const was = things.map((x, i) => x.members.includes(worlds[i]!.me));
+      const watch = async (ms: number) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          for (const w of worlds) w.frame();
+          for (const [i, x] of things.entries()) {
+            const n = x.tick, l = last[i]!;
+            if (n < l.n) back++;
+            if (x.state.t !== n) wrong++;
+            if (n !== l.n) last[i] = { n, at: Date.now() };
+            else if (Date.now() - l.at > 600) stopped++;
+            const m = x.members.includes(worlds[i]!.me);
+            if (m && !was[i]) ins++;
+            if (!m && was[i]) outs++;
+            was[i] = m;
+          }
+          await wait(10);
+        }
+      };
+      // One of its members after another may keep it no longer (killed, and back elsewhere), and may again later.
+      for (let k = 0; k < 6; k++) {
+        const members = things.find((x, i) => x.leader === worlds[i]!.me)?.members ?? things[0]!.members;
+        out.clear();
+        out.add(members[k % 2 ? 1 : 2] ?? members[0]!);
+        await watch(1500);
+      }
+      const what = `crowd ${crowd}, ${ins} in, ${outs} out`;
+      expect(ins, what).toBeGreaterThan(1);
+      expect(outs, what).toBeGreaterThan(1);
+      expect({ back, stopped, wrong }, what).toEqual({ back: 0, stopped: 0, wrong: 0 });
+      for (const w of worlds) await w.leave();
+    }
+  }, 60_000);
+
   it("its leader is the member nearest the others on the Netmap (one far hands the lead over), and one that claims a place nearer than its round trips is never handed it", async () => {
     const clock = { t: Date.now() };
     const { bus, join } = setup(clock);
@@ -785,7 +843,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     const worlds = [a];
     for (let i = 0; i < 4; i++) worlds.push(await join({ room: { join: a.room!.code } }));
     // The committee as every screen works it out (rendezvous hashing): the first leads at first.
-    const score = (id: string) => -Math.log((fnv1a(`dragon|${id}`) + 0.5) / 4294967296);
+    const score = (id: string) => -Math.log((fnv1a(`dragon@${a.room!.id}|${id}`) + 0.5) / 4294967296);
     const [first, second, third, ...rest] = worlds.map((w) => w.me).sort((x, y) => score(x) - score(y));
     // The first is far, the second far too but says it is the nearest of all, the rest near.
     bus.places.set(first!, { x: 0, y: 0, h: 600 });
@@ -888,8 +946,8 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const [i, w] of worlds.entries()) if (w !== leader) expect(chests[i]!.state.owner).toBe(picker.me);
     const mine = await picker.hub.assets();
     expect(mine.items.map((x) => x.kind)).toEqual(['loot.chest']);
-    // The quest's step in its ledger, once; nothing taken.
-    expect((await picker.hub.ledger()).entries.map((x) => [x.receipt.kind, x.receipt.data])).toEqual([['grant', { items: [{ kind: 'loot.chest' }] }], ['quest', { quest: 'treasure', step: 1 }]]);
+    // The quest's step in its ledger, once; nothing taken (each is sent on its own: whichever got there first).
+    expect((await picker.hub.ledger()).entries.map((x) => [x.receipt.kind, x.receipt.data]).sort(([x], [y]) => (String(x) < String(y) ? -1 : 1))).toEqual([['grant', { items: [{ kind: 'loot.chest' }] }], ['quest', { quest: 'treasure', step: 1 }]]);
     // Nobody else got anything.
     for (const w of left) if (w !== picker) expect((await w.hub.assets()).items).toEqual([]);
     for (const w of left) await w.leave();
@@ -1011,6 +1069,216 @@ describe('joinWorld: a shared thing (a committee)', () => {
     for (const w of r) await w.leave();
   }, 90_000);
 
+  it('sleep and wake, the hub slow to answer: the boss killed is not brought back by a hit made meanwhile, nor written over on the hub; the same with a crowd', async () => {
+    type Boss = { hp: number };
+    for (const crowd of [false, true]) {
+      const { join } = setup();
+      const spec = (w: World) => w.shared<Boss, number>('boss', {
+        importance: 'high', ...(crowd ? { crowd: true } : {}),
+        spawn: () => ({ hp: 100 }),
+        step: (b, acts) => ({ hp: Math.max(0, b.hp - acts.reduce((n, x) => n + x.data, 0)) }),
+        sleep: {},
+      });
+      type Hub = { sharedGet(space: string, key: string): Promise<{ version: number; data: { s: Boss } | null }> };
+      const hubOf = (w: World) => (w as unknown as { hub: Hub }).hub;
+      const near = async (n: number, slowMs: number) => {
+        const ws: World[] = [];
+        for (let i = 0; i < n; i++) {
+          const w = await join({ account: true, things: { ghost }, sight: 300, grain: 10 });
+          const hub = hubOf(w), get = hub.sharedGet.bind(hub);
+          if (slowMs) hub.sharedGet = async (space, key) => {
+            await wait(slowMs);
+            return get(space, key);
+          };
+          w.move({ at: [i * 10, 0] });
+          ws.push(w);
+        }
+        await play(ws, 2500);
+        return ws;
+      };
+      const key = (w: World) => (w as unknown as { sharedThings: Map<string, { sleep: { key: string } }> }).sharedThings.get('boss')!.sleep.key;
+      const first = await near(3, 0);
+      const bosses = first.map(spec);
+      await play(first, 5000);
+      bosses[1]!.act('hit', 200);
+      await play(first, 6000);
+      for (const b of bosses) expect(b.state.hp, `crowd ${crowd}`).toBe(0);
+      const at = key(first[0]!);
+      expect((await hubOf(first[0]!).sharedGet('sleep', at)).data?.s, `crowd ${crowd}`).toEqual({ hp: 0 });
+      for (const w of first) await w.leave();
+      // Those who come next hear from the hub after 4 s: until then the boss is as spawned, and says it may not be so.
+      const later = await near(3, 4000);
+      const again = later.map(spec);
+      await play(later, 6500);
+      expect(again.some((b) => b.state.hp > 0 && b.provisional), `crowd ${crowd}`).toBe(true);
+      again[2]!.act('hit', 1);
+      await play(later, 9000);
+      for (const b of again) {
+        expect(b.state.hp, `crowd ${crowd}`).toBe(0);
+        expect(b.provisional, `crowd ${crowd}`).toBe(false);
+      }
+      expect((await hubOf(later[0]!).sharedGet('sleep', at)).data?.s, `crowd ${crowd}`).toEqual({ hp: 0 });
+      for (const w of later) await w.leave();
+    }
+  }, 120_000);
+
+  it('sleep and wake: a thing somebody comes back to is kept again after a week, though nobody does anything to it; what a newer game kept is not written over by an older one', async () => {
+    type Door = { open: boolean };
+    const clock = { t: Date.now() };
+    const { join } = setup(clock);
+    const spec = (w: World, version = 1) => w.shared<Door, boolean>('door', {
+      spawn: () => ({ open: false }), step: (d, acts) => (acts.length ? { open: acts[acts.length - 1]!.data } : d), sleep: { version },
+    });
+    type Hub = { sharedGet(space: string, key: string): Promise<{ version: number; data: { s: Door; sv: number; at: number } | null }> };
+    const kept = (w: World) => {
+      const x = w as unknown as { hub: Hub; sharedThings: Map<string, { sleep: { key: string } }> };
+      return x.hub.sharedGet('sleep', x.sharedThings.get('door')!.sleep.key);
+    };
+    const near = async (version: number) => {
+      const ws: World[] = [];
+      for (let i = 0; i < 3; i++) {
+        const w = await join({ account: true, things: { ghost }, sight: 300, grain: 10 });
+        w.move({ at: [i * 10, 0] });
+        ws.push(w);
+      }
+      await fast(ws, clock, 2500);
+      const doors = ws.map((w) => spec(w, version));
+      await fast(ws, clock, 9000);
+      return { ws, doors };
+    };
+    const leave = async (ws: World[]) => {
+      for (const w of ws) await w.leave();
+    };
+    const first = await near(1);
+    first.doors[0]!.act('set', true);
+    await fast(first.ws, clock, 8000);
+    const was = await kept(first.ws[0]!);
+    expect(was).toMatchObject({ version: 1, data: { s: { open: true } } });
+    await leave(first.ws);
+    // Two days later: looked at, not written again. Nine days later: kept again, as it is.
+    clock.t += 2 * 86_400_000;
+    const soon = await near(1);
+    expect(soon.doors.map((d) => d.state.open)).toEqual([true, true, true]);
+    expect((await kept(soon.ws[0]!)).version).toBe(1);
+    await leave(soon.ws);
+    clock.t += 7 * 86_400_000;
+    const later = await near(1);
+    expect(later.doors.map((d) => d.state.open)).toEqual([true, true, true]);
+    // (Woken five seconds in, and kept once it was quiet for two more.)
+    await fast(later.ws, clock, 6000);
+    const now = await kept(later.ws[0]!);
+    expect(now).toMatchObject({ version: 2, data: { s: { open: true } } });
+    expect(clock.t - now.data!.at).toBeLessThan(60_000);
+    await leave(later.ws);
+    // A newer game keeps another thing there (`version` 2); then players of the older one come: theirs is as spawned, and not kept.
+    const newer = await near(2);
+    newer.doors[0]!.act('set', true);
+    await fast(newer.ws, clock, 8000);
+    expect(await kept(newer.ws[0]!)).toMatchObject({ version: 3, data: { sv: 2 } });
+    await leave(newer.ws);
+    const older = await near(1);
+    expect(older.doors[0]!.state.open).toBe(false);
+    older.doors[0]!.act('set', true);
+    await fast(older.ws, clock, 8000);
+    expect(older.doors[0]!.state.open).toBe(true);
+    expect(await kept(older.ws[0]!)).toMatchObject({ version: 3, data: { sv: 2 } });
+    await leave(older.ws);
+  }, 90_000);
+
+  it('a shared thing is of its place: the open world\'s boss is not the one of a room, whatever is done to it there, and back in the world it is as those who stayed left it', async () => {
+    type Boss = { hp: number; at: string };
+    for (const crowd of [false, true]) {
+      const { join } = setup();
+      const seen: string[] = [];
+      const spec = (w: World) => {
+        const b = w.shared<Boss, number>('boss', {
+          importance: 'high', ...(crowd ? { crowd: true } : {}),
+          spawn: (id) => ({ hp: 100, at: id }),
+          step: (x, acts) => ({ ...x, hp: Math.max(0, x.hp - acts.reduce((n, a) => n + a.data, 0)) }),
+        });
+        return b;
+      };
+      const ws: World[] = [];
+      for (let i = 0; i < 4; i++) {
+        const w = await join({ account: true, things: { ghost }, sight: 300, grain: 10 });
+        w.move({ at: [i * 10, 0] });
+        ws.push(w);
+      }
+      await play(ws, 2500);
+      const bs = ws.map(spec);
+      bs[0]!.onState((s) => void seen.push(`${ws[0]!.room ? 'room' : 'world'} ${s.hp}`));
+      await play(ws, 5000);
+      bs[0]!.act('hit', 40);
+      await play(ws, 1500);
+      expect(bs.map((b) => b.state.hp), `crowd ${crowd}`).toEqual([60, 60, 60, 60]);
+      // Two go into a room (a dungeon): its boss is another one, new; they kill it.
+      const room = await ws[0]!.rooms.create({ type: 'party', visibility: 'private' });
+      await ws[1]!.rooms.join(room.code);
+      await play(ws, 4000);
+      expect(bs.map((b) => b.state), `crowd ${crowd}`).toEqual([100, 100, 60, 60].map((hp) => ({ hp, at: 'boss' })));
+      bs[0]!.act('hit', 100);
+      await play(ws, 1500);
+      expect(bs.map((b) => b.state.hp), `crowd ${crowd}`).toEqual([0, 0, 60, 60]);
+      // The others go on with theirs meanwhile.
+      bs[2]!.act('hit', 10);
+      await play(ws, 1500);
+      expect(bs.map((b) => b.state.hp), `crowd ${crowd}`).toEqual([0, 0, 50, 50]);
+      await ws[0]!.room!.leave();
+      await ws[1]!.room!.leave();
+      await play(ws, 9000);
+      expect(bs.map((b) => b.state.hp), `crowd ${crowd}`).toEqual([50, 50, 50, 50]);
+      // The handles the game had follow it from place to place (its `onState` too).
+      expect(seen, `crowd ${crowd}`).toContain('room 0');
+      expect(seen[seen.length - 1], `crowd ${crowd}`).toBe('world 50');
+      for (const w of ws) await w.leave();
+    }
+  }, 120_000);
+
+  it('players of a room leave at once, or their network goes: the thing goes on for the one that stays, as it was; what it gave as a player left is still signed and sent', async () => {
+    type Boss = { hp: number; by: string };
+    const { join } = setup();
+    const spec = (w: World) => w.shared<Boss, number>('boss', {
+      importance: 'high',
+      spawn: () => ({ hp: 100, by: '' }),
+      step: (x, acts) => acts.reduce((b, a) => ({ hp: Math.max(0, b.hp - a.data), by: b.hp > 0 && b.hp - a.data <= 0 ? a.by : b.by }), x),
+      gives: (a, b) => (a.hp > 0 && b.hp === 0 ? [{ id: 'kill', player: b.by, add: { gold: 5 } }] : []),
+    });
+    const ws = [await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } })];
+    for (let i = 0; i < 3; i++) ws.push(await join({ account: true, room: { join: ws[0]!.room!.code } }));
+    await play(ws, 600);
+    const bs = ws.map(spec);
+    await play(ws, 3000);
+    bs[3]!.act('hit', 30);
+    await play(ws, 800);
+    // Two of the keepers go together (they say so): the others go on within a moment.
+    const [l, sub] = bs[0]!.members as string[];
+    const stay = ws.filter((w) => w.me !== l && w.me !== sub);
+    for (const w of ws) if (!stay.includes(w)) void w.room!.leave();
+    await play(ws, 1500);
+    const left = stay.map((w) => bs[ws.indexOf(w)]!);
+    left[0]!.act('hit', 30);
+    await play(stay, 1000);
+    for (const b of left) expect(b.state.hp).toBe(40);
+    for (const w of ws) await w.leave();
+    // Another room: the boss is killed, and the one that killed it and its leader leave in the same moment: the loot is still signed, and sent.
+    const four = [await join({ account: true, room: { create: { type: 'party', visibility: 'private' } } })];
+    for (let i = 0; i < 4; i++) four.push(await join({ account: true, room: { join: four[0]!.room!.code } }));
+    await play(four, 600);
+    const cs = four.map(spec);
+    await play(four, 3000);
+    const lead = cs[0]!.leader!;
+    const killer = four.find((w) => !cs[0]!.members.includes(w.me))!;
+    cs[four.indexOf(killer)]!.act('hit', 100);
+    for (let i = 0; i < 60 && cs[four.indexOf(killer)]!.state.hp > 0; i++) await play(four, 20);
+    expect(cs[four.indexOf(killer)]!.state).toEqual({ hp: 0, by: killer.me });
+    void killer.room!.leave();
+    void four.find((w) => w.me === lead)!.room!.leave();
+    await play(four, 8000);
+    const hub = (killer as unknown as { hub: { assets(): Promise<{ balances: Record<string, number> }> } }).hub;
+    expect((await hub.assets()).balances.gold).toBe(5);
+    for (const w of four) await w.leave();
+  }, 60_000);
+
   it('a world boss followed by a crowd (`crowd`) gives what it gives, the same as a thing in a room: the hub keeps it once', async () => {
     type Boss = { hp: number; by: string };
     const { join } = setup();
@@ -1109,7 +1377,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     const reports: string[] = [];
     for (const w of worlds) vi.spyOn(w.hub, 'report').mockImplementation(async (node) => (reports.push(node), {} as never));
     // Its ticks say they came out otherwise than they do.
-    const c = (liar as unknown as { sharedThings: Map<string, { c: { send: (to: string, m: unknown) => void } }> }).sharedThings.get('boss')!.c;
+    const c = (liar as unknown as { sharedThings: Map<string, { c: { send: (to: string, m: unknown) => void } }> }).sharedThings.get(`boss@${liar.room!.id}`)!.c;
     const send = c.send.bind(c);
     c.send = (to, m) => send(to, (m as { k?: string }).k === 'b' ? { ...(m as object), h: ((m as { h: number }).h + 1) >>> 0 } : m);
     for (let i = 0; i < 6; i++) {

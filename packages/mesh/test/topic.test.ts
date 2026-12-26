@@ -227,6 +227,41 @@ describe('Topic: a tree for what many follow', () => {
     }
   }, 120_000);
 
+  it('trees by latency: nobody links with anyone on another\'s word: a player that makes up searches or offers for a victim gets nobody to call it', () => {
+    const { net, where, distance, place } = continents(7);
+    const options = { name: 'boss', root: 'root', distance };
+    net.add<number>('root', options);
+    for (let i = 0; i < 60; i++) {
+      place(`p${i}`);
+      net.add<number>(`p${i}`, options);
+      net.run(50);
+    }
+    // One outside the tree, that nobody has a reason to link with.
+    where.set('victim', 0);
+    net.run(4000);
+    const calls = () => [...net.asks].filter(([, to]) => to.has('victim')).map(([id]) => id);
+    const send = (from: string, to: string, body: Record<string, unknown>) => net.trees.get(to)!.receive(from, { t: TOPIC_TAG, n: 'boss', ...body });
+    const kids = (id: string) => [...net.trees].filter(([, t]) => t.parent === id).map(([k]) => k);
+    const liar = [...net.trees.keys()].find((id) => id !== 'root' && kids(id).length > 0 && net.trees.get(id)!.parent === 'root')!;
+    // Searches for the victim, up and down; offers of a place under it, to its parent, its children and strangers.
+    for (let k = 0; k < 20; k++) {
+      send(liar, 'root', { k: 'f', m: 'victim', b: 1000, u: 1, h: 1, v: [] });
+      for (const c of kids(liar)) send(liar, c, { k: 'f', m: 'victim', b: 1000, h: 2, v: [liar] });
+      send(liar, 'root', { k: 'n', x: 'victim', dl: 0, v: ['p1'], u: 1 });
+      for (const id of net.trees.keys()) if (id !== liar) send(liar, id, { k: 'n', x: 'victim', dl: 0, v: [id] });
+      net.run(200);
+    }
+    expect(calls()).toEqual([]);
+    // Not even one that looks for a nearer place takes an offer that did not come from its parent.
+    const looking = [...net.trees.keys()].filter((id) => id !== 'root' && id !== liar && net.trees.get(id)!.parent !== liar);
+    for (const id of looking) {
+      (net.trees.get(id) as unknown as { finding: unknown }).finding = { at: net.t, bound: 1000 };
+      send(liar, id, { k: 'n', x: 'victim', dl: 0, v: [id] });
+    }
+    net.run(500);
+    expect(calls()).toEqual([]);
+  });
+
   it('what the players add goes up: the root hears every hit, each once, from a few', () => {
     const net = new Net();
     const root = net.add<never>('root', { name: 'boss', root: 'root' });

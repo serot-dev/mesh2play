@@ -52,9 +52,10 @@ export interface WorldBossReport {
    * The committee: its size, when its leader crashed, when the whole crowd showed the next
    * leader's state, its fewest members from 5 s after the crash on (it takes another), and the
    * longest any screen showed the boss without a change in the 5 s after the crash (what its
-   * substitute predicted fills the wait for the next leader).
+   * substitute predicted fills the wait for the next leader); and how many times, in the whole fight,
+   * a screen went back to an older state of it (never).
    */
-  committee: { size: number; crashAt: number | null; followedMs: number | null; fewestAfter: number | null; stallMs: number | null };
+  committee: { size: number; crashAt: number | null; followedMs: number | null; fewestAfter: number | null; stallMs: number | null; back: number };
   /** Chests dropped, picked up, and those two screens give to different players (must be 0). */
   chests: { dropped: number; picked: number; disputed: number };
   deaths: number;
@@ -169,7 +170,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
   const dodging = new Set<string>();
   /** When each of the leader's ticks ran (to tell how fresh what a screen shows is). */
   const tickAt = new Map<number, number>();
-  let crashed: World | undefined, crashAt: number | null = null, followedAt: number | null = null, fewestAfter: number | null = null, stall: number | null = null;
+  let crashed: World | undefined, crashAt: number | null = null, followedAt: number | null = null, fewestAfter: number | null = null, stall: number | null = null, back = 0;
   /** What each screen showed of the boss last, and since when. */
   const shownTick = worlds.map(() => -1), shownSince = worlds.map(() => 0);
   const alive = () => worlds.filter((w) => w !== crashed);
@@ -253,6 +254,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
       if (w === crashed) continue;
       const t = bosses[i]!.tick;
       if (t !== shownTick[i]) {
+        if (t < shownTick[i]!) back++;
         if (crashAt !== null && net.t <= crashAt + 5000) {
           const g = net.t - Math.max(shownSince[i]!, crashAt);
           stall = Math.max(stall ?? 0, Math.round(g));
@@ -381,7 +383,7 @@ export async function runWorldBoss(o: { players?: number; seed?: number; crash?:
     result: end,
     seconds: net.t / 1000,
     hits: { sent: [...hitsBy.values()].reduce((a, b) => a + b, 0), shown: [...new Set(alive().map((w) => bosses[index.get(w.me)!]!.state.dmg / 10))], byCrashed: crashed ? (hitsBy.get(crashed.me) ?? 0) : 0 },
-    committee: { size: alive().map((w) => bosses[index.get(w.me)!]!).find((b) => b.leader)?.members.length ?? 0, crashAt, followedMs: crashAt !== null && followedAt !== null ? followedAt - crashAt : null, fewestAfter, stallMs: stall },
+    committee: { size: alive().map((w) => bosses[index.get(w.me)!]!).find((b) => b.leader)?.members.length ?? 0, crashAt, followedMs: crashAt !== null && followedAt !== null ? followedAt - crashAt : null, fewestAfter, stallMs: stall, back },
     chests: { dropped: Object.keys(final.chests).length, picked: owners.length, disputed },
     deaths,
     attacks: shownAttacks.size,

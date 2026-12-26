@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 27; // 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 28; // 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -314,6 +314,8 @@ final class Db
             "m2p_loot_counts (account VARCHAR(36) NOT NULL, box VARCHAR(128) NOT NULL, n INT NOT NULL, PRIMARY KEY (account, box))",
             "m2p_reports (reporter VARCHAR(36) NOT NULL, node CHAR(64) NOT NULL, value INT NOT NULL, PRIMARY KEY (reporter, node))",
             // What each account moved this hour with receipts signed by players without standing (committee_value_per_hour).
+            // Gifts of committees given (`k` = SHA-256 of kind|checkpoint), and the receipt that did: each once, for good.
+            "m2p_given (k CHAR(64) PRIMARY KEY, receipt CHAR(64) NOT NULL)",
             "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, PRIMARY KEY (account, hour))",
             "m2p_audits (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (receipt, account))",
             "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
@@ -345,6 +347,8 @@ final class Db
             ['m2p_messages', 'party', 'VARCHAR(36) NULL'],
             ['m2p_messages', 'channel', 'VARCHAR(32) NULL'],
             ['m2p_shared', 'size', 'INT NOT NULL DEFAULT 0'],
+            // When it was last written (ms; 0: before schema 28): values of committee spaces lapse (`committee_keep_days`).
+            ['m2p_shared', 'at', 'BIGINT NOT NULL DEFAULT 0'],
             // Keys retired to make room for a new device (NULL = active), and when each was added.
             ['m2p_keys', 'retired', 'BIGINT NULL'],
             ['m2p_keys', 'added', 'BIGINT NOT NULL DEFAULT 0'],

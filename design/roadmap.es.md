@@ -53,18 +53,16 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Parte | Estado | Qué puede fallar, y cómo se evita |
 |---|---|---|
 | `own`, `presence`, Ecos, búfer adaptativo, disparos comprobados contra lo que vio quien disparó (2) | hecho | |
-| Comités para las cosas compartidas (3d-1): `world.shared` | hecho | De tres, si se van el líder y otro en el mismo momento la cosa espera (lo seguro, nunca dos líderes); un líder que miente (el hash de un tick, un total que nadie firmó) lo sustituye la mayoría de su comité; se rechazan los turnos por encima de 2^40 |
+| Comités para las cosas compartidas (3d-1): `world.shared` | hecho | El que se va lo dice y los demás siguen al momento; si la mayoría se va sin decir nada, los que quedan siguen a los 10 s; si se van todos, la toman los que la veían. Dos que se encuentran: sigue la cosa más antigua. Cada sala tiene la suya; un líder que miente (el hash de un tick, un total que nadie firmó) lo sustituye la mayoría de su comité; se rechazan los turnos por encima de 2^40 |
 | Orden justo de las acciones | hecho | Dentro de un tick por cuándo se hicieron (el tiempo de cada una, 250 ms hacia atrás como mucho desde que llegó); con `fair`, una acción corre solo cuando ha pasado ese tiempo desde que se hizo, así estar cerca del líder no da ventaja (cada acción espera eso más) |
 | El control sigue al contacto (la pelota) | hecho | `lead(state)`: la dirección pasa al jugador que dice el estado (antes entra en el comité), con un segundo entre una y otra como mínimo, nunca dos a la vez; mientras alguien la tiene, la dirección no va a un miembro más cercano |
 | Predicción continua (`predict`) | hecho | Un miembro muestra el tick que toca por el reloj, predicho con las acciones que tiene, y lo que una predicción mostró y el tick del líder aún no tomó se sigue mostrando (nada va hacia atrás); una pantalla de fuera del comité muestra el estado más nuevo y lo corre por sí sola mientras el siguiente llega tarde (sin acciones ni posiciones: lo que la cosa hace por sí sola). Un líder que pasa el mando muestra mientras su propia predicción. En mil semillas de cada fallo ningún miembro mostró lo mismo más de 170 ms (250 ms antes); en el boss de mundo ninguna pantalla esperó más de 0,20 a 0,23 s tras caerse su líder (0,47 a 0,63 s antes) |
 | Líder por latencia | hecho | Los miembros siguen elegidos por el hash ponderado (cada cosa en otros jugadores); el suplente es el más cercano de los que llevan lo mismo (`latency`: la ida y vuelta media en el Netmap a los jugadores de cerca), y el mando pasa a él, con un traspaso, cuando está más cerca por 20 ms y una quinta parte durante 3 s seguidos, pasados los primeros 10 s de un líder. Un miembro cuyo sitio declarado no encaja con la ida y vuelta que le mide el líder nunca se toma por cercano; un líder que miente sobre su propio sitio conserva el mando que tiene (igualmente podría negarse a pasarlo) |
 | Ritmo de ticks según la cosa | hecho | Una guía en [el mundo abierto](../docs/es/guide/open-world.md#cada-cuanto-hace-tick): un combate 50 ms, un boss 100 ms (por defecto), una puerta o un cofre de 250 a 500 ms; menos ticks son menos mensajes, y con la predicción continua nadie los espera |
 | Pocos candidatos | en parte | Un primer comité espera a tener tantos como pide (`waitMs`), luego juega con los que haya y dice que es `provisional` (menos de los que pide su importancia, haya quien haya); por hacer: lo que da de valor queda provisional hasta una auditoría externa (con Proof-of-Play) |
-| Dormir y despertar | hecho | `sleep` (en el mundo abierto): después de que los jugadores le hagan algo, cuando paran 2 s (cada 30 s si siguen; lo que el tiempo solo le hace nunca se guarda), su comité firma su estado y cuándo (cada miembro comprueba la hora con su propio reloj) y su líder lo guarda en el hub (`committeeSpaces`, los dos hubs: firmas de dos cuentas, ninguna invitada, baneada ni de un dispositivo retirado, una versión cada vez, 30 escrituras por minuto como mucho para cada firmante). El siguiente comité que empieza desde `spawn` lo lee, con lo que hacen los jugadores esperando 1,5 s como mucho; lo que el tiempo le hizo es cosa del juego (`wake(state, sleptMs)`: curado, movido, botín desaparecido, o undefined: ya no es válida), lo mismo en cada miembro, que lee el hub y corre él mismo el tick en que despierta el líder (un líder que la despierta de otra forma es sustituido). Guardado por otra `version`: no se despierta. Dos que la despiertan a la vez se encuentran y uno cede; el hub guarda cada versión una vez. Un comité de uno no guarda nada |
+| Dormir y despertar | hecho | `sleep` (en el mundo abierto): después de que los jugadores le hagan algo, cuando paran 2 s (cada 30 s si siguen; lo que el tiempo solo le hace nunca se guarda), su comité firma su estado y cuándo (cada miembro comprueba la hora con su propio reloj) y su líder lo guarda en el hub (`committeeSpaces`, los dos hubs: firmas de dos cuentas, ninguna invitada, baneada ni de un dispositivo retirado, una versión cada vez, 30 escrituras por minuto como mucho para cada firmante). El siguiente comité que empieza desde `spawn` lo lee, con lo que hacen los jugadores esperando 1,5 s como mucho (si el hub tarda más o está caído, sigue como recién creada mientras tanto, sin dar nada y sin guardarse nunca encima, y todo lo que hicieron los jugadores corre sobre lo que se guardó cuando se lee); lo que el tiempo le hizo es cosa del juego (`wake(state, sleptMs)`: curado, movido, botín desaparecido, o undefined: ya no es válida), lo mismo en cada miembro, que lee el hub y corre él mismo el tick en que despierta el líder (un líder que la despierta de otra forma es sustituido). Guardado por otra `version`: no se despierta. Dos que la despiertan a la vez se encuentran y uno cede; el hub guarda cada versión una vez. Un comité de uno no guarda nada. Caduca a los 90 días sin escribirse (`committeeKeepDays`) |
 | Quieto mientras nada cambia | hecho | Tras tres ticks que no cambian nada, el líder de un comité envía a sus miembros un tick solo cada medio arriendo (los de en medio no cambiaron nada) y los demás reciben el estado una vez por segundo; la primera acción lo despierta. Un comité de tres que nadie tocaba: 10 mensajes por segundo en vez de 42; una puerta en una sala de seis: de 10 a 12 en vez de 39. Un líder que se va estando quieto se sustituye en menos de dos arriendos |
-| `turns` | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas; en directo, o asíncronas guardadas en el hub (los dos hubs) |
-| `doc` | por hacer | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
-| `secret` | por hacer | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
+| `turns`, en directo | por hacer | Jugadas en orden de reloj lógico, comprobadas con las reglas (partidas asíncronas, guardadas en el hub: 0.6) |
 | Lockstep para la partida (`match: { lockstep }`) | por hacer | Rollback para juegos de lucha sobre `RollbackSession`; solo órdenes para estrategia en tiempo real |
 | Cosas ambientales (`world.ambient`) | hecho | Sin dueño y sin mensajes: cada pantalla calcula el estado a partir de la hora del hub con `at(tick, ctx)`, con números aleatorios iguales en todas para el mismo tick; una cosa `shared` de importancia `ambient` se rechaza |
 
@@ -81,6 +79,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Recibos de los comités (`gives`) | hecho | Lo que da de valor un tick confirmado pasa a un recibo `grant` firmado por el comité menos quien lo recibe, que su líder envía al hub (y el siguiente si se va), guardado una vez. El beneficiario de un recibo puede ser una clave de dispositivo: va a su cuenta (AUDIT #443, #444) |
 | El valor que puede dar un comité | hecho | `committeeValuePerHour` (0 por defecto: solo jueces con reputación): los recibos firmados por jugadores sin reputación necesitan dos cuentas firmantes, ninguna invitada, y cada firmante y el beneficiario dentro de ese valor por hora (los dos hubs); un comité de dos cuyo otro miembro recibe el botín no da nada |
 | Misiones y drops en comités | hecho | Drops y recompensas: `gives`, solo de ticks confirmados; el paso de una misión (una muerte, una recogida, una entrega) es un regalo con un `kind` y `data`, una nota firmada por el comité en el libro de cuentas del jugador, nunca lo que dice una pantalla; los jugadores sin reputación solo dan y anotan, nunca quitan, mueven ni puntúan (los dos hubs) |
+| Acciones firmadas por su jugador | por hacer | Hoy una acción que pasa otro jugador, o que va en el tick del líder, es la palabra de ese de que la hizo su jugador: un tramposo podría actuar en nombre de otro sobre una cosa compartida. Los miembros comprueban la firma de las que no les llegaron directamente de su jugador; antes se mide lo que cuesta firmar cada acción |
+| Cada regalo se da una vez, a un solo jugador | hecho | Los dos hubs guardan qué regalos de comités se dieron (el `checkpoint` de un recibo con `sector` -1, o firmado por jugadores sin reputación): dos comités separados uno del otro, o dos jugadores que se ponen de acuerdo, nunca dan un cofre a dos jugadores |
 | Reputación, apelaciones, veredictos y denuncias en el panel, listas de baneo firmadas en la malla | por hacer | |
 
 ### 4 · El hub y llevar el juego (fase 5)
@@ -89,12 +89,9 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 |---|---|---|
 | Cuentas, invitados, salas con plazas, guardados, economía, STUN/TURN, quién está conectado, panel (de la 0.4 y la 0.5) | hecho | |
 | Publicaciones: noticias, eventos, configuración y avisos firmados por el hub, con un id, una versión y un calendario | por hacer | Cada pantalla las activa a la vez con el reloj compartido, sin tareas programadas en el servidor |
-| Telemetría | por hacer | Voluntaria, sin datos personales |
-| Web Push | por hacer | |
-| El panel completo | por hacer | Veredictos, denuncias, publicaciones, telemetría |
+| El panel completo | por hacer | Veredictos, denuncias, publicaciones (telemetría: 0.6) |
 | Rankings de suma en los dos hubs | hecho | `sumBoards` (`sum_boards`): cada recibo `score` final suma su puntuación una vez, un número entero de 1 a 10^12; un total nunca pasa de 2^53 − 1; conformidad: un recibo enviado otra vez, cero, negativo, con decimales, demasiado grande o un texto no suman nada |
 | Mundos (el selector de servidor) con `joinWorld` | hecho | `joinWorld({ world })`: sus jugadores tienen su propia malla y su propio mundo abierto (`m:<mundo>:<juego>`, `w:<mundo>:<juego>`), contados como jugadores del mundo en los dos hubs |
-| Partidas asíncronas y documentos guardados en el hub | por hacer | Para `turns` y `doc` |
 
 ### 5 · Paquetes, código viejo y documentación
 
@@ -124,7 +121,19 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 
 La 0.5.0 cuando todas las filas de arriba estén hechas, con la CI completa, una prueba en aparatos reales (dos móviles, dos ordenadores) y la versión subida en todas partes.
 
-## 0.6: una red de hubs
+## 0.6: una red de hubs, documentos y partidas asíncronas
+
+Traído aquí desde la 0.5: funciones nuevas que se pueden añadir después sin cambiar nada de la 0.5 (que se queda con lo que evita parones, baja la latencia y mantiene bien los datos, y con todos los cambios de nombres).
+
+| Parte | Qué puede fallar, y cómo se evita |
+|---|---|
+| `doc` | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
+| `secret` | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
+| Partidas asíncronas y documentos guardados en el hub (los dos hubs) | Para `turns` y `doc` |
+| Telemetría, y su parte del panel | Voluntaria, sin datos personales |
+| Web Push | |
+
+La red de hubs:
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|

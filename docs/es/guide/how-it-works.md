@@ -156,7 +156,7 @@ Una cosa que no es de nadie se pararía al irse su dueño. Una cosa compartida l
 
 ### Nadie espera
 
-- **Los miembros muestran el tick que toca por el reloj.** Pasado el último tick del líder, un miembro predice el siguiente con las acciones que tiene; el tick del líder sustituye a la predicción cuando llega, y nada de lo mostrado va hacia atrás.
+- **Los miembros muestran el tick que toca por el reloj.** Pasado el último tick del líder, un miembro predice el siguiente con las acciones que tiene; el tick del líder sustituye a la predicción cuando llega, y nada de lo mostrado va hacia atrás. Un jugador recién elegido como miembro sigue mostrando lo que veía desde fuera hasta que le llega el estado del líder (puede que antes tenga que abrirse su enlace), y el que deja de ser miembro sigue desde lo último que mostró.
 - **Los jugadores de fuera** muestran el estado más reciente que les llegó y lo hacen avanzar solos mientras el siguiente llega tarde; mientras tanto, el suplente envía lo que predice.
 - **Medido.** Con ticks de 100 ms, ningún miembro mostró lo mismo más de 170 ms, fallara lo que fallara (líder, suplente, los dos, un miembro; caída, silencio, lentitud, aislado, ido a otro sitio), en mil semillas de cada caso.
 
@@ -224,9 +224,11 @@ Un cambio previsto no deja ningún hueco: un líder cuya pestaña pasa a segundo
 | El líder va lento (sus mensajes, 700 ms tarde) | Sus ticks tardíos se predicen mientras tanto | Sustituido en menos de 3,5 s |
 | Se va el suplente | Nada | Otro miembro es el suplente en menos de medio segundo |
 | Se va un miembro sin decir nada | Nada | Sale tras dos leases de silencio y se sustituye |
-| La red se parte | Solo sigue el lado con la mayoría del comité | Nunca dos líderes de un mandato; cada acción cuenta una vez después |
-| Se encuentran dos comités formados por separado | Uno cede y sus jugadores siguen al otro | Un comité, seguido por todos, unos 2 s después |
-| De tres, el líder y otro en el mismo momento | Espera hasta que vuelva uno (ningún lado puede dirigir solo) | El que queda muestra su predicción 4 s, luego lo último de ella |
+| La red se parte | Sigue el lado con la mayoría del comité; a los 10 s el otro también, por su cuenta | Nunca dos líderes de un mandato; al juntarse sigue el lado mayor, con todo lo que se hizo en cualquiera de los dos, una vez |
+| Se encuentran dos comités formados por separado | Uno cede (el de la cosa más nueva) y sus jugadores siguen al otro | Un comité, seguido por todos, unos 2 s después |
+| De tres, dos se van en el mismo momento, o los tres | Sigue | El que queda sigue en 0,15 s; si se van los tres, la toman en unos 3 s los que solo la veían |
+| De tres, dos se caen en el mismo momento | El que queda muestra su predicción 4 s, luego lo último de ella, hasta que sigue | 12 s como mucho |
+| Nadie la corrió durante mucho tiempo (todos los que la llevan con la pantalla apagada) | Sigue desde ahora | Un líder, que se queda |
 | El líder miente: el hash de un tick, o un total que nadie firmó | Sus miembros eligen a otro; queda fuera diez minutos y se informa al hub | Sustituido en menos de un segundo (un hash), de seis (un total); nunca se tomó por mentiroso a un líder honrado |
 
 ### Mandatos: por qué nadie puede hacerse pasar por líder
@@ -237,6 +239,10 @@ Cada líder dirige un **mandato**, un número que solo crece. Lo que lo prueba e
 
 Cada miembro corre él mismo cada tick, así que a un líder que dice que un tick dio otra cosa de la que da se le descubre al momento: un miembro al que le sale otro hash dice a los demás lo que le salió, y si la mayoría del comité dice lo mismo lo destituyen (dejan de seguirlo, eligen a otro y lo dejan fuera diez minutos; el hub se entera). Un miembro solo en lo que le salió es el que se perdió algo, y pide el estado entero. Los totales que cuenta un tick se comprueban por muestreo: cada dos segundos cada miembro pide al líder la firma de uno que contó; uno que no puede enseñar es un total que se inventó.
 
+### Cada sitio tiene la suya
+
+Una cosa compartida es del sitio donde está: el boss del mundo abierto no es el de una sala, aunque el juego pida los dos con el mismo id. Cuando un jugador entra en una sala, su comité del mundo se entera y sigue sin él, y la cosa de la sala empieza allí (o se sigue, si ya la llevan); al volver al mundo, está como la dejaron los que se quedaron. Lo que el juego tiene en la mano sigue a su jugador de un sitio a otro, y lo que la cosa dio un momento antes se firma y se envía igual.
+
 ### Cosas quietas
 
 Una puerta que nadie abre no cambia nada tick tras tick. Tras tres ticks así, el líder dice a sus miembros que está quieta y solo les envía un tick cada medio lease; los jugadores de fuera reciben el estado una vez por segundo. La primera acción la despierta al momento. En una sala de seis, una puerta que nadie usó costó de 10 a 12 mensajes por segundo en lugar de 39.
@@ -245,15 +251,18 @@ Una puerta que nadie abre no cambia nada tick tras tick. Tras tres ticks así, e
 
 Una cosa que ya no lleva nadie empezaría otra vez desde `spawn` al volver alguien. Con `sleep`, en el mundo abierto, después de que los jugadores le hagan algo su comité firma su estado y cuándo (cada miembro comprueba la hora con su propio reloj), y su líder lo guarda en el hub. Hacen falta las firmas de dos cuentas, como para su botín: lo que un jugador hizo solo no se guarda.
 
+El siguiente comité que empieza desde `spawn` lo lee del hub, con lo que hacen los jugadores esperando 1,5 s como mucho. Si el hub tarda más, o no contesta, nadie espera: la cosa sigue como recién creada mientras tanto y dice que es `provisional`, sin dar nada, sin contestar a ningún intento y sin guardarse nunca encima de lo que había. Cuando el hub contesta, por tarde que sea, es lo que se guardó, y todo lo que hicieron los jugadores mientras tanto corre sobre ello.
+
 Quién comprueba qué:
 
 | | Quién decide | Cómo se comprueba |
 |---|---|---|
-| Lo que se guardó | El comité, después de que los jugadores le hagan algo (cuando paran 2 s; cada 30 s si siguen); solo en el mundo abierto | Lo firman dos cuentas, ninguna invitada ni baneada; el hub guarda cada versión una vez |
+| Lo que se guardó | El comité, después de que los jugadores le hagan algo (cuando paran 2 s; cada 30 s si siguen), o tras una semana si alguien vuelve; solo en el mundo abierto | Lo firman dos cuentas, ninguna invitada ni baneada; el hub guarda cada versión una vez, durante 90 días (`committeeKeepDays`) |
 | Cuánto durmió | La hora a la que se guardó, firmada con ello | Cada miembro firma solo una hora a menos de 5 s de su propio reloj |
 | Lo que el tiempo le hizo (curado, movido, botín desaparecido, ya no válida) | El juego: `wake(state, sleptMs)`, lo que `step` habría dado sin nadie cerca, calculado de una vez | Lo mismo en cada miembro: cada uno lee el hub y la despierta él mismo |
 | El estado con el que despierta | El líder, en un tick, con lo que hicieron los jugadores mientras tanto | Cada miembro corre ese tick desde lo que leyó: un líder que la despierta de otra forma obtiene otro hash y es sustituido |
-| Un estado guardado por un juego anterior | `version` | No se despierta: empieza como recién creada |
+| Desde qué versión despierta | El líder, con lo que leyó | Cada miembro lo leyó también: un líder que se inventa una, o dice que no había nada, es sustituido; a uno que no llega al hub lo sustituye un miembro que sí lo leyó, sin acusarlo |
+| Un estado guardado por otra versión del juego | `version` | No se despierta: empieza como recién creada; lo que guardó un juego más nuevo nunca se pisa |
 
 ### Qué le hacen los jugadores
 
@@ -371,6 +380,8 @@ Todo juego funciona solo con el hub principal. Añade servidores solo por lo que
 
 ## Lo que todavía no hace
 
+- Una acción que pasa otro jugador, o que va en el tick del líder, es la palabra de ese de que la hizo su jugador: un tramposo podría actuar en nombre de otro sobre una cosa compartida. Los totales, los votos y los regalos van firmados; las acciones lo irán.
+- Dos cuentas que se ponen de acuerdo pueden escribir lo que guardó al dormirse una cosa, sin estar cerca (30 escrituras por minuto cada una como mucho).
 - A dos de tres que mienten juntos (el líder y un miembro) no los descubre su comité; lo que ganan lo decide una auditoría de fuera ([Modo Mesh y Proof-of-Play](/es/guide/mesh-mode)).
 - Un jugador que aún no conoce ningún mandato de una cosa toma el primero correcto que le enseñan: uno rodeado solo de tramposos puede recibir uno falso (ve un estado falso; nada falso llega a los demás).
 - Cada jugador dice dónde está: un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play serán los que detecten movimientos imposibles.

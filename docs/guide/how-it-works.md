@@ -156,7 +156,7 @@ A thing that belongs to nobody would stop when its owner left. A shared thing is
 
 ### Nobody waits
 
-- **Members show the tick due by the clock.** Past the leader's last tick, a member predicts the next from the actions it has; the leader's tick replaces the prediction when it comes, and nothing shown goes back.
+- **Members show the tick due by the clock.** Past the leader's last tick, a member predicts the next from the actions it has; the leader's tick replaces the prediction when it comes, and nothing shown goes back. A player just chosen as a member goes on showing what it saw from outside until the leader's state gets to it (their link may have to open first), and one that stops being a member goes on from the last it showed.
 - **Players outside** show the newest state they got and run it on by themselves while the next is late; meanwhile the substitute sends what it predicts.
 - **Measured.** With ticks of 100 ms, no member showed the same thing for more than 170 ms, whatever failed (leader, substitute, both, a member; crash, silent, slow, cut off, gone elsewhere), over a thousand seeds of each.
 
@@ -224,9 +224,11 @@ A planned change has no gap at all: a leader whose tab goes to the background, t
 | The leader is slow (its messages 700 ms late) | Its late ticks predicted meanwhile | Replaced within 3.5 s |
 | The substitute goes | Nothing | Another member is the substitute within half a second |
 | A member goes without a word | Nothing | Taken out after two leases of silence and replaced |
-| The network splits | Only the side with most of the committee goes on | Never two leaders of one term; every action counted once after |
-| Two committees formed apart meet | One gives way and its players follow the other | One committee, followed by everyone, about 2 s later |
-| Of three, the leader and another at the same moment | It waits until one is back (no side may lead alone) | The one left shows its prediction for 4 s, then the last of it |
+| The network splits | The side with most of the committee goes on; after 10 s the other too, on its own | Never two leaders of one term; back together, the larger side goes on, with everything done on either, once |
+| Two committees formed apart meet | One gives way (the one of the newer thing) and its players follow the other | One committee, followed by everyone, about 2 s later |
+| Of three, two leave at the same moment, or all three | It goes on | The one left goes on in 0.15 s; with all three gone, those that were only shown it take it over in about 3 s |
+| Of three, two crash at the same moment | The one left shows its prediction for 4 s, then the last of it, until it goes on | 12 s at most |
+| Nobody ran it for long (all the keepers' screens off) | It goes on from now | One leader, that stays |
 | The leader lies: a tick's hash, or a total nobody signed | Its members elect another; it is left out for ten minutes and reported to the hub | Replaced within a second (a hash), within six (a total); an honest leader never taken for a liar |
 
 ### Terms and mandates: why nobody can fake a leader
@@ -237,6 +239,10 @@ Every leader leads one **term**, a number that only grows. Its mandate is that t
 
 Each member runs every tick itself, so a leader that says a tick came out otherwise than it does is caught at once: a member that gets another hash tells the others what it got, and most of the committee saying the same depose it (they stop following it, elect another and leave it out for ten minutes; the hub hears of it). A member alone in what it got is the one that missed something, and asks for the whole state. The totals a tick counts are checked by sampling: every two seconds each member asks the leader for the signature of one it counted; one it cannot show is a total it made up.
 
+### Each place has its own
+
+A shared thing is of the place it is in: the open world's boss is not the one of a room, though the game asks for both with the same id. When a player goes into a room, its committee in the world is told and goes on without it, and the room's thing starts there (or is followed, if it is already kept); back in the world, it is as those who stayed left it. The handle the game has follows its player from place to place, and what the thing gave a moment before is still signed and sent.
+
 ### Quiet things
 
 A door nobody opens changes nothing tick after tick. After three such ticks the leader tells its members it is quiet and sends them a tick only every half a lease; players outside get the state once a second. The first action wakes it at once. In a room of six, a door nobody used cost 10 to 12 messages a second instead of 39.
@@ -245,15 +251,18 @@ A door nobody opens changes nothing tick after tick. After three such ticks the 
 
 A thing nobody keeps any more would start again from `spawn` when someone comes back. With `sleep`, in the open world, after players do something to it its committee signs its state and when (each member checks the time against its own clock), and its leader keeps it on the hub. It takes two accounts' signatures, as its loot does: what a single player did alone is not kept.
 
+The next committee that starts from `spawn` reads it from the hub, what players do waiting 1.5 s at most. If the hub takes longer, or does not answer, nobody waits: the thing goes on as spawned meanwhile and says it is `provisional`, giving nothing, answering no attempt and never kept over what it slept with. Once the hub answers, however late, it is what it slept with, and all that players did meanwhile runs on it.
+
 Who checks what:
 
 | | Who decides | How it is checked |
 |---|---|---|
-| What was kept | The committee, after players did something to it (once they stop for 2 s; every 30 s while they go on); in the open world only | Two accounts sign it, none a guest nor banned; the hub keeps each version once |
+| What was kept | The committee, after players did something to it (once they stop for 2 s; every 30 s while they go on), or after a week if somebody comes back to it; in the open world only | Two accounts sign it, none a guest nor banned; the hub keeps each version once, for 90 days (`committeeKeepDays`) |
 | How long it slept | The time it was kept, signed with it | Each member signs only a time within 5 s of its own clock |
 | What time did to it (healed, moved, loot gone, no longer valid) | The game: `wake(state, sleptMs)`, what `step` would have given with nobody near, worked out at once | The same on every member: each one reads the hub and wakes it itself |
 | The state it wakes with | The leader, in one tick, with what players did meanwhile | Each member runs that tick from what it read: a leader that wakes it otherwise gets another hash and is replaced |
-| A state kept by an older game | `version` | Not woken: it starts as spawned |
+| Which version it wakes from | The leader, from what it read | Each member read it too: a leader that makes one up, or says nothing was kept, is replaced; one cut off from the hub is replaced by a member that read it, and not accused |
+| A state kept by another version of the game | `version` | Not woken: it starts as spawned; one kept by a newer game is never written over |
 
 ### What players do to it
 
@@ -371,6 +380,8 @@ Every game works with the home hub alone. Add servers only for what they buy:
 
 ## What it does not do yet
 
+- An action passed on by another player, or in the leader's tick, is that one's word that its player made it: a cheat could act in another's name on a shared thing. Totals, votes and gifts are signed; actions will be.
+- Two accounts that agree can write what a thing slept with, without being near it (30 writes a minute at most each).
 - Two of three lying together (the leader and a member) are not caught by their committee; an outside audit decides what they win ([Mesh mode & Proof-of-Play](/guide/mesh-mode)).
 - A player that knows no mandate of a thing yet takes the first right one it is shown: one surrounded only by cheats can be shown a false one (it sees a false state; nothing false reaches the others).
 - Each player says where it is: a cheater can claim to be elsewhere to see there; Proof-of-Play's witnesses are what will catch impossible moves.

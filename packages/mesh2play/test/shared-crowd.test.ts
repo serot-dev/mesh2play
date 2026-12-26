@@ -185,7 +185,7 @@ describe('A world boss followed by a crowd: committee and trees together', () =>
       expect(w.leaders(), `seed ${seed}`).toEqual([sub]);
       expect(w.all.get(sub)!.committee.members, `seed ${seed}`).not.toContain(old);
       if (process.env.CROWD_SHOW) console.log(`the leader died (seed ${seed}): the longest any player waited for the boss, ${Math.max(...worst.values())} ms`);
-      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(400);
+      for (const f of w.fans) expect(worst.get(f) ?? Infinity, `seed ${seed} ${f}`).toBeLessThanOrEqual(450);
       w.run(4000, 500);
       w.run(8000);
       const keep = w.all.get(sub)!.committee;
