@@ -3,12 +3,13 @@ import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
 import { signValue, verifyValue, type KeyPair } from '@mesh2play/trust';
 import type { MarketRule } from './economy';
 import { JUSTICE_RULES } from './justice';
+import { PUBLICATION_RULES } from './publications';
 import type {
   ReceiptBatchSubmission, WitnessDraw, EdgeTicket, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardEntry, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
-  AdminRoomView, BanList, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
+  AdminAccountView, AdminRoomView, BanList, NewPublication, Publication, Publications, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
 } from './types';
 
 /** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
@@ -146,7 +147,7 @@ export class HubClient {
     return this.call<{ ok: true; version: string; time: number; st: number }>('GET', '/health');
   }
 
-  /** Maintenance, the notice for everyone and the newest client version. No sign-in needed. */
+  /** Maintenance, the newest client version and when something was last published. No sign-in needed. */
   status() {
     return this.call<HubStatusView>('GET', '/status');
   }
@@ -336,6 +337,22 @@ export class HubClient {
   async bans(have?: BanList): Promise<BanList> {
     const { at, sig, bans } = await this.call<Omit<BanList, 'bans'> & Partial<BanList>>('GET', `/bans${have ? `?have=${have.at}` : ''}`);
     return { at, sig, bans: bans ?? have?.bans ?? [] };
+  }
+  /**
+   * What the staff published, signed by the hub (check it with `verifyPublications`; `Published`
+   * does all of it). `have`, the last one: the list is not sent again while it is the same.
+   */
+  async publications(have?: Publications): Promise<Publications> {
+    const { list, ...rest } = await this.call<Omit<Publications, 'list'> & Partial<Publications>>('GET', `/publications${have ? `?have=${have.at}` : ''}`);
+    return { ...rest, list: list ?? have?.list ?? [] };
+  }
+  /** Claims the gift of a publication: once per account (`given` false: it had it already). Not for guests. */
+  claimGift(id: string) {
+    return this.call<{ id: string; given: boolean }>('POST', '/publications/claim', { id });
+  }
+  /** The publications whose gift this account claimed. */
+  claimedGifts() {
+    return this.call<{ ids: string[] }>('GET', '/publications/claimed');
   }
   beacon() {
     return this.call<BeaconView>('GET', '/beacon');
@@ -811,14 +828,36 @@ export class HubClient {
     return this.call<AccountView>('POST', '/admin/roles', { accountId, roles }, adm(adminToken));
   }
   /**
-   * Maintenance, the notice for everyone and the newest client version (see `HubStatusView`).
+   * Maintenance and the newest client version (see `HubStatusView`). Permission `maintenance`.
    * Maintenance takes everyone not allowed out at once (503 `maintenance` on their next request).
    */
   adminStatus(adminToken: string | undefined, change: {
-    maintenance?: boolean; message?: string; allowRoles?: string[]; allowAccounts?: string[];
-    notice?: string; noticeUntil?: number; clientVersion?: string;
+    maintenance?: boolean; message?: string; allowRoles?: string[]; allowAccounts?: string[]; clientVersion?: string;
   }) {
     return this.call<HubStatusView>('POST', '/admin/status', change, adm(adminToken));
+  }
+  /** Who asks, by the admin token or its own session, and what it may do (`*`: everything). */
+  adminMe(adminToken?: string) {
+    return this.call<{ actor: string; may: string[] }>('GET', '/admin/me', undefined, adm(adminToken));
+  }
+  /** An account, by its id, one of its keys or its email. Any permission over accounts; its reports and verdicts, with `judge`. */
+  adminAccount(adminToken: string | undefined, q: string) {
+    return this.call<AdminAccountView>('GET', `/admin/account?q=${encodeURIComponent(q)}`, undefined, adm(adminToken));
+  }
+  /**
+   * Publishes news, an event, settings or a notice, or a new version of one (the same `id`): the one
+   * before goes on until this one starts. Permission `announce` (`config` for settings), and `grant` with a gift.
+   */
+  adminPublish(adminToken: string | undefined, p: NewPublication) {
+    return this.call<Publication>('POST', '/admin/publications', p, adm(adminToken));
+  }
+  /** Ends a publication: at once, or in a minute an event or a setting (every screen at the same tick). */
+  adminWithdraw(adminToken: string | undefined, id: string) {
+    return this.call<{ id: string }>('DELETE', `/admin/publications/${seg(id)}`, undefined, adm(adminToken));
+  }
+  /** What goes on, what waits and the last that ended, with how many claimed each gift. Permission `announce` or `config`. */
+  adminPublications(adminToken?: string) {
+    return this.call<{ publications: (Publication & { claimed?: number })[] }>('GET', '/admin/publications', undefined, adm(adminToken));
   }
   /**
    * Who is online on this hub, a page at a time (pass the previous page's `next` as `after`): each
@@ -867,6 +906,14 @@ export function verifyBans(hubKey: string, list: unknown): list is BanList {
   if (!x || typeof x !== 'object' || typeof x.at !== 'number' || typeof x.sig !== 'string' || !Array.isArray(x.bans) || x.bans.length > JUSTICE_RULES.bans) return false;
   if (!x.bans.every((b) => Array.isArray(b) && b.length === 2 && typeof b[0] === 'string' && /^[0-9a-f]{32}$/.test(b[0]) && typeof b[1] === 'number')) return false;
   return verifyValue(hubKey, { t: 'm2p.bans', at: x.at, bans: x.bans }, x.sig);
+}
+
+/** Whether what is published was signed by the hub (`GET /v1/publications`), whoever brought it. */
+export function verifyPublications(hubKey: string, doc: unknown): doc is Publications {
+  const x = doc as Partial<Publications> | null;
+  if (!x || typeof x !== 'object' || typeof x.at !== 'number' || typeof x.sig !== 'string' || !Array.isArray(x.list) || x.list.length > PUBLICATION_RULES.kept) return false;
+  const { at, next, list, sig } = x;
+  return verifyValue(hubKey, { t: 'm2p.published', at, ...(next !== undefined ? { next } : {}), list }, sig);
 }
 
 /** Whether `r` is a kick from `room` signed by the hub: seats of `r.player` issued before `r.before` are void. */

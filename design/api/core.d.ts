@@ -73,11 +73,3 @@ export declare class Histogram {
   bytes(): Uint8Array;
 }
 
-/** Bloom filter: the signed list of banned keys travels through the mesh in this form. */
-export declare class Bloom {
-  static of(items: readonly string[], falsePositive: number): Bloom;
-  /** False means certainly not in the list; true is confirmed with the hub. */
-  has(item: string): boolean;
-  bytes(): Uint8Array;
-  static from(bytes: Uint8Array): Bloom;
-}

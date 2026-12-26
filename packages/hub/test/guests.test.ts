@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 /** A hub in memory, its clock in our hands, with guests on (or off). */
 const make = (guests?: { ttlDays?: number; perIpPerHour?: number; max?: number }) => {

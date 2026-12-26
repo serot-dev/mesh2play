@@ -61,6 +61,7 @@ try {
     players: world.players,
     drawn: [...world.view('walker').keys()].filter((id) => id !== world.me),
     made: made.length,
+    news: world.published.news.map((n) => n.title),
     routes: world.net().links.map((l) => l.route),
   });
 } catch (e) {

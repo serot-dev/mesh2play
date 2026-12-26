@@ -150,7 +150,7 @@ const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 2. Give them to the hub:
 
 ```ts
-import { cloudflareTurn, createHub } from '@mesh2play/hub';
+import { cloudflareTurn, createHub } from '@mesh2play/hub/server';
 
 const hub = createHub({
   secret: process.env.HUB_SECRET!,
@@ -208,6 +208,7 @@ const hub = createHub({
 | `GET /v1/store` · `POST /v1/store/checkout` · `GET /v1/store/orders` | Real-money products, checkout, order history |
 | `POST /v1/store/webhook/stripe`, `/custom` | Signed payment confirmations (Stripe or any provider) |
 | `POST /v1/store/iap` · `POST /v1/store/webhook/apple` | App Store / Google Play purchases verified by the hub; Apple refund notifications |
+| `GET /v1/admin/me` · `GET /v1/admin/account?q=` | For the [staff page](/guide/operations#the-staff-page): what whoever asks may do; an account by its id, a key or its email, with its state, money, reports and verdicts |
 | `POST /v1/admin/grant` | Support / compensation grants (admin token or staff with `grant`) |
 | `POST /v1/admin/trust` | Mark a node key as operator-trusted judge/auditor (admin token or staff with `trust`) |
 | `POST /v1/admin/resolve` | Settle a disputed/pending receipt by hand (admin token or staff with `resolve`) |
@@ -230,7 +231,9 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
 | `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [Running the game](/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, a notice for everyone and the newest client version (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version and when something was last published (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |
+| `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [News, events and settings](/guide/operations#news-events-and-settings), signed by the hub (`have`: the time of the document you have; the list is left out while it is the same); claim a gift, once per account |
+| `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | What is published, waits or ended; publish; end one (permission `announce`; settings, `config`; a gift, `grant` too) |
 
 Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, `403`, `404`, `409`, `413`, `429`).
 
@@ -417,7 +420,8 @@ Fixed limits, the same in both: request bodies 512 KiB (JSON routes 64 KiB, save
 ## Check any hub: the conformance suite
 
 ```ts
-import { HubClient, runConformance } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { runConformance } from '@mesh2play/hub/server';
 const results = await runConformance({ client: () => new HubClient({ url: 'https://api.mygame.com' }), adminToken });
 console.table(results);
 ```

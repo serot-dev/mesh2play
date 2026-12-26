@@ -29,10 +29,8 @@ export const ECONOMY_RULES = {
   /** Longest entitlement in one grant (100 years). */
   maxEntitlementDays: 36_500,
   /** Uid prefixes reserved for the hub (shop, orders, admin grants): receipts cannot use them. */
-  reserved: /^(shop|order|admin):/,
+  reserved: /^(shop|order|admin|gift):/,
 };
-
-type Fail = (status: number, code: HubErrorCode) => never;
 
 interface Item {
   uid: string;
@@ -140,7 +138,7 @@ export interface EconomyOptions {
   undoMs?: number;
   now: () => number;
   uuid: () => string;
-  fail: Fail;
+  fail: (status: number, code: HubErrorCode) => never;
   flag: (account: string, kind: string, detail: string) => void;
   accountExists: (id: string) => boolean;
 }
@@ -908,10 +906,26 @@ export class Economy {
   /** Admin compensation / support grant (logged as a flag for traceability). */
   adminGrant(account: string, data: unknown): AssetsView {
     if (!this.o.accountExists(account)) this.o.fail(404, 'not_found');
-    const g = this.parseGrant(data, `admin:${this.o.uuid()}`) ?? this.o.fail(400, 'bad_request');
-    if (this.applyGrant(account, g)) this.o.fail(409, 'conflict');
+    this.give(account, data, 'admin');
     this.o.flag(account, 'admin_grant', JSON.stringify(data).slice(0, 500));
     return this.assets(account);
+  }
+
+  /** How many items it has. */
+  itemsOf(account: string): number {
+    return this.byOwner.get(account)?.size ?? 0;
+  }
+
+  /** Gives an account what the operator decided (support, or a publication's gift). `why`: how its items' uids begin. */
+  give(account: string, data: unknown, why: string): void {
+    const g = this.parseGrant(data, `${why}:${this.o.uuid()}`) ?? this.o.fail(400, 'bad_request');
+    if (this.applyGrant(account, g)) this.o.fail(409, 'conflict');
+  }
+
+  /** Whether that can be given to many: it is something, and no item says its uid (each player gets its own). */
+  mayGive(data: unknown): boolean {
+    const g = this.parseGrant(data, 'gift:0');
+    return !!g && g.add.length + g.items.length + g.entitle.length > 0 && g.items.every((x) => x.uid.startsWith('gift:0:'));
   }
 
   // -------------------------------------------------------------- reading

@@ -8,7 +8,7 @@
  */
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const file = process.env.DATA_FILE ?? './hub-state.json';
 const hub = createHub({

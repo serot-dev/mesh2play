@@ -57,17 +57,21 @@ export interface RoomSummary {
 
 export type PublicationType = 'news' | 'event' | 'config' | 'notice';
 
-/** Who sees a publication. `percent` buckets by a hash of account and publication. */
+/** A text, or one for each language. */
+export type Texts = string | Readonly<Record<string, string>>;
+
+/** Who sees a publication: every condition given holds. `percent` buckets by a hash of account and publication; `tags` are what only the game knows of its player (its country, its level). */
 export interface Audience {
   languages?: readonly string[];
-  countries?: readonly string[];
-  platforms?: readonly ('web' | 'android' | 'ios' | 'desktop')[];
-  versions?: string;
+  devices?: readonly ('phone' | 'tablet' | 'computer')[];
+  versions?: readonly string[];
   roles?: readonly string[];
+  worlds?: readonly string[];
+  tags?: readonly string[];
   percent?: number;
 }
 
-/** Signed by the hub, versioned, scheduled; served as a static file and spread by the mesh. */
+/** Versioned and scheduled. An event or a setting starts, changes and ends a minute after it is said at the earliest: every screen at the same tick. */
 export interface Publication {
   readonly id: string;
   readonly version: number;
@@ -75,7 +79,25 @@ export interface Publication {
   readonly from: number;
   readonly until?: number;
   readonly audience?: Audience;
-  readonly content: Readonly<Record<string, unknown>>;
+  readonly title?: Texts;
+  readonly body?: Texts;
+  readonly content?: Readonly<Record<string, unknown>>;
+  /** Given by the hub once to each account that claims it. */
+  readonly gift?: Grant;
+}
+
+/** Currencies, items and entitlements. */
+export interface Grant {
+  add?: Readonly<Record<string, number>>;
+  items?: readonly { kind: string; attrs?: Readonly<Record<string, unknown>> }[];
+  entitle?: Readonly<Record<string, number>>;
+}
+
+/** Everything published now, or starting within the hour: one document signed by the hub, passed from player to player. */
+export interface Publications {
+  readonly at: number;
+  readonly next?: number;
+  readonly list: readonly Publication[];
   readonly sig: string;
 }
 
@@ -111,7 +133,8 @@ export interface HubOptionsAdded {
 
 /** Staff calls the hub adds (with the staff member's own session, as today). */
 export interface AdminAdded {
-  publish(p: Omit<Publication, 'version' | 'sig'>): Promise<Publication>;
+  publish(p: Omit<Publication, 'version' | 'from'> & { from?: number }): Promise<Publication>;
+  withdraw(id: string): Promise<void>;
   verdicts(filter?: { outcome?: 'cheat' | 'conflict' }): Promise<readonly Verdict[]>;
   reports(): Promise<readonly PlayerReport[]>;
   appeal(action: string, decision: 'uphold' | 'overturn'): Promise<void>;
@@ -119,8 +142,6 @@ export interface AdminAdded {
   closeRoom(id: string): Promise<void>;
   /** Spreads to the whole mesh through the signed ban list. */
   ban(target: { account?: string; key?: string; device?: string }, until?: number): Promise<void>;
-  /** One mail to an audience is stored once, whatever its size. */
-  mail(m: { to: Audience | readonly string[]; subject: string; body: string; grant?: Readonly<Record<string, number>> }): Promise<void>;
   /** The federated panel: every hub's latest summary. */
   network(): Promise<readonly HubSummary[]>;
 }

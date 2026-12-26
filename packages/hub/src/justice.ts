@@ -73,8 +73,18 @@ export class Justice {
 
   /** What is said of each account and nobody has judged yet: those with most reports by accounts with standing first. */
   open(limit = 100): ReportsAbout[] {
+    return this.gathered(() => true).slice(0, limit);
+  }
+
+  /** What is said of one account, still open. */
+  about(account: string): ReportsAbout | null {
+    return this.gathered((r) => r.account === account)[0] ?? null;
+  }
+
+  private gathered(which: (r: Report) => boolean): ReportsAbout[] {
     const by = new Map<string, Report[]>();
     for (const r of this.reports.values()) {
+      if (!which(r)) continue;
       const l = by.get(r.account);
       if (l) l.push(r);
       else by.set(r.account, [r]);
@@ -89,9 +99,9 @@ export class Justice {
         verdicts: 0,
       };
     });
-    const top = out.sort((a, b) => b.standing - a.standing || b.total - a.total || b.at - a.at || (a.account < b.account ? -1 : 1)).slice(0, limit), of = new Map(top.map((x) => [x.account, x]));
+    const of = new Map(out.map((x) => [x.account, x]));
     for (const v of this.verdicts.values()) if (v.status === 'stands' && of.has(v.account)) of.get(v.account)!.verdicts++;
-    return top;
+    return out.sort((a, b) => b.standing - a.standing || b.total - a.total || b.at - a.at || (a.account < b.account ? -1 : 1));
   }
 
   /** What an account says of others, still open, the oldest first (its data export). */

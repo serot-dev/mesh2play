@@ -7,7 +7,7 @@ Mesh2Play has been through 263 internal review passes (see `AUDIT.md`), but neve
 ## Priorities
 
 1. **Value paths in both hubs** (they must behave identically):
-   - `packages/hub/src/server.ts` and `economy.ts`.
+   - `packages/hub/src/create-hub.ts` and `economy.ts`.
    - `hub-php/src/App.php`, `Economy.php` and `Db.php`.
    - Receipts and batches, `decide`, audits, `transact`, trades, market, store, IAP (`iap.ts`, `Iap.php`), GDPR erase.
 2. **Signature and canonical JSON compatibility.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. A difference between implementations is a vulnerability: something accepted by one may be rejected by another.
@@ -56,7 +56,7 @@ Mesh2Play ha pasado 263 pasadas de revisión interna (consulta `AUDIT.es.md`), p
 ## Prioridades
 
 1. **Caminos del valor en los dos hubs** (deben comportarse igual):
-   - `packages/hub/src/server.ts` y `economy.ts`.
+   - `packages/hub/src/create-hub.ts` y `economy.ts`.
    - `hub-php/src/App.php`, `Economy.php` y `Db.php`.
    - Recibos y lotes, `decide`, auditorías, `transact`, intercambios, mercado, tienda, compras dentro de la app (`iap.ts`, `Iap.php`), borrado RGPD.
 2. **Compatibilidad de firmas y JSON canónico.** `@mesh2play/trust`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. Cualquier diferencia entre implementaciones es una vulnerabilidad: algo que una acepta puede rechazarlo otra.

@@ -1,14 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import type { IceServer } from './ice';
 // TURN servers whose credentials come from a provider's API: the hub asks for short-lived ones per
 // player and hands them out in GET /v1/ice, so the provider's key never leaves the hub and a password
 // copied out of a page stops working once it expires.
 
-/** One STUN or TURN server, as `RTCPeerConnection` takes it. */
-export interface IceServer {
-  urls: string[];
-  username?: string;
-  credential?: string;
-}
 
 /**
  * Where a hub gets TURN credentials. `credentials` returns TURN servers with a username and password

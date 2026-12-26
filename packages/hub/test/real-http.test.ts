@@ -5,7 +5,8 @@
  */
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HubClient, createHub, runConformance, toNodeHandler } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub, runConformance, toNodeHandler } from '@mesh2play/hub/server';
 
 let server: Server, edgeServer: Server, url = '', edgeUrl = '';
 const hub = createHub({

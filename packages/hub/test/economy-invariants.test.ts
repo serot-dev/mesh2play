@@ -9,7 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { HubClient, HubError, createHub, type AssetsView } from '@mesh2play/hub';
+import { HubClient, HubError, type AssetsView } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 const ADMIN = 'admin-token-123';
 const NODE_FEE_BP = 700;

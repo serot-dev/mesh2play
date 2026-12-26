@@ -9,7 +9,7 @@
 // - With `?hub=https://your-hub` the page is ONE player connected to that hub: open the same link on
 //   two devices to play between them. `&room=name` picks the room (the link shares it).
 import { Mesh2Play, MemoryStore } from '@mesh2play/sdk';
-import { createHub, type HubOptions } from '@mesh2play/hub';
+import { createHub, type HubOptions } from '@mesh2play/hub/server';
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 
 /** One player of the playground: everything a concept example needs, already logged in. */

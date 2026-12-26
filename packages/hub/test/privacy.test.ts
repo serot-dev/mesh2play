@@ -5,7 +5,8 @@
  * Runs against the PHP hub too when M2P_PHP_HUB is set.
  */
 import { describe, expect, it } from 'vitest';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair } from '@mesh2play/trust';
 
 const ADMIN = 'admin-token-123';

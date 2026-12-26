@@ -29,7 +29,8 @@ import { DropTableSchema, distributeLoot, lootGrants, type LootResult } from '@m
 import { DeltaCodec, ReplicaStore, Replicator, type EntityState } from '@mesh2play/sync';
 import { generateKeyPair, rankHosts, signBatch, type KeyPair, type Receipt } from '@mesh2play/trust';
 import { COMMITTEE_TAG, Committee, type Action, type CommitteeSpec } from '@mesh2play/verified';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 // ------------------------------------------------------------------ network
 

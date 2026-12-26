@@ -7,7 +7,8 @@
  * Run: npx tsx examples/voxels/build.ts
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair } from '@mesh2play/trust';
 import { VoxelWorld } from '@mesh2play/world';
 

@@ -5,7 +5,7 @@
  * `step`), corrections are smoothed, and a player who goes silent keeps moving as an Echo.
  */
 import { Rng, seedFrom } from '@mesh2play/core';
-import type { Action, AffectContext, AnyKind, OwnSpec, PresenceSpec, StepContext, ThingId } from './kinds';
+import type { Action, AffectContext, AnyKind, OwnSpec, PresenceSpec, StepContext, ThingId, TickConfig } from './kinds';
 import { curve, difference, ease, offsetBy } from './numeric';
 
 /** What the world needs from the network: any of the library's links (`PeerLinks`, `Weave`). */
@@ -33,8 +33,8 @@ export interface VerifiedWorldOptions {
   hz?: number;
   /** Milliseconds, monotonic (default `performance.now`). */
   now?: () => number;
-  /** Configuration pinned for the match, passed to every rule. */
-  config?: Readonly<Record<string, unknown>>;
+  /** The settings every rule gets (`StepContext.config`). */
+  config?: TickConfig;
   /** Ticks between full states while nothing changes (default 15). */
   keepalive?: number;
   /** Milliseconds without news before a player's things move as Echoes (default 600). */
@@ -736,7 +736,7 @@ export class VerifiedWorld {
       dt: this.dt / 1000,
       owner,
       random: () => (rng ??= new Rng(seedFrom(match, key, tick))).float(),
-      config: this.o.config ?? {},
+      config: typeof this.o.config === 'function' ? this.o.config(this.epoch + tick * this.dt) : this.o.config ?? {},
     };
   }
 }

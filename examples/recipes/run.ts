@@ -10,7 +10,8 @@
  * Run: npx tsx examples/recipes/run.ts
  */
 import { Rng, seedFrom } from '@mesh2play/core';
-import { HubClient, createHub, pickEdge } from '@mesh2play/hub';
+import { HubClient, pickEdge } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { MemoryStore, Mesh2Play } from '@mesh2play/sdk';
 import {
   DrandVerifier, generateKeyPair, resolveSortition, sealedRng, signBatch, sortitionTicket, type Receipt,

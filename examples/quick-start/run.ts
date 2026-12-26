@@ -7,7 +7,7 @@
  * Run: npx tsx examples/quick-start/run.ts
  */
 import { createServer } from 'node:http';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 import { HubSignaler, PeerLinks } from '@mesh2play/mesh';
 import { MemoryStore, Mesh2Play } from '@mesh2play/sdk';
 

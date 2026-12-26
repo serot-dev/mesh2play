@@ -211,4 +211,33 @@ describe('nobody honest is taken for a cheat', () => {
     expect(new Set(w.faults).size).toBe(1);
     expect(w.leader().currentTerm).toBeLessThanOrEqual(3);
   });
+
+  it('settings that change while it runs: the same tick on every member; a leader that did not get them is replaced without being taken for a liar', () => {
+    // Every hit gives what the settings say at its tick: 1, then 2 from ten seconds on.
+    const rates = [{ gold: 1 }, { gold: 2 }] as const;
+    const at = (t: number, from: number) => rates[t >= from ? 1 : 0];
+    const step: Step = (s, acts, ctx) => ({ hits: s.hits + acts.length * ((ctx.config.gold as number | undefined) ?? 0), ticks: s.ticks + 1 });
+    const spawn = () => ({ hits: 0, ticks: 0 });
+    for (let seed = 1; seed <= 20; seed++) {
+      const w = keepers(step, { seed, spawn, over: { config: (t: number) => at(t, 10_000) } });
+      for (let i = 0; i < 200; i++) {
+        for (const c of w.cs.values()) if (i % 3 === 0) c.act({ name: 'hit', data: 1 });
+        w.run(100);
+      }
+      w.run(2000);
+      expect([w.faults, [...w.cs.values()].map((c) => c.mismatches), new Set([...w.cs.values()].map((c) => c.state.hits)).size], `seed ${seed}`).toEqual([[], [0, 0, 0], 1]);
+      expect(w.leader().state.hits).toBeGreaterThan(201);
+    }
+    // One of them is still on the old ones.
+    let behind = '';
+    const w = keepers(step, { spawn, over: (id) => ({ config: (t: number) => (id === behind ? rates[0] : at(t, 10_000)) }) });
+    w.run(5000);
+    behind = [...w.cs].find(([, c]) => c.isLeader)![0];
+    for (let i = 0; i < 150; i++) {
+      w.cs.get('k1')!.act({ name: 'hit', data: 1 });
+      w.run(100);
+    }
+    expect(new Set(w.faults)).toEqual(new Set([`${behind} stale`]));
+    expect(w.leader()).not.toBe(w.cs.get(behind));
+  });
 });

@@ -26,7 +26,7 @@ export default defineConfig({
   resolve: {
     // Tests run against the source directly, without building.
     alias: [
-      { find: /^@mesh2play\/hub\/iap$/, replacement: src('hub/src/iap.ts') },
+      ...['iap', 'server'].map((x) => ({ find: `@mesh2play/hub/${x}`, replacement: src(`hub/src/${x}.ts`) })),
       ...pkgs.map((p) => ({ find: new RegExp(`^@mesh2play/${p}$`), replacement: src(`${p}/src/index.ts`) })),
       { find: /^mesh2play$/, replacement: src('mesh2play/src/index.ts') },
     ],

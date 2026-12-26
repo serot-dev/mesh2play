@@ -6,9 +6,10 @@
  * and serves every scene: a room, the open world, or neither. Any other way can be plugged in
  * (`JoinOptions.connect`).
  */
-import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient, type WitnessDraw } from '@mesh2play/hub';
+import { DEFAULT_ICE_SERVERS, pickEdge, type HubClient, type HubStatusView, type WitnessDraw } from '@mesh2play/hub';
 import { AREA_TAG, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/mesh';
-
+import { BANS } from './bans';
+import { PUBLISHED } from './passed';
 import { WITNESS } from './witness';
 
 export type { NatInfo };
@@ -67,6 +68,8 @@ export interface GameLinks {
   sameNetwork?(peer: string): boolean;
   /** Witnesses for a shared thing, drawn by the hub the game's mesh room is on (`HubClient.drawWitnesses`; without it, the home hub). */
   draw?(thing: string): Promise<WitnessDraw>;
+  /** The hub's status, when it is known and each time it changes. */
+  onHub?(fn: (status: HubStatusView) => void): () => void;
   close(): void;
 }
 
@@ -125,7 +128,7 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
       return hub;
     });
   };
-  const signallerFor = async (room: string, o: { greeter: boolean | ((size: number | undefined) => boolean); greeterPoll: number }) => {
+  const signallerFor = async (room: string, o: { greeter: boolean | ((size: number | undefined) => boolean); greeterPoll: number; onStatus?: (s: HubStatusView) => void }) => {
     const ss = new HubSignaler({ hub: await hubFor(room), room, peer: me, fastPoll: 300, ...o });
     return ss;
   };
@@ -133,7 +136,15 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
   // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds. In a big
   // room, only about 16 of its computers do (`greets`): the others are reached through the mesh.
   const meshRoom = `m:${game}`.slice(0, 64);
-  const meshSignals = await signallerFor(meshRoom, { greeter: (n) => carry && greets(me, meshRoom, n, carry), greeterPoll: 5000 });
+  const hubFns = new Set<(s: HubStatusView) => void>();
+  let status: HubStatusView | undefined;
+  const meshSignals = await signallerFor(meshRoom, {
+    greeter: (n) => carry && greets(me, meshRoom, n, carry), greeterPoll: 5000,
+    onStatus: (s) => {
+      status = s;
+      for (const fn of [...hubFns]) fn(s);
+    },
+  });
   const signals = new SignalerSet({ fallback: 'mesh', prefer: 'scene' });
   signals.add('mesh', meshSignals);
   let scene: Scene = null;
@@ -167,10 +178,11 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     // Phones pass other players' signals on too, unless the player said not to help.
     carrySignals: bridge !== false,
     // A newcomer to the open world (or a big room) asks for its place before anyone knows it; the
-    // trees' messages come from players of any scene, and so do a witness's and its committee's.
+    // trees' messages come from players of any scene, and so do a witness's and its committee's, and what
+    // the hub signs for everybody (who is banned, what the staff published).
     pass: (m) => {
       const t = (m as { t?: unknown } | null)?.t;
-      return t === TOPIC_TAG || t === WITNESS || (t === AREA_TAG && byAreas());
+      return t === TOPIC_TAG || t === WITNESS || t === BANS || t === PUBLISHED || (t === AREA_TAG && byAreas());
     },
   });
   const mesh = new GameMesh({ lobby: meshSignals, links, weave, netmap, me, computer: carry, onPresence: (peers) => signals.saw('mesh', peers.filter((p) => !present.has(p))) });
@@ -324,6 +336,11 @@ export const connectWeb: Connect = async ({ hub, me, game, bridge, sign, edges }
     placeOf: (peer) => (peer === me ? (netmap.error < 1 ? netmap.coord : undefined) : weave.placeOf(peer)),
     rttOf: (peer) => weave.rttOf(peer),
     sameNetwork: (peer) => weave.pathOf(peer) === 'local' || links.sameNetwork(peer) || (weave.rttOf(peer) ?? Infinity) <= 3,
+    onHub: (fn) => {
+      hubFns.add(fn);
+      if (status) fn(status);
+      return () => void hubFns.delete(fn);
+    },
     draw: async (thing) => (await hubFor(meshRoom)).drawWitnesses(meshRoom, thing),
     close: () => {
       clearInterval(timer);

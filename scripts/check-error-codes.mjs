@@ -17,7 +17,7 @@ for (const f of ['docs/guide/hub.md', 'docs/es/guide/hub.md']) {
   const documented = new Set([...table.slice(0, table.indexOf('\n\n')).matchAll(/`([a-z_0-9.]+)`/g)].map((m) => m[1]));
   for (const c of codes) if (!documented.has(c)) problems.push(`${f}: error table lacks \`${c}\``);
 }
-const hubs = ['packages/hub/src/server.ts', 'packages/hub/src/economy.ts', 'hub-php/src/App.php', 'hub-php/src/Economy.php', 'hub-php/public/index.php'].map(read).join('\n');
+const hubs = ['packages/hub/src/create-hub.ts', 'packages/hub/src/economy.ts', 'hub-php/src/App.php', 'hub-php/src/Economy.php', 'hub-php/public/index.php'].map(read).join('\n');
 const used = [
   ...hubs.matchAll(/[Ff]ail\(\d{3}, '([a-z_]+)'\)/g), // fail(409, 'conflict')
   ...hubs.matchAll(/error'?:? (?:=> )?'([a-z_0-9.]+)'/g), // { error: 'internal' }, ['error' => 'internal']
@@ -25,7 +25,7 @@ const used = [
 ];
 for (const m of used) if (!codes.has(m[1])) problems.push(`a hub answers \`${m[1]}\`, which is not a HubErrorCode`);
 // Every createHub option is in the options table of both guides.
-const server = read('packages/hub/src/server.ts');
+const server = read('packages/hub/src/create-hub.ts');
 const body = server.slice(server.indexOf('export interface HubOptions'), server.indexOf('\n}\n', server.indexOf('export interface HubOptions')));
 for (const [, opt] of body.matchAll(/^ {2}(\w+)\??:/gm)) {
   for (const f of ['docs/guide/hub.md', 'docs/es/guide/hub.md']) if (!read(f).includes(`\`${opt}`)) problems.push(`${f}: option \`${opt}\` is not documented`);

@@ -8,7 +8,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, receiptId, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 
 const PHP = process.env.M2P_PHP_HUB;
@@ -366,4 +367,42 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
     if (diffs.length) console.log(`${diffs.length} differences\n\n${diffs.slice(0, 15).join('\n\n')}`);
     expect(diffs).toEqual([]);
   }, 600_000);
+
+  it('publications: the same are taken, refused and shown', async () => {
+    const run = Date.now().toString(36), T = { 'x-admin-token': ADMIN };
+    const sides = [nodeHub()(), new HubClient({ url: PHP! })];
+    for (const [i, c] of sides.entries()) await c.register(`pub-${run}-${i}@test.dev`, 'a-good-password-123');
+    const start = Date.now(), diffs: string[] = [];
+    // Each hub takes them at its own moment: what is not a time given (minutes away) is "now".
+    const norm = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, (k === 'from' || k === 'until') && typeof x === 'number' && (x - start) % 600_000 ? 'now' : norm(x)])) : v;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const rng = new Rng(1000 + seed), pick = <T>(xs: readonly T[]) => xs[rng.int(0, xs.length - 1)]!;
+      const at = () => start + 600_000 * rng.int(-2, 12);
+      const text = () => pick<unknown>(['Hello', ' two  spaces ', 'a\r\nb\rc\n', '\u202eabc\u0000', '\n \n', '', 'é😀'.repeat(70), 'x'.repeat(201), 'x'.repeat(4001), { en: 'Hi', es: 'Hola ' }, { en: '' }, {}, { 'es-MX': 'x', b4d: 'y' }, ['x'], 5, null]);
+      const maybe = (o: Record<string, unknown>, k: string, per: number, v: () => unknown) => void (rng.chance(per) && (o[k] = v()));
+      for (let n = 0; n < OPS; n++) {
+        const id = `d-${run}-${seed}-${pick(['a', 'b', 'c'])}`, k = rng.int(0, 9), type = pick(['news', 'event', 'config', 'notice']);
+        const p: Record<string, unknown> = { id: rng.chance(300) ? pick(['', 'a b', 'x'.repeat(65), 7]) : id, type: rng.chance(200) ? 'other' : type };
+        maybe(p, 'from', 4000, () => (rng.chance(500) ? pick([-1, 1.5, '5', null]) : at()));
+        maybe(p, 'until', type === 'event' ? 9500 : 3000, at);
+        maybe(p, 'title', 5000, text);
+        maybe(p, 'body', 5000, text);
+        maybe(p, 'content', type === 'config' ? 9500 : 3000, () => pick<unknown>([{ a: 1 }, { a: 0.1, b: [1e21, -0, 1e-7, []], 'c.d': {} }, {}, [], 'x', null, { big: 'y'.repeat(16_000) }]));
+        maybe(p, 'audience', 3000, () => pick<unknown>([{}, { percent: 50 }, { percent: 33.3, languages: ['es', 'pt-BR'] }, { percent: -1 }, { roles: ['vip'] }, { tags: [] }, { tags: ['😀'.repeat(33)] }, { tags: ['😀'.repeat(32)] }, { devices: ['phone', 'phone'] }, { devices: ['tv'] }, { where: ['es'] }, []]));
+        maybe(p, 'gift', 1500, () => pick<unknown>([{ add: { gold: 5 } }, { add: { gold: 0 } }, {}, { items: [{ kind: 'hat' }] }, { items: [{ kind: 'hat', uid: 'x' }] }, { entitle: { vip: 30 } }, [], { add: { Gold: 1 } }]));
+        maybe(p, 'more', 200, () => 1);
+        const op = k < 7 ? (c: HubClient) => call(c, 'POST', '/admin/publications', p, T) : k < 8 ? (c: HubClient) => call(c, 'DELETE', `/admin/publications/${id}`, undefined, T) : (c: HubClient) => call(c, 'POST', '/publications/claim', { id });
+        const [a, b] = [await op(sides[0]!), await op(sides[1]!)].map((r) => JSON.stringify(norm(r)));
+        if (a !== b) diffs.push(`seed ${seed} op ${n} ${k} ${JSON.stringify(p).slice(0, 300)}\n  node ${a!.slice(0, 300)}\n  php  ${b!.slice(0, 300)}`);
+      }
+      const seen = await Promise.all(sides.map(async (c) => {
+        const mine = <X extends { id: string }>(l: X[]) => l.filter((x) => x.id.startsWith(`d-${run}-${seed}-`));
+        return JSON.stringify(norm([mine((await c.publications()).list), mine((await c.adminPublications(ADMIN)).publications), (await c.claimedGifts()).ids.filter((x) => x.includes(`-${seed}-`)), (await c.assets()).balances]));
+      }));
+      if (seen[0] !== seen[1]) diffs.push(`seed ${seed} in the end\n  node ${seen[0]}\n  php  ${seen[1]}`);
+      for (const x of ['a', 'b', 'c']) for (const c of sides) await call(c, 'DELETE', `/admin/publications/d-${run}-${seed}-${x}`, undefined, T);
+    }
+    expect(diffs.slice(0, 5).join('\n')).toBe('');
+  }, 300_000);
 });

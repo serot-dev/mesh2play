@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it, vi } from 'vitest';
-import { HubClient, cloudflareTurn, createHub, turnOnly, type TurnProvider } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { cloudflareTurn, createHub, turnOnly, type TurnProvider } from '@mesh2play/hub/server';
 import { generateKeyPair } from '@mesh2play/trust';
 import { CF_KEY, CF_TOKEN, CF_TURN_URLS, cloudflareTurnMock } from './cloudflare-turn-mock.mjs';
 

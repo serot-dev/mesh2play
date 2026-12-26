@@ -17,7 +17,7 @@ export interface JoinOptions {
   /** The anchor hub's address. Without one (no-hub mode), `invite` is required and nothing is kept. */
   hub?: string;
   invite?: string;
-  /** The rules version: code and remote configuration; audits replay with it. */
+  /** The rules version: players with another one do not share things. */
   game: { id: string; version: string };
   /** What each thing is, by name. */
   /** Shared kinds are declared here too, so a player far from one can witness what it gives. */
@@ -140,29 +140,30 @@ export interface Rooms {
   list(options: { type: string; filter?: Readonly<Record<string, string | number | boolean>> }): Promise<readonly RoomSummary[]>;
 }
 
-export interface NewsItem {
+/** A publication as this player sees it, its texts in its language. */
+export interface Shown {
   readonly id: string;
+  readonly version: number;
+  readonly type: 'news' | 'event' | 'config' | 'notice';
   readonly title: string;
   readonly body: string;
-  readonly importance: 'banner' | 'full';
+  readonly content: Readonly<Record<string, unknown>>;
   readonly from: number;
   readonly until?: number;
+  readonly gift?: Readonly<Record<string, unknown>>;
 }
 
-export interface LiveEvent {
-  readonly id: string;
-  readonly name: string;
-  readonly from: number;
-  readonly until: number;
-  readonly config: Readonly<Record<string, unknown>>;
-}
-
-export interface Mail {
-  readonly id: string;
-  readonly subject: string;
-  readonly body: string;
-  readonly grant?: Readonly<Record<string, number>>;
-  readonly claimed: boolean;
+/** What the staff publishes, for this player; each starts and ends at its time by itself. */
+export interface Published {
+  readonly news: readonly Shown[];
+  readonly notices: readonly Shown[];
+  readonly events: readonly Shown[];
+  /** Events that start within the hour. */
+  readonly coming: readonly Shown[];
+  /** A setting on this screen; a thing's rules read `ctx.config`. */
+  config<T>(key: string, fallback: T): T;
+  claim(id: string): Promise<boolean>;
+  onChange(fn: () => void): () => void;
 }
 
 export interface World {
@@ -279,10 +280,7 @@ export interface World {
   presence<T>(kind: string): PresenceHandle<T>;
   secret<T>(kind: string): SecretHandle<T>;
   readonly rooms: Rooms;
-  readonly news: { readonly items: readonly NewsItem[]; on(event: 'change', fn: () => void): () => void };
-  readonly events: { active(): readonly LiveEvent[] };
-  readonly config: { readonly version: string; get<T>(key: string, fallback: T): T };
-  readonly inbox: { list(): Promise<readonly Mail[]>; claim(id: string): Promise<void> };
+  readonly published: Published;
   /** The `?net` readout: every link's route and round trip, the budget, the neighbours. */
   net(): NetReport;
   on(event: 'action', fn: (action: ActionRef) => void): () => void;

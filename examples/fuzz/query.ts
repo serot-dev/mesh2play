@@ -4,7 +4,8 @@
  * any 5xx and any route where the two hubs answer a different status.
  *   M2P_PHP_HUB=http://127.0.0.1:8789 npx tsx examples/fuzz/query.ts
  */
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 const php = process.env.M2P_PHP_HUB ?? 'http://127.0.0.1:8789';
 const node = createHub({ secret: 'd'.repeat(40), adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e9 });

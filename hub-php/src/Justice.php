@@ -59,8 +59,19 @@ final class Justice
     /** What is said of each account and nobody has judged yet: those with most reports by accounts with standing first. */
     public function open(int $limit = 100): array
     {
+        return $this->gathered('', [], $limit);
+    }
+
+    /** What is said of one account, still open. */
+    public function about(string $account): ?array
+    {
+        return $this->gathered('WHERE account = ?', [$account], 1)[0] ?? null;
+    }
+
+    private function gathered(string $where, array $args, int $limit): array
+    {
         $out = [];
-        foreach ($this->db->all("SELECT account, COUNT(*) AS n, SUM(standing) AS s, MAX(at) AS at FROM m2p_said GROUP BY account ORDER BY SUM(standing) DESC, COUNT(*) DESC, MAX(at) DESC, account LIMIT $limit") as $a) {
+        foreach ($this->db->all("SELECT account, COUNT(*) AS n, SUM(standing) AS s, MAX(at) AS at FROM m2p_said $where GROUP BY account ORDER BY SUM(standing) DESC, COUNT(*) DESC, MAX(at) DESC, account LIMIT $limit", $args) as $a) {
             $kinds = [];
             foreach ($this->db->all('SELECT kind, COUNT(*) AS n FROM m2p_said WHERE account = ? GROUP BY kind ORDER BY kind', [$a['account']]) as $k) {
                 $kinds[$k['kind']] = (int) $k['n'];

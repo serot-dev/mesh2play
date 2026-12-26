@@ -12,6 +12,8 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** Every package from its source: the hub's server is a way in of its own. */
+const paths = { '@mesh2play/hub/server': [join(root, 'packages/hub/src/server.ts')], '@mesh2play/hub/iap': [join(root, 'packages/hub/src/iap.ts')], '@mesh2play/*': [join(root, 'packages/*/src/index.ts')] };
 const walk = (d) => readdirSync(d).flatMap((f) => {
   const p = join(d, f);
   if (f === 'api' || f === 'node_modules' || f.startsWith('.')) return [];
@@ -23,7 +25,7 @@ const files = [...walk(join(root, 'docs')), join(root, 'README.md'), join(root, 
 const exportsOf = new Map();
 for (const pkg of readdirSync(join(root, 'packages'))) {
   const idx = join(root, 'packages', pkg, 'src', 'index.ts');
-  const prog = ts.createProgram([idx], { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true, paths: { '@mesh2play/*': [join(root, 'packages/*/src/index.ts')] } });
+  const prog = ts.createProgram([idx], { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true, paths });
   const checker = prog.getTypeChecker();
   const sym = checker.getSymbolAtLocation(prog.getSourceFile(idx));
   for (const e of checker.getExportsOfModule(sym)) if (!exportsOf.has(e.name)) exportsOf.set(e.name, pkg);
@@ -46,7 +48,7 @@ for (const f of files) {
 const opts = {
   module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler,
   strict: false, noEmit: true, skipLibCheck: true, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'], types: ['node'],
-  paths: { '@mesh2play/*': [join(root, 'packages/*/src/index.ts')] }, baseUrl: root, allowJs: false,
+  paths, baseUrl: root, allowJs: false,
 };
 const IGNORE = new Set([1375, 1378, 2307, 7006, 1208, 2451, 2393, 2300]);
 const MISSING = new Set([2304, 2552, 2582, 18004, 2749, 2867, 2868]); // 2867/2868: runtime globals (Bun, Deno) without their types

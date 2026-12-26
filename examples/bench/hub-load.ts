@@ -8,7 +8,8 @@
  * Run: npx tsx examples/bench/hub-load.ts
  */
 import { performance } from 'node:perf_hooks';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 
 const remote = process.env.M2P_HUB;

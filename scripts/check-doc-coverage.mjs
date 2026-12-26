@@ -14,7 +14,8 @@ for (const p of fs.readdirSync('packages')) {
     console.error(`check-doc-coverage: packages/${p}/dist is missing; run \`npm run build\` first`);
     process.exit(1);
   }
-  const dts = fs.readFileSync(`packages/${p}/dist/index.d.ts`, 'utf8');
+  // (Every way in: the hub's client and its server.)
+  const dts = ['index', 'server'].map((x) => `packages/${p}/dist/${x}.d.ts`).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   const names = new Set();
   // (Names passed on from another package, `export { … } from '…'`, are explained with that package.)
   for (const m of dts.matchAll(/export \{([^}]+)\}(?!\s*from)/g)) {

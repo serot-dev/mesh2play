@@ -2,7 +2,8 @@
 import { generateKeyPair } from '@mesh2play/trust';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { ADMIN_PAGE } from '../src/admin-page';
 
 const ADMIN = 'admin-token-123';

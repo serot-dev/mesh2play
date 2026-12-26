@@ -1,7 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Finding the hub and this player's world: rooms with seats, and links with the game's players.
 // The hub only introduces the players and keeps the rooms; the race itself goes player to player.
-import { createHub } from '@mesh2play/hub';
 import { connectWeb, joinWorld, type Connect, type GameLinks, type Mesh2Play, type World } from 'mesh2play';
 import { runnerKind } from '../rules/online';
 import { bridgeAllowed } from './bridge';
@@ -32,7 +31,9 @@ export async function findHub(): Promise<HubAccess | null> {
  * A hub that runs inside this page (the same code and API as a real one). Only for the test page,
  * where several players share one page: each is still a complete client on real WebRTC.
  */
-export function pageHub(): HubAccess {
+export async function pageHub(): Promise<HubAccess> {
+  // Loaded only here: a player never downloads the hub.
+  const { createHub } = await import('@mesh2play/hub/server');
   const hub = createHub({
     secret: crypto.randomUUID() + crypto.randomUUID(),
     bcryptCost: 4,

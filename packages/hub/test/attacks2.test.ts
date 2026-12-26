@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /** Second red-team pass: logic and arithmetic abuse. Every attack must fail. */
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 
 const ADMIN = 'admin-token-123';
@@ -77,7 +78,7 @@ describe('second pass', () => {
     const { user } = setup({ store: { webhookSecret: 'w', products: [{ id: 'starter', name: 'S', price: { amount: 100, currency: 'eur' }, grants: { add: { gems: 10 } }, limit: 1 }] } });
     const me = await user();
     const o1 = (await me.c.checkout('starter', 'custom')).order, o2 = (await me.c.checkout('starter', 'custom')).order;
-    const { hmacHex } = await import('@mesh2play/hub');
+    const { hmacHex } = await import('@mesh2play/hub/server');
     for (const o of [o1, o2]) {
       const body = JSON.stringify({ order: o.id, status: 'paid' });
       await me.c.call('POST', '/store/webhook/custom', JSON.parse(body), { 'x-mesh2play-signature': await hmacHex('w', body) });
@@ -118,7 +119,7 @@ describe('second pass', () => {
     expect(last).toBe('limit_reached');
   });
   it('a forged x-m2p-remote-addr header no longer buys a fresh rate limit; withClientIp does', async () => {
-    const { createHub: make, withClientIp } = await import('@mesh2play/hub');
+    const { createHub: make, withClientIp } = await import('@mesh2play/hub/server');
     const hub = make({ secret: 'b'.repeat(40), ratePerMinute: 5 });
     const hit = (ip: string, real?: string) => hub.fetch(withClientIp(new Request('http://hub/v1/health', { headers: { 'x-m2p-remote-addr': ip } }), real)).then((r) => r.status);
     const forged = [];
@@ -162,7 +163,7 @@ describe('second pass', () => {
     expect((await late.c.assets()).balances.gold).toBe(500);
   });
   it('an empty Stripe webhook secret refuses every webhook with 401 (WebCrypto threw on it: a 500)', async () => {
-    const { verifyStripeSignature, hmacHex } = await import('@mesh2play/hub');
+    const { verifyStripeSignature, hmacHex } = await import('@mesh2play/hub/server');
     const t = Math.floor(Date.now() / 1000), body = '{"type":"checkout.session.completed"}';
     expect(await verifyStripeSignature(`t=${t},v1=${'0'.repeat(64)}`, body, '', t)).toBe(false);
     expect(await verifyStripeSignature(`t=${t},v1=${await hmacHex('whsec_x', `${t}.${body}`)}`, body, 'whsec_x', t)).toBe(true);
@@ -192,7 +193,7 @@ describe('second pass', () => {
     expect(await code(c().loginWithGoogle('late'))).toBe('maintenance'); // no new accounts during maintenance
   });
   it('a signed Stripe webhook whose body is not JSON is a 400, not a 500', async () => {
-    const { hmacHex } = await import('@mesh2play/hub');
+    const { hmacHex } = await import('@mesh2play/hub/server');
     const hub = createHub({ secret: 'b'.repeat(40), ratePerMinute: 1e6, store: { products: [], stripe: { secretKey: 'sk', webhookSecret: 'whsec_x' } } });
     const t = Math.floor(Date.now() / 1000), body = 'not json';
     const res = await hub.fetch(new Request('http://hub/v1/store/webhook/stripe', { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${await hmacHex('whsec_x', `${t}.${body}`)}` }, body }));
@@ -201,7 +202,7 @@ describe('second pass', () => {
   it('toNodeHandler survives a bad Host header, a TRACE request and a body cut off half-way (each used to stop the process)', async () => {
     const { createServer } = await import('node:http');
     const { connect } = await import('node:net');
-    const { toNodeHandler: toNode } = await import('@mesh2play/hub');
+    const { toNodeHandler: toNode } = await import('@mesh2play/hub/server');
     const hub = createHub({ secret: 'b'.repeat(40), ratePerMinute: 1e6 });
     const srv = createServer(toNode(hub.fetch));
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));

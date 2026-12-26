@@ -24,7 +24,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { cloudflareTurn, createHub, toNodeHandler } from '@mesh2play/hub';
+import { cloudflareTurn, createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const dir = process.env.HUB_DIR ?? '.hub';
 /** `--serve`: also serve the built game (`dist/`, from `npm run build`) on the same address. */

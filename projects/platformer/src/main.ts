@@ -366,7 +366,7 @@ async function testPage(count: number): Promise<void> {
   audio.enabled = false; // several players side by side: no sound
   document.body.innerHTML = `<main id="players" style="--n:${Math.min(count, 2)}"></main>`;
   const app = document.getElementById('players')!;
-  const hub: HubAccess = pageHub();
+  const hub: HubAccess = await pageHub();
   let code = '';
   const names = ['Ana', 'Ben', 'Cai', 'Dan', 'Eva', 'Fer', 'Gal', 'Hugo'];
   const track = q.get('track') ?? undefined;

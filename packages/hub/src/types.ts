@@ -79,6 +79,21 @@ export interface OnlineView {
   next: string | null;
 }
 
+/** An account as the staff sees it (`GET /v1/admin/account`). */
+export interface AdminAccountView {
+  account: AccountView;
+  /** Banned until then (0: until lifted); null: not banned. */
+  bannedUntil: number | null;
+  /** Muted until then; null: not muted. */
+  mutedUntil: number | null;
+  balances: Record<string, number>;
+  /** How many items it has. */
+  items: number;
+  /** What is said of it and nobody has judged yet, and what was decided (only for staff with `judge`). */
+  reports?: ReportsAbout | null;
+  verdicts?: Verdict[];
+}
+
 /** `GET /v1/status`: what every player should see, from either hub. */
 export interface HubStatusView {
   /** Grows on every change (polls and `/health` carry it as `st`). */
@@ -87,11 +102,10 @@ export interface HubStatusView {
   maintenance: boolean;
   /** The maintenance message ('' when not in maintenance). */
   message: string;
-  /** A notice for everyone ('' for none), shown until `noticeUntil` (0 = until cleared). */
-  notice: string;
-  noticeUntil: number;
   /** The newest client version ('' if not set): an older client should reload or update. */
   clientVersion: string;
+  /** When something was last published, changed or withdrawn (`GET /v1/publications`; 0: never). */
+  published: number;
 }
 
 /** Answer to a successful login or registration: the session token and the account. */
@@ -466,6 +480,75 @@ export interface Grant {
   items?: { kind: string; attrs?: Record<string, unknown> }[];
   /** Entitlement id → days (0 = permanent). Buying again extends the expiry. */
   entitle?: Record<string, number>;
+}
+
+// ------------------------------------------------------------ publications
+
+/**
+ * What the staff publishes for the players: `news` (something to read), `event` (something that
+ * happens from one time to another, with its own settings), `config` (settings of the game) and
+ * `notice` (a line everybody sees now).
+ */
+export type PublicationType = 'news' | 'event' | 'config' | 'notice';
+
+/** A text, or one for each language (`{ en: 'Hello', es: 'Hola' }`; the others read the English one, or the first in order). */
+export type Texts = string | Readonly<Record<string, string>>;
+
+/**
+ * Who a publication is for (everybody without it): every condition given must hold. It is worked
+ * out by each player's game, and the publication itself can be read by anyone: never a secret.
+ */
+export interface Audience {
+  /** The player's language: `'es'` is also `'es-MX'`. */
+  languages?: readonly string[];
+  devices?: readonly ('phone' | 'tablet' | 'computer')[];
+  /** The game's version: `'1.4'` is also `'1.4.2'`. */
+  versions?: readonly string[];
+  /** Roles of the account (`tester`). */
+  roles?: readonly string[];
+  /** Worlds of the game (`joinWorld({ world })`). */
+  worlds?: readonly string[];
+  /** What only the game knows of its player (`country:es`, `level:50`), any of them. */
+  tags?: readonly string[];
+  /** This share of the accounts, 0 to 100, always the same ones: raising it only adds players. */
+  percent?: number;
+}
+
+/** What the staff publishes (`HubClient.adminPublish`). */
+export interface NewPublication {
+  /** Publishing the same id again changes it (a new version). */
+  id: string;
+  type: PublicationType;
+  /** When it starts, ms (default: now). An `event` or a `config` starts a minute after it is published at the earliest. */
+  from?: number;
+  /** When it ends, ms (an `event` always has it; the others may last until withdrawn). */
+  until?: number;
+  audience?: Audience;
+  title?: Texts;
+  body?: Texts;
+  /** Your game's own data: the settings of an `event` or a `config`, a picture's address, a link. */
+  content?: Readonly<Record<string, unknown>>;
+  /** What each account may claim once while it lasts (`claimGift`). */
+  gift?: Grant;
+}
+
+export interface Publication extends NewPublication {
+  /** 1, and one more each time it is published again. */
+  version: number;
+  from: number;
+}
+
+/**
+ * Everything published now, starting within the hour or ended a moment ago, signed by the hub
+ * (`GET /v1/publications`): players pass it on. Check it with `verifyPublications`.
+ */
+export interface Publications {
+  /** When it was made (the hub's time, ms): the newer one is the good one. */
+  at: number;
+  /** When something else will be in it, if anything waits. */
+  next?: number;
+  list: Publication[];
+  sig: string;
 }
 
 /** A product sold for real money (from the hub configuration). */

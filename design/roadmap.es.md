@@ -90,8 +90,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 | Parte | Estado | Qué puede fallar, y cómo se evita |
 |---|---|---|
 | Cuentas, invitados, salas con plazas, guardados, economía, STUN/TURN, quién está conectado, panel (de la 0.4 y la 0.5) | hecho | |
-| Publicaciones: noticias, eventos, configuración y avisos firmados por el hub, con un id, una versión y un calendario | por hacer | Cada pantalla las activa a la vez con el reloj compartido, sin tareas programadas en el servidor |
-| El panel completo | por hacer | Veredictos, denuncias, publicaciones (telemetría: 0.6) |
+| Publicaciones: noticias, eventos, configuración y avisos firmados por el hub, con un id, una versión y un calendario | hecho | Un documento firmado que los jugadores se pasan (también de sala en sala, como ahora la lista de baneados); cada pantalla activa cada cosa a su hora con el reloj compartido, sin tareas programadas en el servidor. Lo que dice un documento del próximo minuto no cambia nunca, así que ningún comité corre un tick con dos configuraciones (publicando, cambiando y retirando al azar: nunca dos pantallas distintas); a un líder incomunicado más tiempo se le sustituye como `stale`, sin culparle. Los regalos, una vez por cuenta. Los dos hubs, iguales en 3.600 operaciones al azar |
+| El panel completo | hecho | `/admin` en los dos hubs: avisos, veredictos y apelaciones, deshacer y devolver, publicaciones, un jugador, salas, mantenimiento, actividad; cada miembro del staff ve lo que permiten sus roles. Usado entero en Chrome, con pantalla de móvil, contra los dos hubs (telemetría: 0.6) |
 | Rankings de suma en los dos hubs | hecho | `sumBoards` (`sum_boards`): cada recibo `score` final suma su puntuación una vez, un número entero de 1 a 10^12; un total nunca pasa de 2^53 − 1; conformidad: un recibo enviado otra vez, cero, negativo, con decimales, demasiado grande o un texto no suman nada |
 | Mundos (el selector de servidor) con `joinWorld` | hecho | `joinWorld({ world })`: sus jugadores tienen su propia malla y su propio mundo abierto (`m:<mundo>:<juego>`, `w:<mundo>:<juego>`), contados como jugadores del mundo en los dos hubs |
 
@@ -133,7 +133,8 @@ Traído aquí desde la 0.5: funciones nuevas que se pueden añadir después sin 
 | `secret` | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
 | Partidas asíncronas y documentos guardados en el hub (los dos hubs) | Para `turns` y `doc` |
 | Telemetría, y su parte del panel | Voluntaria, sin datos personales |
-| Web Push | |
+| Web Push; webhooks de veredictos, baneos y apelaciones | |
+| Correo del staff a un jugador (un buzón en el hub) | Lo lee solo esa cuenta; lo que trae se reclama una vez |
 
 La red de hubs:
 

@@ -24,7 +24,7 @@ import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const file = path.join(root, 'docs/public/demos/platformer.html');

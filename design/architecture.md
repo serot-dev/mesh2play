@@ -355,7 +355,7 @@ Games do not go through the hub, so reaching millions depends on spreading the d
 | Data spread by rendezvous hashing | Accounts, rooms, guilds and unique names each go to a hub anyone can compute from the hub list; adding a hub only moves its share |
 | Trades across hubs | Locked on the payer's hub, credited on the receiver's, confirmed with signed receipts |
 | Global rankings | Each hub computes its top; merging the tops gives the exact global top |
-| Already global | Publications (static file or CDN), bans (Bloom filter through the mesh), public randomness (drand), the hub's signature checked without asking it |
+| Already global | Publications and bans (signed documents players pass on), public randomness (drand), the hub's signature checked without asking it |
 
 Rules from now on, so the door stays open: every identity and seat is signed with the hub's public key; no id says which hub it lives on; presence and revisions travel through the mesh from the start. A single global market with millions buying the same item needs to be split by item or a service of its own.
 
@@ -404,36 +404,34 @@ async function openRace(world: World): Promise<string> {
 
 The game owner manages and sees everything that happens, even though matches do not go through the hub: the hub signs and schedules, the mesh spreads.
 
-**Ban lists kept by the mesh.** Every player carries an identity signed by the hub that expires in minutes. The hub publishes a signed list of banned keys that players pass on; a banned player stops being accepted within seconds. With thousands of bans the list travels as a fixed-size Bloom filter, and only a match is confirmed with the hub. Bans go by account, key or device, for a time or forever. Today's bans, mutes and kicks stay.
+**Ban lists kept by the mesh.** The hub signs a list of who may not play (a mark of each device key, the newest 1,000) that players pass on: a banned player stops being accepted within seconds, and a ban lifted goes round the same way. For a time or until lifted. Mutes and kicks stay.
 
-**Panel.** It already has staff roles with permissions, a log of every staff action, who is online and how, anti-cheat flags and webhooks. It adds: a verdict queue whose proofs replay from the panel, player reports carrying the signed piece of the match, appeals, rooms (view, close, move players), publications, and webhooks for confirmed cheats, bans and appeals.
+**Panel.** `/admin` on every hub, the same page on both: who is online and how, reports, verdicts (with what they would undo, before doing it) and appeals, a player, publications, rooms (list, close), maintenance, what the hub noticed and all the staff did. Staff roles with permissions: each sees its part. For 0.6: telemetry, and webhooks for verdicts, bans and appeals.
 
 **Telemetry without loading the hub.** Every minute each player sends fixed-size summaries that add up: HyperLogLog (unique players), Count-Min (who gathers most reports, which errors repeat) and histograms (latency percentiles). The hub's work does not grow with what happens in matches.
 
-**Publications.** Everything the owner publishes is a static file signed by the hub, with an id, a version and a schedule. The hub only raises a revision number that already travels in what players ask anyway; whoever sees a new revision downloads it and passes it on. Each screen turns on what was scheduled at its time with the shared clock, with no scheduled task on the server.
+**Publications.** Everything the staff publishes and has not ended goes in one document signed by the hub, each with an id, a version and a schedule. The polls players make anyway say there is a newer one; the first to hear asks the hub for it and passes it on. Each screen turns each thing on at its time with the shared clock, with no scheduled task on the server. An event or a setting starts, changes and ends a minute after it is said at the earliest, so every screen turns it on at the same tick and no committee runs a tick by two different ones.
 
 ```mermaid
 flowchart TB
-  panel["Owner's panel: write and schedule"] --> hub["Anchor hub: signs, versions, raises the revision"]
-  hub --> file["Static file: downloaded on a new revision"]
-  hub --> mesh["Weave: neighbours pass it on"]
-  file --> screen["Every screen turns it on at its time"]
-  mesh --> screen
+  panel["Owner's panel: write and schedule"] --> hub["Anchor hub: signs one document, raises the revision"]
+  hub --> first["The first player to hear asks for it"]
+  first --> mesh["Weave: neighbours pass it on, room to room"]
+  mesh --> screen["Every screen turns it on at its time"]
 ```
 
 | What | How it works |
 |---|---|
-| News and notices | Several at once, text per language, start and end, importance (banner, full screen) |
-| Live events | Schedule, configuration and content; matches pin the version when they start |
-| Remote configuration | Versioned values that are part of the rules version, so audits replay with the values played |
-| Personal inbox with rewards | On the hub, per account; claiming goes through the hub |
-| Mass mail | Stored once with a rule for whom it is for; one or a million cost the same |
-| Urgent notice during a match | New revision plus mesh broadcast: reaches everyone in seconds |
-| Maintenance and minimum version | Exist; they stay |
-| Notices outside the game | Web Push from the hub (on iPhone only with the game on the home screen) and today's webhooks |
-| New content | Packs named by their hash, from the static file; players may share them with each other |
+| News and notices | Several at once, text per language, start and end |
+| Live events | Schedule, settings and content |
+| Remote configuration | `ctx.config` in the rules: the value of the tick, the same on every screen |
+| Gifts, to everybody or to some | Stored once with a rule for whom they are for: one player or a million cost the same; claimed once per account, given by the hub |
+| Urgent notice during a match | Reaches everyone in seconds: the hub answers a few of the polls waiting at once, the mesh does the rest |
+| Maintenance and newest version | In the hub's status |
+| Notices outside the game | Today's webhooks; Web Push (0.6) |
+| Mail to one player (0.6) | On the hub, per account |
 
-Audiences go by language, country, platform, version, level, role or percentage. The percentage comes from a hash of account and publication: no lists, the same player always falls on the same side, and going from 10 % to 50 % only adds players. Staged releases use it too.
+Audiences go by language, device, version, role, world, percentage, or tags only the game knows (country, level). The percentage comes from a hash of account and publication: no lists, the same player always falls on the same side, and going from 10 % to 50 % only adds players.
 
 ```ts
 import type { World } from 'mesh2play';
@@ -443,15 +441,15 @@ async function weekend(admin: AdminAdded): Promise<void> {
   await admin.publish({
     id: 'double-xp', type: 'event',
     from: Date.UTC(2027, 0, 8, 17), until: Date.UTC(2027, 0, 10, 23),
-    audience: { percent: 100 }, content: { xp: 2 },
+    title: { en: 'Double XP', es: 'Doble XP' }, content: { xp: 2 },
   });
-  await admin.mail({ to: { languages: ['en'] }, subject: 'Thank you', body: 'A gift for playing.', grant: { gold: 100 } });
+  await admin.publish({ id: 'thanks', type: 'news', title: 'Thank you for playing', gift: { add: { gold: 100 } } });
 }
 
 async function inGame(world: World): Promise<void> {
-  const rate = world.config.get('dropRate', 0.05);
-  for (const e of world.events.active()) console.log(e.name, rate);
-  for (const m of await world.inbox.list()) if (m.grant && !m.claimed) await world.inbox.claim(m.id);
+  const rate = world.published.config('dropRate', 0.05);
+  for (const e of world.published.events) console.log(e.title, rate);
+  for (const n of world.published.news) if (n.gift) await world.published.claim(n.id);
 }
 ```
 
@@ -470,7 +468,7 @@ From 12 packages to 6 for the network (one per piece, plus the core and the entr
 
 | Package | Holds | Comes from |
 |---|---|---|
-| `mesh2play` | `joinWorld`, the six kinds, rooms, publications, inbox, `?net` readout | `sdk`, `client` |
+| `mesh2play` | `joinWorld`, the six kinds, rooms, publications, `?net` readout | `sdk`, `client` |
 | `@mesh2play/core` | Hashing, seeded random, deterministic math, clocks, codec, versions, mergeable summaries | `core`, part of `net` |
 | `@mesh2play/weave` | Connection, signalling, Netmap, neighbours, broadcast, relaying, chat, voice, simulated network | `net`, `mesh` |
 | `@mesh2play/verified` | Verified P2P: the six kinds inside, Echoes, committees, aggregation, lockstep | `sync`, `mesh` netplay |

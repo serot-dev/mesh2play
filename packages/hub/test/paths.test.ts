@@ -5,7 +5,7 @@
  * never a 500. Runs when M2P_PHP_HUB is set.
  */
 import { expect, it } from 'vitest';
-import { createHub } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 const php = process.env.M2P_PHP_HUB!;
 const hub = createHub({ secret: 'd'.repeat(40), adminToken: 'a'.repeat(32), bcryptCost: 4, ratePerMinute: 1e9 });
 type Err = { error?: string };

@@ -20,7 +20,7 @@
  *   new_sqlite_classes = ["HubObject"]
  * Secrets: `wrangler secret put HUB_SECRET` and `wrangler secret put ADMIN_TOKEN`.
  */
-import { createHub } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 /** The parts of the Workers runtime used here (install @cloudflare/workers-types for all of them). */
 interface DurableObjectStorage {

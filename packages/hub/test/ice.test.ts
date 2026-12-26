@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { generateKeyPair } from '@mesh2play/trust';
-import { DEFAULT_ICE_SERVERS, HubClient, createHub, type HubOptions } from '@mesh2play/hub';
+import { DEFAULT_ICE_SERVERS, HubClient } from '@mesh2play/hub';
+import { createHub, type HubOptions } from '@mesh2play/hub/server';
 
 /** A hub and a signed-in player on it. */
 async function player(extra: Partial<HubOptions> = {}) {

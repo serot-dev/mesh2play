@@ -36,7 +36,7 @@ export interface StepContext {
   readonly owner: string;
   /** Deterministic random for this thing and tick. */
   random(): number;
-  /** Remote configuration, pinned for the whole match. */
+  /** The settings at this tick: what the match was given, and what the staff published for everybody. */
   readonly config: Readonly<Record<string, unknown>>;
 }
 

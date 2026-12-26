@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, signBatch, verifyMerkleProof, MerkleTree, type Receipt } from '@mesh2play/trust';
 
 const ADMIN = 'admin-token-123';
@@ -96,13 +97,13 @@ describe('Node hub persistence: auctions, status and roles', () => {
     const uid = (await seller.assets()).items[0]!.uid;
     const l = await seller.sell(uid, { currency: 'gold', amount: 10 }, { auction: { ms: 1000 } });
     await bidder.bid(l.id, 40);
-    await seller.adminStatus(ADMIN, { notice: 'hello' });
+    await seller.adminStatus(ADMIN, { clientVersion: '1.2.3' });
     await seller.adminRoles(ADMIN, b.account.id, ['tester']);
     const again = createHub({ ...opts, restore: hub.snapshot() });
     const b2 = clientOf(again);
     await b2.login('b-auc@x.dev', 'a-good-password');
     expect((await b2.me()).roles).toEqual(['tester']);
-    expect((await b2.status()).notice).toBe('hello');
+    expect((await b2.status()).clientVersion).toBe('1.2.3');
     expect((await b2.listing(l.id)).auction?.bid).toBe(40);
     await new Promise((r) => setTimeout(r, 1100));
     expect((await b2.listing(l.id)).status).toBe('sold');

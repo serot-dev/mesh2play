@@ -5,7 +5,8 @@
  * when M2P_PHP_HUB is set.
  */
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, signBatch, signReceipt, type Receipt } from '@mesh2play/trust';
 import { appleTx } from './iap-fixture';
 import { TEST_BUNDLE, TEST_ROOT_FP } from './iap-fixture';

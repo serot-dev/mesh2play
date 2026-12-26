@@ -90,8 +90,8 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 | Part | Status | What could go wrong, and how it is guarded |
 |---|---|---|
 | Accounts, guests, rooms with seats, saves, economy, STUN/TURN, who is online, panel (from 0.4 and 0.5) | done | |
-| Publications: news, events, configuration and notices signed by the hub, with an id, a version and a schedule | to do | Every screen turns them on at the same time with the shared clock, with no scheduled task on the server |
-| The full panel | to do | Verdicts, reports, publications (telemetry: 0.6) |
+| Publications: news, events, configuration and notices signed by the hub, with an id, a version and a schedule | done | One signed document, passed from player to player (from room to room too, as the ban list now is); every screen turns each on at its time with the shared clock, with no scheduled task on the server. What a document says of the next minute never changes, so no committee runs a tick by two different settings (random publishing, changing and withdrawing: never two screens apart); a leader cut off for longer is replaced as `stale`, without a blame. Gifts once per account. Both hubs alike over 3,600 random operations |
+| The full panel | done | `/admin` on both hubs: reports, verdicts and appeals, undoing and giving back, publications, a player, rooms, maintenance, activity; each member of staff sees what its roles allow. Used whole in Chrome, on a phone's screen, against both hubs (telemetry: 0.6) |
 | Sum rankings in both hubs | done | `sumBoards` (`sum_boards`): each final `score` receipt adds its score once, a whole number from 1 to 10^12; a total never passes 2^53 − 1; conformance: a receipt sent again, zero, negative, fractional, too large or a string add nothing |
 | Worlds (the server picker) with `joinWorld` | done | `joinWorld({ world })`: its players have their own mesh and open world (`m:<world>:<game>`, `w:<world>:<game>`), counted as the world's players online in both hubs |
 
@@ -133,7 +133,8 @@ Moved here from 0.5: new features that can be added later without changing anyth
 | `secret` | Commit, then reveal; nobody reads or changes it before its time |
 | Asynchronous games and documents kept on the hub (both hubs) | For `turns` and `doc` |
 | Telemetry, and its part of the panel | Opt-in, without personal data |
-| Web Push | |
+| Web Push; webhooks for verdicts, bans and appeals | |
+| Mail from the staff to one player (an inbox on the hub) | Read by that account only; what it brings, claimed once |
 
 The network of hubs:
 

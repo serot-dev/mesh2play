@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-/* global window, setTimeout, URL */
+/* global window, setTimeout, URL, fetch */
 // The open world in real Chrome pages, a real hub over HTTP: no rooms, each player links over
 // WebRTC only with the players near it, and sees one come into sight and go out of it; a fourth comes
 // near all three, and a link of its own that is cut comes back signalled through another player, not
@@ -19,15 +19,18 @@ const js = (await build({ entryPoints: [path.join(here, 'world.ts')], bundle: tr
 const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`));
 await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
-const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
-const hub = createHub({ secret: 'w'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], committeeValuePerHour: 1000, witnessedValuePerHour: 5000, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
+const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
+const hub = createHub({ secret: 'w'.repeat(40), adminToken: 'an-admin-token', bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], committeeValuePerHour: 1000, witnessedValuePerHour: 5000, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
 // The links' signals handed to a hub, by pair; and every signalling request, by hub.
 const hubSignals = new Map();
 const signalling = { home: 0, edge: 0 };
+// How often what is published was asked for.
+let asked = 0;
 // What things gave, as it came to the hub: with the signature of a witness, and without.
 const gifts = { witnessed: [], alone: 0 };
 const counted = (which, target) => async (req) => {
   if (new URL(req.url).pathname.includes('/signal/')) signalling[which]++;
+  if (new URL(req.url).pathname.endsWith('/v1/publications')) asked++;
   if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/signal/send')) {
     const body = await req.clone().json().catch(() => null);
     const sig = (() => { try { return JSON.parse(body?.data ?? ''); } catch { return null; } })();
@@ -48,7 +51,7 @@ const hubSrv = createServer(toNodeHandler(counted('home', hub)));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
 // An edge hub: signalling only, the same secret as the home hub (which hands out its tickets).
-const edgeHub = createHub({ secret: 'w'.repeat(40), edgeOnly: true, ratePerMinute: 1e6, allowedOrigins: [origin] });
+const edgeHub = createHub({ secret: 'w'.repeat(40), edgeOnly: true, homeUrl: hubUrl, revocationPollMs: 1000, ratePerMinute: 1e6, allowedOrigins: [origin] });
 const edgeSrv = createServer(toNodeHandler(counted('edge', edgeHub)));
 await new Promise((r) => edgeSrv.listen(0, '127.0.0.1', r));
 const edgeUrl = `http://127.0.0.1:${edgeSrv.address().port}`;
@@ -130,9 +133,16 @@ await pages[2].evaluate((c) => window.join(c), code);
 for (const [i, x] of [0, 50, 400].entries()) await pages[i].evaluate((v) => window.go(v, 0), x);
 [a, b, c] = await until(([x, y, z]) => x.scene === 'room' && z.scene === 'room' && sees(x, y) && sees(y, x));
 steps.push({ room: a.scene === 'room' && c.scene === 'room' && sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
+// The staff publishes something: every page shows it, in the room or out of it, most of them told by another player.
+const was = asked;
+await fetch(`${hubUrl}/v1/admin/publications`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': 'an-admin-token' }, body: JSON.stringify({ id: 'hello', type: 'news', title: 'Hello' }) });
+const t0 = Date.now();
+[a, b, c, d] = await until((st) => st.every((x) => x.news[0] === 'Hello'), 90);
+const news = { ms: Date.now() - t0, asked: asked - was };
+steps.push({ news: [a, b, c, d].every((x) => x.news[0] === 'Hello') });
 steps.push({ edge: signalling.home === 0 && signalling.edge > 0 });
 const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean));
-console.log(JSON.stringify({ steps, cut, signalling, gifts: { witnessed: gifts.witnessed.length, alone: gifts.alone }, ana: a, ben: b, cris: c, dan: d, errors }));
+console.log(JSON.stringify({ steps, cut, news, signalling, gifts: { witnessed: gifts.witnessed.length, alone: gifts.alone }, ana: a, ben: b, cris: c, dan: d, errors }));
 console.log(ok ? 'browser e2e: Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC; a link that was cut comes back through another player, not the hub; a player far away watches what a chest gives' : 'browser e2e: FAILED');
 await browser.close(); page.close(); hubSrv.close(); edgeSrv.close();
 process.exit(ok ? 0 : 1);

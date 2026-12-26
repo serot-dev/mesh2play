@@ -420,8 +420,19 @@ What depends only on time needs no committee and no message: `world.ambient(id, 
 - **What it keeps.** Accounts and their device keys, saves, inventories and balances, the ledger of final receipts, leaderboards, friends, guilds, rooms and their seats.
 - **What it decides.** Whether a receipt counts: who signed it (judges with standing, or a committee within its hourly cap), whether it was already kept, whether it breaks the economy's rules. Value never comes from what a screen says.
 - **What it never does.** Run the game. If it goes down, the players already linked keep playing; what a committee gave is sent again every few seconds, for ten minutes, until the hub has it.
-- **What it tells the game.** Who may not play: a list it signs, which each player asks for now and then and passes on, so a ban (or a ban lifted) is known everywhere in seconds and nobody listens to that player any more.
+- **What it tells the game.** Two documents it signs: who may not play, and what the staff published ([news, events and settings](/guide/operations#news-events-and-settings)). See below how they reach everybody.
 - **Two hubs, the same behaviour.** The PHP hub (shared hosting, MySQL, PostgreSQL or SQLite) and the Node hub pass the same conformance suite.
+
+### What everybody should know, passed on
+
+1. Something changes (a ban, an event). The hub signs the new document, and answers at once a few of the polls waiting; the others learn that there is something newer in their next poll.
+2. The first player to hear asks the hub for it, within 5 s, at a random moment.
+3. It tells the players it is linked with, in its room or not (its neighbours on the game's mesh too): "I have this one". Whoever has an older one asks for it, checks the hub's signature and tells its own. Room to room, the whole game has it in seconds, with a few requests to the hub.
+4. Each player also asks the hub every 10 minutes or so, in case nobody told it.
+
+A liar in the middle can only say nothing: it cannot sign, and what is older than what a player has is not taken.
+
+**The same tick for everybody.** An event or a setting changes the rules, so it starts, changes and ends a minute after the staff says so at the earliest, and each screen turns it on by the tick's time on the shared clock. What a document says of the next minute never changes, so two members of a committee never run a tick by other settings. One cut off for longer runs it by the old ones: its state differs, it asks for the good one, and if it led it is replaced, without a blame (`stale`).
 
 Detail: [The hub](/guide/hub), [Economy you can trust](/recipes/economy).
 

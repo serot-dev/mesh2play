@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { createHub } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { Mesh2Play, joinWorld, type Connect, type GameLinks, type World } from 'mesh2play';
 import { BODIES, BODY_IDS } from '../src/rules/bodies';
 import { contacts, runnerKind, type ContactMemo } from '../src/rules/online';

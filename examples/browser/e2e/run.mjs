@@ -22,7 +22,7 @@ await new Promise((r) => page.listen(Number(process.env.PAGE_PORT ?? 0), '127.0.
 // localhost, i.e. not a secure context (a game on a LAN), where crypto.subtle and randomUUID are missing.
 const host = process.env.PAGE_HOST ?? '127.0.0.1';
 const origin = `http://${host}:${page.address().port}`;
-const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/index.js'));
+const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
 const hub = createHub({ secret: 'e'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin] });
 const hubSrv = createServer(toNodeHandler(hub.fetch));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));

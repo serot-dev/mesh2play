@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { generateKeyPair, receiptId, signBatch, type Receipt } from '@mesh2play/trust';
-import { HubClient, createHub, verifyBans, bannedBy } from '@mesh2play/hub';
+import { HubClient, verifyBans, bannedBy } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { JUSTICE_RULES, Justice } from '../src/justice';
 
 const ADMIN = 'admin-token-123', HOUR = 3_600_000;

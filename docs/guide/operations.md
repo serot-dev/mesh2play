@@ -32,7 +32,7 @@ if (needsUpdate(GAME_VERSION, s.clientVersion)) ui.banner('A new version is out'
 await hub.adminStatus(adminToken, { clientVersion: '1.5.0' });
 ```
 
-`HubSignaler`'s `onStatus` tells running games as soon as it changes (its polls carry the status revision, so this costs one request per change), so you do not need to poll for it.
+Running games hear of it by themselves (`world.on('status')`, or `HubSignaler`'s `onStatus`): the polls they make anyway carry the status revision, so it costs one request per change.
 
 **Rules changed?** Peers run the same deterministic simulation, so two versions with different rules must not play together. Put the version in the room or queue name (`eu1@1.5`), and players on the old build simply meet each other until they reload.
 
@@ -44,12 +44,12 @@ await hub.adminStatus(adminToken, { clientVersion: '1.5.0' });
 
 ```ts
 // 1. Warn everyone a little before
-await hub.adminStatus(adminToken, { notice: 'Maintenance at 18:00 (15 minutes)', noticeUntil: Date.UTC(2026, 11, 1, 17, 15) });
+await hub.adminPublish(adminToken, { id: 'maintenance', type: 'notice', body: 'Maintenance at 18:00 (15 minutes)', until: Date.UTC(2026, 11, 1, 17, 15) });
 // 2. Close the server: only the roles and accounts you list get in
 await hub.adminStatus(adminToken, { maintenance: true, message: 'Back at 18:15', allowRoles: ['admin', 'gm', 'tester'], allowAccounts: [] });
 // 3. Update, test with your testers…
 // 4. Open again
-await hub.adminStatus(adminToken, { maintenance: false, notice: '' });
+await hub.adminStatus(adminToken, { maintenance: false });
 ```
 
 In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) gets `503 maintenance`, so everyone else is taken out at once. Their sessions are not ended: when maintenance ends, the game carries on without signing in again. Edge hubs follow the home hub within their revocation poll (10 s by default).
@@ -57,20 +57,63 @@ In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) 
 In the game, one handler covers it:
 
 ```ts
-import { HubSignaler } from '@mesh2play/mesh';
-
-const signaler = new HubSignaler({
-  hub, room: 'eu1@1.5', peer: myKey,
-  onStatus: (s) => {
-    if (s.maintenance) ui.fullScreen(s.message || 'Maintenance');      // leave the match, show the message
-    else ui.closeFullScreen();
-    if (s.notice) ui.banner(s.notice);
-    if (needsUpdate(GAME_VERSION, s.clientVersion)) ui.banner('New version', () => location.reload());
-  },
+world.on('status', (s) => {                                          // `world.status`: the last one
+  if (s.maintenance) ui.fullScreen(s.message || 'Maintenance');      // leave the match, show the message
+  else ui.closeFullScreen();
+  if (needsUpdate(GAME_VERSION, s.clientVersion)) ui.banner('New version', () => location.reload());
 });
 ```
 
-During maintenance the signaler polls slowly, and the game comes back by itself when it ends.
+During maintenance the game asks the hub slowly, and comes back by itself when it ends. Without `joinWorld`, `HubSignaler` gives the same in `onStatus`.
+
+## News, events and settings
+
+What you publish reaches every player in seconds, playing or not, and starts and ends by itself at its time on every screen: no new version of the game, and nothing scheduled on the server.
+
+```ts
+// Something to read (`news`), or a line for everybody now (`notice`). One text, or one per language.
+await hub.adminPublish(adminToken, { id: 'summer', type: 'news', title: { en: 'Summer is here', es: 'Ya es verano' }, body: 'New beach, new fish.' });
+// Something that happens from one time to another, with its settings.
+await hub.adminPublish(adminToken, { id: 'double-gold', type: 'event', from: Date.UTC(2027, 0, 8, 17), until: Date.UTC(2027, 0, 10, 23), title: 'Double gold', content: { gold: 2 } });
+// Settings of the game.
+await hub.adminPublish(adminToken, { id: 'balance', type: 'config', content: { gold: 1, bossLife: 5000 } });
+// A gift each account may claim once.
+await hub.adminPublish(adminToken, { id: 'sorry', type: 'news', title: 'Sorry for yesterday', until: Date.UTC(2027, 0, 20), gift: { add: { gold: 100 } } });
+```
+
+In the game, `world.published` has what is for this player:
+
+```ts
+const show = () => {
+  ui.banner(world.published.notices[0]?.body ?? '');
+  for (const n of world.published.news) ui.card(n.title, n.body, n.gift ? () => world.published.claim(n.id) : undefined); // as text, never as HTML
+  for (const e of world.published.coming) ui.countdown(e.title, e.from); // events that start within the hour
+};
+world.published.onChange(show);
+show();
+const speed = world.published.config('speed', 1); // on this screen; 1 while nothing sets it
+```
+
+**Rules everybody plays by read `ctx.config`**, in the step of an `own`, `shared` or `ambient` thing. It is what was published for everybody (or for this world of the game) *at that tick*, so all of a committee use the same number in the same tick, and nobody seems to be cheating because it heard of a change a second later:
+
+```ts
+const mine = shared<{ gold: number }, null>({
+  spawn: () => ({ gold: 0 }),
+  step: (m, acts, _near, ctx) => ({ gold: m.gold + acts.length * Number(ctx.config.gold ?? 1) }),
+});
+```
+
+How it works, and what to know:
+
+- **One document, signed by the hub**, with everything going on. The first player to hear that there is a newer one asks the hub for it and tells its neighbours, in its room or not; they check the signature and tell theirs. A few requests for the whole game, however many play.
+- **An event or a setting starts, changes and ends a minute after you say so, at the earliest**, so that every screen knows it by then and turns it on at the same tick. Until it changes, the version before it goes on. News and notices, at once.
+- **Publishing the same `id` again changes it** (version 2, 3…); `adminWithdraw(t, id)` ends it. An event going on wins over the settings, and the last to start over those before.
+- **For some players only** (`audience`): `languages`, `devices`, `versions`, `roles`, `worlds`, `tags` (what only your game knows: `world.published.reader = { ...world.published.reader, tags: ['level:50'] }`) and `percent` (a share of the accounts, always the same ones: going from 10 to 50 only adds players). Every condition must hold. Each player's game works it out: it chooses what to show, it keeps no secrets.
+- **Not in advance**: what waits comes into the document an hour before it starts, so nobody reads next month's event in it.
+- **Gifts** are given by the hub, once per account, never to guests. It checks roles, percentage and dates; language, device, version, world and tags are the player's word.
+- **Limits**: 16 KB each, 128 KB in all of what has not ended, 200 kept.
+
+Without `joinWorld`, `Published` (`@mesh2play/hub`) does the same from any client.
 
 ## Staff roles
 
@@ -89,7 +132,7 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/hub#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (the notice), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/hub#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (publish news, notices and events; with a gift, `grant` too), `config` (publish settings), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
 
 Rules that keep staff honest:
 
@@ -106,7 +149,7 @@ Rules that keep staff honest:
 | Throw someone out now (they may come back) | `adminKick(t, id)` | `kick` |
 | Ban for a week | `adminBan(t, id, true, Date.now() + 7 * 86_400_000)` | `ban` |
 | Ban until lifted / lift | `adminBan(t, id, true)` / `adminBan(t, id, false)` | `ban` |
-| Compensate after a bug | `adminGrant(t, id, { add: { gold: 500 } })` | `grant` |
+| Compensate after a bug | `adminGrant(t, id, { add: { gold: 500 } })`; everybody: a [gift](#news-events-and-settings) | `grant` |
 | See whom the players point at | `adminReports(t)` | `judge` |
 | Decide, with a reason the player reads and may appeal (and ban, or undo what it won, with it) | `adminVerdict(t, { account, kind, reason, until, undo })` | `judge` (and `ban`, `undo`) |
 | Answer appeals; one not upheld gives everything back | `adminVerdicts(t, { appealed: true })`, `adminAppeal(t, id, upheld, text)` | `judge` |
@@ -114,9 +157,26 @@ Rules that keep staff honest:
 
 `t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags and reports are for a person to look at, never a ban on their own. A verdict is better than a bare ban: the player reads why, and may appeal.
 
-## Who is online
+## The staff page
 
-Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder) and enter the admin token: it lists each room, its players and how each one is connected. The page keeps the token in memory only; without it nothing is shown. In code: `adminOnline(t)` (`flags`), a page at a time.
+Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder; made for a phone too) and sign in with a staff account, so the log says who did what, or with the admin token. The page keeps nothing in the browser: closing it signs you out. Each one sees only what its roles allow:
+
+| Tab | What it does | Permission |
+|---|---|---|
+| Online | Each room, its players and how each one is connected | `flags` |
+| Reports | What players and committees say of whom, those with most by accounts with standing first | `judge` |
+| Appeals | Who appealed and why: it was right, or it was wrong and everything is given back | `judge` |
+| Player | By account, device key or email: its state, reports and verdicts; decide (with a ban, and undoing what it won, seen before you do it), mute, throw out, give, roles | the one for each thing |
+| Published | News, notices, events, settings and gifts: publish, change, end | `announce`, `config` |
+| Rooms | Every room; close one | `rooms` |
+| Server | Maintenance and the newest version of the game | `maintenance` |
+| Activity | What the hub noticed by itself, and what the staff did | `flags` |
+
+What cannot be taken back asks once more. Everything it does is in the [API](/guide/hub#api-v1): `adminMe(t)` says what somebody may do, and `adminAccount(t, q)` finds a player.
+
+### Who is online
+
+In code, `adminOnline(t)` (`flags`), a page at a time.
 
 | Column | What it shows |
 |---|---|

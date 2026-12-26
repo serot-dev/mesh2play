@@ -7,9 +7,12 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** The most the smallest game may weigh, in bytes. */
+const MAX_GAME = 370 * 1024;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'm2p-consumer-'));
 const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
@@ -19,7 +22,7 @@ mkdirSync(tgz);
 for (const p of readdirSync(join(root, 'packages'))) run('npm', ['pack', '--pack-destination', tgz], join(root, 'packages', p));
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module' }));
 run('npm', ['install', '--no-audit', '--no-fund', ...readdirSync(tgz).map((f) => join(tgz, f)), 'typescript@5', '@types/node']);
-for (const f of ['app.ts', 'browser.ts', 'tsconfig.json', 'tsconfig.browser.json']) cpSync(join(root, 'scripts/consumer', f), join(dir, f));
+for (const f of ['app.ts', 'browser.ts', 'game.ts', 'tsconfig.json', 'tsconfig.browser.json']) cpSync(join(root, 'scripts/consumer', f), join(dir, f));
 
 run('npx', ['tsc', '-p', '.']);
 // A browser game type-checks every package it imports without @types/node (it used to need it).
@@ -35,3 +38,12 @@ console.log('node app:', run('node', ['out/app.js']).trim());
 const esbuild = await import(join(root, 'node_modules/esbuild/lib/main.js'));
 const r = await (esbuild.default ?? esbuild).build({ entryPoints: [join(dir, 'browser.ts')], bundle: true, platform: 'browser', format: 'esm', outfile: join(dir, 'out/browser.js'), minify: true, metafile: true, logLevel: 'silent' });
 console.log(`browser bundle: ${(Object.values(r.metafile.outputs)[0].bytes / 1024).toFixed(0)} KiB, no Node built-ins`);
+
+// What the players of a game download: the library without the hub's own code (its server, its staff
+// page and its validation went in every game once, and were two thirds of it).
+const small = await (esbuild.default ?? esbuild).build({ entryPoints: [join(dir, 'game.ts')], bundle: true, platform: 'browser', format: 'esm', write: false, minify: true, metafile: true, logLevel: 'silent' });
+const bytes = small.outputFiles[0].contents.length, from = Object.keys(small.metafile.inputs).filter((f) => /node_modules\/zod\/|hub\/dist\/server/.test(f));
+const kept = Object.entries(Object.values(small.metafile.outputs)[0].inputs).filter(([f, x]) => from.includes(f) && x.bytesInOutput > 0).map(([f]) => f);
+console.log(`a small game: ${(bytes / 1024).toFixed(0)} KiB (${(gzipSync(small.outputFiles[0].contents).length / 1024).toFixed(0)} KiB compressed)`);
+if (kept.length) throw new Error(`a game downloads code of the server: ${kept.join(', ')}`);
+if (bytes > MAX_GAME) throw new Error(`a small game is over ${MAX_GAME / 1024} KiB: something its players do not need went in`);

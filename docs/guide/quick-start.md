@@ -28,7 +28,7 @@ Only what you import ends up in your bundle; examples and docs are **not** part 
 ```ts
 // dev-hub.ts — run with: npx tsx dev-hub.ts
 import { createServer } from 'node:http';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const hub = createHub({
   secret: 'dev-only-secret-change-me-0123456789abcdef',

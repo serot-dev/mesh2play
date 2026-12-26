@@ -23,6 +23,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
     "./iap": {
       "types": "./dist/iap.d.ts",
       "import": "./dist/iap.js"
@@ -51,7 +55,7 @@
     "game"
   ],
   "scripts": {
-    "build": "tsup --config ../../tsup.config.mjs src/index.ts src/iap.ts --format esm --dts --clean --sourcemap",
+    "build": "tsup --config ../../tsup.config.mjs src/index.ts src/server.ts src/iap.ts --format esm --dts --clean --sourcemap",
     "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },

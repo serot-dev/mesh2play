@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. The PHP edition for shared hosting lives in `hub-php/`. Read [The hub](/guide/hub) for installation and the full endpoint list.
+The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read [The hub](/guide/hub) for installation and the full endpoint list.
 
 ```bash
 npm i @mesh2play/hub
@@ -41,7 +41,7 @@ Use it for world events, daily resets, countdowns, the start of a match: anythin
 Runs anywhere `fetch`-style handlers run (Node, Bun, Deno, Workers):
 
 ```ts
-import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub';
+import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub/server';
 import { createServer } from 'node:http';
 
 const hub = createHub({ secret: process.env.HUB_SECRET!, adminToken: process.env.ADMIN_TOKEN, allowedOrigins: ['https://mygame.com'] });
@@ -68,7 +68,7 @@ State is in memory and survives restarts through `hub.snapshot()` / `createHub({
 ## Conformance suite
 
 ```ts
-import { runConformance } from '@mesh2play/hub';
+import { runConformance } from '@mesh2play/hub/server';
 const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
 ```
 
@@ -118,7 +118,8 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms with friends](/recipes/rooms) |
 | Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/recipes/chat) |
 | A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [A persistent shared world](/recipes/shared-world) |
-| Operator | `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
+| Operator | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
+| News, events and settings | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Running the game](/guide/operations#news-events-and-settings) |
 | Reports, verdicts and appeals | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [The hub](/guide/hub#reports-verdicts-and-appeals) |
 
 ## Other helpers
@@ -130,6 +131,8 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | `Receipt`, `ReceiptSignature` | Types of a Proof-of-Play receipt and its tribunal signatures (re-exported from `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Default staff roles (`admin`, `gm`, `moderator`) and what each may do; pass your own as `staffRoles`. |
 | `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Whether a list of who may not play (`hub.bans()`) was signed by the hub, whoever brought it; whether a key is on it; and how a key is written there. `World` does all of it. |
+| `Published` | What the staff published, on a screen: takes the hub's document (from the hub or from another player), checks it, and gives the news, notices, events and settings for this player, each at its time. `World` keeps one (`world.published`). |
+| `verifyPublications(hubKey, doc)`, `isFor(publication, reader)`, `textIn(texts, language)`, `PUBLICATION_RULES` | Its parts: whether the hub signed the document, whether a publication is for a player, its text in a language; and the limits, shared with the PHP hub. |
 | `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Whether the hub drew these [witnesses](/guide/how-it-works#who-watches-the-committee) for that thing (`hub.drawWitnesses(room, thing)`), and their limits, shared with the PHP hub. `World` does all of it. |
 | `JUSTICE_RULES` | Limits of reports, verdicts and appeals (how many are kept, characters, how long a signed appeal is valid), shared with the PHP hub. |
 | `ECONOMY_RULES` | Validation patterns and limits of the economy (currency and item ids, attribute size, auction times), shared with the PHP hub. |

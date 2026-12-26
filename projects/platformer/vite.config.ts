@@ -51,6 +51,7 @@ export default defineConfig({
             find: new RegExp(`^@mesh2play/${n}$`),
             replacement: `${packages}/${n}/src/index.ts`,
           })),
+          { find: '@mesh2play/hub/server', replacement: `${packages}/hub/src/server.ts` },
           { find: /^mesh2play$/, replacement: `${packages}/mesh2play/src/index.ts` },
         ]
       : [],

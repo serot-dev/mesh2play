@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { needsUpdate } from '../src';
 import { describe, expect, it } from 'vitest';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { AssetLoader, MemoryStore, Mesh2Play, buildManifest, verifyAsset } from '@mesh2play/sdk';
 
 const hubFetch = () => {
@@ -152,7 +153,6 @@ describe('Mesh2Play SDK', () => {
 
 describe('worlds and ledger', () => {
   it('lists worlds with online counts and rebuilds state from the ledger', async () => {
-    const { createHub, HubClient } = await import('@mesh2play/hub');
     const { generateKeyPair, signBatch } = await import('@mesh2play/trust');
     const hub = createHub({ secret: 'w'.repeat(40), adminToken: 'adm-token', bcryptCost: 4, ratePerMinute: 100_000, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu' }] });
     const f = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof fetch;

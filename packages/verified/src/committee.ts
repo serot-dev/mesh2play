@@ -40,7 +40,7 @@
  */
 import { Rng, fnv1a, hashState, plain } from '@mesh2play/core';
 import { Evidence } from './evidence';
-import type { Action, Position, StepContext, ThingId } from './kinds';
+import type { Action, Position, StepContext, ThingId, TickConfig } from './kinds';
 
 /** Messages of the committees. */
 export const COMMITTEE_TAG = 'm2p.cm';
@@ -486,7 +486,11 @@ export interface CommitteeOptions<S, A> {
   predict?: 'always' | 'late';
   /** For the deterministic random of each tick (default 'world'). */
   match?: string;
-  config?: Readonly<Record<string, unknown>>;
+  /**
+   * The settings its step gets (`StepContext.config`). A leader says with each tick which it ran
+   * with: members that get another state from others replace it (`stale`) without a blame.
+   */
+  config?: TickConfig;
   /**
    * Signs this player's votes, its committee when it leads, what it does (`act`) and its total
    * (`add`); `verify` checks the others' (a player's id is its key). Without them nothing is signed
@@ -502,12 +506,15 @@ export interface CommitteeOptions<S, A> {
 /**
  * What most of a committee found wrong with its leader: `hash`, a tick that came out otherwise to
  * them from the same state; `engine`, the same, but only to members with another browser engine than
- * its own; `stale`, it woke the thing from an older copy than they read; `total` or `action`, one it
+ * its own; `stale`, it woke the thing from an older copy than they read, or ran the tick with other
+ * settings (`CommitteeOptions.config`); `total` or `action`, one it
  * counted or ran and says it has no signature of its player for; `silent`, asked for one, it did not
  * answer in time; `left out`, something they had that it never ran; `places`, the players near the
  * thing are not where it says.
  */
 export type Fault = 'hash' | 'engine' | 'stale' | 'total' | 'action' | 'silent' | 'left out' | 'places';
+
+const NO_CONFIG: Readonly<Record<string, unknown>> = Object.freeze({});
 
 /** `wk`: the tick at which the committee decided whether the thing wakes (`slept`): from that version, kept then, or (0) not. */
 type Tick<A> = { n: number; acts: Action<A>[]; near: Position[]; tot: [string, number][]; h: number; wk?: readonly [v: number, at: number] | 0 };
@@ -675,6 +682,8 @@ export class Committee<S, A> {
   private readonly disputes = new Map<string, Map<string, string | undefined>>();
   /** The tick this member ran from a newer copy of what the thing slept with than its leader's. */
   private staleAt = -1;
+  /** The last settings summed (`configSum`). */
+  private configOf: { of: Readonly<Record<string, unknown>>; sum: number } | undefined;
   /** Each player's newest total with its signature (with `verify`): what shows a total counted is real. */
   private readonly proofs = new Map<string, { v: number; s: string }>();
   /** Which actions their players really made, as this player knows. */
@@ -1336,6 +1345,7 @@ export class Committee<S, A> {
         const next = this.run(this.st, mine);
         const got = this.hashOf(next);
         if (got !== tick.h) {
+          if ((raw.g ?? 0) !== this.configSum(n)) this.staleAt = n;
           this.wrong++;
           // The others told what they got: if most of the committee got this, the leader lied (it
           // goes); if not within a moment, this one is the odd one and asks for the whole state.
@@ -2796,7 +2806,7 @@ export class Committee<S, A> {
     if (!quiet) this.changed = n;
     const now = this.now();
     if (this.quietRun <= QUIET_AFTER || now - this.sentAt >= this.quietMs()) {
-      const b = { k: 'b', term: this.term, n, a: partial.acts, p: partial.near, ...(partial.tot.length ? { q: partial.tot } : {}), ...(partial.wk !== undefined ? { wk: partial.wk } : {}), h: tick.h, m: this.list, c: this.confirmedN, ...(r ? { r } : {}), ...(this.sentN >= 0 && this.sentN < n - 1 ? { w: this.sentN + 1 } : {}), ...(this.quietRun >= QUIET_AFTER ? { u: 1 } : {}) };
+      const b = { k: 'b', term: this.term, n, a: partial.acts, p: partial.near, ...(partial.tot.length ? { q: partial.tot } : {}), ...(partial.wk !== undefined ? { wk: partial.wk } : {}), ...(this.configSum(n) ? { g: this.configSum(n) } : {}), h: tick.h, m: this.list, c: this.confirmedN, ...(r ? { r } : {}), ...(this.sentN >= 0 && this.sentN < n - 1 ? { w: this.sentN + 1 } : {}), ...(this.quietRun >= QUIET_AFTER ? { u: 1 } : {}) };
       for (const m of this.list) if (m !== this.o.me) this.send(m, b);
       for (const m of this.auditing()) this.send(m, b);
       this.sentN = n;
@@ -3474,7 +3484,20 @@ export class Committee<S, A> {
       dt: this.tickMs() / 1000,
       owner: `shared/${this.o.id}`,
       random: () => (rng ??= new Rng(fnv1a(`${match}|shared/${this.o.id}|${tick}`))).float(),
-      config: this.o.config ?? {},
+      config: this.configAt(tick),
     };
+  }
+
+  /** The settings of a tick, by its time. */
+  private configAt(tick: number): Readonly<Record<string, unknown>> {
+    const c = this.o.config;
+    return typeof c === 'function' ? c(this.t0 + tick * this.tickMs()) : c ?? NO_CONFIG;
+  }
+
+  /** What tells the settings of a tick from others (0: none). */
+  private configSum(tick: number): number {
+    const of = this.configAt(tick);
+    if (this.configOf?.of !== of) this.configOf = { of, sum: Object.keys(of).length ? hashState(of) : 0 };
+    return this.configOf.sum;
   }
 }

@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. The PHP edition for shared hosting lives in `hub-php/`. Read The hub for installation and the full endpoint list.
+The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read The hub for installation and the full endpoint list.
 
 ```bash
 npm i @mesh2play/hub
@@ -26,7 +26,7 @@ try {
 Runs anywhere `fetch`-style handlers run (Node, Bun, Deno, Workers):
 
 ```ts
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 import { createServer } from 'node:http';
 
 const hub = createHub({ secret: process.env.HUB_SECRET!, adminToken: process.env.ADMIN_TOKEN, allowedOrigins: ['https://mygame.com'] });
@@ -39,11 +39,11 @@ State is in memory: use it for development, tests and small deployments, or as t
 ## Conformance suite
 
 ```ts
-import { runConformance } from '@mesh2play/hub';
+import { runConformance } from '@mesh2play/hub/server';
 const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
 ```
 
-13 checks: accounts, key proofs, signalling (no impersonation), optimistic saves, receipts (quorum, audit threshold, no self-audit, leaderboards), reputation, beacon, sealed loot, offline branches, friends, guilds and bans.
+About a hundred checks, the same for every hub (the PHP one passes them too). Each part your hub has is turned on with its option (`ConformanceOptions`).
 
 ## Receipt batches and edge hubs
 

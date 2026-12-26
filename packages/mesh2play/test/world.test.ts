@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it, vi } from 'vitest';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient, type HubStatusView } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { Mesh2Play } from '@mesh2play/sdk';
 import { fnv1a } from '@mesh2play/core';
 import { estimate, type Coord } from '@mesh2play/mesh';
@@ -33,6 +34,10 @@ class Bus {
   readonly muted = new Set<string>();
   /** Messages lost on the way, for now: by who sends them, to whom, and their kind. */
   lost: ((from: string, to: string, kind: string) => boolean) | undefined;
+  /** Neighbours on the game's mesh, in any scene: what the hub signs for everybody goes between them, nothing else. */
+  readonly near = new Map<string, Set<string>>();
+  /** Tells a player the hub's status, as its polls do. */
+  readonly hub = new Map<string, (s: HubStatusView) => void>();
   /** Messages sent, by their kind (`t`). */
   readonly sent = new Map<string, number>();
   /** Lets an outsider (with no seat) talk to `me` directly, as a neighbour might introduce it. */
@@ -41,7 +46,7 @@ class Bus {
   }
   connect: Connect = async ({ me }) => {
     const self: Member = { scene: '', asks: new Set(), held: new Set(), msg: new Set(), status: new Set() };
-    const all = this.members;
+    const all = this.members, near = this.near, hub = this.hub;
     all.set(me, self);
     const tell = (m: Member | undefined, peer: string, s: 'open' | 'closed') => m?.status.forEach((fn) => fn(peer, s));
     const reach = (to: string) => {
@@ -53,7 +58,7 @@ class Bus {
     };
     const roommates = () => (self.scene.startsWith('r:') ? [...this.members].filter(([id, m]) => id !== me && m.scene === self.scene).map(([id]) => id) : []);
     const send = (to: string, msg: unknown) => {
-      if (!reach(to)) return false;
+      if (!reach(to) && !(this.near.get(me)?.has(to) && ['m2p.bans', 'm2p.pub'].includes(String((msg as { t?: unknown } | null)?.t)))) return false;
       if (this.muted.has(me)) return true;
       const kind = String((msg as { t?: unknown } | null)?.t ?? '');
       this.sent.set(kind, (this.sent.get(kind) ?? 0) + 1);
@@ -115,6 +120,10 @@ class Bus {
         });
       },
       unhold: (peer) => void self.held.delete(peer),
+      get neighbours() {
+        return [...(near.get(me) ?? [])];
+      },
+      onHub: (fn) => (hub.set(me, fn), () => void hub.delete(me)),
       close: () => {
         if (this.members.get(me) !== self) return;
         const near = [...roommates(), ...[...this.members.keys()].filter((id) => id !== me && reach(id))];
@@ -1987,5 +1996,86 @@ describe('joinWorld: a shared thing (a committee)', () => {
       expect(Date.now() - t).toBeLessThan(10_000);
       await w.end();
     }, 60_000);
+  });
+
+  describe('what the staff publishes', () => {
+    /** Neighbours on the game's mesh, whatever their rooms. */
+    const link = (bus: Bus, a: World, b: World) => {
+      for (const [x, y] of [[a, b], [b, a]] as const) bus.near.set(x.me, (bus.near.get(x.me) ?? new Set()).add(y.me));
+    };
+
+    it('is known everywhere in seconds, from room to room, with one player asking the hub; and so is who is banned', async () => {
+      const clock = { t: 1_800_000_000_000 }, { bus, join, admin, fetch } = setup(clock);
+      let asked = 0;
+      const counting = ((i: RequestInfo | URL, init?: RequestInit) => (/\/v1\/(publications|bans)/.test(String(i instanceof Request ? i.url : i)) && asked++, fetch(i, init))) as typeof globalThis.fetch;
+      const session = async () => {
+        const s = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch: counting });
+        await s.register(`s${Math.random().toString(36).slice(2)}@test.dev`, 'a-good-password');
+        return s;
+      };
+      // Four rooms of two, each linked with the next by one neighbour of the game's mesh.
+      const ws: World[] = [];
+      for (let r = 0; r < 4; r++) {
+        const a = await join({ hub: await session(), room: { create: { type: 'duel', visibility: 'private' } } });
+        ws.push(a, await join({ hub: await session(), room: { join: a.room!.code } }));
+        if (r) link(bus, ws[2 * r - 1]!, a);
+      }
+      await fast(ws, clock, 5000);
+      const news: string[][] = ws.map(() => []), before = asked;
+      ws.forEach((w, i) => w.published.onChange(() => news[i]!.push(w.published.news.map((n) => n.title).join())));
+      await admin.adminPublish(ADMIN, { id: 'hi', type: 'news', title: 'Hello' });
+      const status = await admin.status(), heard: number[] = [];
+      ws[0]!.on('status', (s) => heard.push(s.published));
+      bus.hub.get(ws[0]!.me)!(status);
+      expect([ws[0]!.status, heard]).toEqual([status, [status.published]]);
+      await fast(ws, clock, 9000); // 5 s at most the first, then a second for each step
+      expect(news).toEqual(ws.map(() => ['Hello']));
+      expect(asked - before).toBeLessThanOrEqual(3); // that one, and perhaps one whose turn it was
+      // Who is banned, the same way: known in the last room too.
+      const last = ws[7]!, first = ws[0]!;
+      await admin.adminVerdict(ADMIN, { account: first.account, kind: 'abuse', reason: 'x', until: 0 });
+      await admin.adminPublish(ADMIN, { id: 'hi', type: 'news', title: 'Bye' });
+      const newcomer = await join({ hub: await session(), room: { create: { type: 'duel', visibility: 'private' } } });
+      link(bus, newcomer, last);
+      await fast([...ws, newcomer], clock, 9000);
+      expect([ws[1]!.players, last.published.news[0]?.title]).toEqual([[], 'Bye']);
+      for (const w of [...ws, newcomer]) await w.leave();
+    }, 60_000);
+
+    it('an event starts at the same tick for what everybody plays: no state differs, no leader is blamed, and a match keeps its own settings over it', async () => {
+      const clock = { t: 1_800_000_000_000 }, { join, admin } = setup(clock);
+      type Mine = { gold: number; seen: number[] };
+      const mine = { size: 3, spawn: () => ({ gold: 0, seen: [] }), step: (m: Mine, acts: readonly unknown[], _n: unknown, ctx: { config: Readonly<Record<string, unknown>> }): Mine => {
+        const rate = (ctx.config.rate as number | undefined) ?? 1;
+        return { gold: m.gold + acts.length * rate, seen: m.seen.at(-1) === rate ? m.seen : [...m.seen, rate] };
+      } };
+      const miner = own<{ rate: number; at: number }, null>({ idle: null, spawn: () => ({ rate: 0, at: 0 }), step: (s, _i, ctx) => (s.rate === ctx.config.rate ? s : { rate: ctx.config.rate as number, at: ctx.tick }) });
+      await admin.adminPublish(ADMIN, { id: 'base', type: 'config', content: { rate: 1, other: 'x' } });
+      clock.t += 61_000;
+      const a = await join({ things: { miner }, account: true, room: { create: { type: 'party', visibility: 'private' } } });
+      const ws = [a, await join({ things: { miner }, account: true, room: { join: a.room!.code } }), await join({ things: { miner }, account: true, room: { join: a.room!.code } })];
+      expect(a.published.config('rate', 0)).toBe(1); // known on the way in
+      const start = clock.t + 5000;
+      for (const w of ws) w.match('m', { start });
+      ws[2]!.match('m', { start, config: { rate: 7 } });
+      const boards = ws.map((w) => w.shared<Mine, null>('mine', mine)), sky = ws.map((w) => w.ambient('sky', { at: (_t, ctx) => ctx.config.rate, tickMs: 100 }));
+      await fast(ws, clock, 6000);
+      const ev = await admin.adminPublish(ADMIN, { id: 'rush', type: 'event', until: clock.t + 90_000, title: 'Rush', content: { rate: 2 } });
+      for (const w of ws) await w.published.refresh();
+      for (let i = 0; clock.t < ev.until! + 5000; i++) {
+        for (const b of boards) b.act('dig', null);
+        await fast(ws, clock, 250);
+        if (i % 40 === 0) expect(new Set(sky.map((s) => s.state)).size).toBe(1);
+      }
+      await fast(ws, clock, 2000);
+      expect(boards.map((b) => b.state.seen)).toEqual([[1, 2, 1], [1, 2, 1], [1, 2, 1]]);
+      expect(new Set(boards.map((b) => b.state.gold)).size).toBe(1);
+      expect(boards[0]!.state.gold).toBeGreaterThan(3 * 360);
+      expect((await admin.adminReports(ADMIN)).accounts).toEqual([]);
+      const of = (w: World, who: World) => (w.view<{ rate: number; at: number }>('miner').get(who.me)!.state);
+      expect([of(ws[0]!, ws[0]!).rate, of(ws[2]!, ws[2]!).rate]).toEqual([1, 7]);
+      expect(ws.slice(0, 2).map((w) => Math.abs(of(w, w).at - ((ev.until! - start) * 60) / 1000) <= 1)).toEqual([true, true]);
+      for (const w of ws) await w.leave();
+    }, 120_000);
   });
 });

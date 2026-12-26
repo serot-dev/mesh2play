@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-El servidor mínimo y opcional: contrato HTTP (`/v1`), cliente tipado, implementación de referencia y suite de conformidad. La edición PHP para hosting compartido está en `hub-php/`. Lee [El hub](/es/guide/hub) para la instalación y la lista completa de endpoints.
+El servidor mínimo y opcional: contrato HTTP (`/v1`), cliente tipado, implementación de referencia y suite de conformidad. Un juego importa el cliente de `@mesh2play/hub`; quien monta un hub, el propio hub y sus herramientas de `@mesh2play/hub/server` (así ningún jugador lo descarga). La edición PHP para hosting compartido está en `hub-php/`. Lee [El hub](/es/guide/hub) para la instalación y la lista completa de endpoints.
 
 ```bash
 npm i @mesh2play/hub
@@ -41,7 +41,7 @@ if (calendar.isOn('double_xp', clock.now())) exp *= 2;
 Funciona donde funcionen manejadores estilo `fetch` (Node, Bun, Deno, Workers):
 
 ```ts
-import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub';
+import { createHub, toNodeHandler, withClientIp } from '@mesh2play/hub/server';
 import { createServer } from 'node:http';
 
 const hub = createHub({ secret: process.env.HUB_SECRET!, adminToken: process.env.ADMIN_TOKEN, allowedOrigins: ['https://mijuego.com'] });
@@ -68,7 +68,7 @@ Guarda el estado en memoria y sobrevive a los reinicios con `hub.snapshot()` / `
 ## Suite de conformidad
 
 ```ts
-import { runConformance } from '@mesh2play/hub';
+import { runConformance } from '@mesh2play/hub/server';
 const results = await runConformance({ client: () => new HubClient({ url }), adminToken });
 ```
 
@@ -118,7 +118,8 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas con amigos](/es/recipes/rooms) |
 | Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/recipes/chat) |
 | Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Un mundo compartido persistente](/es/recipes/shared-world) |
-| Operador | `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
+| Operador | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
+| Noticias, eventos y configuración | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Llevar el juego](/es/guide/operations#noticias-eventos-y-configuracion) |
 | Avisos, veredictos y apelaciones | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [El hub](/es/guide/hub#avisos-veredictos-y-apelaciones) |
 
 ## Otras utilidades
@@ -130,6 +131,8 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | `Receipt`, `ReceiptSignature` | Tipos de un recibo de Proof-of-Play y de las firmas del tribunal (reexportados de `@mesh2play/trust`). |
 | `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
 | `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; si una clave está en ella; y cómo se escribe una clave ahí. `World` hace todo esto. |
+| `Published` | Lo que publicó el staff, en una pantalla: toma el documento del hub (del hub o de otro jugador), lo comprueba y da las noticias, avisos, eventos y configuración para este jugador, cada uno a su hora. `World` lleva uno (`world.published`). |
+| `verifyPublications(hubKey, doc)`, `isFor(publication, reader)`, `textIn(texts, language)`, `PUBLICATION_RULES` | Sus partes: si el hub firmó el documento, si una publicación es para un jugador, su texto en un idioma; y los límites, los mismos que en el hub PHP. |
 | `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Si el hub sorteó estos [testigos](/es/guide/how-it-works#quien-vigila-al-comite) para esa cosa (`hub.drawWitnesses(room, thing)`), y sus límites, los mismos en el hub PHP. `World` hace todo esto. |
 | `JUSTICE_RULES` | Límites de avisos, veredictos y apelaciones (cuántos se guardan, caracteres, cuánto vale una apelación firmada), los mismos en el hub PHP. |
 | `ECONOMY_RULES` | Patrones de validación y límites de la economía (ids de moneda y objeto, tamaño de atributos, duración de subastas), compartidos con el hub PHP. |

@@ -401,6 +401,8 @@ final class App
             ['POST', '/admin/undo', fn ($c) => $this->adminUndo($c)],
             ['POST', '/admin/restore', fn ($c) => $this->adminRestore($c)],
             ['GET', '/admin/reports', fn ($c) => $this->adminReports($c)],
+            ['GET', '/admin/me', fn ($c) => $this->adminMe($c)],
+            ['GET', '/admin/account', fn ($c) => $this->adminAccount($c)],
             ['POST', '/admin/verdict', fn ($c) => $this->adminVerdict($c)],
             ['GET', '/admin/verdicts', fn ($c) => $this->adminVerdicts($c)],
             ['POST', '/admin/appeal', fn ($c) => $this->adminAppeal($c)],
@@ -417,6 +419,12 @@ final class App
             ['POST', '/reports', fn ($c) => $this->report($c)],
             ['POST', '/appeals', fn ($c) => $this->appeal($c)],
             ['GET', '/bans', fn ($c) => $this->bans($c)],
+            ['GET', '/publications', fn ($c) => $this->publications($c)],
+            ['POST', '/publications/claim', fn ($c) => $this->claimGift($c)],
+            ['GET', '/publications/claimed', fn ($c) => $this->claimedGifts($c)],
+            ['GET', '/admin/publications', fn ($c) => $this->adminPublications($c)],
+            ['POST', '/admin/publications', fn ($c) => $this->adminPublish($c)],
+            ['DELETE', '/admin/publications/([\w.:-]{1,128})', fn ($c, $id) => $this->adminWithdraw($c, $id)],
             ['GET', '/beacon', fn () => $this->beacon()],
             ['POST', '/loot/reveal', fn ($c) => $this->loot($c)],
             ['POST', '/offline/sync', fn ($c) => $this->offline($c)],
@@ -787,7 +795,7 @@ final class App
         return (int) $r['banned'] && ((int) ($r['banned_until'] ?? 0) === 0 || (int) $r['banned_until'] > $this->now());
     }
 
-    // -------------------------------------------------- status (maintenance, notice, client version)
+    // -------------------------------------------------- status (maintenance, client version, when something was last published)
 
     private ?array $statusCache = null;
 
@@ -805,16 +813,35 @@ final class App
                     apcu_store($key, (string) $v, 2);
                 }
             }
-            $s = is_string($v) ? json_decode($v, true) : null;
-            $this->statusCache = (is_array($s) ? $s : []) + ['rev' => 0, 'maintenance' => false, 'message' => '', 'allowRoles' => ['admin', 'gm', 'moderator'], 'allowAccounts' => [], 'notice' => '', 'noticeUntil' => 0, 'clientVersion' => ''];
+            $this->statusCache = self::statusOf((string) $v);
         }
         return $this->statusCache;
     }
 
-    private function saveStatus(array $s): void
+    private static function statusOf(string $json): array
     {
+        $new = ['rev' => 0, 'maintenance' => false, 'message' => '', 'allowRoles' => ['admin', 'gm', 'moderator'], 'allowAccounts' => [], 'clientVersion' => '', 'published' => 0];
+        $s = json_decode($json, true);
+        return array_intersect_key(is_array($s) ? $s : [], $new) + $new;
+    }
+
+    /** Changes the status, one at a time: `$change` gets it as it is now and gives it changed. */
+    private function changeStatus(callable $change): void
+    {
+        $s = $this->db->tx(function () use ($change) {
+            $this->db->upsert('m2p_kv', ['k' => 'status', 'v' => ''], ['k'], []);
+            $s = $change(self::statusOf((string) $this->db->one("SELECT v FROM m2p_kv WHERE k = 'status'" . $this->db->forUpdate())['v']));
+            $s['rev'] = (int) $s['rev'] + 1;
+            $this->db->upsert('m2p_kv', ['k' => 'status', 'v' => json_encode($s)], ['k']);
+            return $s;
+        });
         $this->statusCache = $s;
-        $this->db->upsert('m2p_kv', ['k' => 'status', 'v' => json_encode($s)], ['k']);
+        $this->forgetStatus();
+    }
+
+    /** The other processes read the status again. */
+    private function forgetStatus(): void
+    {
         if (function_exists('apcu_delete') && apcu_enabled()) {
             apcu_delete('m2p:status:' . md5((string) $this->cfg['secret']));
         }
@@ -823,9 +850,7 @@ final class App
     private function publicStatus(): array
     {
         $s = $this->status();
-        $live = $s['notice'] !== '' && ((int) $s['noticeUntil'] === 0 || (int) $s['noticeUntil'] > $this->now());
-        return ['rev' => (int) $s['rev'], 'maintenance' => (bool) $s['maintenance'], 'message' => $s['maintenance'] ? (string) $s['message'] : '',
-            'notice' => $live ? (string) $s['notice'] : '', 'noticeUntil' => $live ? (int) $s['noticeUntil'] : 0, 'clientVersion' => (string) $s['clientVersion']];
+        return ['rev' => (int) $s['rev'], 'maintenance' => (bool) $s['maintenance'], 'message' => $s['maintenance'] ? (string) $s['message'] : '', 'clientVersion' => (string) $s['clientVersion'], 'published' => (int) $s['published']];
     }
 
     /** During maintenance only allowed accounts and roles get in. */
@@ -1060,10 +1085,12 @@ final class App
         if ($status !== 200 || !is_array($data['revocations'] ?? null)) {
             return; // home unreachable: keep the last list (tickets still expire)
         }
-        // An edge hub follows the home hub's maintenance, notice and client version.
+        // An edge hub follows the home hub's status.
         $home = $data['status'] ?? null;
         if (is_array($home) && is_int($home['rev'] ?? null) && is_bool($home['maintenance'] ?? null)) {
-            $this->saveStatus($home + $this->status());
+            $this->statusCache = self::statusOf((string) json_encode($home));
+            $this->db->upsert('m2p_kv', ['k' => 'status', 'v' => json_encode($this->statusCache)], ['k']);
+            $this->forgetStatus();
         }
         $this->db->tx(function () use ($data) {
             foreach (array_slice($data['revocations'], 0, 100000) as $r) {
@@ -2198,6 +2225,7 @@ final class App
     {
         $this->economy()->eraseAccount($id);
         $this->justice()->erase($id);
+        $this->db->run('DELETE FROM m2p_claims WHERE account = ?', [$id]);
         // Leaderboards are public: scores under the account id or one of its keys go with it.
         $this->db->run('DELETE FROM m2p_boards WHERE player = ? OR player IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id, $id]);
         $this->db->run('DELETE FROM m2p_presence WHERE peer IN (SELECT pk FROM m2p_keys WHERE account = ?)', [$id]);
@@ -2678,6 +2706,154 @@ final class App
             $this->db->upsert('m2p_kv', ['k' => 'bans', 'v' => json_encode($was)], ['k']);
         }
         return $have >= $was->since && $have <= $was->at ? ['at' => $was->at, 'sig' => $was->sig] : ['at' => $was->at, 'bans' => $was->bans, 'sig' => $was->sig];
+    }
+
+    // ------------------------------------------------------------------ publications (news, events, settings and notices, in one signed document)
+
+    private function published(): Publications
+    {
+        return $this->published ??= new Publications($this->db);
+    }
+
+    private ?Publications $published = null;
+
+    /**
+     * What is published, signed: players pass it on. Made again when something is published, when
+     * something that waited comes into it, and now and then, so what ended leaves it.
+     */
+    private function publications(array $c): array
+    {
+        $have = self::qInt($c['query'], 'have', 0);
+        $t = $this->now();
+        $read = fn () => json_decode((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'published'")['v'] ?? ''), false);
+        $good = static fn (?\stdClass $doc, int $changed) => $doc && $doc->at >= $changed && $t < ($doc->next ?? PHP_INT_MAX) && $t - $doc->at < Publications::BEHIND_MS;
+        $doc = $read();
+        if (!$good($doc, (int) $this->status()['published'])) {
+            $doc = $this->db->tx(function () use ($t, $read, $good) {
+                $changed = (int) $this->lockPublished()['published'];
+                $was = $read();
+                if ($good($was, $changed)) {
+                    return $was; // another request made it meanwhile
+                }
+                $doc = $this->published()->document($t);
+                $doc->at = max($t, $changed, ($was->at ?? 0) + 1);
+                $doc->sig = bin2hex(sodium_crypto_sign_detached(Canonical::encode((object) (['t' => 'm2p.published'] + get_object_vars($doc))), sodium_crypto_sign_secretkey($this->hubKeyPair())));
+                $doc->since = $was && Canonical::encode($was->list) === Canonical::encode($doc->list) ? $was->since : $doc->at;
+                $this->db->upsert('m2p_kv', ['k' => 'published', 'v' => json_encode($doc, JSON_THROW_ON_ERROR)], ['k']);
+                return $doc;
+            });
+        }
+        $same = $have >= $doc->since && $have <= $doc->at;
+        return array_diff_key(get_object_vars($doc), ['since' => 1] + ($same ? ['list' => 1] : []));
+    }
+
+    /** Inside a transaction: whoever publishes, or makes the document, does it one at a time. The status as it is now. */
+    private function lockPublished(): array
+    {
+        $this->db->upsert('m2p_kv', ['k' => 'status', 'v' => ''], ['k'], []);
+        return self::statusOf((string) $this->db->one("SELECT v FROM m2p_kv WHERE k = 'status'" . $this->db->forUpdate())['v']);
+    }
+
+    /** The gift of a publication, once per account: `given` false if it had it already. */
+    private function claimGift(array $c): array
+    {
+        $a = $this->member($c);
+        $id = self::match(Publications::ID, $this->json($c)->id ?? null);
+        $p = $this->published()->now($id, $this->now());
+        if (!isset($p->gift)) {
+            throw new Fail(404, 'not_found');
+        }
+        if (!Publications::isFor($p, $a['id'], self::rolesOf($a))) {
+            throw new Fail(403, 'forbidden');
+        }
+        return $this->db->tx(function () use ($a, $id, $p) {
+            $this->db->lockRows('m2p_accounts', 'id', [$a['id']]);
+            if ($this->db->one('SELECT account FROM m2p_claims WHERE id = ? AND account = ?', [$id, $a['id']])) {
+                return ['id' => $id, 'given' => false];
+            }
+            $this->economy()->give($a['id'], $p->gift, 'gift');
+            $this->db->run('INSERT INTO m2p_claims (id, account) VALUES (?, ?)', [$id, $a['id']]);
+            return ['id' => $id, 'given' => true];
+        });
+    }
+
+    private function claimedGifts(array $c): array
+    {
+        return ['ids' => array_column($this->db->all('SELECT id FROM m2p_claims WHERE account = ? ORDER BY id', [$this->authed($c)['id']]), 'id')];
+    }
+
+    /** What goes on, what waits, and the last that ended; with how many claimed each gift. */
+    private function adminPublications(array $c): array
+    {
+        $this->staff($c, 'announce', 'config');
+        $claimed = array_column($this->db->all('SELECT id, COUNT(*) AS n FROM m2p_claims GROUP BY id'), 'n', 'id');
+        return ['publications' => array_map(static function ($p) use ($claimed) {
+            if (isset($p->gift)) {
+                $p->claimed = (int) ($claimed[$p->id] ?? 0);
+            }
+            return $p;
+        }, $this->published()->all())];
+    }
+
+    private function adminPublish(array $c): \stdClass
+    {
+        $p = Publications::read($this->json($c));
+        $who = $this->staff($c, $p->type === 'config' ? 'config' : 'announce');
+        if (isset($p->gift) && !$who['all']) {
+            $this->staff($c, 'grant');
+        }
+        return $this->changePublished($who, 'publish', function () use ($p) {
+            $t = $this->now();
+            $p->from = max($p->from ?? 0, Publications::soonest($p->type, $t));
+            $last = $this->published()->last($p->id);
+            if ($last && $last->type !== $p->type) {
+                throw new Fail(409, 'conflict');
+            }
+            $texts = isset($p->title) || isset($p->body);
+            if ((isset($p->until) ? $p->until <= $p->from : $p->type === 'event') || (in_array($p->type, ['news', 'notice'], true) && !$texts)
+                || ($p->type === 'config' ? !isset($p->content) || isset($p->gift) : isset($p->gift) && !$this->economy()->mayGive($p->gift))) {
+                throw new Fail(400, 'bad_request');
+            }
+            $p->version = ($last->version ?? 0) + 1;
+            if (strlen(Canonical::encode($p)) > Publications::BYTES) {
+                throw new Fail(413, 'too_large');
+            }
+            $others = array_values(array_filter($this->published()->all(), static fn ($x) => ($x->id !== $p->id || $x->from < $p->from) && ($x->until ?? PHP_INT_MAX) > $t));
+            if (count($others) + 1 > Publications::KEPT || strlen(Canonical::encode([...$others, $p])) > Publications::TOTAL) {
+                throw new Fail(409, 'limit_reached');
+            }
+            $this->published()->publish($p);
+            return [$p, "$p->id $p->version", $p];
+        });
+    }
+
+    /** Ends it: at once, or a minute later for an event or a setting (every screen at the same tick). */
+    private function adminWithdraw(array $c, string $id): array
+    {
+        $p = $this->published()->last($id);
+        $who = $this->staff($c, ($p->type ?? '') === 'config' ? 'config' : 'announce');
+        return $this->changePublished($who, 'withdraw', function () use ($p, $id) {
+            if (!$p || !$this->published()->withdraw($id, Publications::soonest($p->type, $this->now()))) {
+                throw new Fail(404, 'not_found');
+            }
+            return [['id' => $id], $id, ''];
+        });
+    }
+
+    /** `$change` gives what to answer, and what to write in the log and its detail. The status says there is something newer. */
+    private function changePublished(array $who, string $what, callable $change): mixed
+    {
+        $out = null;
+        $this->changeStatus(function (array $s) use ($who, $what, $change, &$out) {
+            [$out, $id, $detail] = $change();
+            // (After any document made this same millisecond: the next one asked for is made again.)
+            $doc = json_decode((string) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'published'")['v'] ?? ''), false);
+            $s['published'] = max($this->now(), ($doc->at ?? 0) + 1);
+            $this->db->run('DELETE FROM m2p_claims WHERE id NOT IN (SELECT id FROM m2p_publications)');
+            $this->staffLog($who, $what, $id, $detail);
+            return $s;
+        });
+        return $out;
     }
 
     /** Bans an account (until a time, or until lifted) or lifts it. */
@@ -3822,7 +3998,7 @@ final class App
         return $v;
     }
 
-    private const UNSAFE_TEXT = '/[\x{0000}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u';
+    public const UNSAFE_TEXT = '/[\x{0000}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u';
 
     /** Text people will read: control and direction characters become spaces, outer spaces go, 1–$max characters. */
     private static function cleanText(mixed $t, int $max): string
@@ -4363,23 +4539,59 @@ final class App
     // --------------------------------------------------------------- admin
 
     /** The admin token, or a staff session with `$perm`: ['actor' => 'token' | account id, 'all' => may do everything]. */
-    private function staff(array $c, string $perm): array
+    private function staff(array $c, string ...$any): array
     {
         if (array_key_exists('x-admin-token', $c['headers'])) {
             $t = (string) $this->cfg['admin_token'];
             if ($t === '' || !hash_equals($t, (string) $c['headers']['x-admin-token'])) {
                 throw new Fail(403, 'forbidden');
             }
-            return ['actor' => 'token', 'all' => true];
+            return ['actor' => 'token', 'all' => true, 'may' => ['*']];
         }
         if (!array_key_exists('authorization', $c['headers'])) {
             throw new Fail(403, 'forbidden');
         }
         $p = $this->permsOf(self::rolesOf($this->authed($c)));
-        if (!in_array('*', $p, true) && !in_array($perm, $p, true)) {
+        if (!in_array('*', $p, true) && !array_intersect($any, $p)) {
             throw new Fail(403, 'forbidden');
         }
-        return ['actor' => $this->authed($c)['id'], 'all' => in_array('*', $p, true)];
+        return ['actor' => $this->authed($c)['id'], 'all' => in_array('*', $p, true), 'may' => $p];
+    }
+
+    /** Who asks, and what it may do (`*`: everything): what the staff page shows. */
+    private function adminMe(array $c): array
+    {
+        $token = array_key_exists('x-admin-token', $c['headers']);
+        $may = $token ? $this->staff($c)['may'] : (array_key_exists('authorization', $c['headers']) ? array_values(array_unique($this->permsOf(self::rolesOf($this->authed($c))))) : []);
+        if (!$may) {
+            throw new Fail(403, 'forbidden');
+        }
+        sort($may, SORT_STRING);
+        return ['actor' => $token ? 'token' : $this->authed($c)['id'], 'may' => $may];
+    }
+
+    /** An account, by its id, one of its keys or its email: what the staff needs to help or judge it. */
+    private function adminAccount(array $c): array
+    {
+        $may = $this->staff($c, 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles')['may'];
+        $q = $c['query']['q'] ?? '';
+        $q = is_string($q) ? trim($q) : '';
+        if ($q === '' || mb_strlen($q) > 254) {
+            throw new Fail(400, 'bad_request');
+        }
+        $a = str_contains($q, '@') ? $this->db->one('SELECT * FROM m2p_accounts WHERE email = ?', [mb_strtolower($q)])
+            : $this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [$this->db->one('SELECT account FROM m2p_keys WHERE pk = ?', [$q])['account'] ?? $q]);
+        if (!$a) {
+            throw new Fail(404, 'not_found');
+        }
+        $id = $a['id'];
+        $out = [
+            'account' => $this->view($a), 'bannedUntil' => $this->isBanned($a) ? (int) ($a['banned_until'] ?? 0) : null, 'mutedUntil' => (int) ($a['muted_until'] ?? 0) > $this->now() ? (int) $a['muted_until'] : null,
+            'balances' => $this->economy()->assets($id, null, 1)['balances'], 'items' => $this->economy()->itemsOf($id),
+        ];
+        return array_intersect(['*', 'judge'], $may)
+            ? $out + ['reports' => $this->justice()->about($id), 'verdicts' => array_map(static fn ($v) => Justice::view($v), $this->justice()->list($id, false))]
+            : $out;
     }
 
     /** @return list<string> */
@@ -4495,17 +4707,12 @@ final class App
     private function adminStatus(array $c): array
     {
         $b = $this->json($c);
-        $maintKeys = ['maintenance', 'message', 'allowRoles', 'allowAccounts', 'clientVersion'];
-        $needsMaint = (bool) array_filter($maintKeys, fn ($k) => property_exists($b, $k));
-        $needsNotice = property_exists($b, 'notice') || property_exists($b, 'noticeUntil');
-        if (!$needsMaint && !$needsNotice) {
+        if (!array_filter(['maintenance', 'message', 'allowRoles', 'allowAccounts', 'clientVersion'], fn ($k) => property_exists($b, $k))) {
             throw new Fail(400, 'bad_request');
         }
         $bool = fn ($k) => property_exists($b, $k) && !is_bool($b->$k) ? throw new Fail(400, 'bad_request') : null;
         $bool('maintenance');
-        $text = fn ($k) => !property_exists($b, $k) ? null : ($b->$k === '' ? '' : self::cleanText(self::str($b->$k, 8000), 500));
-        $message = $text('message');
-        $notice = $text('notice');
+        $message = !property_exists($b, 'message') ? null : ($b->message === '' ? '' : self::cleanText(self::str($b->message, 8000), 500));
         $list = function (string $k, int $max, callable $each) use ($b) {
             if (!property_exists($b, $k)) {
                 return null;
@@ -4517,29 +4724,13 @@ final class App
         };
         $allowRoles = $list('allowRoles', 16, fn ($r) => self::match(self::ROLE, $r));
         $allowAccounts = $list('allowAccounts', 100, fn ($x) => self::str($x, 36));
-        $noticeUntil = property_exists($b, 'noticeUntil') ? self::int($b->noticeUntil) : null;
-        if ($noticeUntil !== null && $noticeUntil < 0) {
-            throw new Fail(400, 'bad_request');
-        }
         $version = property_exists($b, 'clientVersion') ? self::str($b->clientVersion, 32) : null;
         if ($version !== null && $version !== '' && !preg_match('/^[0-9A-Za-z._+-]{1,32}$/D', $version)) {
             throw new Fail(400, 'bad_request');
         }
-        $who = $needsMaint ? $this->staff($c, 'maintenance') : $this->staff($c, 'announce');
-        if ($needsMaint && $needsNotice && !$who['all']) {
-            $this->staff($c, 'announce');
-        }
-        $s = $this->status();
-        foreach (['maintenance' => $b->maintenance ?? null, 'message' => $message, 'allowRoles' => $allowRoles, 'allowAccounts' => $allowAccounts, 'notice' => $notice, 'noticeUntil' => $noticeUntil, 'clientVersion' => $version] as $k => $v) {
-            if ($v !== null) {
-                $s[$k] = $v;
-            }
-        }
-        if ($notice !== null && $noticeUntil === null) {
-            $s['noticeUntil'] = 0;
-        }
-        $s['rev'] = (int) $s['rev'] + 1;
-        $this->saveStatus($s);
+        $who = $this->staff($c, 'maintenance');
+        $change = array_filter(['maintenance' => $b->maintenance ?? null, 'message' => $message, 'allowRoles' => $allowRoles, 'allowAccounts' => $allowAccounts, 'clientVersion' => $version], static fn ($v) => $v !== null);
+        $this->changeStatus(static fn ($s) => $change + $s);
         $this->staffLog($who, 'status', '', $b);
         return $this->publicStatus();
     }

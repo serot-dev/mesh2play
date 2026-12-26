@@ -20,7 +20,7 @@ final class Economy
     public const UID = '/^[\w.:-]{1,128}$/D';
     public const SLOT = '/^[\w.-]{1,32}$/D';
     /** Uid prefixes reserved for the hub (shop, orders, admin grants): receipts cannot use them. */
-    public const RESERVED = '/^(shop|order|admin):/';
+    public const RESERVED = '/^(shop|order|admin|gift):/';
     /** Largest amount in one operation: keeps every sum exact (same as the TypeScript hub). */
     public const MAX_AMOUNT = 1000000000000;
     /** Market ids, auction length and bid step: the same as the Node hub (ECONOMY_RULES). */
@@ -1042,7 +1042,21 @@ final class Economy
         if (!$this->accountExists($account)) {
             self::fail(404, 'not_found');
         }
-        $g = $this->parseGrant($data, 'admin:' . ($this->uuid)());
+        $this->give($account, $data, 'admin');
+        ($this->flag)($account, 'admin_grant', mb_substr(Canonical::encode($data), 0, 500));
+        return $this->assets($account);
+    }
+
+    /** How many items it has. */
+    public function itemsOf(string $account): int
+    {
+        return (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_items WHERE owner = ?', [$account])['n'];
+    }
+
+    /** Gives an account what the operator decided (support, or a publication's gift). `$why`: how its items' uids begin. */
+    public function give(string $account, mixed $data, string $why): void
+    {
+        $g = $this->parseGrant($data, "$why:" . ($this->uuid)());
         if ($g === null) {
             self::fail(400, 'bad_request');
         }
@@ -1051,8 +1065,13 @@ final class Economy
                 self::fail(409, 'conflict');
             }
         });
-        ($this->flag)($account, 'admin_grant', mb_substr(Canonical::encode($data), 0, 500));
-        return $this->assets($account);
+    }
+
+    /** Whether that can be given to many: it is something, and no item says its uid (each player gets its own). */
+    public function mayGive(mixed $data): bool
+    {
+        $g = $this->parseGrant($data, 'gift:0');
+        return $g !== null && $g['add'] + $g['items'] + $g['entitle'] && !array_filter($g['items'], static fn ($x) => !str_starts_with($x[0], 'gift:0:'));
     }
 
     // ------------------------------------------------------------------ reading

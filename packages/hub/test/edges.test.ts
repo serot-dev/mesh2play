@@ -6,7 +6,8 @@
  *   M2P_PHP_HUB=http://127.0.0.1:8789 npx vitest run packages/hub/test/edges.test.ts
  */
 import { describe, expect, it } from 'vitest';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 type F = (i: string, init?: RequestInit) => Promise<Response>;
 const node = createHub({ secret: 'd'.repeat(40), adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e9 });

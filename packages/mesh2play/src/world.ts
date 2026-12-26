@@ -6,13 +6,14 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { Rng, engineMark, fnv1a, hashState } from '@mesh2play/core';
-import { HubClock, HubError, type HubClient, type Revocation } from '@mesh2play/hub';
-import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, estimate, type TopicValue } from '@mesh2play/mesh';
+import { HubClock, HubError, Published, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
+import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type TopicValue } from '@mesh2play/mesh';
 import { Mesh2Play, type StoreLike } from '@mesh2play/sdk';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/trust';
 import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Fault, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
 import { LawfulLinks } from './bans';
+import { Passed, PUBLISHED } from './passed';
 import { WITNESS, Watched, Watches, giftReceipt, thingName } from './witness';
 import { SeatedLinks } from './seats';
 import { connectWeb, type Connect, type GameLinks, type NatInfo, type Route } from './transport';
@@ -261,6 +262,7 @@ export interface WorldAmbientOptions<S> {
   at(tick: number, ctx: StepContext): S;
   /** Milliseconds per tick (default 1000). */
   tickMs?: number;
+  /** Settings of its own, before those the staff published (`ctx.config`). */
   config?: Readonly<Record<string, unknown>>;
 }
 
@@ -388,6 +390,14 @@ export interface World {
   /** Accounts, saves, store and the rest of the hub (`Mesh2Play`). */
   readonly session: Mesh2Play;
   readonly hub: HubClient;
+  /**
+   * What the staff publishes, for this player: news, notices, events and the game's settings. Every
+   * screen turns each on at its time, whoever told it. A thing's rules read the settings in
+   * `ctx.config`: the same on every screen at the same tick.
+   */
+  readonly published: Published;
+  /** The hub's status, once known: maintenance, the newest version of the game (event `status`). */
+  readonly status: HubStatusView | null;
   /** The tick of the current match. */
   readonly tick: number;
   /** The room this player is in, if any. */
@@ -485,6 +495,8 @@ export interface World {
    * here sees it any more. `null`: not any more. `session.verdicts()` says why, and appeals.
    */
   on(event: 'banned', fn: (until: number | null) => void): () => void;
+  /** The hub's status changed: in maintenance (only staff gets in; those playing go on without the hub), a newer version of the game. */
+  on(event: 'status', fn: (status: HubStatusView) => void): () => void;
   /** The `?net` readout. */
   net(): NetReport;
   /** Leaves the room or the open world, and stops. */
@@ -577,6 +589,8 @@ type SharedEntry = {
   sleep?: { space: string; key: string; sv: number; version?: number; kept?: string; at: number; acted: number; newer?: boolean; renew?: boolean; dirty?: number; asking?: { v: number; h: string; at: number; n: number; data: SleepData; sigs: Map<string, string>; sent?: boolean } };
 };
 type GiftReceipt = { receipt: Receipt; members: string[]; sigs: Map<string, string>; at: number; done: boolean; sending: boolean; triedAt: number };
+/** When the hub says something newer was published, each player asks for it within this long, unless a neighbour brings it first; on the way in, it waits this long for it. */
+const PUBLISHED_MS = 5000, PUBLISHED_WAIT_MS = 1500;
 const SOLO: Links = { broadcast: () => 0, onMessage: () => () => {} };
 /** A shared thing whose ticks change nothing is sent to those outside its committee this often. */
 const QUIET_SEND_MS = 1000;
@@ -613,7 +627,7 @@ const isMsg = (v: unknown): v is Msg => typeof v === 'object' && v !== null && !
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 type Handler = (...a: never[]) => void;
-type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick' | 'version' | 'banned';
+type Event = 'message' | 'join' | 'leave' | 'room' | 'affected' | 'tick' | 'version' | 'banned' | 'status';
 
 class WorldImpl implements World, RoomHost {
   room: RoomImpl | null = null;
@@ -622,6 +636,10 @@ class WorldImpl implements World, RoomHost {
   /** The game's links, without the players the staff banned. */
   private readonly links: GameLinks;
   private readonly lawful: LawfulLinks;
+  readonly published: Published;
+  /** What is published, passed from player to player. */
+  private readonly passing: Passed;
+  status: HubStatusView | null = null;
   /** The shared things of others this player watches from outside. */
   private readonly watches: Watches;
   private seated: SeatedLinks | null = null;
@@ -732,6 +750,29 @@ class WorldImpl implements World, RoomHost {
   ) {
     this.lawful = new LawfulLinks({ links: all, me, hubKey, ask: (have) => hub.bans(have), now: clock, onMe: (until) => this.emit('banned', until) });
     const links = (this.links = this.lawful.links);
+    this.published = new Published({
+      hub, hubKey, now: clock,
+      reader: {
+        account, version: o.game.version, device: ({ p: 'computer', t: 'tablet', m: 'phone' } as const)[deviceKind()], roles: session.account?.roles ?? [],
+        ...(o.world !== undefined ? { world: o.world } : {}),
+        ...((l) => (l ? { language: l } : {}))((globalThis as { navigator?: { language?: string } }).navigator?.language),
+      },
+    });
+    let had: { at: number; h: string; doc: Publications } | undefined;
+    this.passing = new Passed({
+      tag: PUBLISHED, links, now: clock,
+      mine: () => {
+        const doc = this.published.document;
+        return doc && (had?.doc === doc ? had : (had = { at: doc.at, h: hashValue(doc.list).slice(0, 16), doc }));
+      },
+      take: (doc) => this.published.take(doc),
+      ask: () => this.published.refresh(),
+    });
+    links.onHub?.((s) => {
+      this.status = s;
+      if (s.published > (this.published.document?.at ?? 0)) this.passing.soon(PUBLISHED_MS);
+      this.emit('status', s);
+    });
     this.rooms = new RoomsImpl(this);
     this.placeKind = Object.keys(o.things).find((k) => {
       const kind = o.things[k]!;
@@ -797,6 +838,7 @@ class WorldImpl implements World, RoomHost {
   }
 
   start(hubClock: HubClock | null): void {
+    if (this.published.document) this.passing.asked(); // (a moment ago, on the way in)
     // Closing or reloading the page leaves at once: the room's place is free, the neighbours know.
     const g = globalThis as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
     const hide = () => {
@@ -850,7 +892,7 @@ class WorldImpl implements World, RoomHost {
       hz: this.o.hz,
       now: this.clock,
       start: options.start,
-      config: options.config,
+      config: this.settings(options.config),
       spawn: !spectator && options.spawn !== false,
       silence: this.o.silence,
       dropAfter: this.o.dropAfter,
@@ -872,9 +914,22 @@ class WorldImpl implements World, RoomHost {
     ];
   }
 
+  /** The settings of each tick: what is published for everybody, and `own` over it. */
+  private settings(own?: Readonly<Record<string, unknown>>): (at: number) => Readonly<Record<string, unknown>> {
+    if (!own) return (at) => this.published.configAt(at);
+    let of: Readonly<Record<string, unknown>> | undefined, both = own;
+    return (at) => {
+      const now = this.published.configAt(at);
+      if (now !== of) [of, both] = [now, Object.freeze({ ...now, ...own })];
+      return both;
+    };
+  }
+
   frame(): void {
     if (this.stopped) return;
     this.lawful.tick();
+    this.passing.tick();
+    this.published.tick();
     this.verified.frame();
     for (const a of this.ambients.values()) a.frame();
     if (this.sharedThings.size) this.tickShared();
@@ -1015,7 +1070,7 @@ class WorldImpl implements World, RoomHost {
   }
 
   ambient<S>(id: string, o: WorldAmbientOptions<S>): WorldAmbient<S> {
-    const tickMs = o.tickMs ?? 1000;
+    const tickMs = o.tickMs ?? 1000, config = this.settings(o.config);
     if (!(tickMs > 0)) throw new Error(`ambient ${id}: tickMs must be above 0`);
     let n = Number.NaN, st: S | undefined;
     const fns = new Set<(state: S, tick: number) => void>();
@@ -1023,7 +1078,7 @@ class WorldImpl implements World, RoomHost {
     const stateAt = (tick: number): S => {
       if (tick !== n) {
         let rng: Rng | undefined;
-        st = o.at(tick, { tick, dt: tickMs / 1000, owner: `ambient/${id}`, random: () => (rng ??= new Rng(fnv1a(`${this.o.world ?? ''}:${this.o.game.id}|ambient/${id}|${tick}`))).float(), config: o.config ?? {} });
+        st = o.at(tick, { tick, dt: tickMs / 1000, owner: `ambient/${id}`, random: () => (rng ??= new Rng(fnv1a(`${this.o.world ?? ''}:${this.o.game.id}|ambient/${id}|${tick}`))).float(), config: config(tick * tickMs) });
         n = tick;
       }
       return st as S;
@@ -1155,6 +1210,7 @@ class WorldImpl implements World, RoomHost {
       ...(sleep && at ? { slept: () => this.slept(this.sharedThings.get(wire)?.sleep ?? at), wake: (kept: unknown, ms: number) => this.woken(kept, ms, sleep) } : {}),
       ...(o.fair ? { fair: o.fair } : {}),
       engine: engineMark(),
+      config: this.settings(),
       onError: (what: string, error: unknown) => this.say(`${id}|${what}`, `\`${what}\` of '${id}' failed${what === 'step' ? ' (it gives a new state, plain JSON, and never changes the one it gets)' : ''}; the thing goes on without it:`, error),
       ...this.signing(),
       now: this.clock,
@@ -2064,6 +2120,7 @@ class WorldImpl implements World, RoomHost {
       return void (e?.crowd ? e.crowd.receive(from, msg) : e?.c.receive(from, msg));
     }
     if (isMsg(msg) && msg.t === WITNESS) return this.witnessIn(from, msg);
+    if (isMsg(msg) && msg.t === PUBLISHED) return this.passing.heard(from, msg);
     if (isMsg(msg) && msg.t === SHARED) return this.sharedIn(from, msg);
     // Asked for its mandates: shown with its next states.
     if (isMsg(msg) && msg.t === SHARED_MD) {
@@ -2272,12 +2329,17 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
     clock = c;
     now = () => c.now();
   }
+  // (What is published, asked at the same time: known before the first tick, unless the hub is slow.)
+  const published = hub.publications().catch(() => undefined);
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
   const edges = o.edges === undefined ? undefined : 'urls' in o.edges ? o.edges : { urls: o.edges };
   if (o.world !== undefined && !/^[\w.-]{1,24}$/.test(o.world)) throw new Error('world: letters, digits, `_`, `.` or `-`, 24 at most');
   const net = await (o.connect ?? connectWeb)({ hub, me, game: o.world ? `${o.world}:${o.game.id}` : o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}), ...(edges?.urls.length ? { edges } : {}) });
   const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  world.published.take(await Promise.race([published, new Promise<undefined>((r) => (slow = setTimeout(() => r(undefined), PUBLISHED_WAIT_MS)))]));
+  clearTimeout(slow);
   world.start(clock);
   if (o.room) {
     if ('quick' in o.room) await world.rooms.quick(o.room.quick);

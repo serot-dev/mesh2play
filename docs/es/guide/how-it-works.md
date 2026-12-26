@@ -420,8 +420,19 @@ Lo que solo depende del tiempo no necesita comité ni mensajes: `world.ambient(i
 - **Qué guarda.** Las cuentas y sus claves de dispositivo, las partidas, los inventarios y saldos, el libro de cuentas de los recibos finales, las clasificaciones, los amigos, los gremios, las salas y sus plazas.
 - **Qué decide.** Si un recibo cuenta: quién lo firmó (jueces con reputación, o un comité dentro de su límite por hora), si ya estaba guardado, si rompe las reglas de la economía. El valor nunca sale de lo que dice una pantalla.
 - **Qué no hace nunca.** Ejecutar el juego. Si se cae, los jugadores ya conectados siguen jugando; lo que dio un comité se vuelve a enviar cada pocos segundos, durante diez minutos, hasta que el hub lo tiene.
-- **Lo que le dice al juego.** Quién no puede jugar: una lista que firma, que cada jugador pide de vez en cuando y pasa a los demás, así que un baneo (o un baneo levantado) se sabe en todas partes en segundos y nadie escucha ya a ese jugador.
+- **Lo que le dice al juego.** Dos documentos que firma: quién no puede jugar, y lo que publicó el staff ([noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion)). Abajo, cómo llegan a todos.
 - **Dos hubs, el mismo comportamiento.** El hub PHP (hosting compartido, MySQL, PostgreSQL o SQLite) y el hub Node pasan la misma batería de conformidad.
+
+### Lo que deben saber todos, de jugador a jugador
+
+1. Algo cambia (un baneo, un evento). El hub firma el documento nuevo y responde al momento a unos pocos de los sondeos que esperan; los demás se enteran de que hay algo más nuevo en su siguiente sondeo.
+2. El primer jugador que lo oye se lo pide al hub, antes de 5 s, en un momento al azar.
+3. Se lo dice a los jugadores con los que está conectado, en su sala o no (también a sus vecinos de la malla del juego): «tengo este». Quien tiene uno más viejo se lo pide, comprueba la firma del hub y se lo dice a los suyos. De sala en sala, todo el juego lo tiene en segundos, con unas pocas peticiones al hub.
+4. Cada jugador se lo pregunta también al hub cada 10 minutos más o menos, por si nadie se lo contó.
+
+Un mentiroso por el camino solo puede callarse: no puede firmar, y lo que es más viejo que lo que tiene un jugador no se acepta.
+
+**El mismo tick para todos.** Un evento o una configuración cambia las reglas, así que empieza, cambia y termina como pronto un minuto después de que lo diga el staff, y cada pantalla lo activa por la hora del tick en el reloj compartido. Lo que dice un documento del próximo minuto no cambia nunca, así que dos miembros de un comité nunca corren un tick con configuraciones distintas. Uno incomunicado más tiempo lo corre con la vieja: su estado sale distinto, pide el bueno y, si era el líder, se le sustituye sin echarle la culpa (`stale`).
 
 Detalle: [El hub](/es/guide/hub), [Economía fiable](/es/recipes/economy).
 

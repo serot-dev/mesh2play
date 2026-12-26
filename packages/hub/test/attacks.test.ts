@@ -4,7 +4,8 @@
  * client. They must all FAIL to cheat.
  */
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubError, createHub } from '@mesh2play/hub';
+import { HubClient, HubError } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { generateKeyPair, signBatch, type Receipt } from '@mesh2play/trust';
 
 const ADMIN = 'admin-token-123';

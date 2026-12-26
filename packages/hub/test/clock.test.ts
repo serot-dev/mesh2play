@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HubClient, HubClock, createHub } from '@mesh2play/hub';
+import { HubClient, HubClock } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 
 /** A fake hub whose clock and answer times the test controls, and a fake monotonic clock. */
 function setup(hubTime: () => number, delays: number[]) {

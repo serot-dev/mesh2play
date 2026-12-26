@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 const pkgs = ['core', 'ecs', 'world', 'rules', 'sync', 'net', 'trust', 'auth', 'hub', 'mesh', 'verified', 'client', 'sdk'];
 /** Every package from its source, `mesh2play` (unscoped) too. */
-const aliases = () => ({ ...Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])), mesh2play: path.join(root, 'packages/mesh2play/src/index.ts') });
+const aliases = () => ({ ...Object.fromEntries(pkgs.map((p) => [`@mesh2play/${p}`, path.join(root, `packages/${p}/src/index.ts`)])), '@mesh2play/hub/server': path.join(root, 'packages/hub/src/server.ts'), mesh2play: path.join(root, 'packages/mesh2play/src/index.ts') });
 
 const result = await build({
   entryPoints: [path.join(here, 'duel.ts')],

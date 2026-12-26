@@ -8,7 +8,7 @@
  * With HOME_URL, bans and erased accounts stop working here within ~10 s.
  */
 import { createServer } from 'node:http';
-import { createHub, toNodeHandler } from '@mesh2play/hub';
+import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const secret = process.env.HUB_SECRET;
 if (!secret || secret.length < 32) throw new Error('Set HUB_SECRET (same value as the home hub, ≥ 32 chars)');

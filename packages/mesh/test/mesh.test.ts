@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPair } from '@mesh2play/trust';
-import { HubClient, createHub } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { createHub } from '@mesh2play/hub/server';
 import { HubSignaler, ReceiptBatcher, greets } from '@mesh2play/mesh';
 import { linkStatsOf, pathOf } from '../src/links';
 
@@ -153,21 +154,21 @@ describe('HubSignaler', () => {
     const waits: number[] = [];
     let next: (() => void) | null = null;
     const s = new HubSignaler({ hub: c, room: 'r', peer: k.publicKey, longPoll: 0, setTimeout: (fn, ms) => ((next = fn), waits.push(ms)), clearTimeout: () => {},
-      onStatus: (st) => seen.push(`${st.maintenance ? 'M' : '-'}${st.notice}`) });
+      onStatus: (st) => seen.push(`${st.maintenance ? 'M' : '-'}${st.clientVersion}`) });
     await s.start();
     const step = async () => { const f = next!; next = null; f(); for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
     await step(); await step();
     expect(seen).toEqual(['-']);
-    await c.adminStatus('t'.repeat(20), { notice: 'Hi all' });
+    await c.adminStatus('t'.repeat(20), { clientVersion: '1.2' });
     await step(); await step();
-    expect(seen).toEqual(['-', '-Hi all']);
+    expect(seen).toEqual(['-', '-1.2']);
     await c.adminStatus('t'.repeat(20), { maintenance: true, message: 'brb' });
     await step(); await step(); await step();
-    expect(seen).toEqual(['-', '-Hi all', 'MHi all']);
+    expect(seen).toEqual(['-', '-1.2', 'M1.2']);
     expect(waits.at(-1)).toBe(25_000); // slow, not hammering
     await c.adminStatus('t'.repeat(20), { maintenance: false });
     await step(); await step();
-    expect(seen).toEqual(['-', '-Hi all', 'MHi all', '-Hi all']);
+    expect(seen).toEqual(['-', '-1.2', 'M1.2', '-1.2']);
   });
 
   it('start() again refreshes presence without a second poll loop, and no message is delivered twice', async () => {

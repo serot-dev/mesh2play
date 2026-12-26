@@ -24,9 +24,12 @@ export interface StepContext {
   readonly owner: string;
   /** Deterministic random for this thing and tick: the same numbers on every device. */
   random(): number;
-  /** Configuration pinned for the whole match. */
+  /** The game's settings at this tick, the same on every screen: what the match was given, and what the staff published for everybody (`World.published`). */
   readonly config: Readonly<Record<string, unknown>>;
 }
+
+/** The settings each tick runs with: always the same, or those at that tick's time (`at`, on the shared clock: the same on every device). */
+export type TickConfig = Readonly<Record<string, unknown>> | ((at: number) => Readonly<Record<string, unknown>>);
 
 /** Something another player did to a thing; its owner applies it (`OwnSpec.affect`). */
 export interface Action<A> {

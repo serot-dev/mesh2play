@@ -150,7 +150,7 @@ const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 2. Dáselos al hub:
 
 ```ts
-import { cloudflareTurn, createHub } from '@mesh2play/hub';
+import { cloudflareTurn, createHub } from '@mesh2play/hub/server';
 
 const hub = createHub({
   secret: process.env.HUB_SECRET!,
@@ -208,6 +208,7 @@ const hub = createHub({
 | `GET /v1/store` · `POST /v1/store/checkout` · `GET /v1/store/orders` | Productos con dinero real, pago, historial de pedidos |
 | `POST /v1/store/webhook/stripe`, `/custom` | Confirmaciones de pago firmadas (Stripe o cualquier proveedor) |
 | `POST /v1/store/iap` · `POST /v1/store/webhook/apple` | Compras de App Store / Google Play verificadas por el hub; avisos de reembolso de Apple |
+| `GET /v1/admin/me` · `GET /v1/admin/account?q=` | Para la [página del staff](/es/guide/operations#la-pagina-del-staff): qué puede hacer quien pregunta; una cuenta por su id, una clave o su correo, con su estado, dinero, avisos y veredictos |
 | `POST /v1/admin/grant` | Concesiones de soporte / compensación (token de administrador o staff con `grant`) |
 | `POST /v1/admin/trust` | Marca una clave como juez/auditor de confianza del operador (token de administrador o staff con `trust`) |
 | `POST /v1/admin/resolve` | Resolver a mano un recibo en disputa o pendiente (token de administrador o staff con `resolve`) |
@@ -230,7 +231,9 @@ const hub = createHub({
 | `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
-| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, un aviso para todos y la versión más nueva del cliente (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
+| `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente y cuándo se publicó algo por última vez (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
+| `GET /v1/publications[?have=]` · `POST /v1/publications/claim` · `GET /v1/publications/claimed` | [Noticias, eventos y configuración](/es/guide/operations#noticias-eventos-y-configuracion), firmados por el hub (`have`: la hora del documento que tienes; la lista se omite mientras es la misma); reclamar un regalo, una vez por cuenta |
+| `GET`/`POST /v1/admin/publications` · `DELETE /v1/admin/publications/:id` | Lo que está publicado, espera o terminó; publicar; terminar una (permiso `announce`; la configuración, `config`; un regalo, además `grant`) |
 
 Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido (`400`, `401`, `403`, `404`, `409`, `413`, `429`).
 
@@ -417,7 +420,8 @@ Límites fijos, iguales en los dos: cuerpos de petición de 512 KiB (rutas JSON 
 ## Comprobar cualquier hub: la suite de conformidad
 
 ```ts
-import { HubClient, runConformance } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { runConformance } from '@mesh2play/hub/server';
 const results = await runConformance({ client: () => new HubClient({ url: 'https://api.mijuego.com' }), adminToken });
 console.table(results);
 ```

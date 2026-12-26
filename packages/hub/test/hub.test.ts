@@ -1,8 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { generateKeyPair, signBatch, signValue } from '@mesh2play/trust';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HubClient, cloudflareTurn, createHub, runConformance } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
+import { cloudflareTurn, createHub, runConformance, toNodeHandler } from '@mesh2play/hub/server';
 import { TEST_BUNDLE, TEST_ROOT_FP, TEST_ROOT_P384_FP, appleTx, googleToken, signApple, signAppleP384 } from './iap-fixture';
 import { googlePlayMock } from './google-play-mock.mjs';
 import { CF_KEY, CF_TOKEN, CF_TURN_URLS, cloudflareTurnMock } from './cloudflare-turn-mock.mjs';
@@ -312,7 +313,6 @@ describe('extension points', () => {
 
 describe('your own endpoints (extraRoutes)', () => {
   it('serves them after the built-in ones, with the account, params, body and errors', async () => {
-    const { createHub, HubClient } = await import('../src');
     const hub = createHub({
       secret: 's'.repeat(32), bcryptCost: 4,
       extraRoutes: [
@@ -329,6 +329,26 @@ describe('your own endpoints (extraRoutes)', () => {
     expect(await c.call('POST', '/game/echo', { a: 1 })).toEqual({ got: { a: 1 } });
     await expect(c.call('GET', '/game/nope')).rejects.toThrow(/409/);
     expect(await c.call('GET', '/me')).not.toHaveProperty('hijacked');
+  });
+
+  it('what fails inside is in the server\'s log, with where, and never in the answer', async () => {
+    const hub = createHub({ secret: 's'.repeat(32), bcryptCost: 4, extraRoutes: [{ method: 'GET', path: '/game/broken', handler: () => { throw new Error('the shop table is gone'); } }] });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await hub.fetch(new Request('http://h/v1/game/broken?email=ana@test.dev'));
+      expect([r.status, await r.text()]).toEqual([500, '{"error":"internal"}']);
+      const res = { status: 0, headersSent: false, writableEnded: false, writeHead(s: number) { this.status = s; }, end() { this.writableEnded = true; }, destroy() {} };
+      // (Given what is not a handler: said too.)
+      await toNodeHandler(hub as never)({ url: '/v1/health', method: 'GET', headers: {}, socket: {}, destroy() {}, async *[Symbol.asyncIterator]() {} }, res);
+      expect(res.status).toBe(500);
+      const lines = said.mock.calls.map(([x]) => String(x));
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toMatch(/^mesh2play hub: GET \/v1\/game\/broken failed: Error: the shop table is gone\n +at /);
+      expect(lines[1]).toMatch(/GET \/v1\/health failed: TypeError/);
+      expect(lines.join()).not.toContain('ana@test.dev');
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it('leaderboards keep the best 100 in order, ties by player, and refresh on every new score', async () => {

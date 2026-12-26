@@ -20,6 +20,7 @@ export {
   type StepContext,
   type Position,
   type ThingId,
+  type TickConfig,
   type Importance,
 } from './kinds';
 export { VerifiedWorld, type VerifiedWorldOptions, type ThingView, type WorldStats, type Links } from './world';

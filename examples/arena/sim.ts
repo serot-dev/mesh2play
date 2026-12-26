@@ -8,7 +8,7 @@
  * `examples/arena` and `examples/worldboss` use it.
  */
 import { Rng } from '@mesh2play/core';
-import { createHub, withClientIp } from '@mesh2play/hub';
+import { createHub, withClientIp } from '@mesh2play/hub/server';
 import { publicKeyOf } from '@mesh2play/trust';
 import { Mesh2Play, joinWorld, type AnyKind, type Connect, type GameLinks, type World } from 'mesh2play';
 
