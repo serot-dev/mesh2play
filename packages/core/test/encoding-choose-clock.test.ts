@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HybridClock, Rng, fromBase64, fromHex, rendezvous, rendezvousScore, toBase64, toBase64Url, toHex, twoChoices } from '../src';
+import { HybridClock, Rng, fromBase64, fromHex, rendezvous, toBase64, toBase64Url, toHex, twoChoices } from '../src';
+import { rendezvousScore } from '../src/choose';
 
 describe('encoding', () => {
   it('hex and base64 round-trip, the URL form has no padding, and large inputs do not overflow', () => {

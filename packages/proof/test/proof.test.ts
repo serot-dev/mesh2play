@@ -1,8 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { hexToBytes } from '@noble/hashes/utils.js';
-import { World, defineComponent, type WorldSnapshot } from '@mesh2play/game';
-import { BeaconVerifier, BondLedger, CheckpointChain, HashChainBeacon, InputLedger, MerkleTree, ReputationBook, answerAudit, arbitrateStep, evaluateBatch, evaluateReceipt, evasionProbability, findDivergence, generateKeyPair, hashValue, judgeAudit, latencyWeight, resolveSortition, runAudit, selectTribunal, shadowMembership, shouldAudit, signCheckpoint, signInput, signReceipt, signValue, snapshotLeaves, snapshotMerkleRoot, sortitionTicket, tallyVotes, verifyMerkleProof, verifyTicket, verifyValue, vrfProve, vrfVerify, type AuditTask, type Receipt, type ReplayableSim } from '@mesh2play/proof';
+import { World, defineComponent, type WorldSnapshot } from '../../../examples/game-kit';
+import { BeaconVerifier, BondLedger, CheckpointChain, HashChainBeacon, InputLedger, MerkleTree, ReputationBook, answerAudit, arbitrateStep, evaluateBatch, evaluateReceipt, findDivergence, generateKeyPair, hashValue, judgeAudit, latencyWeight, resolveSortition, runAudit, selectTribunal, shadowMembership, shouldAudit, signCheckpoint, signInput, signReceipt, signValue, snapshotLeaves, snapshotMerkleRoot, sortitionTicket, tallyVotes, verifyMerkleProof, verifyTicket, verifyValue, type AuditTask, type Receipt, type ReplayableSim } from '@mesh2play/proof';
+import { vrfProve, vrfVerify } from '../src/vrf';
 
 describe('signatures', () => {
   it('signs, verifies and detects tampering', () => {
@@ -241,14 +242,13 @@ describe('audits and disputes', () => {
     expect(arbitrateStep(new Sim(), { ...start, tick: 999 }, honest.hashes[0]!, [], { a: '', b: '' })).toBe('bad_snapshot');
   });
 
-  it('verifiable sampling and evasion probability', () => {
+  it('verifiable sampling', () => {
     expect(shouldAudit('b', 'chunk1', 500)).toBe(shouldAudit('b', 'chunk1', 500));
     expect(shouldAudit('b', 'chunk1', 0, 10_000, 1000)).toBe(true);
     let n = 0;
     for (let i = 0; i < 4000; i++) if (shouldAudit('b', `c${i}`, 500)) n++;
     expect(n / 4000).toBeGreaterThan(0.04);
     expect(n / 4000).toBeLessThan(0.06);
-    expect(evasionProbability(100, 500)).toBeCloseTo(0.0059, 3);
   });
 });
 

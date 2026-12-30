@@ -10,13 +10,12 @@ A modular TypeScript library for **developing online multiplayer games and real-
 
 **Why Mesh2Play, in 30 seconds:** an online game on any low-cost web hosting (players run the game, a small PHP or Node anchor hub keeps what matters) · cheating on value caught without your own servers · accounts, characters, guilds, chat, voice, matchmaking, inventory, trading, auction house and real-money store in the box · any genre, from Kahoot-style quizzes, racing and shooters to building, crafting and MMOs with rooms and thousands around one boss · modular: you write the rules, it does the online · MIT, your hosting, nobody can switch it off. [Compared with classic client-server, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB and Trystero →](docs/guide/why.md)
 
-**What you install.** Most games need only `mesh2play`, the hub, and `game` if they want its rules and items.
+**What you install.** Most games need only `mesh2play` and the hub.
 
 | Package | What it does |
 |---|---|
 | [`mesh2play`](packages/mesh2play) | The one way in: `joinWorld`, rooms and the open world, things kept by a few, trees many follow; the player's session, saves and controls |
 | [`@mesh2play/hub`](packages/hub) | The minimal server: HTTP API, typed client, reference hub and conformance suite; accounts, economy, moderation, the staff page. On shared hosting, upload its PHP edition (`hub-php/`) instead |
-| [`@mesh2play/game`](packages/game) | Optional, with no network inside: rules (items, inventory, combat, loot, skills, quests), maps, paths, voxels, fixed-point physics, entities and systems |
 | [`@mesh2play/edge`](packages/edge) | Optional: a server of yours that is always there on the players' mesh, to introduce them sooner and to carry for those that cannot link |
 
 **What is inside.** `mesh2play` is the library whole: it brings these four and puts them to work, so there is no need to know them to use it. Each one can also be used on its own, to build something else with it, and a game carries only what it imports.
@@ -65,15 +64,17 @@ cd projects/platformer && npm run dev         # terminal 2: the game, on http://
 ## A taste
 
 ```ts
-import { World, defineComponent, attack } from '@mesh2play/game';
+import { Mesh2Play, joinWorld, presence, shared } from 'mesh2play';
 
-const Health = defineComponent('health', { hp: 45 });
-const world = new World({ seed: 1 });
-const wolf = world.spawn();
-world.add(wolf, Health);
-
-const r = attack(world.rng, { dcMin: 3, dcMax: 8, acc: 8 }, { acMin: 0, acMax: 2, agi: 5 });
-if (r.hit) world.require(wolf, Health).hp -= r.damage;   // same result on every machine
+const hub = await Mesh2Play.create({ hubUrl: 'https://hub.example.com' });
+const world = await joinWorld({
+  hub,
+  app: { id: 'my-app', version: '1' },
+  things: {
+    cursor: presence<{ x: number; y: number }>(),                                          // each one's own
+    votes: shared<number, 'up'>({ spawn: () => 0, step: (n, actions) => n + actions.length }),  // kept by a few, checked by the rest
+  },
+});
 ```
 
 ## Highlights
@@ -93,7 +94,7 @@ How it compares with client-server and other P2P libraries, with costs and limit
 - **Thousands in one spot**: a world boss is kept by a committee of the players near it and followed by the crowd through two trees; with 1,000 packed round it, its leader received about 115 messages a second, and when it crashed the whole crowd followed the next one 2.8 s later, every hit counted once (simulated; [details](docs/guide/open-world.md#followed-by-a-crowd-a-world-boss)).
 - **Online as easy as local**: `Netplay` gives action games rollback netcode in a dozen lines.
 - **Social, for any online game**: matchmaking (skill, parties, blocks respected), parties, rooms and invites, friends, guilds, chat between players and messages to friends and guilds, voice player to player.
-- **A world that stays**: shared data with versions for towns, properties and block worlds (`VoxelWorld`), with player plots only their owner can write.
+- **A world that stays**: shared data with versions for towns, properties and block worlds, with player plots only their owner can write.
 - **No server at all** when you want it: copy/paste WebRTC signalling for two players.
 
 ## Native core (Rust) — status and plan
@@ -104,7 +105,7 @@ How it compares with client-server and other P2P libraries, with costs and limit
 
 1. **WebAssembly target** of the same crate (`wasm-bindgen`), published as an optional backend for the TypeScript packages.
 2. **Engine packages**: Unity UPM package and Unreal `.uplugin` with prebuilt binaries for Windows, macOS, Linux, Android and iOS; a Godot **GDExtension** for GDScript.
-3. **Simulation layer in Rust**: ports of `@mesh2play/game`: its `World` (snapshot/restore/hash), fixed-point physics and combat formulas, verified with the same vector approach, so native and web players can share a world.
+3. **Simulation layer in Rust**: ports of the game kit (`examples/game-kit`): its `World` (snapshot/restore/hash), fixed-point physics and combat formulas, verified with the same vector approach, so native and web players can share a world.
 4. **Mesh runtime in Rust**: overlay (gossip, relays, failover) on native WebRTC (`webrtc-rs`/libdatachannel) and a typed hub client.
 5. **VRF sortition and drand verification** in Rust.
 6. **Release pipeline**: crates.io, NuGet and GitHub Releases artifacts built by CI for every tag.

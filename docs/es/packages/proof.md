@@ -17,16 +17,9 @@ verifyValue(publicKey, { gold: 10 }, sig);        // true
 hashValue(snapshot);                              // SHA-256 hex
 ```
 
-## VRF
-
-ECVRF-EDWARDS25519-SHA512-TAI ([RFC 9381](https://www.rfc-editor.org/rfc/rfc9381)), verificada contra los vectores de prueba oficiales del RFC.
-
-```ts
-const { output, proof } = vrfProve(secretKey, 'cualquier entrada');
-vrfVerify(publicKey, 'cualquier entrada', proof);   // → output, o null
-```
-
 ## Sorteo privado
+
+Cada juez saca su papeleta con una función aleatoria verificable: ECVRF-EDWARDS25519-SHA512-TAI ([RFC 9381](https://www.rfc-editor.org/rfc/rfc9381)), comprobada con los vectores de prueba oficiales del RFC.
 
 ```ts
 const ticket = sortitionTicket(sk, pk, beaconValue, matchId, epoch, weight);
@@ -90,7 +83,6 @@ commitAudit(sk, pk, task.id, computed, salHex);                    // { commit, 
 judgeAudit(task, answerAudit(sk, pk, task.id, computed));         // 'confirmed' | 'disputed' | ...
 judgeAudit(examenTrampa, answer, verdadConocida);                 // 'auditor_failed_canary'
 shouldAudit(beaconValue, chunkId, 500, valor, 1000);
-evasionProbability(100, 500);                                     // ≈ 0,006
 
 const { tick } = await findDivergence(tickAcordado, tickDisputado, parteA, parteB); // log2(n) rondas
 arbitrateStep(sim, snapshotAnterior, hashAcordado, entradasDelTick, { a, b });      // 'a' | 'b' | 'neither' | 'bad_snapshot'
@@ -157,8 +149,7 @@ const ready = batcher.addSignature(root, sig);           // → quórum: hub.sub
 | Export | Para qué sirve |
 |---|---|
 | `sha256(data)`, `publicKeyOf(secretKey)` | SHA-256 en hex, y la clave pública de una clave secreta. |
-| `checkpointId`, `receiptId` | Id (hash) de un checkpoint o de un recibo. |
+| `receiptId` | Id (hash) de un recibo. |
 | `verifyInput`, `verifyCheckpoint`, `verifyAnswer` | Comprueban la firma de una acción, de un checkpoint o de una respuesta de auditoría. |
-| `DEFAULT_REPUTATION` | Reglas de reputación por defecto: +1 acuerdo, −1000 pillado (demostrado), 100 para juzgar, máximo 10 000. |
 
 [API completa (en inglés) →](/api/)

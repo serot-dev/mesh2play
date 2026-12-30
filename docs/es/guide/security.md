@@ -12,13 +12,13 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Inventarse oro u objetos | El cliente envía intenciones, nunca resultados | Diseño + `MessageRouter` |
 | Speedhack / teletransporte | La autoridad decide el ritmo de movimiento por ticks | tus sistemas ECS |
 | Inyectar estado (vida, posición) en partidas P2P | Todos re-simulan desde las entradas; el estado inyectado se sobrescribe | `RollbackSession`, `InputRelay` |
-| Mensajes malformados o enormes | Validación Zod + límites de tamaño y de trama | `MessageRouter`, transportes, `FrameReader` |
-| Spam / inundación | Cubo de fichas por conexión, faltas, expulsión automática | `TokenBucket`, `MessageRouter` |
+| Mensajes malformados o enormes | Validación Zod + límites de tamaño y de trama | `MessageRouter`, transportes |
+| Spam / inundación | Cubo de fichas por conexión, faltas, expulsión automática | `MessageRouter` |
 | Duplicar objetos | Operaciones «todo o nada», `uid` por objeto | `Inventory` |
 | Robo de sesión por XSS | Cookie `HttpOnly` + `SameSite=Lax` | `sessionCookie` |
 | CSRF / secuestro de WebSocket entre sitios | Comprobación de `Origin` | `isAllowedOrigin`, `allowedOrigins` |
 | Conexiones UDP sin autenticar | Tickets HMAC de 30 s y un solo uso | `TicketIssuer` |
-| Fuerza bruta de contraseñas | bcrypt (coste 12) + bloqueo creciente | `AuthService`, `LoginThrottle` |
+| Fuerza bruta de contraseñas | bcrypt (coste 12) + bloqueo creciente | `AuthService` |
 | Enumerar cuentas | Mismo tiempo y respuesta exista o no el email | `AuthService.login` |
 | Robo de cuenta vía Google | Sin fusión automática por email | `loginWithGoogle` |
 | Sesiones robadas | Revocación global con `sessionVersion` | `revokeAllSessions` |

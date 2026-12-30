@@ -5,12 +5,13 @@
  */
 export { VERSION } from './version';
 export { Rng, seedFrom } from './rng';
-export { BP, clamp, floorDiv, applyBp, isqrt, ipow, lerpBp, assertInt } from './math';
+export { BP, clamp, floorDiv, applyBp, isqrt, ipow } from './math';
 export { dmath, engineMark } from './dmath';
 export { plain } from './plain';
 export { EventBus } from './events';
 export { FixedLoop, runLoop, type FixedLoopOptions } from './loop';
 export { canonicalJson, fnv1a, hashState, type Serializable } from './hash';
 export { toHex, fromHex, toBase64, toBase64Url, fromBase64 } from './encoding';
-export { rendezvous, rendezvousScore, twoChoices } from './choose';
+export { rollDrops, type DropTable, type Drop } from './drops';
+export { rendezvous, twoChoices } from './choose';
 export { HybridClock, type Hlc } from './clock';

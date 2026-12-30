@@ -6,9 +6,6 @@
  */
 import type { Receipt, ReceiptSignature } from '@mesh2play/proof';
 
-/** Version of the hub HTTP API, the prefix of every route (`/v1/...`). */
-export const HUB_API_VERSION = 'v1';
-
 /** Stable error codes returned as `{ error: code }` with a 4xx status. */
 export type HubErrorCode =
   | 'bad_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'conflict' | 'too_large' | 'rate_limited'

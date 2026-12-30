@@ -332,7 +332,7 @@ export class Painter {
     const earth = this.earthOf(sim);
     const rows = [
       Math.max(0, Math.floor(-this.oy / SIZE)),
-      Math.min(track.map.height - 1, Math.ceil((VIEW_H - this.oy) / SIZE)),
+      Math.min(track.rows - 1, Math.ceil((VIEW_H - this.oy) / SIZE)),
     ];
     this.holes(track, th, earth, from, to, cam);
     if (th.cave) this.caves(track, th.cave, earth, from, to, rows, cam);
@@ -426,7 +426,7 @@ export class Painter {
             ctx.fillRect(x + SIZE - 8, y + 11, 3, SIZE - 11);
             break;
           case '=':
-            if ((earth[tx] ?? 0) >= track.map.height) {
+            if ((earth[tx] ?? 0) >= track.rows) {
               // Over a hole: a log, a stone or a beam of the circuit's own, thick enough to read as
               // something to land on.
               ctx.fillStyle = th.ledge[0];
@@ -591,7 +591,7 @@ export class Painter {
     cam: number,
   ): void {
     const { ctx } = this;
-    const H = track.map.height;
+    const H = track.rows;
     for (let tx = from; tx <= to; tx++) {
       if ((earth[tx] ?? 0) < H) continue;
       // The ground on either side: the shaft starts at the higher one.
@@ -645,10 +645,10 @@ export class Painter {
     const track = sim.track;
     if (this.earth?.id === track.data.id) return this.earth.top;
     const top: number[] = [];
-    for (let tx = 0; tx < track.map.width; tx++) {
-      let ty = track.map.height - 1;
+    for (let tx = 0; tx < track.cols; tx++) {
+      let ty = track.rows - 1;
       while (ty > 0 && '#jsiuUDd'.includes(track.char(tx, ty - 1))) ty--;
-      top.push('#jsi'.includes(track.char(tx, track.map.height - 1)) ? ty : track.map.height);
+      top.push('#jsi'.includes(track.char(tx, track.rows - 1)) ? ty : track.rows);
     }
     this.earth = { id: track.data.id, top };
     return top;

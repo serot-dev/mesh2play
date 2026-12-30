@@ -40,7 +40,7 @@ Los jueces siguen una cosa sin estar cerca: un comité con `auditors` les envía
 
 | Pieza | Qué hace |
 |---|---|
-| `sortitionTicket`, `resolveSortition` | Un sorteo privado ([VRF](/es/packages/proof#vrf)): nadie sabe quién juzga hasta que se enseñan las papeletas, así que no se puede sobornar ni atacar a nadie antes |
+| `sortitionTicket`, `resolveSortition` | Un sorteo privado ([VRF](/es/packages/proof#sorteo-privado)): nadie sabe quién juzga hasta que se enseñan las papeletas, así que no se puede sobornar ni atacar a nadie antes |
 | `signInput`, `InputLedger` | Cada acción firmada por su jugador: nadie se inventa una ni repite una vieja |
 | `seedFrom` con el faro del hub | Botín que nadie podía saber antes del tick |
 | `signCheckpoint`, `tallyVotes` | Cada cierto número de ticks cada juez firma la raíz de Merkle del estado; los que difieren destacan |

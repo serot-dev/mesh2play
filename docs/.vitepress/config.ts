@@ -21,12 +21,15 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'game', 'edge'];
+const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'edge'];
 /** Pages before 0.5, which npm and old links still point to: each sends to where it is now. */
 const moved = {
-  ...Object.fromEntries(Object.entries({ net: 'weave', mesh: 'weave', sync: 'verified', trust: 'proof', auth: 'hub', sdk: 'mesh2play', client: 'mesh2play', rules: 'game', world: 'game', ecs: 'game' }).map(([old, now]) => [`packages/${old}`, `packages/${now}`])),
+  ...Object.fromEntries(Object.entries({ net: 'weave', mesh: 'weave', sync: 'verified', trust: 'proof', auth: 'hub', sdk: 'mesh2play', client: 'mesh2play' }).map(([old, now]) => [`packages/${old}`, `packages/${now}`])),
   'guide/mesh-mode': 'guide/proof-of-play',
   'examples/mesh': 'examples/judges',
+  'packages/rules': 'examples/game-kit',
+  'packages/world': 'examples/game-kit',
+  'packages/ecs': 'examples/game-kit',
 };
 
 function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
@@ -174,6 +177,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     {
       text: t('Technical demos', 'Demostraciones técnicas'),
       items: [
+        { text: t('Game kit: rules and maps to copy', 'Kit de juego: reglas y mapas para copiar'), link: `${p}/examples/game-kit` },
         { text: t('Rollback duel (playable)', 'Duelo con rollback (jugable)'), link: `${p}/examples/duel` },
         { text: t('Dungeon MMO slice', 'Mazmorra MMO'), link: `${p}/examples/dungeon` },
         { text: t('Collaborative whiteboard', 'Pizarra colaborativa'), link: `${p}/examples/whiteboard` },

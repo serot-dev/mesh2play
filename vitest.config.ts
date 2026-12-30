@@ -25,7 +25,7 @@ export default defineConfig({
     alias: viteAliases(),
   },
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'projects/*/test/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'examples/*/test/**/*.test.ts', 'projects/*/test/**/*.test.ts'],
     // The simulations are seeded, and slow on a busy machine: how fast it is must not decide a test.
     testTimeout: 30_000,
     coverage: { include: ['packages/*/src/**'], reporter: ['text', 'html'] },

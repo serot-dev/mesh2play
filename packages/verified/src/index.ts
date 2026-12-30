@@ -29,7 +29,7 @@ export { Committee, COMMITTEE_TAG, checkMandate, handedOver, joinHandovers, tree
 export { RollbackSession, type RollbackSim, type RollbackOptions, type RollbackStats, type PlayerId } from './rollback/rollback';
 export { InputRelay, type ConfirmedFrame, type InputRelayOptions } from './rollback/relay';
 export { Reconciler } from './rollback/reconcile';
-export { Replicator, ReplicaStore, quantize, type EntityState, type DeltaPacket, type ReplicatorOptions } from './rollback/replicator';
+export { Replicator, ReplicaStore, type EntityState, type DeltaPacket, type ReplicatorOptions } from './rollback/replicator';
 export { DeltaCodec, type DeltaSchema, type FieldCodec } from './rollback/delta-codec';
 export { History, type HistoryOptions } from './rollback/history';
 export { Netplay, type NetplayOptions, type NetplayLinks } from './rollback/netplay';

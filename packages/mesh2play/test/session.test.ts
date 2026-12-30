@@ -3,7 +3,8 @@ import { needsUpdate } from '../src';
 import { describe, expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
-import { AssetLoader, MemoryStore, Mesh2Play, buildManifest, verifyAsset } from 'mesh2play';
+import { AssetLoader, MemoryStore, Mesh2Play, buildManifest } from 'mesh2play';
+import { verifyAsset } from '../src/session/assets';
 
 const hubFetch = () => {
   const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000 });

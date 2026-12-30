@@ -1,10 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import {
-  attack, damageType, PHYSICAL, SkillBook, createSkillState, applyModifiers, useItem, createInventory, Inventory, counterUid,
-  createItemRegistry, QuestBook, createQuestState, EventCalendar, canHarm, type Combatant,
-} from '../src';
+import { attack, damageType, PHYSICAL, SkillBook, createSkillState, applyModifiers, useItem, createInventory, Inventory, counterUid, createItemRegistry, QuestBook, createQuestState, EventCalendar, canHarm, type Combatant } from '..';
 
 describe('damage types', () => {
   it('resistance in basis points, capped; weakness at most double', () => {

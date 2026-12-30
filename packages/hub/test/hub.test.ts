@@ -4,7 +4,8 @@ import { createLocalJWKSet } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HubClient } from '@mesh2play/hub';
-import { cloudflareTurn, createHub, runConformance, toNodeHandler, verifyGoogleIdToken } from '@mesh2play/hub/server';
+import { cloudflareTurn, createHub, runConformance, toNodeHandler } from '@mesh2play/hub/server';
+import { verifyGoogleIdToken } from '../src/auth/google';
 import { GOOGLE_CLIENT, TEST_BUNDLE, TEST_ROOT_FP, TEST_ROOT_P384_FP, appleTx, googleCredential, googleToken, signApple, signAppleP384 } from './iap-fixture';
 import { googleCerts, googlePlayMock } from './google-play-mock.mjs';
 import { CF_KEY, CF_TOKEN, CF_TURN_URLS, cloudflareTurnMock } from './cloudflare-turn-mock.mjs';
@@ -219,7 +220,7 @@ describe('App Store refunds', () => {
   });
 
   it('verifies a P-384 / SHA-384 chain like Apple\'s real one', async () => {
-    const { verifyAppleTransaction } = await import('@mesh2play/hub/iap');
+    const { verifyAppleTransaction } = await import('../src/iap');
     const jws = signAppleP384({ bundleId: TEST_BUNDLE, environment: 'Production', transactionId: 't384', productId: 'p', appAccountToken: 'ABC' });
     expect(await verifyAppleTransaction(jws, { bundleId: TEST_BUNDLE, rootFingerprints: [TEST_ROOT_P384_FP] })).toMatchObject({ transactionId: 't384', account: 'abc', revoked: false });
     await expect(verifyAppleTransaction(jws, { bundleId: TEST_BUNDLE, rootFingerprints: [TEST_ROOT_FP] })).rejects.toThrow(/untrusted/);
@@ -228,7 +229,7 @@ describe('App Store refunds', () => {
   });
 
   it('pins the real Apple root by default', async () => {
-    const { verifyAppleJws, APPLE_ROOT_G3_SHA256 } = await import('@mesh2play/hub/iap');
+    const { verifyAppleJws, APPLE_ROOT_G3_SHA256 } = await import('../src/iap');
     expect(APPLE_ROOT_G3_SHA256).toHaveLength(64);
     await expect(verifyAppleJws(appleTx('a', 'b'), {})).rejects.toThrow(/untrusted root/); // our test chain is not Apple's
   });

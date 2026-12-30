@@ -12,13 +12,13 @@ Golden rule: **everything that comes from a client is hostile**.
 | Inventing gold or items | Clients send intents, never results | Design + `MessageRouter` |
 | Speed hacks / teleporting | The authority decides movement pace by ticks | your ECS systems |
 | State-injection (HP, position) in P2P matches | Everyone re-simulates from inputs; injected state is overwritten | `RollbackSession`, `InputRelay` |
-| Malformed or huge messages | Zod validation + size caps + framing limits | `MessageRouter`, transports, `FrameReader` |
-| Spam / flooding | Per-connection token bucket, strikes, auto-kick | `TokenBucket`, `MessageRouter` |
+| Malformed or huge messages | Zod validation + size caps + framing limits | `MessageRouter`, transports |
+| Spam / flooding | Per-connection token bucket, strikes, auto-kick | `MessageRouter` |
 | Item duplication | All-or-nothing operations, `uid` per item | `Inventory` |
 | Session theft via XSS | `HttpOnly` + `SameSite=Lax` cookie | `sessionCookie` |
 | CSRF / cross-site WebSocket hijacking | `Origin` check | `isAllowedOrigin`, `allowedOrigins` |
 | Unauthenticated UDP connections | HMAC tickets, 30 s expiry, single use | `TicketIssuer` |
-| Password brute force | bcrypt (cost 12) + escalating lockout | `AuthService`, `LoginThrottle` |
+| Password brute force | bcrypt (cost 12) + escalating lockout | `AuthService` |
 | Account enumeration | Same time and answer whether or not the email exists | `AuthService.login` |
 | Account takeover via Google | No automatic merge by email | `loginWithGoogle` |
 | Stolen sessions | Global revocation with `sessionVersion` | `revokeAllSessions` |

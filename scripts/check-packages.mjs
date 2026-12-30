@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 /** The most the smallest game may weigh, in bytes. */
 const MAX_GAME = 340 * 1024;
 /** One small thing of each package: whoever uses only that must not carry the rest. */
-const LIGHT = { '@mesh2play/core': 'VERSION', '@mesh2play/proof': 'latencyWeight', '@mesh2play/hub': 'ROOM_RULES', '@mesh2play/weave': 'proximityVolume', '@mesh2play/verified': 'committeeSize', '@mesh2play/game': 'opposite', mesh2play: 'needsUpdate' };
+const LIGHT = { '@mesh2play/core': 'VERSION', '@mesh2play/proof': 'latencyWeight', '@mesh2play/hub': 'ROOM_RULES', '@mesh2play/weave': 'proximityVolume', '@mesh2play/verified': 'committeeSize', mesh2play: 'needsUpdate' };
 /** …the most it may weigh, in bytes. */
 const MAX_LIGHT = 4 * 1024;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,15 +30,18 @@ const run = (cmd, args, cwd = dir) => {
   }
 };
 
+/** The packages that go to npm: the private ones are for this repository. */
+const published = readdirSync(join(root, 'packages')).filter((p) => !JSON.parse(readFileSync(join(root, 'packages', p, 'package.json'), 'utf8')).private);
+
 // npm 12 publishes a package without its commands if their paths begin with `./`, and only warns.
-for (const p of readdirSync(join(root, 'packages'))) {
+for (const p of published) {
   const { name, bin = {} } = JSON.parse(readFileSync(join(root, 'packages', p, 'package.json'), 'utf8'));
   for (const [command, file] of Object.entries(bin)) if (file.startsWith('./') || !existsSync(join(root, 'packages', p, file))) throw new Error(`${name}: npm would drop its command \`${command}\` (${file})`);
 }
 
 const tgz = join(dir, 'tgz');
 mkdirSync(tgz);
-for (const p of readdirSync(join(root, 'packages'))) run('npm', ['pack', '--pack-destination', tgz], join(root, 'packages', p));
+for (const p of published) run('npm', ['pack', '--pack-destination', tgz], join(root, 'packages', p));
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module' }));
 run('npm', ['install', '--no-audit', '--no-fund', ...readdirSync(tgz).map((f) => join(tgz, f)), 'typescript@5', '@types/node', 'i18next']);
 for (const f of ['app.ts', 'browser.ts', 'game.ts', 'tsconfig.json', 'tsconfig.browser.json']) cpSync(join(root, 'scripts/consumer', f), join(dir, f));

@@ -22,7 +22,7 @@ npm run check            # what CI runs: types, lint, tests, build, examples
 
 - Every public function: one test for the normal case and one for the edge.
 - Determinism: two replicas with the same seed must produce the same `hash()`.
-- No long fixed sleeps; inject clocks (`now`) like `TokenBucket` and `TicketIssuer`.
+- No long fixed sleeps; inject clocks (`now`) like `TicketIssuer`.
 - Transport tests run against real WebTransport (HTTP/3) and WebRTC when the optional native dev dependencies are available.
 
 ## Fuzzers

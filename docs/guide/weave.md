@@ -117,7 +117,7 @@ Nothing in Weave is about games: it carries messages between browsers. Chats, co
 
 ## What a carrier does
 
-It forwards bytes between two players it is linked to, and never reads them: messages through anyone else are sealed end to end (`SealKeys`: ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a carrier can neither read, change, replay nor forge them). The public keys travel through the hub, which vouches for who sent each signal, or through the mesh, signed by their player's device key. A reliable message arrives in order, is confirmed end to end and is sent again until it is: a carrier that goes, or the switch to another way, loses nothing. Each carrier takes at most 64,000 bytes a second per pair and four pairs' budget in all; past four pairs it says it is busy, and new pairs look elsewhere.
+It forwards bytes between two players it is linked to, and never reads them: messages through anyone else are sealed end to end (ECDH on P-256 and AES-GCM, with the sender and the receiver bound into each message, so a carrier can neither read, change, replay nor forge them). The public keys travel through the hub, which vouches for who sent each signal, or through the mesh, signed by their player's device key. A reliable message arrives in order, is confirmed end to end and is sent again until it is: a carrier that goes, or the switch to another way, loses nothing. Each carrier takes at most 64,000 bytes a second per pair and four pairs' budget in all; past four pairs it says it is busy, and new pairs look elsewhere.
 
 ## When a player's upload is full
 

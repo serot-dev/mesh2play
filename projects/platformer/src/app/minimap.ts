@@ -10,8 +10,8 @@ export function drawMinimap(canvas: HTMLCanvasElement, data: TrackData): void {
   const track = new Track(data);
   const th = THEMES[data.id] ?? THEMES.athletics!;
   const { width: W, height: H } = canvas;
-  const cols = track.map.width;
-  const rows = track.map.height;
+  const cols = track.cols;
+  const rows = track.rows;
   // Only the part of the circuit that is raced (from the start to the finish line).
   const x0 = Math.max(0, Math.floor(track.gates[0]!.x / 100) - 4);
   const x1 = Math.min(cols, Math.ceil(track.gates.at(-1)!.x / 100) + 4);

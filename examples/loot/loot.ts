@@ -7,7 +7,7 @@
  * Run: npx tsx examples/loot/loot.ts (frames in examples/loot/frames/)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { DropTableSchema, canPickUp, canSee, distributeLoot, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/game';
+import { canPickUp, canSee, distributeLoot, pickUpError, pickedUp, type GroundDrop, type LootAward } from '../game-kit';
 
 const players = ['ana', 'ben', 'cai', 'eve'] as const; // eve runs a modified client
 type Id = (typeof players)[number];
@@ -40,8 +40,8 @@ export function runLoot(shots: number[] = []) {
       const r = distributeLoot({
         id: 'slime:7:kill:10', seed: 'beacon-1234', onGround: true,
         participants: players.map((id) => ({ id, contribution: 100 })),
-        personal: DropTableSchema.parse([{ item: 'gem', chance: 5000 }, { item: 'gold', chance: 10000, min: 5, max: 9 }]),
-        shared: DropTableSchema.parse([{ item: 'chest', chance: 10000 }]),
+        personal: [{ item: 'gem', chance: 5000 }, { item: 'gold', chance: 10000, min: 5, max: 9 }],
+        shared: [{ item: 'chest', chance: 10000 }],
         assign: 'last-hit', lastHit: 'cai',
       });
       r.ground.forEach((drop, i, all) => ground.set(drop.uid, { drop, x: 50 + 9 * Math.cos((i * 2 * Math.PI) / all.length), y: 50 + 9 * Math.sin((i * 2 * Math.PI) / all.length) }));

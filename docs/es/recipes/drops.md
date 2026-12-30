@@ -4,21 +4,21 @@ Piezas que combinas según tu diseño:
 
 | Pieza | Te da |
 |---|---|
-| `DropTableSchema` + `rollDrops` (`@mesh2play/game`) | tablas de botín como datos, con tiradas deterministas |
+| `DropTable` + `rollDrops` (`@mesh2play/core`) | tablas de botín como datos, con tiradas deterministas |
 | `Rng` / `sealedRng` | la misma tirada en todos los dispositivos, o una tirada que nadie puede repetir |
-| `distributeLoot` + `lootGrants` (`@mesh2play/game`) | quién se lleva qué en grupo: personal, compartido o las dos cosas |
+| `distributeLoot` + `lootGrants` ([kit de juego](/es/examples/game-kit)) | quién se lleva qué en grupo: personal, compartido o las dos cosas |
 | `gives`, en una cosa `shared` | el botín pasa a ser un objeto real de su jugador, [firmado por quienes lo vieron](/es/guide/proof-of-play) y guardado por el hub |
 
 ## 1. Tablas de botín como datos
 
 ```ts
-import { DropTableSchema, rollDrops } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
 
-const lobo = DropTableSchema.parse([
+const lobo: DropTable = [
   { item: 'gold', chance: 7000, min: 10, max: 40 },
   { item: 'wolf_pelt', chance: 3500 },
   { chance: 200, oneOf: [{ item: 'jade_ring', weight: 3 }, { item: 'bone_necklace', weight: 1 }] },
-]);
+];
 ```
 
 ## 2. Tirar
@@ -48,13 +48,14 @@ El jefe es una [cosa compartida](/es/guide/how-it-works#_4-cosas-compartidas-un-
 
 ```ts
 import { seedFrom } from '@mesh2play/core';
-import { DropTableSchema, distributeLoot, lootGrants } from '@mesh2play/game';
+import { type DropTable } from '@mesh2play/core';
+import { distributeLoot, lootGrants } from './game-kit';
 import { shared } from 'mesh2play';
 
 type Boss = { fight: number; hp: number; damage: Record<string, number> };
 
-const forEach = DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 200, max: 400 }]);                                  // para cada uno
-const forOne = DropTableSchema.parse([{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }]);  // uno para el grupo
+const forEach: DropTable = [{ item: 'gold', chance: 10000, min: 200, max: 400 }];                                  // para cada uno
+const forOne: DropTable = [{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }];  // uno para el grupo
 
 const boss = shared<Boss, null>({
   importance: 'high',
@@ -117,7 +118,7 @@ Cada jugador golpea con `raid.add(daño)`. Todos los miembros del comité calcul
 Con `onGround: true` no se entrega nada: cada objeto cae en `result.ground` como un `GroundDrop`. Uno personal es de su dueño y privado (`private`); uno compartido lo ven todos y queda reservado a su dueño (el último golpe, con `assign: 'last-hit'`), o es de cualquiera con `assign: 'free'`. Guárdalos en el estado de la cosa y que sus reglas digan quién coge qué:
 
 ```ts
-import { distributeLoot, lootGrants, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/game';
+import { distributeLoot, lootGrants, pickUpError, pickedUp, type GroundDrop, type LootAward } from './game-kit';
 
 type Boss = { hp: number; ground: GroundDrop[]; taken: LootAward[] /* … */ };
 

@@ -553,7 +553,7 @@ export class RaceSim {
   /** A tile nothing goes through right now: solid in the circuit and not a broken crate. */
   solidAt(tx: number, ty: number): boolean {
     if (!this.track.solid(tx, ty)) return false;
-    return !(this.track.breakable(tx, ty) && this.state.broken.includes(ty * this.track.map.width + tx));
+    return !(this.track.breakable(tx, ty) && this.state.broken.includes(ty * this.track.cols + tx));
   }
 
   /** Where moving platform `i` is now. */
@@ -783,7 +783,7 @@ export class RaceSim {
     let broke = false;
     for (const ty of rows) {
       if (this.track.breakable(col, ty) && this.solidAt(col, ty)) {
-        this.state.broken.push(ty * this.track.map.width + col);
+        this.state.broken.push(ty * this.track.cols + col);
         broke = true;
       }
     }

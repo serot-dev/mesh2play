@@ -62,7 +62,7 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 ## Lo que no está cubierto (riesgo residual)
 
 - **Un comité de amigos, hasta su límite** (`committeeValuePerHour`). Por encima tiene que firmar alguien que no eligieron ellos ([Proof-of-Play](/es/guide/proof-of-play#quien-puede-firmar-y-cuanto)).
-- **La mayoría de los jueces confabulada.** Las auditorías y los exámenes trampa lo detectan después, con una probabilidad que crece con cada intento (`evasionProbability`). Los resultados valiosos deben seguir siendo provisionales hasta auditarse.
+- **La mayoría de los jueces confabulada.** Las auditorías y los exámenes trampa lo detectan después, con una probabilidad que crece con cada intento. Los resultados valiosos deben seguir siendo provisionales hasta auditarse.
 - **Un auditor confabulado con quienes audita.** Los auditores salen al azar y necesitan reputación, lo que lo encarece pero no lo impide.
 - **Trampas en el cliente que no tocan el estado compartido** (ver a través de paredes, apuntado automático leyendo la memoria local). La protección del cliente es cosa del juego.
 - **La revocación OCSP de Apple** de los certificados de firma no se consulta en línea; un certificado de Apple revocado seguiría verificándose hasta caducar.

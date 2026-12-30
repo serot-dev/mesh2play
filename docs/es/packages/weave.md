@@ -34,11 +34,11 @@ links.sameNetwork(peer); // visto en la dirección pública de este jugador: tra
 
 Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo. Los mensajes al mismo jugador en el mismo turno van juntos (`pack`, activado por defecto; uno rápido hasta 1 KB más o menos, para que no se parta por el camino); un par de la 0.4 no los puede leer. Mientras la subida de este jugador está llena (`links.full`), un mensaje no fiable espera y otro más nuevo con la misma `key` lo sustituye: [Cuando la subida de un jugador está llena](/es/guide/weave#cuando-la-subida-de-un-jugador-esta-llena).
 
-`probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC); `classifyNat(candidates, servers)` es la regla que aplica. `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`); `canCarry()` es verdadero en ordenadores (y servidores), que llevan a otros y mantienen más vecinos. `PeerLinks.has(peer)` dice si hay una conexión abierta o abriéndose; `drop(peer)` cierra una a propósito (no es un fallo: no hay espera después).
+`probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC). `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`); `canCarry()` es verdadero en ordenadores (y servidores), que llevan a otros y mantienen más vecinos. `PeerLinks.has(peer)` dice si hay una conexión abierta o abriéndose; `drop(peer)` cierra una a propósito (no es un fallo: no hay espera después).
 
 ## Weave y la malla del juego
 
-`Weave` envuelve los `PeerLinks` con la misma interfaz, para que cada jugador de una sala llegue a todos los demás: directamente, a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`). Ver [Weave](/es/guide/weave).
+`Weave` envuelve los `PeerLinks` con la misma interfaz, para que cada jugador de una sala llegue a todos los demás: directamente, a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo. Ver [Weave](/es/guide/weave).
 
 ```ts
 const signals = new SignalerSet({ fallback: 'mesh' });
@@ -55,9 +55,9 @@ weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 
 - `Weave`: `member` dice quién es jugador de la escena (los demás conectados son vecinos de la malla: llevan y son llevados, pero nunca reciben los mensajes de la escena); `pass` deja pasar, venga de quien venga, los mensajes de una capa de encima (un recién llegado que pide su sitio en el mundo abierto). `connect(peer)` y `release(peer)` mantienen a un jugador más o dejan de mantenerlo (un vecino de zona); `tidy()` olvida a los que ya no son miembros tras un cambio de escena y los devuelve. `nat` (`probeNat`) y `netmap` se cuentan a los vecinos (`weave.nat`, `weave.reachesHard`). Con `turn: 'last'` (por defecto) a una pareja cuya conexión directa va por TURN la lleva un ordenador conectado a ambos sin él, sin saturar y como mucho 40 ms más lento; `detours` (activado por defecto) usa un ordenador mucho más rápido que el camino directo; tras `meetAfterMs` (6 s) sin camino en directo, un jugador le presenta al otro hasta dos de sus vecinos (los más cercanos a ambos en el Netmap, primero los relevos probados), que llevan a la pareja. `isMember(peer)`, `inUse(peer)` (una conexión que la sala necesita), `computer` sustituye a `canCarry()`, `placeOf` da el lugar en el Netmap de un jugador según su nota de presencia (`weave.placeOf(peer)`: eso, o lo que dijo un vecino; `weave.rttOf(peer)`: la ida y vuelta medida por última vez en su conexión; `weave.pathOf(peer)`: por dónde fue, `'local'` en la red de este jugador; `weave.computer(peer)`: si es un ordenador, como dice en cuanto se enlaza). Con `sign` (la firma de la clave del aparato; `verify` es `verifyValue` por defecto) y `relay` (un `SignalRelay` alrededor del señalizador del hub, que se da a los `PeerLinks`), una conexión con un jugador al que llega una de las conexiones de este jugador se abre a través de ese jugador: cada clave de sellado va firmada una vez por página y las señales, selladas; el hub cuando nadie está conectado a los dos o no volvió nada en 1,5 s. `carrySignals: false` no pasa las señales de ningún otro jugador (`bridge: false` solo, sí las pasa).
 - `GameMesh` mantiene los vecinos: los ordenadores más cercanos en el Netmap según las notas públicas de la sala de malla (cuatro en un ordenador, dos en un móvil), uno al azar, un cambio tranquilo cada 30 s, las conexiones sin uso con jugadores de fuera de la sala cerradas al minuto, `maxLinks`. En una malla grande (más de 50 en su sala) lee la presencia cada dos minutos mientras todos los vecinos están conectados, y al momento cuando falta uno.
-- `Netmap` es el lugar de este jugador (coordenadas de Vivaldi con alturas): `observe(peer, rtt, suLugar, suError)`, `coord`, `error`; `estimate(a, b)` predice una ida y vuelta; `coordText` y `parseCoord` lo escriben y lo leen en una nota, `validCoord` comprueba uno que cuenta otro.
+- `Netmap` es el lugar de este jugador (coordenadas de Vivaldi con alturas): `observe(peer, rtt, suLugar, suError)`, `coord`, `error`; `estimate(a, b)` predice una ida y vuelta; `parseCoord` lee uno de una nota de presencia.
 - `SignalerSet` junta varias salas de señalización en un solo señalizador: cada señal va a la sala donde se vio a su destinatario (`saw`), si no a la `fallback`; `remove(name)` deja de usar una.
-- `publicNote(note)` es la parte de una nota de presencia que los demás jugadores reciben del hub (`PUBLIC_NOTE_KEYS`: dispositivo, red, relevo probado, lugar).
+- `publicNote(note)` es la parte de una nota de presencia que los demás jugadores reciben del hub (dispositivo, red, relevo probado, lugar).
 
 ## HubSignaler
 
@@ -96,7 +96,7 @@ for (const w of areas.audience()) links.send(w.id, myState); // w.full: lo está
 areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; areas.where(peer);
 ```
 
-`links` necesita `send`, `connect` y `release` (cualquier transporte; `mesh2play` usa el suyo). En una aglomeración un jugador solo ve a sus `most` más cercanos (16), más a quienes enfoca y con quienes tuvo que ver en los últimos 5 s (`touch`), y dice a sus vecinos a quién ve: `audience()` es quién ve a este jugador; `full` lo marcan quienes lo miran: sus 6 más cercanos (`nearest`), su foco y aquellos con los que tuvieron que ver. `leave()` avisa a los vecinos al momento. Un vecino presenta primero a los jugadores más cercanos al otro (a sus más cercanos, otra vez cada 2 s), y `hear(peer, place, speed)` recoge dónde ve un vecino a un jugador ahora (`mesh2play` le pasa los resúmenes de la multitud): en una aglomeración de cientos, cada uno sabe a tiempo cuáles tiene más cerca. Con `grain`, el sitio de este jugador se cuenta redondeado a él y sin velocidad; `place(at, sight, eyes)` cuenta además con qué ve, y `where(peer)` da el de los demás (para un juego que oculta jugadores). `delaunayNeighbours(points)` da los vecinos de las celdas por índice.
+`links` necesita `send`, `connect` y `release` (cualquier transporte; `mesh2play` usa el suyo). En una aglomeración un jugador solo ve a sus `most` más cercanos (16), más a quienes enfoca y con quienes tuvo que ver en los últimos 5 s (`touch`), y dice a sus vecinos a quién ve: `audience()` es quién ve a este jugador; `full` lo marcan quienes lo miran: sus 6 más cercanos (`nearest`), su foco y aquellos con los que tuvieron que ver. `leave()` avisa a los vecinos al momento. Un vecino presenta primero a los jugadores más cercanos al otro (a sus más cercanos, otra vez cada 2 s), y `hear(peer, place, speed)` recoge dónde ve un vecino a un jugador ahora (`mesh2play` le pasa los resúmenes de la multitud): en una aglomeración de cientos, cada uno sabe a tiempo cuáles tiene más cerca. Con `grain`, el sitio de este jugador se cuenta redondeado a él y sin velocidad; `place(at, sight, eyes)` cuenta además con qué ve, y `where(peer)` da el de los demás (para un juego que oculta jugadores).
 
 ## Topic: algo que siguen muchos
 
@@ -122,7 +122,7 @@ Lo que sube:
 
 Lo que baja: solo lo más nuevo (un estado), o con `ordered` cada mensaje en orden (un chat, las ediciones de un documento): cada jugador guarda los 256 últimos, y uno que falta se pide al padre (`onGap(from, to)` cuando es demasiado viejo). `cell` da la celda de este jugador, y la raíz envía a todos el recuento por celda una vez por segundo (`census`). `move()` deja al padre por otro (al que no vuelve a pedir en un minuto). `spare` deja a un jugador tomar a otros más allá de su `fanout` cuando el árbol no tiene hueco en ningún otro sitio. `depth`, `size`, `parent`, `children`, `peers` (las conexiones que necesita), `latest`, `run` y `seq`, `leave()`.
 
-`links` necesita `send`, `connect` y `release`. Los totales y los datos son tan fiables como las claves: pasa `sign` (la clave del aparato de este jugador) y `verify`; con `verifyLater` (`verifyValueLater`) también, la raíz comprueba lo que sube fuera del hilo de la página, así los totales de una multitud nunca retienen un fotograma. `reduceValues(how, a, b)` es la combinación que hace `reduce`.
+`links` necesita `send`, `connect` y `release`. Los totales y los datos son tan fiables como las claves: pasa `sign` (la clave del aparato de este jugador) y `verify`; con `verifyLater` (`verifyValueLater`) también, la raíz comprueba lo que sube fuera del hilo de la página, así los totales de una multitud nunca retienen un fotograma.
 
 **Mensajes a la raíz** (`tell(data)`, que la raíz oye con `onTell(fn(by, data, id, signature))`): una acción sobre aquello de lo que trata el árbol, firmada por quien la envía, árbol arriba (por los dos árboles con `DualTopic`); la raíz la oye una vez. Un repetidor pasa 20 por segundo de cada jugador (ráfagas de 40), un jugador sin sitio guarda 64 durante dos segundos, y uno de más de 2 KB de JSON se rechaza. Así actúa una multitud sobre una cosa compartida.
 
@@ -144,16 +144,9 @@ Con `roots`, la raíz (sea quien sea) pasa las cosas en los dos árboles, y `rer
 
 Con 200 jugadores que pasan a 3 cada uno, y la red de un repetidor yéndose sin avisar cada medio segundo: con un árbol el 11 % de los mensajes llega a un jugador con más de 0,4 s de retraso (los que están debajo esperan hasta notarlo); con dos, el 0,04 %.
 
-## Probe: quién sigue ahí
+## Quién sigue ahí
 
-Averigua como SWIM si los jugadores con los que está conectado este siguen ahí. Cualquier mensaje es señal de vida; una conexión callada un segundo recibe un ping cada 200 ms; si no contesta, se pide a dos jugadores conectados con ambos que le hagan ping también. Sin respuesta ninguna: caído. Una respuesta solo a través de ellos: el jugador está, pero esta conexión está rota. Un jugador cuya red se fue se detecta en unos dos segundos (WebRTC tarda de varios a treinta), una conexión que pierde un tercio de sus mensajes nunca se da por caída (pide más pings cuanto más pierde), y una conexión que habla no cuesta nada. `Weave` lleva uno en sus conexiones (`probe: false` para quitarlo) y cierra la conexión que encuentra caída. Sus mensajes llevan `PROBE_TAG`.
-
-```ts
-const probe = new Probe({ me, links, through: (peer) => linkedWithBoth(peer) });
-links.onMessage((from, msg) => probe.receive(from, msg) || game(from, msg));
-probe.onDown((peer, alive) => links.drop(peer)); // alive: llegar a él a través de otro jugador
-setInterval(() => probe.tick(), 200);
-```
+Averigua como SWIM si los jugadores con los que está conectado este siguen ahí. Cualquier mensaje es señal de vida; una conexión callada un segundo recibe un ping cada 200 ms; si no contesta, se pide a dos jugadores conectados con ambos que le hagan ping también. Sin respuesta ninguna: caído. Una respuesta solo a través de ellos: el jugador está, pero esta conexión está rota. Un jugador cuya red se fue se detecta en unos dos segundos (WebRTC tarda de varios a treinta), una conexión que pierde un tercio de sus mensajes nunca se da por caída (pide más pings cuanto más pierde), y una conexión que habla no cuesta nada. `Weave` lleva uno en sus conexiones (`probe: false` para quitarlo) y cierra la conexión que encuentra caída.
 
 ## Edge hubs
 
@@ -260,7 +253,7 @@ Un mensaje de más de 16 KiB va en trozos numerados por el canal fiable y se jun
 
 El estado pasa a `open` solo cuando **los dos** lados lo están: cada uno lo anuncia por su canal fiable en cuanto se abre y espera a oír al otro, así que un mensaje enviado justo cuando salta `open` nunca se pierde porque el otro lado aún se estuviera abriendo. Un par de la 0.3.0, que no lo anuncia, se da por abierto a los 1,5 s.
 
-`Negotiator` es la mitad de señalización de una conexión WebRTC (oferta, respuesta, candidatos, privacidad de IP), compartida por `RtcPeer` y `VoiceChat`; `sameNetwork` dice si los dos lados se vieron en una misma dirección pública (tras un mismo router; nunca con `privacy: 'relay'`); las señales llevan un `ch` opcional para que varias conexiones con el mismo par no se mezclen. Un `RtcPeer` que no se ha abierto a los 3 s, y otra vez a los 8 s, vuelve a enviar lo que puede haberse perdido por el camino (`resend`: su oferta o respuesta y sus candidatos; `knock`: «estoy aquí» al lado que ofrece), y la misma oferta recibida dos veces vuelve a recibir su respuesta.
+`RtcPeer` y `VoiceChat` comparten la mitad de señalización de una conexión WebRTC (oferta, respuesta, candidatos, privacidad de IP); `sameNetwork` dice si los dos lados se vieron en una misma dirección pública (tras un mismo router; nunca con `privacy: 'relay'`); las señales llevan un `ch` opcional para que varias conexiones con el mismo par no se mezclen. Un `RtcPeer` que no se ha abierto a los 3 s, y otra vez a los 8 s, vuelve a enviar lo que puede haberse perdido por el camino (`resend`: su oferta o respuesta y sus candidatos; `knock`: «estoy aquí» al lado que ofrece), y la misma oferta recibida dos veces vuelve a recibir su respuesta.
 
 ### connectBest
 
@@ -310,10 +303,6 @@ await tickets.redeem(t);                      // → accountId una vez; null si 
 
 Avisa a un jugador de que su línea está siendo inundada (la mayoría de los pares pierden la mitad de sus paquetes durante dos segundos), para que lo denuncie. Mira [Seguridad](/es/guide/security#las-ip-de-los-jugadores-sin-coste).
 
-### Tramas y límites
-
-`frame(bytes)` / `FrameReader` implementan tramas `[u32 longitud][datos]` con tamaño máximo, usadas por los transportes de stream.
-
 [Referencia completa (inglés) →](/api/)
 
 ## Otras utilidades
@@ -321,7 +310,5 @@ Avisa a un jugador de que su línea está siendo inundada (la mayoría de los pa
 | Export | Para qué sirve |
 |---|---|
 | `BaseConnection`, `Listeners` | Piezas para escribir tu propio transporte (listas de oyentes con baja). |
-| `encodeBytes(codec, msg)` | Codifica con cualquier códec y siempre devuelve bytes, para transportes binarios. |
-| `DEFAULT_MAX_FRAME`, `DEFAULT_MAX_DATAGRAM` | Límites por defecto de una trama y de un datagrama (mira [Tramas y límites](#tramas-y-limites)). |
 
 [API completa (en inglés) →](/api/)

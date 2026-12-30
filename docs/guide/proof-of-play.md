@@ -40,7 +40,7 @@ Judges follow a thing without being near it: a committee with `auditors` sends t
 
 | Piece | What it does |
 |---|---|
-| `sortitionTicket`, `resolveSortition` | A private draw ([VRF](/packages/proof#vrf)): nobody knows who judges until the tickets are shown, so nobody can be bribed or attacked before |
+| `sortitionTicket`, `resolveSortition` | A private draw ([VRF](/packages/proof#private-sortition)): nobody knows who judges until the tickets are shown, so nobody can be bribed or attacked before |
 | `signInput`, `InputLedger` | Each action signed by its player: nobody makes one up or plays an old one again |
 | `seedFrom` with the hub's beacon | Drops nobody could know before the tick |
 | `signCheckpoint`, `tallyVotes` | Every so many ticks each judge signs the Merkle root of the state; those that differ stand out |

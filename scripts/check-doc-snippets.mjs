@@ -15,6 +15,8 @@ import { sources } from './sources.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Every way into the packages, from its source. */
 const ways = sources();
+/** The game kit is code to copy: the docs import it as a file of the reader's (`./game-kit`). */
+const kit = join(root, 'examples/game-kit/index.ts');
 const paths = Object.fromEntries(Object.entries(ways).map(([name, file]) => [name, [file]]));
 const walk = (d) => readdirSync(d).flatMap((f) => {
   const p = join(d, f);
@@ -25,7 +27,7 @@ const files = [...walk(join(root, 'docs')), join(root, 'README.md'), join(root, 
 
 // Every exported value/type of every package, for automatic imports.
 const exportsOf = new Map();
-for (const [name, idx] of Object.entries(ways)) {
+for (const [name, idx] of [...Object.entries(ways), ['./examples/game-kit', kit]]) {
   const prog = ts.createProgram([idx], { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true, paths });
   const checker = prog.getTypeChecker();
   const sym = checker.getSymbolAtLocation(prog.getSourceFile(idx));
@@ -56,7 +58,7 @@ const MISSING = new Set([2304, 2552, 2582, 18004, 2749, 2867, 2868]); // 2867/28
 
 function build(sn, declared) {
   const imported = new Set();
-  for (const m of sn.code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'(?:@mesh2play\/[\w/]+|mesh2play)'/g))
+  for (const m of sn.code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'(?:@mesh2play\/[\w/]+|mesh2play|\.\/game-kit)'/g))
     for (const n of m[1].split(',')) imported.add(n.replace(/\btype\b/, '').split(' as ').pop().trim());
   const used = new Set(sn.code.match(/\b[A-Za-z_]\w*\b/g) ?? []);
   const auto = new Map();
@@ -67,7 +69,7 @@ function build(sn, declared) {
   }
   const head = [...auto].map(([p, ns]) => `import { ${ns.join(', ')} } from '${p}';`).join('\n');
   const decl = [...declared].map((n) => `declare let ${n}: any; type ${n} = any;`).join('\n');
-  const lines = sn.code.split('\n');
+  const lines = sn.code.replaceAll("'./game-kit'", "'./examples/game-kit'").split('\n');
   const imports = lines.filter((l) => /^\s*import\b/.test(l)).join('\n');
   const rest = lines.filter((l) => !/^\s*import\b/.test(l)).join('\n');
   // Modules (with exports) stay as they are; other snippets use top-level

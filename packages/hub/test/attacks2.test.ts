@@ -78,7 +78,7 @@ describe('second pass', () => {
     const { user } = setup({ store: { webhookSecret: 'w', products: [{ id: 'starter', name: 'S', price: { amount: 100, currency: 'eur' }, grants: { add: { gems: 10 } }, limit: 1 }] } });
     const me = await user();
     const o1 = (await me.c.checkout('starter', 'custom')).order, o2 = (await me.c.checkout('starter', 'custom')).order;
-    const { hmacHex } = await import('@mesh2play/hub/server');
+    const { hmacHex } = await import('../src/payments');
     for (const o of [o1, o2]) {
       const body = JSON.stringify({ order: o.id, status: 'paid' });
       await me.c.call('POST', '/store/webhook/custom', JSON.parse(body), { 'x-mesh2play-signature': await hmacHex('w', body) });
@@ -163,7 +163,7 @@ describe('second pass', () => {
     expect((await late.c.assets()).balances.gold).toBe(500);
   });
   it('an empty Stripe webhook secret refuses every webhook with 401 (WebCrypto threw on it: a 500)', async () => {
-    const { verifyStripeSignature, hmacHex } = await import('@mesh2play/hub/server');
+    const { verifyStripeSignature, hmacHex } = await import('../src/payments');
     const t = Math.floor(Date.now() / 1000), body = '{"type":"checkout.session.completed"}';
     expect(await verifyStripeSignature(`t=${t},v1=${'0'.repeat(64)}`, body, '', t)).toBe(false);
     expect(await verifyStripeSignature(`t=${t},v1=${await hmacHex('whsec_x', `${t}.${body}`)}`, body, 'whsec_x', t)).toBe(true);
@@ -193,7 +193,7 @@ describe('second pass', () => {
     expect(await code(c().loginWithGoogle('late'))).toBe('maintenance'); // no new accounts during maintenance
   });
   it('a signed Stripe webhook whose body is not JSON is a 400, not a 500', async () => {
-    const { hmacHex } = await import('@mesh2play/hub/server');
+    const { hmacHex } = await import('../src/payments');
     const hub = createHub({ secret: 'b'.repeat(40), ratePerMinute: 1e6, store: { products: [], stripe: { secretKey: 'sk', webhookSecret: 'whsec_x' } } });
     const t = Math.floor(Date.now() / 1000), body = 'not json';
     const res = await hub.fetch(new Request('http://hub/v1/store/webhook/stripe', { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${await hmacHex('whsec_x', `${t}.${body}`)}` }, body }));

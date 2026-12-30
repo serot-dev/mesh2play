@@ -37,7 +37,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 Una `Room` tiene su `code`, `owner`, `players`, `spectators`, `members` (con `away` mientras se reconecta), `settings` y la `seat` de este jugador. Su dueño puede `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` e `invite(accounts)`; cualquiera crea un `link()` (firmado, con caducidad y usos). `leave()` libera el sitio al instante. `on('change')` la sigue.
 
-Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Si la misma cuenta entra en otro dispositivo, o en otra pestaña, su plaza pasa allí y el primero lo sabe: `elsewhere`. Cerrar la página sale de la sala al instante.
+Dentro de una sala, cada jugador enseña su plaza a los demás: un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Si la misma cuenta entra en otro dispositivo, o en otra pestaña, su plaza pasa allí y el primero lo sabe: `elsewhere`. Cerrar la página sale de la sala al instante.
 
 Para que un jugador vuelva tras recargar, llama a `resume` antes de enseñar el menú. `session.lastRoom(app)` dice, sin conectarse a nada, si hay una sala a la que volver:
 
@@ -119,7 +119,7 @@ const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things:
 world.shared<Chest, null>('chest:north-gate').act('open', null);
 ```
 
-La forma por defecto entre jugadores es `connectWeb`, que se abre una vez al entrar el jugador: WebRTC con el STUN del hub, la malla del juego, y Weave para quien no tiene enlace directo; una conexión nueva con un jugador al que llega una de las conexiones de este jugador se señaliza a través de él, sellada (`ConnectOptions.sign`, la clave del aparato), no por el hub. Entra en cada escena: una sala (sus jugadores, en la sala `r:<id>` del hub, todos conectados) o el mundo abierto (`w:<app>`: contactos a los que pedir sitio, conexiones solo con los jugadores cercanos). `connect` permite otra (`GameLinks`; los tests usan una red simulada; `hold` y `unhold` mantienen una conexión para un árbol en cualquier escena; `placeOf` y `rttOf`, dónde están los jugadores en el Netmap y la ida y vuelta medida a cada uno, hacen que el líder de una cosa compartida sea el miembro más cercano a los demás; `sameNetwork`, si un jugador está en la red de este, deja a los demás miembros de una cosa compartida fuera de la red de su líder; `carries`, si un jugador está en un ordenador, hace que cuente más que un móvil para llevar una). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
+La forma por defecto entre jugadores es `connectWeb`, que se abre una vez al entrar el jugador: WebRTC con el STUN del hub, la malla del juego, y Weave para quien no tiene enlace directo; una conexión nueva con un jugador al que llega una de las conexiones de este jugador se señaliza a través de él, sellada (`ConnectOptions.sign`, la clave del aparato), no por el hub. Entra en cada escena: una sala (sus jugadores, en la sala `r:<id>` del hub, todos conectados) o el mundo abierto (`w:<app>`: contactos a los que pedir sitio, conexiones solo con los jugadores cercanos). `connect` permite otra (`GameLinks`; los tests usan una red simulada; `hold` y `unhold` mantienen una conexión para un árbol en cualquier escena; `placeOf` y `rttOf`, dónde están los jugadores en el Netmap y la ida y vuelta medida a cada uno, hacen que el líder de una cosa compartida sea el miembro más cercano a los demás; `sameNetwork`, si un jugador está en la red de este, deja a los demás miembros de una cosa compartida fuera de la red de su líder; `carries`, si un jugador está en un ordenador, hace que cuente más que un móvil para llevar una). `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
 
 ## La sesión: `Mesh2Play`
 
@@ -138,7 +138,7 @@ La cuenta, la clave del dispositivo, los guardados y lo que se juega sin conexi�
 | `edge(url)` | Cliente para un edge hub regional (ticket que se renueva solo) |
 | `worlds(edgeUrls?)` | Datos del selector de servidor, sumando los conectados de los edges |
 | `rebuild(initial, reducer, after?)` | Estado con valor reconstruido desde el libro de recibos finales |
-| `buildManifest` / `verifyAsset` / `AssetLoader` | Assets direccionados por contenido, integridad, espejos |
+| `buildManifest` / `AssetLoader` | Assets direccionados por contenido, integridad, espejos |
 | `MemoryStore` | `KeyValueStore` en memoria para tests y bots |
 
 ## En la pantalla
@@ -231,7 +231,6 @@ Buena práctica: el servidor envía **claves** (`{ t: 'sys', key: 'loot.picked',
 | Export | Para qué sirve |
 |---|---|
 | `detectLanguage(supported)` | El mejor idioma soportado según las preferencias del navegador. |
-| `keysToDir(pressed)` / `vectorToDir(dx, dy, deadzone?)` | Dirección de pantalla 0–7 a partir de teclas pulsadas o de un vector de stick (`-1` = ninguna). |
 | `needsUpdate(mine, newest)` | Si esta versión del juego es más antigua que la última que anuncia el hub. |
 | `VERSION` | La versión de la librería. |
 

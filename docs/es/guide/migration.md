@@ -38,12 +38,12 @@ Lo que tiene que mirar el dueño del juego, en `createHub` (Node) o `config.php`
 | `@mesh2play/trust` | `@mesh2play/proof` |
 | `@mesh2play/hub` | `@mesh2play/hub` para el juego; `@mesh2play/hub/server` para quien lleva un hub |
 | `@mesh2play/auth` | `@mesh2play/hub/server` |
-| `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | `@mesh2play/game` |
+| `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | el [kit de juego](/es/examples/game-kit), para copiar en tu juego; `rollDrops` está en `@mesh2play/core` |
 | `@mesh2play/core` | el mismo |
 
 ```bash
 npm uninstall @mesh2play/sdk @mesh2play/client @mesh2play/net @mesh2play/mesh @mesh2play/sync @mesh2play/trust @mesh2play/auth @mesh2play/rules @mesh2play/world @mesh2play/ecs
-npm install mesh2play          # y, si las usas por separado: @mesh2play/weave @mesh2play/verified @mesh2play/proof @mesh2play/game
+npm install mesh2play          # y, si las usas por separado: @mesh2play/weave @mesh2play/verified @mesh2play/proof @mesh2play/core
 ```
 
 Un juego lleva ahora solo lo que importa: uno que usaba solo el inventario pasa de 97 KB a 9.

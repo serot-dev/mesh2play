@@ -1,7 +1,11 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
-import { AuthService, LoginThrottle, MemoryAccountStore, SessionTokens, checkPasswordPolicy, readCookie, sessionCookie, verifyGoogleIdToken } from '@mesh2play/hub/server';
+import { AuthService, MemoryAccountStore, readCookie, sessionCookie } from '@mesh2play/hub/server';
+import { LoginThrottle } from '../src/auth/throttle';
+import { SessionTokens } from '../src/auth/sessions';
+import { checkPasswordPolicy } from '../src/auth/passwords';
+import { verifyGoogleIdToken } from '../src/auth/google';
 
 const SECRET = 'x'.repeat(40);
 const fast = { minPasswordLength: 8 };

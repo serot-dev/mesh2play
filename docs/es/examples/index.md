@@ -51,5 +51,6 @@ Juegos enteros con todos sus jugadores en un programa, sobre una red simulada. S
 | [Pizarra colaborativa](/es/examples/whiteboard) | una app **que no es un juego**, con operaciones ordenadas y vista previa optimista | **en el navegador** |
 | [Servidor real mínimo](/es/examples/server) | cuentas, WebSocket autenticado con cookie, replicación | en una terminal |
 | [Prueba de carga](/es/examples/benchmark) | cuántos jugadores aguanta un proceso | en una terminal |
+| [Kit de juego](/es/examples/game-kit) | reglas (objetos, combate, botín, misiones), mapas, caminos, física y entidades | código para copiar en tu juego |
 
 Para ejecutar cualquiera en tu ordenador: Node 20 o posterior, una copia del repositorio, `npm ci && npm run build` una vez y después el comando de su página. `npm run examples` los ejecuta todos seguidos, y la integración continua los ejecuta en cada cambio.

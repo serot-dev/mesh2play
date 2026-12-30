@@ -60,11 +60,6 @@ export function ipow(base: number, exp: number): number {
   return r;
 }
 
-/** Integer linear interpolation; `t` in basis points (0..10000). */
-export function lerpBp(a: number, b: number, t: number): number {
-  return a + applyBp(b - a, t); // exact past 2^53, as applyBp
-}
-
 /** Throws if `v` is not a safe integer. Handy in debug builds. */
 export function assertInt(v: number, name = 'value'): number {
   if (!Number.isSafeInteger(v)) throw new TypeError(`${name} must be an integer, got ${v}`);

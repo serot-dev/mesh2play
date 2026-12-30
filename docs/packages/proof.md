@@ -17,16 +17,9 @@ verifyValue(publicKey, { gold: 10 }, sig);        // true
 hashValue(snapshot);                              // SHA-256 hex
 ```
 
-## VRF
-
-ECVRF-EDWARDS25519-SHA512-TAI ([RFC 9381](https://www.rfc-editor.org/rfc/rfc9381)), verified against the RFC's official test vectors.
-
-```ts
-const { output, proof } = vrfProve(secretKey, 'any input');
-vrfVerify(publicKey, 'any input', proof);   // → output, or null
-```
-
 ## Private sortition
+
+Each judge draws its own ticket with a verifiable random function: ECVRF-EDWARDS25519-SHA512-TAI ([RFC 9381](https://www.rfc-editor.org/rfc/rfc9381)), checked against the RFC's official test vectors.
 
 ```ts
 const ticket = sortitionTicket(sk, pk, beaconValue, matchId, epoch, weight);
@@ -90,7 +83,6 @@ commitAudit(sk, pk, task.id, computed, saltHex);                   // { commit, 
 judgeAudit(task, answerAudit(sk, pk, task.id, computed));         // 'confirmed' | 'disputed' | ...
 judgeAudit(canaryTask, answer, knownTruth);                       // 'auditor_failed_canary'
 shouldAudit(beaconValue, chunkId, 500, value, 1000);
-evasionProbability(100, 500);                                     // ≈ 0.006
 
 const { tick } = await findDivergence(agreedTick, disputedTick, partyA, partyB); // log2(n) rounds
 arbitrateStep(sim, snapshotBefore, agreedHash, inputsOfTick, { a, b });          // 'a' | 'b' | 'neither' | 'bad_snapshot'
@@ -155,8 +147,7 @@ const ready = batcher.addSignature(root, sig);           // → quorum reached: 
 | Export | What it is for |
 |---|---|
 | `sha256(data)`, `publicKeyOf(secretKey)` | SHA-256 in hex, and the public key of a secret key. |
-| `checkpointId`, `receiptId` | Id (hash) of a checkpoint or a receipt. |
+| `receiptId` | Id (hash) of a receipt. |
 | `verifyInput`, `verifyCheckpoint`, `verifyAnswer` | Check the signature of a signed input, checkpoint or audit answer. |
-| `DEFAULT_REPUTATION` | Default reputation rules: +1 agree, −1000 caught (proven), 100 to judge, capped at 10 000. |
 
 [Full API →](/api/)

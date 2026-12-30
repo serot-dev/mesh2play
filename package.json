@@ -20,7 +20,6 @@
     "packages/hub",
     "packages/weave",
     "packages/verified",
-    "packages/game",
     "packages/mesh2play",
     "packages/edge"
   ],

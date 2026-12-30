@@ -5,7 +5,7 @@
  *
  * Run: npx tsx examples/fuzz/edges.ts
  */
-import { AOIGrid } from '@mesh2play/game';
+import { AOIGrid } from '../game-kit';
 import { DualTopic, SimNet } from '@mesh2play/weave';
 import { RollbackSession, Committee, committeeSize } from '@mesh2play/verified';
 import { InterpolationBuffer } from 'mesh2play';

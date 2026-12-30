@@ -10,13 +10,12 @@ Librería modular en TypeScript para **desarrollar juegos multijugador y experie
 
 **Por qué Mesh2Play, en 30 segundos:** un juego online en cualquier hosting web de bajo coste (los jugadores ejecutan el juego, un hub ancla pequeño en PHP o Node guarda lo importante) · trampas con el valor detectadas sin servidores propios · cuentas, personajes, gremios, chat, voz, emparejamiento, inventario, intercambios, casa de subastas y tienda con dinero real incluidos · cualquier género, desde concursos tipo Kahoot, carreras y shooters hasta construcción, crafteo y MMO con salas y miles alrededor de un jefe · modular: tú escribes las reglas, ella pone el online · MIT, tu hosting, nadie te lo puede apagar. [Comparado con el cliente-servidor clásico, Nakama, Colyseus, Photon, PlayFab, SpacetimeDB y Trystero →](docs/es/guide/why.md)
 
-**Lo que instalas.** A la mayoría de los juegos les basta con `mesh2play`, el hub, y `game` si quieren sus reglas y objetos.
+**Lo que instalas.** A la mayoría de los juegos les basta con `mesh2play` y el hub.
 
 | Paquete | Qué hace |
 |---|---|
 | [`mesh2play`](packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
 | [`@mesh2play/hub`](packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad; cuentas, economía, moderación, la página del staff. En un hosting compartido, sube en su lugar su edición PHP (`hub-php/`) |
-| [`@mesh2play/game`](packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
 | [`@mesh2play/edge`](packages/edge) | Opcional: un servidor tuyo que siempre está en la malla de los jugadores, para presentarlos antes y hacer de puente entre los que no pueden conectarse |
 
 **Lo que lleva dentro.** `mesh2play` es la librería completa: trae estos cuatro y los pone a trabajar, así que no hace falta conocerlos para usarla. Cada uno se puede usar también por separado, para construir otra cosa con él, y un juego solo lleva lo que importa.
@@ -65,15 +64,17 @@ cd projects/platformer && npm run dev         # terminal 2: el juego, en http://
 ## Una muestra
 
 ```ts
-import { World, defineComponent, attack } from '@mesh2play/game';
+import { Mesh2Play, joinWorld, presence, shared } from 'mesh2play';
 
-const Health = defineComponent('health', { hp: 45 });
-const world = new World({ seed: 1 });
-const lobo = world.spawn();
-world.add(lobo, Health);
-
-const r = attack(world.rng, { dcMin: 3, dcMax: 8, acc: 8 }, { acMin: 0, acMax: 2, agi: 5 });
-if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado en todas las máquinas
+const hub = await Mesh2Play.create({ hubUrl: 'https://hub.example.com' });
+const world = await joinWorld({
+  hub,
+  app: { id: 'my-app', version: '1' },
+  things: {
+    cursor: presence<{ x: number; y: number }>(),                                          // lo de cada uno
+    votes: shared<number, 'up'>({ spawn: () => 0, step: (n, actions) => n + actions.length }),  // lo llevan unos pocos y lo comprueban los demás
+  },
+});
 ```
 
 ## Lo más destacado
@@ -91,7 +92,7 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 - **Miles en un mismo sitio**: a un jefe de mundo lo lleva un comité de los jugadores cercanos y la multitud lo sigue por dos árboles; con 1.000 apiñados alrededor, su líder recibió unos 115 mensajes por segundo, y cuando se cayó toda la multitud siguió al siguiente 2,8 s después, con cada golpe contado una vez (simulado; [detalles](docs/es/guide/open-world.md#la-sigue-una-multitud-un-boss-de-mundo)).
 - **Online tan fácil como en local**: `Netplay` da netcode con rollback a los juegos de acción en una docena de líneas.
 - **Social, para cualquier juego online**: emparejamiento (por habilidad, en grupo, respetando bloqueos), grupos, salas e invitaciones, amigos, gremios, chat entre jugadores y mensajes a amigos y gremios, voz de jugador a jugador.
-- **Un mundo que se queda**: datos compartidos con versión para pueblos, propiedades y mundos de bloques (`VoxelWorld`), con parcelas que solo su dueño puede escribir.
+- **Un mundo que se queda**: datos compartidos con versión para pueblos, propiedades y mundos de bloques, con parcelas que solo su dueño puede escribir.
 - **Sin ningún servidor** si quieres: señalización WebRTC copiando y pegando un código entre dos jugadores.
 
 ## Núcleo nativo (Rust): estado y plan
@@ -102,7 +103,7 @@ if (r.hit) world.require(lobo, Health).hp -= r.damage;   // el mismo resultado e
 
 1. **Target WebAssembly** del mismo crate (`wasm-bindgen`), publicado como backend opcional de los paquetes TypeScript.
 2. **Paquetes para motores**: paquete UPM de Unity y `.uplugin` de Unreal con binarios precompilados para Windows, macOS, Linux, Android e iOS; una **GDExtension** de Godot para GDScript.
-3. **Capa de simulación en Rust**: versiones de `@mesh2play/game`: su `World` (snapshot/restore/hash), la física en punto fijo y las fórmulas de combate, verificadas con el mismo sistema de vectores, para que jugadores nativos y web compartan mundo.
+3. **Capa de simulación en Rust**: versiones del kit de juego (`examples/game-kit`): su `World` (snapshot/restore/hash), la física en punto fijo y las fórmulas de combate, verificadas con el mismo sistema de vectores, para que jugadores nativos y web compartan mundo.
 4. **Runtime de la red en Rust**: overlay (gossip, relés, relevo) sobre WebRTC nativo (`webrtc-rs`/libdatachannel) y un cliente tipado del hub.
 5. **Sorteo VRF y verificación drand** en Rust.
 6. **Publicación automática**: artefactos en crates.io, NuGet y GitHub Releases generados por CI en cada versión.

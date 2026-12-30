@@ -15,9 +15,6 @@ npm i mesh2play
 # Its hub on Node or an edge runtime (on shared hosting: upload hub-php/ instead)
 npm i @mesh2play/hub
 
-# Optional: rules, inventory, loot, maps, paths, physics, entities
-npm i @mesh2play/game
-
 # A game with a server of your own
 npm i @mesh2play/weave @mesh2play/verified ws
 ```
@@ -41,13 +38,12 @@ Each npm package contains only its compiled code, type definitions, source map a
 
 | Package | Download from npm | On disk |
 |---|---|---|
-| `mesh2play` | 190 KB | 674 KB |
-| `@mesh2play/verified` | 215 KB | 800 KB |
-| `@mesh2play/weave` | 243 KB | 908 KB |
-| `@mesh2play/proof` | 47 KB | 149 KB |
-| `@mesh2play/hub` | 438 KB | 1680 KB |
-| `@mesh2play/core` | 28 KB | 88 KB |
-| `@mesh2play/game` | 93 KB | 314 KB |
+| `mesh2play` | 222 KB | 792 KB |
+| `@mesh2play/verified` | 226 KB | 840 KB |
+| `@mesh2play/weave` | 262 KB | 981 KB |
+| `@mesh2play/proof` | 46 KB | 147 KB |
+| `@mesh2play/hub` | 443 KB | 1716 KB |
+| `@mesh2play/core` | 29 KB | 92 KB |
 
 Two thirds of what is on disk are source maps. Packages are ESM and free of side effects, so any bundler (Vite, esbuild, webpack) leaves out what is not used.
 

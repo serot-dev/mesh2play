@@ -17,7 +17,6 @@ Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e inv
 |---|---|
 | [`mesh2play`](/es/packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
 | [`@mesh2play/hub`](/es/packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad; cuentas, economía, moderación, la página del staff. En un hosting compartido, sube en su lugar su edición PHP (`hub-php/`) |
-| [`@mesh2play/game`](/es/packages/game) | Opcional, sin red dentro: reglas (objetos, inventario, combate, botín, habilidades, misiones), mapas, caminos, vóxeles, física en punto fijo, entidades y sistemas |
 | [`@mesh2play/edge`](/es/packages/edge) | Opcional: un servidor tuyo que siempre está en la malla de los jugadores, para presentarlos antes y hacer de puente entre los que no pueden conectarse |
 
 **Lo que lleva dentro.** `mesh2play` es la librería completa: trae estos cuatro y los pone a trabajar, así que no hace falta conocerlos para usarla. Cada uno se puede usar también por separado, para construir otra cosa con él, y un juego solo lleva lo que importa.

@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
 import { generateKeyPair } from '@mesh2play/proof';
-import { HubClient, PUBLICATION_RULES, Published, isFor, textIn, verifyPublications, type NewPublication, type Publications } from '@mesh2play/hub';
+import { HubClient, Published, type NewPublication, type Publications } from '@mesh2play/hub';
+import { PUBLICATION_RULES, isFor, textIn } from '../src/publications';
+import { verifyPublications } from '../src/client';
 import { createHub } from '@mesh2play/hub/server';
 import { share } from '../src/publications';
 

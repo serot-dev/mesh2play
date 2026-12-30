@@ -8,7 +8,7 @@ Most games need none: with [`joinWorld`](/guide/how-it-works) the players run th
  Browser / phone                      Game server                             Data
 ┌─────────────────────┐   intents    ┌─────────────────────────────┐        ┌──────────┐
 │ controls, drawing   │ ───────────▶ │ @mesh2play/weave (checks)   │        │ Postgres │
-│ (mesh2play)         │              │ @mesh2play/game  (rules,    │ ─────▶ │ accounts │
+│ (mesh2play)         │              │ your rules       (game kit: │ ─────▶ │ accounts │
 │ @mesh2play/verified │ ◀─────────── │   entities, who is near)    │        │ items    │
 └─────────────────────┘ changes of   │ @mesh2play/verified         │        └──────────┘
                         what is near │   (Replicator)              │

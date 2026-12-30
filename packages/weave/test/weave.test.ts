@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { Netmap, SealKeys, Weave, describeConnections, type ClientStatus, type SendOptions, type NatInfo, type PeerLinks, type WeaveRoute } from '@mesh2play/weave';
+import { Netmap, Weave, describeConnections, type ClientStatus, type SendOptions, type NatInfo, type PeerLinks, type WeaveRoute } from '@mesh2play/weave';
+import { SealKeys } from '../src/mesh/seal';
 
 /**
  * A small world where we decide which pairs of players can connect directly. Messages and signals

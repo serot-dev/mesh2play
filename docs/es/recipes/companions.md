@@ -15,7 +15,7 @@ Las monturas, mascotas y habilidades son distintas en cada juego: un caballo en 
 Una montura es un objeto con la ranura `mount`. Al equiparlo el caballo va a esa ranura; ir montado es un efecto, así que un golpe puede tirarte:
 
 ```ts
-import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from '@mesh2play/game';
+import { EffectBook, Inventory, applyModifiers, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, type ActiveEffect } from './game-kit';
 
 const items = createItemRegistry().load({
   horse: { type: 'mount', slot: 'mount', meta: { icon: 'horse.png' } },
@@ -42,7 +42,7 @@ Una mascota es una entidad con dueño. En cada tick da un paso hacia su dueño (
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack, greedyStep } from '@mesh2play/game';
+import { attack, greedyStep } from './game-kit';
 
 const mascota = { owner: 'p1', x: 4, y: 4, stats: { dcMin: 2, dcMax: 5, acc: 10 } };
 const dueno = { x: 9, y: 4 };
@@ -70,7 +70,7 @@ const lobo = tirada.chance(2500);                    // 25 %
 `SkillBook` guarda las reglas: quién puede aprender una habilidad, recargas, recarga global y entrenamiento por uso, como en los MMORPG clásicos. Lo que hace una habilidad es tu código, ejecutado de forma determinista por todos los pares:
 
 ```ts
-import { SkillBook, createSkillState } from '@mesh2play/game';
+import { SkillBook, createSkillState } from './game-kit';
 
 const habilidades = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'firebolt', classes: ['mage'], reqLevel: 7, cooldown: 30, cost: 10, trainingTable: [100, 300, 900], cast: (ctx, nivel) => { ctx.target.hp -= 20 + 10 * nivel; } });

@@ -113,7 +113,7 @@ Engines do not run TypeScript natively, so today there are two routes:
 
 ## Beyond games
 
-`joinWorld` and what it stands on (`core`, `proof`, `hub`, `weave`, `verified`) are not game-specific; only `@mesh2play/game` is:
+`joinWorld` and what it stands on (`core`, `proof`, `hub`, `weave`, `verified`) are not game-specific:
 
 - **Collaborative apps** — whiteboards, editors, design tools ([example](/examples/whiteboard)).
 - **Live events and classrooms** — shared state for thousands of viewers with delta replication.

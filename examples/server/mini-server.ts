@@ -11,7 +11,7 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { FixedLoop, runLoop } from '@mesh2play/core';
-import { World, defineComponent, AOIGrid, generateTerrain, stepDir, type Entity } from '@mesh2play/game';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir, type Entity } from '../game-kit';
 import { MessageRouter, WsServerTransport, type Connection } from '@mesh2play/weave';
 import { msgpackCodec } from '@mesh2play/weave/msgpack';
 import { Replicator } from '@mesh2play/verified';

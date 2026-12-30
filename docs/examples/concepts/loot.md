@@ -10,7 +10,7 @@ The hub seals one random seed per account and chest, and only rolls a new one wh
 
 ## What it shows
 
-- **A loot table as data** (`DropTableSchema`, `rollDrops`): chances in basis points, amounts, and one-of choices with weights.
+- **A loot table as data** (`DropTable`, `rollDrops`): chances in basis points, amounts, and one-of choices with weights.
 - **`game.loot(boxId)`**: the hub's sealed seed for this account and chest, derived from a secret only the hub knows. Asked once, then answered from memory: fetch it early (when the chest comes into view) and the kill has no network wait.
 - **`claimLoot(boxId)`**: the drop is taken, and the next opening of the same chest rolls again. Until then every retry gives the same drop, so there is nothing to gain by not taking a bad one.
 - **Two devices, one drop**: Ana's computer sees the same drop as her phone, and once the phone takes it the computer is refused (`conflict`) and gets the next roll instead of the old one.

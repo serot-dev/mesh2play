@@ -1,7 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // A circuit is data: a grid of characters, one per tile, read through a legend, plus the things that
 // move (platforms, enemies) and the pipes. Adding a circuit never touches the engine.
-import { TileMap, type TileLegend } from '@mesh2play/game';
 
 /** World units per tile. Positions are integers in hundredths of a tile, so every machine computes the same. */
 export const TILE = 100;
@@ -21,7 +20,7 @@ export const TILE = 100;
  * - `o` coin · `?` item box
  * - `S` start · `C` checkpoint · `F` finish line: markers in the air cell where a runner stands.
  */
-export const LEGEND: TileLegend = {
+export const LEGEND: Record<string, Record<string, boolean>> = {
   '.': {},
   '#': { blocking: true },
   h: { blocking: true },
@@ -164,7 +163,10 @@ export function enemyAt(e: EnemyData, tick: number): { x: number; y: number; fac
 
 /** A circuit ready to race on: tiles plus what was found in it. */
 export class Track {
-  readonly map: TileMap;
+  /** Its size, in tiles. */
+  readonly cols: number;
+  readonly rows: number;
+  /** …and in world units. */
   readonly width: number;
   readonly height: number;
   /** Start, checkpoints in order, finish (always at least start and finish). */
@@ -177,11 +179,14 @@ export class Track {
   private readonly pipeTo = new Map<number, [number, number]>();
 
   constructor(readonly data: TrackData) {
-    for (const row of data.rows)
+    this.cols = data.rows[0]!.length;
+    this.rows = data.rows.length;
+    for (const row of data.rows) {
+      if (row.length !== this.cols) throw new Error(`Track ${data.id}: rows have different widths`);
       for (const ch of row) if (!(ch in LEGEND)) throw new Error(`Track ${data.id}: unknown tile "${ch}"`);
-    this.map = TileMap.fromRows(data.rows, LEGEND);
-    this.width = this.map.width * TILE;
-    this.height = this.map.height * TILE;
+    }
+    this.width = this.cols * TILE;
+    this.height = this.rows * TILE;
     const find = (mark: string) => {
       const found: Spot[] = [];
       data.rows.forEach((row, ty) => {
@@ -205,19 +210,19 @@ export class Track {
     for (const p of data.pipes ?? []) {
       if (this.char(p.from[0], p.from[1]) !== 'P')
         throw new Error(`Track ${data.id}: pipe at ${p.from} has no P tile`);
-      this.pipeTo.set(p.from[1] * this.map.width + p.from[0], p.to);
+      this.pipeTo.set(p.from[1] * this.cols + p.from[0], p.to);
     }
   }
 
   /** The character of a tile (walls beyond the ends, open sky above, a fall below). */
   char(tx: number, ty: number): string {
-    if (tx < 0 || tx >= this.map.width) return '#';
-    if (ty < 0 || ty >= this.map.height) return '.';
-    return this.map.get(tx, ty) ?? '.';
+    if (tx < 0 || tx >= this.cols) return '#';
+    if (ty < 0 || ty >= this.rows) return '.';
+    return this.data.rows[ty]![tx]!;
   }
 
   private is(tx: number, ty: number, prop: string): boolean {
-    return this.map.legend[this.char(tx, ty)]?.[prop] === true;
+    return LEGEND[this.char(tx, ty)]?.[prop] === true;
   }
 
   /** A tile nothing goes through (crates count until broken: the race keeps which). */
@@ -273,7 +278,7 @@ export class Track {
   }
   /** Where the passage whose way in is this tile leads (tile of the feet), or null. */
   pipe(tx: number, ty: number): [number, number] | null {
-    return this.is(tx, ty, 'pipe') ? (this.pipeTo.get(ty * this.map.width + tx) ?? null) : null;
+    return this.is(tx, ty, 'pipe') ? (this.pipeTo.get(ty * this.cols + tx) ?? null) : null;
   }
 }
 

@@ -10,7 +10,7 @@ El hub sella una semilla aleatoria por cuenta y cofre, y solo tira una nueva cua
 
 ## Qué enseña
 
-- **Una tabla de botín como datos** (`DropTableSchema`, `rollDrops`): probabilidades en puntos básicos, cantidades, y elecciones de una entre varias con pesos.
+- **Una tabla de botín como datos** (`DropTable`, `rollDrops`): probabilidades en puntos básicos, cantidades, y elecciones de una entre varias con pesos.
 - **`game.loot(boxId)`**: la semilla sellada del hub para esta cuenta y cofre, sacada de un secreto que solo conoce el hub. Se pide una vez y luego se responde de memoria: pídela pronto (cuando el cofre aparece) y la muerte del jefe no espera a la red.
 - **`claimLoot(boxId)`**: el botín queda recogido, y la siguiente vez que se abra el mismo cofre se vuelve a tirar. Hasta entonces cada intento da el mismo botín, así que no se gana nada por no recoger uno malo.
 - **Dos dispositivos, un botín**: el ordenador de Ana ve el mismo botín que su móvil, y cuando el móvil lo recoge, al ordenador se le rechaza (`conflict`) y recibe la siguiente tirada en vez de la antigua.

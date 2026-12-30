@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { AOIGrid, TileMap, dirTo, findPath, generateTerrain, greedyStep, stepDir } from '@mesh2play/game';
+import { AOIGrid, TileMap, dirTo, findPath, generateTerrain, greedyStep, stepDir } from '..';
 
 describe('dirs', () => {
   it('dirTo and stepDir agree', () => {
@@ -90,7 +90,7 @@ describe('AOIGrid', () => {
 
 describe('VoxelWorld', () => {
   it('stores blocks in chunks, tracks changes, and round-trips a chunk through a small encoding', async () => {
-    const { VoxelWorld, chunkKey, chunksAround } = await import('../src');
+    const { VoxelWorld, chunkKey, chunksAround } = await import('..');
     const w = new VoxelWorld();
     expect(chunkKey(-1, 0, 17)).toBe('-1:0:1');
     w.set(-1, 0, 17, 3);
@@ -126,7 +126,7 @@ describe('examples/voxels: a block world kept by the hub', () => {
 
 describe('AOIGrid in 3D (layers)', () => {
   it('a plane high above is not near a player on the ground; without layers, height is ignored', async () => {
-    const { AOIGrid } = await import('../src');
+    const { AOIGrid } = await import('..');
     const sky = new AOIGrid({ cellSize: 50, layerHeight: 50 });
     sky.set(1, 0, 0, 'player', 0);        // on the ground
     sky.set(2, 10, 10, 'plane', 400);     // right above, 400 m up

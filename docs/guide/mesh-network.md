@@ -24,7 +24,7 @@ const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1'
 ## Links, carriers and who is still there
 
 - **Every player reaches every other one of its room** (`Weave`): directly, through a player linked with both (of the room, or a neighbour on the game's mesh), or through the hub for room messages. What goes through anyone else is sealed end to end. See [Weave](/guide/weave).
-- **A player gone without a word is found in about two seconds** (`Probe`, as SWIM does): a link silent for a second gets pings, and with no answer two players linked with both are asked to ping it too. WebRTC alone takes from several seconds to thirty. A link that loses a third of its messages is never taken down.
+- **A player gone without a word is found in about two seconds** (as SWIM does): a link silent for a second gets pings, and with no answer two players linked with both are asked to ping it too. WebRTC alone takes from several seconds to thirty. A link that loses a third of its messages is never taken down.
 - **Computers carry, phones are carried**: a computer keeps more neighbours and passes on more; a pair whose direct link goes through TURN is carried by a computer linked with both, if one is close.
 - **Eclipse resistance**: `PeerLinks` keeps a quarter of its slots for links this player opens itself, so strangers who knock cannot take every link.
 - **Round trips are measured by this player's own WebRTC stack**, never taken from what a peer says about itself.
@@ -79,7 +79,7 @@ Mesh2Play borrows proven ideas instead of inventing new ones:
 | Idea | Taken from | Where in Mesh2Play |
 |---|---|---|
 | A leader with terms; a tick counts once most of the committee confirms it | Raft | `Committee` |
-| Indirect probes before taking a player for gone | SWIM | `Probe` |
+| Indirect probes before taking a player for gone | SWIM | `Weave` |
 | A forest of trees where each player relays in one only | SplitStream | `DualTopic` |
 | Running totals that count once whatever the order (a grow-only counter) | CRDTs | `Topic.add`, committee totals |
 | Neighbours by Voronoi cells | VON | `Areas` |

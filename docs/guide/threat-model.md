@@ -62,7 +62,7 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 ## What is not covered (residual risk)
 
 - **A committee of friends, up to its limit** (`committeeValuePerHour`). Above it somebody they did not choose has to sign ([Proof-of-Play](/guide/proof-of-play#who-may-sign-and-how-much)).
-- **A majority of the judges colluding.** Audits and canaries catch it after the fact, with a probability that grows with the number of attempts (`evasionProbability`). High-value results should stay provisional until audited.
+- **A majority of the judges colluding.** Audits and canaries catch it after the fact, with a probability that grows with the number of attempts. High-value results should stay provisional until audited.
 - **An auditor colluding with those it audits.** Auditors are drawn at random and must have standing, which makes it expensive, not impossible.
 - **Client-side cheats that do not touch shared state** (wallhacks, aimbots reading local memory). Anti-tamper on the client is the game's job.
 - **Apple OCSP revocation** of signing certificates is not checked online; a revoked Apple certificate would still verify until it expires.

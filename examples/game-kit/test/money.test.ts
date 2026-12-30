@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { formatMoney, parseMoney, splitMoney, type MoneyFormat } from '../src';
+import { formatMoney, parseMoney, splitMoney, type MoneyFormat } from '..';
 
 const coins: MoneyFormat = { units: [{ size: 10_000, short: 'g', name: 'gold' }, { size: 100, short: 's', name: 'silver' }, { size: 1, short: 'b', name: 'bronze' }] };
 const gc: MoneyFormat = { decimals: 2, symbol: 'GC', symbolAfter: true, thousands: ',' };

@@ -1,7 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { AREA_TAG, Areas, delaunayNeighbours, type Place } from '../src';
+import { AREA_TAG, Areas, type Place } from '../src';
+import { delaunayNeighbours } from '../src/mesh/delaunay';
 
 /**
  * An open world on a test network: a link opens 200 ms after either side asks for it, messages

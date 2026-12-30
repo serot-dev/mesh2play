@@ -439,7 +439,7 @@ describe('the network a player is on (probeNat)', () => {
   const host = 'candidate:2 1 udp 2122260223 4a1d0b1e-1c2f.local 54321 typ host generation 0';
 
   it('one public port for two STUN servers is easy; two ports are hard; none means UDP is blocked', async () => {
-    const { classifyNat } = await import('@mesh2play/weave');
+    const { classifyNat } = await import('../src/mesh/nat');
     expect(classifyNat([host, srflx('203.0.113.5', 41928)], 2)).toEqual({ mapping: 'easy', udp: true, ipv6: false });
     expect(classifyNat([host, srflx('203.0.113.5', 41928), srflx('203.0.113.5', 41930)], 2)).toEqual({ mapping: 'hard', udp: true, ipv6: false });
     expect(classifyNat([host], 2)).toEqual({ mapping: 'unknown', udp: false, ipv6: false });

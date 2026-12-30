@@ -56,6 +56,7 @@ jobs:
       - name: Publish the packages
         run: |
           for p in packages/*; do
+            if [ "$(node -p "require('./$p/package.json').private === true")" = true ]; then continue; fi # for this repository only
             name=$(node -p "require('./$p/package.json').name")
             if npm view "$name@${GITHUB_REF_NAME#v}" version > /dev/null 2>&1; then
               echo "$name ${GITHUB_REF_NAME#v}: published already"

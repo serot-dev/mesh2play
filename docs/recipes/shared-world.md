@@ -28,10 +28,10 @@ Keys are ordered byte by byte in both hubs (`A` before `a`), so the same listing
 
 ## Blocks: VoxelWorld
 
-For a block world, `VoxelWorld` (`@mesh2play/game`) keeps blocks in chunks of 16³, tells you which chunks changed, and packs a chunk into a few hundred bytes for shared data:
+For a block world, `VoxelWorld` (of the [game kit](/examples/game-kit)) keeps blocks in chunks of 16³, tells you which chunks changed, and packs a chunk into a few hundred bytes for shared data:
 
 ```ts
-import { VoxelWorld, chunksAround } from '@mesh2play/game';
+import { VoxelWorld, chunksAround } from './game-kit';
 
 const world = new VoxelWorld();
 world.set(10, 64, -3, STONE);                         // blocks are numbers 0–65535 (0 = air)

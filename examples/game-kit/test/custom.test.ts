@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { Inventory, QuestBook, SkillBook, attack, counterUid, createInventory, createItemRegistry, createQuestState, createSkillState } from '../src';
+import { Inventory, QuestBook, SkillBook, attack, counterUid, createInventory, createItemRegistry, createQuestState, createSkillState } from '..';
 
 const items = createItemRegistry().load({
   gold: { type: 'currency', stack: 999_999 },
@@ -80,7 +80,7 @@ describe('your own conditions', () => {
 
 describe('numbers that are not numbers', () => {
   it('NaN never corrupts experience or quest progress', async () => {
-    const { ExpTable } = await import('../src');
+    const { ExpTable } = await import('..');
     const t = new ExpTable([10, 20]);
     expect(t.gain(1, 5, Number.NaN)).toEqual({ level: 1, exp: 5, gained: 0 });
     const q = new QuestBook().define({ id: 'k', objectives: [{ event: 'kill', count: 2 }] });

@@ -182,7 +182,7 @@ Predict/rollback for deterministic simulations.
 import { RollbackSession, type RollbackSim } from '@mesh2play/verified';
 
 class MySim implements RollbackSim<State, Input> {
-  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // or wrap a World of @mesh2play/game
+  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // or wrap the World of the game kit
 }
 
 const session = new RollbackSession(new MySim(), {
@@ -247,7 +247,6 @@ const mirror = new ReplicaStore();             // client
 mirror.apply(packet);                          // → { spawned, updated, despawned }; older or repeated packets are skipped
 mirror.entities;                               // Map<id, state>
 mirror.tick;                                   // send it back: it is the ack
-quantize(12.3456, 0.01);                       // 12.35: avoid resending tiny changes
 ```
 
 ### DeltaCodec: packets in binary

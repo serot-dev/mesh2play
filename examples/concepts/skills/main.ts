@@ -3,7 +3,7 @@
 // other one acting, a passive that adds health. The fight is a shared thing: a player only asks to
 // cast, and the same rules run on both sides, so casting faster than the cooldown, without mana or
 // while stunned does nothing, whatever its screen allows.
-import { EffectBook, SkillBook, applyModifiers, createSkillState, type ActiveEffect, type SkillState } from '@mesh2play/game';
+import { EffectBook, SkillBook, applyModifiers, createSkillState, type ActiveEffect, type SkillState } from '../../game-kit';
 import { shared } from 'mesh2play';
 import { playground, type Player } from '../kit';
 

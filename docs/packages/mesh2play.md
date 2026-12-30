@@ -37,7 +37,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 A `Room` has its `code`, `owner`, `players`, `spectators`, `members` (with `away` while reconnecting), `settings` and this player's `seat`. Its owner can `kick(player, { ban })`, `lock()`, `transfer(player)`, `update(settings)` and `invite(accounts)`; anyone makes a `link()` (signed, with an expiry and uses). `leave()` frees the place at once. `on('change')` follows it.
 
-Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. The same account entering on another device, or in another tab, takes its place there, and the first is told: `elsewhere`. Closing the page leaves the room at once.
+Inside a room, every player shows its seat to the others: a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. The same account entering on another device, or in another tab, takes its place there, and the first is told: `elsewhere`. Closing the page leaves the room at once.
 
 To bring a player back after a reload, call `resume` before showing the menu. `session.lastRoom(app)` says, without connecting to anything, whether there is a room to go back to:
 
@@ -119,7 +119,7 @@ const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things:
 world.shared<Chest, null>('chest:north-gate').act('open', null);
 ```
 
-The default way between players is `connectWeb`, opened once when the player joins: WebRTC with the hub's STUN, the game's mesh, and Weave for players without a direct link; a new link to a player that one of this player's links reaches is signalled through it, sealed (`ConnectOptions.sign`, the device key), not through the hub. It enters each scene: a room (its players found in the hub's room `r:<id>`, all linked) or the open world (`w:<app>`: contacts to ask for a way in, links only with the players near). `connect` plugs in another (`GameLinks`; tests use a simulated network; `hold` and `unhold` keep a link for a tree in any scene; `placeOf` and `rttOf`, where players are on the Netmap and the round trip measured to each, let a shared thing's leader be the member nearest the others; `sameNetwork`, whether a player is on this one's network, keeps a shared thing's other members off its leader's network; `carries`, whether a player is on a computer, makes it count more than a phone to keep one). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
+The default way between players is `connectWeb`, opened once when the player joins: WebRTC with the hub's STUN, the game's mesh, and Weave for players without a direct link; a new link to a player that one of this player's links reaches is signalled through it, sealed (`ConnectOptions.sign`, the device key), not through the hub. It enters each scene: a room (its players found in the hub's room `r:<id>`, all linked) or the open world (`w:<app>`: contacts to ask for a way in, links only with the players near). `connect` plugs in another (`GameLinks`; tests use a simulated network; `hold` and `unhold` keep a link for a tree in any scene; `placeOf` and `rttOf`, where players are on the Netmap and the round trip measured to each, let a shared thing's leader be the member nearest the others; `sameNetwork`, whether a player is on this one's network, keeps a shared thing's other members off its leader's network; `carries`, whether a player is on a computer, makes it count more than a phone to keep one). `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
 
 ## The session: `Mesh2Play`
 
@@ -138,7 +138,7 @@ The account, the device's key, the saves and what is played offline, with safe d
 | `edge(url)` | Client for a regional edge hub (auto-renewing ticket) |
 | `worlds(edgeUrls?)` | Server picker data, online counts summed across edges |
 | `rebuild(initial, reducer, after?)` | Valuable state from the ledger of final receipts |
-| `buildManifest` / `verifyAsset` / `AssetLoader` | Content-addressed assets, integrity, mirrors |
+| `buildManifest` / `AssetLoader` | Content-addressed assets, integrity, mirrors |
 | `MemoryStore` | In-memory `KeyValueStore` for tests and bots |
 
 ## On the screen
@@ -229,7 +229,6 @@ Good practice: the server sends **keys** (`{ t: 'sys', key: 'loot.picked', p: { 
 | Export | What it is for |
 |---|---|
 | `detectLanguage(supported)` | Best supported language from the browser preferences. |
-| `keysToDir(pressed)` / `vectorToDir(dx, dy, deadzone?)` | Screen direction 0–7 from pressed keys or from a stick vector (`-1` = none). |
 | `needsUpdate(mine, newest)` | Whether this version of the game is older than the newest the hub tells of. |
 | `VERSION` | The version of the library. |
 

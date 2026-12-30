@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { Probe, SimNet, type SimLinks } from '../src';
+import { SimNet, type SimLinks } from '../src';
+import { Probe } from '../src/mesh/probe';
 
 /** Players on a simulated network, each with a probe; `pairs` are linked from the start. WebRTC would notice a vanished player after 20 s here. */
 function world(ids: string[], pairs: [string, string][], o: { loss?: number; seed?: number } = {}) {

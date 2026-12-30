@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import { EffectBook, Inventory, counterUid, craft, craftable, createInventory, createItemRegistry, equipFromInventory, type EquipmentData } from '../src';
+import { EffectBook, Inventory, counterUid, craft, craftable, createInventory, createItemRegistry, equipFromInventory, type EquipmentData } from '..';
 
 const items = createItemRegistry().load({
   ring: { type: 'ring', slot: 'ring1', slots: ['ring2'] },

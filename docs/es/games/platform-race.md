@@ -341,8 +341,7 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 | Servicios del hub | salas con plazas firmadas por el hub (`roomTypes`), STUN/TURN (`iceServers`), señalización, invitados, personajes | Que los jugadores se encuentren entre redes distintas, salas, ocho corredores por sala, nombres de corredor |
 | [`@mesh2play/weave`](/es/packages/weave) | `canCarry` | Si este aparato es un ordenador: los ordenadores llevan las votaciones antes que los móviles, y llevan a otros |
 | [`@mesh2play/core`](/es/packages/core) | `Rng`, `seedFrom`, `hashState` | Azar igual en todas las pantallas; hashes del estado en los tests |
-| [`@mesh2play/game`](/es/packages/game) | `rollDrops`, `DropTableSchema` | Las tablas de objetos por puesto |
-| [`@mesh2play/game`](/es/packages/game) | `TileMap` | Las casillas y colisiones de los circuitos |
+| [`@mesh2play/core`](/es/packages/core) | `rollDrops`, `DropTable` | Las tablas de objetos por puesto |
 | [`mesh2play`](/es/packages/mesh2play) | `ActionInput` | Teclado, mando y botones táctiles como cuatro acciones, con teclas configurables |
 
 Para saber más: [Determinismo](/es/guide/determinism), [`mesh2play`](/es/packages/mesh2play), [Verified P2P](/es/packages/verified), [Salas con amigos](/es/recipes/rooms) y [El hub](/es/guide/hub).

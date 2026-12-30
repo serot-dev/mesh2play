@@ -184,7 +184,7 @@ Predicción/rollback para simulaciones deterministas.
 import { RollbackSession, type RollbackSim } from '@mesh2play/verified';
 
 class MiSim implements RollbackSim<State, Input> {
-  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // o envuelve un World de @mesh2play/game
+  snapshot() { ... } restore(s) { ... } step(inputs) { ... }   // o envuelve el World del kit de juego
 }
 
 const session = new RollbackSession(new MiSim(), {
@@ -249,7 +249,6 @@ const mirror = new ReplicaStore();             // cliente
 mirror.apply(packet);                          // → { spawned, updated, despawned }; los paquetes viejos o repetidos se ignoran
 mirror.entities;                               // Map<id, estado>
 mirror.tick;                                   // devuélvelo: es la confirmación
-quantize(12.3456, 0.01);                       // 12.35: evita reenviar cambios minúsculos
 ```
 
 [Referencia completa (inglés) →](/api/)

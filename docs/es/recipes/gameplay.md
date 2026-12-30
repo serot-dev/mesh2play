@@ -1,6 +1,6 @@
 # Jugabilidad: objetos, efectos, crafteo, misiones, eventos y PvP
 
-Piezas pequeñas de `@mesh2play/game` para las reglas que acaban escribiendo la mayoría de juegos. Son funciones y estado JSON: deterministas, así que todos los dispositivos las ejecutan igual, y opcionales, así que usas una, varias o ninguna, y cambias cualquiera por la tuya.
+Piezas pequeñas del [kit de juego](/es/examples/game-kit), código para copiar en tu juego, para las reglas que acaban escribiendo la mayoría de juegos. Son funciones y estado JSON: deterministas, así que todos los dispositivos las ejecutan igual, y opcionales, así que usas una, varias o ninguna, y cambias cualquiera por la tuya.
 
 Nada de esto da por hecho un RPG. Los huecos son nombres que eliges (`weapon` y `ring1`, o `driver`, `body`, `wheels` y `wing`), las estadísticas son los números que nombres (`speed`, `accel`, `handling`), un inventario tiene los huecos que digas (40, o 2), y requisitos como el nivel o la clase solo se aplican si tus objetos los usan. [Un juego de karts](#ejemplo-un-juego-de-karts), más abajo, está hecho con las mismas piezas que los ejemplos de RPG.
 
@@ -20,7 +20,7 @@ Nada de esto da por hecho un RPG. Los huecos son nombres que eliges (`weapon` y 
 ## Inventario y equipo
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from './game-kit';
 
 const items = createItemRegistry().load({
   ring: { type: 'ring', slot: 'ring1', slots: ['ring2'], stats: { luck: 2 } },   // dos huecos de anillo
@@ -54,7 +54,7 @@ Un inventario es lo que tu juego diga:
 | Pestañas y un botón de "ordenar" | `inv.list((stack, def) => def.tags?.includes('quest'))`, `inv.sort()` (determinista, junta pilas) |
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry } from './game-kit';
 
 const items = createItemRegistry().load({
   gold: { type: 'currency', stack: 9_999_999 },
@@ -79,7 +79,7 @@ El hub tiene su propio límite por cuenta, mucho mayor, para los objetos que gua
 ## Estados alterados
 
 ```ts
-import { EffectBook, type ActiveEffect } from '@mesh2play/game';
+import { EffectBook, type ActiveEffect } from './game-kit';
 
 const fx = new EffectBook<{ hp: number }>()
   .define({ id: 'stun', duration: 40, tags: ['cc'], prevents: ['act'] })            // nada de nada
@@ -101,7 +101,7 @@ Mejoras, penalizaciones, daño y curación en el tiempo, escudos, acumulaciones,
 ## Crafteo
 
 ```ts
-import { craft, craftable, type CraftRecipe } from '@mesh2play/game';
+import { craft, craftable, type CraftRecipe } from './game-kit';
 
 const ironSword: CraftRecipe = { needs: { iron: 3, wood: 1 }, gives: { iron_sword: 1 }, tools: ['hammer'], reqLevel: 5 };
 const enchant: CraftRecipe = { needs: { iron_sword: 1, rune: 1 }, gives: { fire_sword: 1 }, chanceBp: 7000 }; // 70 %
@@ -116,7 +116,7 @@ const r = craft(bag, enchant, { rng: world.rng });        // 'failed' gasta los 
 ## Misiones
 
 ```ts
-import { QuestBook, createQuestState } from '@mesh2play/game';
+import { QuestBook, createQuestState } from './game-kit';
 
 const quests = new QuestBook()
   .define({ id: 'wolves', objectives: [{ event: 'kill', target: 'wolf', count: 5 }, { event: 'talk', target: 'smith' }], meta: { gold: 50 } })
@@ -135,7 +135,7 @@ Los eventos son tuyos (`kill`, `collect`, `craft`, `win`…), así que una misi�
 ## Eventos del mundo
 
 ```ts
-import { EventCalendar } from '@mesh2play/game';
+import { EventCalendar } from './game-kit';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const calendar = new EventCalendar([
@@ -154,7 +154,7 @@ El calendario son datos: publícalo con el juego o guárdalo en los datos compar
 ## Consumibles
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from './game-kit';
 
 const items = createItemRegistry().load({
   potion: { type: 'potion', stack: 20, heal: { hp: 50 } },
@@ -173,7 +173,7 @@ Cuando la poción es un objeto del hub (comprada en la tienda, intercambiada), u
 ## Habilidades activas y pasivas
 
 ```ts
-import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/game';
+import { SkillBook, applyModifiers, createSkillState } from './game-kit';
 
 const skills = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'fireball', cost: 10, cooldown: 40, range: 6, target: 'enemy', cast: (ctx, lvl) => { ctx.target.hp -= 30 + lvl * 5; } })
@@ -192,7 +192,7 @@ La clase, el nivel y un recurso solo cuentan si tu juego los tiene: `learn(state
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack, damageType } from '@mesh2play/game';
+import { attack, damageType } from './game-kit';
 
 const FIRE = damageType('fire');                        // fireMin, fireMax contra fireRes
 const ICE = damageType('ice', { canMiss: true });
@@ -205,7 +205,7 @@ La resistencia va en puntos básicos (2500 = 25 %), con un máximo del 100 %; un
 ## Zonas PvP
 
 ```ts
-import { canHarm, type ZoneRule } from '@mesh2play/game';
+import { canHarm, type ZoneRule } from './game-kit';
 
 const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpAreas.has(areaOf(x, y)) ? 'pvp' : 'pve');
 const ok = canHarm(
@@ -231,7 +231,8 @@ Las mismas piezas con otra forma: el "equipo" es el kart, que se elige una vez a
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
+import { Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, useItem, type EquipmentData } from './game-kit';
 
 // Piezas: cada una con sus estadísticas; los nombres de los huecos son tuyos.
 const parts = createItemRegistry().load({
@@ -255,9 +256,9 @@ const pickups = createItemRegistry().load({
   turbo: { type: 'pickup', consumable: true, effect: 'boost' },
   triple_bolt: { type: 'pickup', consumable: true, stack: 3 },   // tres usos en un hueco
 });
-const box = (place: number) => DropTableSchema.parse([{ chance: 10000, oneOf: place <= 2
+const box = (place: number): DropTable => [{ chance: 10000, oneOf: place <= 2
   ? [{ item: 'oil', weight: 5 }, { item: 'triple_bolt', weight: 1, qty: 3 }]
-  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }]);
+  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }];
 
 const rng = new Rng(raceSeed);                                     // la semilla compartida de la partida
 const held = new Inventory(createInventory(2), pickups, counterUid('me-'));

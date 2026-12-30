@@ -3,7 +3,7 @@
  * Dungeon: a server-authoritative MMO slice built only with Mesh2Play packages.
  *
  * - Entities with players and monsters on a generated map, combat, loot, inventory, levels,
- *   skills, timed effects and who is near whom                (@mesh2play/game)
+ *   skills, timed effects and who is near whom                (examples/game-kit)
  * - What changed near each client, and nothing else           (@mesh2play/verified)
  * - Validated, rate-limited intents only                      (@mesh2play/weave)
  *
@@ -11,7 +11,8 @@
  * load benchmark.
  */
 import { z } from 'zod';
-import { World, defineComponent, AOIGrid, generateTerrain, greedyStep, stepDir, tileDist, DropTableSchema, EffectBook, ExpTable, Inventory, SkillBook, applyModifiers, attack, createInventory, createItemRegistry, createSkillState, rollDrops, statsAtLevel, type Entity, type TileMap, type ActiveEffect, type SkillState, type Stats } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
+import { World, defineComponent, AOIGrid, generateTerrain, greedyStep, stepDir, tileDist, EffectBook, ExpTable, Inventory, SkillBook, applyModifiers, attack, createInventory, createItemRegistry, createSkillState, statsAtLevel, type Entity, type TileMap, type ActiveEffect, type SkillState, type Stats } from '../game-kit';
 import { MessageRouter, type Connection, type ServerTransport } from '@mesh2play/weave';
 import { Replicator, type EntityState } from '@mesh2play/verified';
 
@@ -22,11 +23,11 @@ export const items = createItemRegistry().load({
   bronze_sword: { type: 'weapon', slot: 'weapon', stats: { dcMin: 2, dcMax: 5 } },
 });
 const WOLF = { hp: 30, stats: { dcMin: 2, dcMax: 5, acMin: 0, acMax: 1, acc: 6, agi: 5 }, exp: 25 };
-const wolfDrops = DropTableSchema.parse([
+const wolfDrops: DropTable = [
   { item: 'gold', chance: 8000, min: 5, max: 20 },
   { item: 'potion', chance: 1500 },
   { item: 'bronze_sword', chance: 200 },
-]);
+];
 const WARRIOR = { base: { hp: 60, mp: 20, dcMin: 2, dcMax: 6, acMin: 1, acMax: 2, acc: 8, agi: 6 }, perLevel: { hp: 900, mp: 150, dcMax: 60 } };
 const levels = ExpTable.curve(50, 60, 200);
 

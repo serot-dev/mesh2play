@@ -44,7 +44,7 @@ How it works:
 3. When the real input arrives and differs, the session restores the last correct snapshot and re-simulates up to now — in one frame, invisible to the player.
 4. If the prediction runs too far ahead (`maxPrediction`), the session briefly stalls instead of diverging.
 
-The simulation must be [deterministic](/guide/determinism) and implement `snapshot()`, `restore()` and `step(inputs)` — a `World` of `@mesh2play/game` does all three.
+The simulation must be [deterministic](/guide/determinism) and implement `snapshot()`, `restore()` and `step(inputs)` — a `World` of the [game kit](/examples/game-kit) does all three.
 
 ### The relay
 

@@ -24,7 +24,7 @@ const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1'
 ## Enlaces, porteadores y quién sigue ahí
 
 - **Cada jugador llega a todos los demás de su sala** (`Weave`): directamente, a través de un jugador enlazado con los dos (de la sala, o un vecino de la malla del juego), o por el hub para los mensajes de la sala. Lo que pasa por otro va sellado de extremo a extremo. Ver [Weave](/es/guide/weave).
-- **A un jugador que se va sin decir nada se le nota en unos dos segundos** (`Probe`, como hace SWIM): a un enlace callado un segundo se le envían pings, y sin respuesta se pide a dos jugadores enlazados con ambos que también le hagan ping. WebRTC solo tarda de varios segundos a treinta. Un enlace que pierde un tercio de sus mensajes nunca se da por caído.
+- **A un jugador que se va sin decir nada se le nota en unos dos segundos** (como hace SWIM): a un enlace callado un segundo se le envían pings, y sin respuesta se pide a dos jugadores enlazados con ambos que también le hagan ping. WebRTC solo tarda de varios segundos a treinta. Un enlace que pierde un tercio de sus mensajes nunca se da por caído.
 - **Los ordenadores llevan, los móviles son llevados**: un ordenador mantiene más vecinos y pasa más; una pareja cuyo enlace directo va por TURN la lleva un ordenador enlazado con los dos, si hay uno cerca.
 - **Resistencia al eclipse**: `PeerLinks` guarda una cuarta parte de sus plazas para los enlaces que abre el propio jugador, así que unos desconocidos que llaman no pueden quedarse con todos.
 - **Los viajes de ida y vuelta los mide la pila WebRTC del propio jugador**, nunca se toman de lo que un par dice de sí mismo.
@@ -79,7 +79,7 @@ Mesh2Play toma ideas probadas en vez de inventar otras nuevas:
 | Idea | De dónde viene | Dónde está en Mesh2Play |
 |---|---|---|
 | Un líder con turnos; un tick cuenta cuando lo confirma la mayoría del comité | Raft | `Committee` |
-| Sondeos indirectos antes de dar a un jugador por ido | SWIM | `Probe` |
+| Sondeos indirectos antes de dar a un jugador por ido | SWIM | `Weave` |
 | Un bosque de árboles en el que cada jugador repite en uno solo | SplitStream | `DualTopic` |
 | Totales acumulados que cuentan una vez lleguen en el orden que lleguen (un contador que solo crece) | CRDT | `Topic.add`, totales del comité |
 | Vecinos por celdas de Voronoi | VON | `Areas` |

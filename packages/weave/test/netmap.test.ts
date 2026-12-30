@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { GameMesh, Netmap, SignalerSet, coordText, estimate, parseCoord, publicNote, validCoord, type MeshLobby, type PeerLinks, type Weave } from '@mesh2play/weave';
+import { GameMesh, Netmap, SignalerSet, estimate, parseCoord, publicNote, type MeshLobby, type PeerLinks, type Weave } from '@mesh2play/weave';
+import { coordText, validCoord } from '../src/mesh/netmap';
 
 describe('Netmap', () => {
   it('learns places whose distances predict round trips never measured', () => {

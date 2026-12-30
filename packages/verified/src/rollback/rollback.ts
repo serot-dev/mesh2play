@@ -4,7 +4,7 @@ export type PlayerId = string;
 
 /**
  * What a rollback session needs from your simulation. It MUST be deterministic
- * (same state + same inputs = same result), e.g. an `@mesh2play/game` World.
+ * (same state + same inputs = same result).
  */
 export interface RollbackSim<S, I> {
   snapshot(): S;

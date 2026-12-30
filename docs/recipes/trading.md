@@ -159,7 +159,7 @@ Regional money is the same idea: a currency per region (`eu_coin`, `us_coin`), s
 Bronze, silver and gold can be three currencies with exchanges, or one currency shown in three units, which is simpler (no exchange needed, never "not enough silver" while holding gold). Store the smallest unit and show it as you like:
 
 ```ts
-import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/game';
+import { formatMoney, parseMoney, type MoneyFormat } from './game-kit';
 
 const coins: MoneyFormat = { units: [{ size: 10_000, short: 'g' }, { size: 100, short: 's' }, { size: 1, short: 'b' }] };
 formatMoney(1_234_567, coins);           // "123g 45s 67b"

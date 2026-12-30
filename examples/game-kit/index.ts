@@ -1,9 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * `@mesh2play/game`: optional helpers for games, with no network inside, so games for one player can
- * use them too: rules (stats, items, inventory, combat, loot, quests…), maps (terrain, paths, areas
- * of interest, voxels, fixed-point physics) and an entity-component-system.
- * @packageDocumentation
+ * Rules and maps for games, to copy into your own and change: stats, items, inventory, combat, loot,
+ * skills, quests; terrain, paths, areas of interest, voxels, fixed-point physics; and an
+ * entity-component-system. Nothing here uses the network, so games for one player can use it too.
+ * It needs `@mesh2play/core` and `zod`.
  */
 
 export { sumStats, statsAtLevel, applyModifiers, type Stats, type Modifier } from './rules/stats';
@@ -21,7 +21,6 @@ export {
   attack, hitChanceBp, damageType, PHYSICAL, MAGIC, SPIRIT,
   type HitResult, type HitTuning, type AttackKind, type AttackOptions,
 } from './rules/combat';
-export { rollDrops, DropTableSchema, type DropTable, type Drop } from './rules/drops';
 export { distributeLoot, lootGrants, canSee, canPickUp, pickUpError, pickedUp, type LootPlan, type LootParticipant, type LootAssign, type LootRule, type LootAward, type LootResult, type GroundDrop } from './rules/loot';
 export { ExpTable } from './rules/progression';
 export { EffectBook, type EffectDef, type ActiveEffect, type StackMode } from './rules/effects';

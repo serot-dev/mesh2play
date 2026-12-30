@@ -12,13 +12,14 @@
  * Run: npx tsx examples/judges/run.ts
  */
 import { Rng, seedFrom } from '@mesh2play/core';
-import { World, defineComponent, DropTableSchema, rollDrops, type WorldSnapshot } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
+import { World, defineComponent, type WorldSnapshot } from '../game-kit';
 import { BondLedger, HashChainBeacon, InputLedger, MerkleTree, ReputationBook, answerAudit, blindAuditTask, arbitrateStep, evaluateReceipt, findDivergence, generateKeyPair, hashValue, judgeAudit, resolveSortition, runAudit, signCheckpoint, signInput, signReceipt, snapshotLeaves, snapshotMerkleRoot, sortitionTicket, tallyVotes, verifyMerkleProof, type ReplayableSim, type Receipt } from '@mesh2play/proof';
 
 // ---------- The den (the same code at every judge) ----------
 const Purse = defineComponent('purse', { gold: 0, kills: 0 });
 const Slime = defineComponent('slime', { hp: 3 });
-const drops = DropTableSchema.parse([{ item: 'gold', chance: 9000, min: 1, max: 9 }, { item: 'crown', chance: 300 }]);
+const drops: DropTable = [{ item: 'gold', chance: 9000, min: 1, max: 9 }, { item: 'crown', chance: 300 }];
 type Input = { player: number; hit: number }; // which slime to hit
 
 class Den implements ReplayableSim<WorldSnapshot, Input> {

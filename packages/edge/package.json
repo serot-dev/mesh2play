@@ -1,6 +1,7 @@
 {
   "name": "@mesh2play/edge",
   "version": "0.5.0",
+  "private": true,
   "description": "An edge hub for Mesh2Play (optional): a server of yours that is always there on the players' mesh. It introduces players to each other in a moment, carries for those that cannot link, and watches what shared things give.",
   "author": "Serot.Dev",
   "homepage": "https://serot-dev.github.io/mesh2play/packages/edge",

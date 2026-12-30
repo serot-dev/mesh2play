@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /** examples/loot: personal drops only their owner sees, a chest for the killing blow, and a cheating client. */
 import { describe, expect, it } from 'vitest';
-import { runLoot } from '../../../examples/loot/loot';
+import { runLoot } from '../../loot/loot';
 
 describe('loot on the ground with a cheating client', () => {
   it('everyone gets only their own, the cheater learns nothing and takes nothing of others', () => {

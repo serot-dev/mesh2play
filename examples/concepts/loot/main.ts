@@ -4,15 +4,15 @@
 // again, reloading, or opening it on another device of the same account shows the same drop; a
 // drop taken on one device cannot be taken again on the other.
 import { HubError } from '@mesh2play/hub';
-import { DropTableSchema, rollDrops, type Drop } from '@mesh2play/game';
+import { rollDrops, type Drop, type DropTable } from '@mesh2play/core';
 import { playground, type Player } from '../kit';
 
 // The chest's loot table is data (chances in basis points: 10000 = 100%).
-const CHEST = DropTableSchema.parse([
+const CHEST: DropTable = [
   { item: 'gold', chance: 10000, min: 5, max: 50 },
   { item: 'potion', chance: 5000 },
   { chance: 3000, oneOf: [{ item: 'ring', weight: 3 }, { item: 'sword', weight: 1 }] },
-]);
+];
 const ICON: Record<string, string> = { gold: '🪙', potion: '🧪', ring: '💍', sword: '⚔️' };
 const BOX = 'chest:forest:1'; // a stable id: never something the player controls, like a time
 

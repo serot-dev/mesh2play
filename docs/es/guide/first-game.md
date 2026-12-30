@@ -9,7 +9,7 @@ El archivo completo es `examples/server/mini-server.ts`; `examples/server/smoke.
 ## 1. El mundo
 
 ```ts
-import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from '@mesh2play/game';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from './game-kit';
 
 const map = generateTerrain({ width: 128, height: 128, seed: 42, towns: [{ x: 58, y: 58, w: 12, h: 12 }] });
 const Position = defineComponent('position', { x: 64, y: 64, dir: 4 });
@@ -138,7 +138,7 @@ net.onMessage((m: any) => {
 
 ## Siguientes pasos
 
-- Combate, botín, habilidades y efectos: [`@mesh2play/game`](/es/packages/game) y el [ejemplo de la mazmorra](/es/examples/dungeon).
+- Combate, botín, habilidades y efectos: el [kit de juego](/es/examples/game-kit) y el [ejemplo de la mazmorra](/es/examples/dungeon).
 - Controles sin lag: [Ocultar la latencia](/es/guide/latency) y el [duelo jugable con rollback](/es/examples/duel).
 - Transportes UDP: [Red y UDP](/es/guide/networking).
 - El mismo juego sin servidor: [Inicio rápido](/es/guide/quick-start).

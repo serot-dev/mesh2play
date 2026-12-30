@@ -8,7 +8,7 @@ La mayoría de los juegos no lo necesita: con [`joinWorld`](/es/guide/how-it-wor
  Navegador / móvil                    Servidor de juego                       Datos
 ┌─────────────────────┐ intenciones  ┌─────────────────────────────┐        ┌──────────┐
 │ controles, dibujo   │ ───────────▶ │ @mesh2play/weave (valida)   │        │ Postgres │
-│ (mesh2play)         │              │ @mesh2play/game  (reglas,   │ ─────▶ │ cuentas  │
+│ (mesh2play)         │              │ tus reglas  (kit de juego:  │ ─────▶ │ cuentas  │
 │ @mesh2play/verified │ ◀─────────── │   entidades, quién está     │        │ objetos  │
 └─────────────────────┘ cambios de   │   cerca)                    │        └──────────┘
                         lo cercano   │ @mesh2play/verified         │

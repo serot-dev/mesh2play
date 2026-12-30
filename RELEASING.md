@@ -12,7 +12,7 @@ The release number lives in the root `package.json` and must match every package
 2. `npm run check`, then push to `main`.
 3. When its checks are green, push the version's tag: `git tag v<version>`, then `git push origin v<version>`. There is nothing to create by hand on GitHub.
 
-`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the packages on npm with provenance and creates the release, with its notes from `CHANGELOG.md` and `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) and `platform-race-<version>.zip` (the game on its own) attached. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions).
+`.github/workflows/release.yml` then checks that the tag matches the version, runs the checks, publishes the packages that are not `private` on npm with provenance and creates the release, with its notes from `CHANGELOG.md` and `mesh2play-hub-php-<version>.zip` (the PHP hub without its tests, ready to upload) and `platform-race-<version>.zip` (the game on its own) attached. It needs no stored token: on npmjs.com, each package trusts this repository and `release.yml` (package → Settings → Trusted Publisher → GitHub Actions).
 
 **A new package** must be published once by hand before it can trust the workflow: with the version raised and the checks passed, `npm login`, `npm run build` and `npm publish -w packages/<name> --access public`; then its Trusted Publisher, and the tag. The workflow leaves alone what npm has already.
 

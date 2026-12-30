@@ -159,7 +159,7 @@ El dinero por regiones es la misma idea: una moneda por región (`eu_coin`, `us_
 Bronce, plata y oro pueden ser tres monedas con cambios, o una sola moneda mostrada en tres unidades, que es más sencillo (sin cambios, y nunca "no tienes plata suficiente" teniendo oro). Guarda la unidad más pequeña y muéstrala como quieras:
 
 ```ts
-import { formatMoney, parseMoney, type MoneyFormat } from '@mesh2play/game';
+import { formatMoney, parseMoney, type MoneyFormat } from './game-kit';
 
 const coins: MoneyFormat = { units: [{ size: 10_000, short: 'o' }, { size: 100, short: 'p' }, { size: 1, short: 'b' }] };
 formatMoney(1_234_567, coins);           // "123o 45p 67b"

@@ -12,7 +12,9 @@ import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 /** Node 22 has a global WebSocket; Node 20 needs the one from `ws` (both are tested in CI). */
 const WebSocketImpl = (globalThis.WebSocket ?? WsWebSocket) as unknown as typeof WebSocket;
 import { z } from 'zod';
-import { FrameReader, ManualSignaler, MemoryTransport, MessageRouter, RtcPeer, SignalingRelay, TicketIssuer, TokenBucket, WebSocketClient, WebTransportClient, WebTransportServerTransport, WsServerTransport, connectBest, frame, type WsServerLike, type WsSocketLike, jsonCodec, type Connection, type RtcSignal, type WebTransportCtor, type WtSessionLike } from '@mesh2play/weave';
+import { ManualSignaler, MemoryTransport, MessageRouter, RtcPeer, SignalingRelay, TicketIssuer, WebSocketClient, WebTransportClient, WebTransportServerTransport, WsServerTransport, connectBest, type WsServerLike, type WsSocketLike, jsonCodec, type Connection, type RtcSignal, type WebTransportCtor, type WtSessionLike } from '@mesh2play/weave';
+import { FrameReader, frame } from '../src/transport/framing';
+import { TokenBucket } from '../src/transport/ratelimit';
 import { msgpackCodec } from '@mesh2play/weave/msgpack';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -640,7 +642,8 @@ describe('WebSocketClient close', () => {
 
 describe('connectBest over WebTransport', () => {
   it('a WebTransport connection that drops comes back (it used to be made with no reconnect at all)', async () => {
-    const { frame: fr, encodeBytes: enc, jsonCodec: json } = await import('../src');
+    const { encodeBytes: enc, jsonCodec: json } = await import('../src/transport/codec');
+    const { frame: fr } = await import('../src/transport/framing');
     let sessions = 0;
     const ends: (() => void)[] = [];
     class FakeWt {

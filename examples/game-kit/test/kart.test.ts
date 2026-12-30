@@ -1,10 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { Rng } from '@mesh2play/core';
-import {
-  DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats,
-  rollDrops, useItem, type EquipmentData,
-} from '../src';
+import { Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, useItem, type EquipmentData } from '..';
+import { rollDrops, type DropTable } from '@mesh2play/core';
 
 // The same pieces as an RPG, shaped as a kart racer: the "equipment" is the kart, the "bag" is two item slots.
 const parts = createItemRegistry().load({
@@ -19,11 +17,11 @@ const pickups = createItemRegistry().load({
   mushroom: { type: 'pickup', consumable: true, effect: 'boost' },
   triple_shell: { type: 'pickup', consumable: true, stack: 3 },
 });
-const boxByPlace = (place: number) => DropTableSchema.parse([
+const boxByPlace = (place: number): DropTable => [
   { chance: 10000, oneOf: place <= 2
     ? [{ item: 'banana', weight: 5 }, { item: 'triple_shell', weight: 1, qty: 3 }]
     : [{ item: 'mushroom', weight: 4 }, { item: 'triple_shell', weight: 2, qty: 3 }] },
-]);
+];
 
 describe('a kart racer from the same pieces', () => {
   it('builds a kart from parts, sums its stats and checks a peer’s kart', () => {

@@ -113,7 +113,7 @@ Los motores no ejecutan TypeScript, así que hoy hay dos caminos:
 
 ## Más allá de los juegos
 
-`joinWorld` y aquello en lo que se apoya (`core`, `proof`, `hub`, `weave`, `verified`) no son específicos de juegos; solo lo es `@mesh2play/game`:
+`joinWorld` y aquello en lo que se apoya (`core`, `proof`, `hub`, `weave`, `verified`) no son específicos de juegos:
 
 - **Apps colaborativas**: pizarras, editores, herramientas de diseño ([ejemplo](/es/examples/whiteboard)).
 - **Eventos y aulas en directo**: estado compartido para miles de espectadores con replicación por deltas.

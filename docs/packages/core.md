@@ -42,10 +42,9 @@ const copy = Rng.fromState(state);       // restore
 ## Integer math
 
 ```ts
-import { BP, applyBp, clamp, floorDiv, isqrt, ipow, lerpBp } from '@mesh2play/core';
+import { BP, applyBp, clamp, floorDiv, isqrt, ipow } from '@mesh2play/core';
 applyBp(200, 1500);   // 30 (15% of 200)
 isqrt(99);            // 9
-lerpBp(0, 100, 2500); // 25
 ```
 
 ## FixedLoop: fixed-step loop
@@ -96,7 +95,7 @@ dmath.sin(0.5);                                                       // the sam
 
 ## Choosing without asking: rendezvous and two choices
 
-Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys. `twoChoices(candidates, load, rng)` takes the less loaded of two drawn at random, which keeps the busiest one far less busy than picking one at random. `rendezvousScore(key, id)` is the 32-bit score behind them (`pickEdge` in the hub uses it).
+Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys. `twoChoices(candidates, load, rng)` takes the less loaded of two drawn at random, which keeps the busiest one far less busy than picking one at random.
 
 ```ts
 import { Rng, rendezvous, twoChoices } from '@mesh2play/core';
@@ -135,7 +134,6 @@ new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
 
 | Export | What it is for |
 |---|---|
-| `assertInt(v, name?)` | Throws if a value is not a safe integer; handy in debug builds to catch floats in the simulation. |
 | `fnv1a(text)` | Fast 32-bit hash of a string (not cryptographic): bucketing, cache keys. |
 | `engineMark()` | Eight characters that say how this browser's `Math` rounds where engines differ: two devices with the same mark get the same from the same step, whatever it uses. Committees go by it before they find a leader at fault. |
 | `VERSION` | Library version, e.g. to show it in a debug panel. |

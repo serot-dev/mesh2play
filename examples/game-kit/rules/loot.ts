@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { Rng, seedFrom } from '@mesh2play/core';
-import { rollDrops, type DropTable } from './drops';
+import { rollDrops, type DropTable } from '@mesh2play/core';
 
 /**
  * How an item of the shared roll finds its owner:
@@ -158,8 +158,8 @@ export interface LootResult {
  *   id: `boss:${bossId}:${killTick}`,
  *   seed: seedFrom(beaconValue, bossId, killTick),
  *   participants: raid.map((p) => ({ id: p.id, contribution: p.damage })),
- *   personal: DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 50, max: 80 }]),  // everyone
- *   shared: DropTableSchema.parse([{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }]), // one for the raid
+ *   personal: [{ item: 'gold', chance: 10000, min: 50, max: 80 }],  // everyone
+ *   shared: [{ chance: 3000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }], // one for the raid
  *   assign: 'contribution',
  *   minShareBp: 500, // at least 5% of the damage
  * });

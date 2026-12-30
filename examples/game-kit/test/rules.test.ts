@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { Rng, canonicalJson } from '@mesh2play/core';
-import { DropTableSchema, EffectBook, ExpTable, Inventory, MAGIC, SkillBook, applyModifiers, attack, counterUid, distributeLoot, lootGrants, createInventory, createItemRegistry, createSkillState, equipFromInventory, equipmentStats, hitChanceBp, sumStats, rollDrops, statsAtLevel, unequipToInventory, type ActiveEffect, type EquipmentData } from '@mesh2play/game';
+import { Rng, canonicalJson, type DropTable } from '@mesh2play/core';
+import { EffectBook, ExpTable, Inventory, MAGIC, SkillBook, applyModifiers, attack, counterUid, distributeLoot, lootGrants, createInventory, createItemRegistry, createSkillState, equipFromInventory, equipmentStats, hitChanceBp, sumStats, statsAtLevel, unequipToInventory, type ActiveEffect, type EquipmentData } from '..';
 
 const items = createItemRegistry().load({
   potion: { type: 'potion', stack: 10, heal: { hp: 40 } },
@@ -88,23 +88,6 @@ describe('combat', () => {
   });
 });
 
-describe('drops', () => {
-  const table = DropTableSchema.parse([
-    { item: 'gold', chance: 10000, min: 5, max: 9 },
-    { chance: 10000, oneOf: [{ item: 'ring', weight: 1 }, { item: 'necklace', weight: 1 }] },
-    { item: 'never', chance: 0 },
-  ]);
-  it('respects chances and quantities', () => {
-    const d = rollDrops(table, new Rng(4));
-    expect(d).toHaveLength(2);
-    expect(d[0]!.qty).toBeGreaterThanOrEqual(5);
-    expect(['ring', 'necklace']).toContain(d[1]!.item);
-  });
-  it('is reproducible', () => {
-    expect(rollDrops(table, new Rng(8))).toEqual(rollDrops(table, new Rng(8)));
-  });
-});
-
 describe('ExpTable', () => {
   const t = new ExpTable([100, 200, 400]);
   it('levels up several times at once', () => {
@@ -183,15 +166,14 @@ describe('SkillBook', () => {
 });
 
 describe('distributeLoot', () => {
-  const T = (t: unknown) => DropTableSchema.parse(t);
   const raid = [
     { id: 'ana', contribution: 6000, need: ['crown'] },
     { id: 'bob', contribution: 3000 },
     { id: 'cai', contribution: 900 },
     { id: 'dee', contribution: 100 }, // 1% of the damage
   ];
-  const gold = T([{ item: 'gold', chance: 10000, min: 50, max: 80 }]);
-  const crown = T([{ item: 'crown', chance: 10000 }]);
+  const gold: DropTable = [{ item: 'gold', chance: 10000, min: 50, max: 80 }];
+  const crown: DropTable = [{ item: 'crown', chance: 10000 }];
 
   it('personal: every eligible player rolls their own loot', () => {
     const r = distributeLoot({ id: 'boss:1:k1', seed: 'beacon-1', participants: raid, personal: gold });
@@ -235,7 +217,7 @@ describe('distributeLoot', () => {
   });
 
   it('round-robin, leader, free and split', () => {
-    const three = T([{ item: 'gem', chance: 10000 }, { item: 'gem', chance: 10000 }, { item: 'gem', chance: 10000 }]);
+    const three: DropTable = [{ item: 'gem', chance: 10000 }, { item: 'gem', chance: 10000 }, { item: 'gem', chance: 10000 }];
     const rr = distributeLoot({ id: 'b:rr', seed: 1, participants: raid, shared: three, assign: 'round-robin', cursor: 2 });
     expect(rr.awards.map((a) => a.player)).toEqual(['cai', 'dee', 'ana']);
     expect(rr.cursor).toBe(5);
@@ -243,13 +225,13 @@ describe('distributeLoot', () => {
     const free = distributeLoot({ id: 'b:f', seed: 1, participants: raid, shared: three, assign: 'free' });
     expect(free.awards).toEqual([]);
     expect(free.ground.map((g) => g.uid)).toEqual(['b:f:s:0', 'b:f:s:1', 'b:f:s:2']);
-    const pot = distributeLoot({ id: 'b:s', seed: 1, participants: raid, shared: T([{ item: 'gold', chance: 10000, min: 103, max: 103 }]), split: ['gold'] });
+    const pot = distributeLoot({ id: 'b:s', seed: 1, participants: raid, shared: [{ item: 'gold', chance: 10000, min: 103, max: 103 }], split: ['gold'] });
     expect(pot.awards.reduce((n, a) => n + a.qty, 0)).toBe(103);
     expect(pot.awards.map((a) => a.qty).sort()).toEqual([25, 26, 26, 26]);
   });
 
   it('turns awards into grant data with deterministic uids, and refuses bad input', () => {
-    const r = distributeLoot({ id: 'boss:1:k3', seed: 'x', participants: raid.slice(0, 2), personal: gold, shared: T([{ item: 'potion', chance: 10000, min: 2, max: 2 }]) });
+    const r = distributeLoot({ id: 'boss:1:k3', seed: 'x', participants: raid.slice(0, 2), personal: gold, shared: [{ item: 'potion', chance: 10000, min: 2, max: 2 }] });
     const grants = lootGrants(r, { currencies: ['gold'], kindOf: (i) => `item.${i}` });
     expect(grants.map((g) => g.player)).toEqual(['ana', 'bob']);
     expect(grants.every((g) => (g.data.add?.gold ?? 0) >= 50)).toBe(true);
@@ -265,9 +247,9 @@ describe('distributeLoot', () => {
 
 describe('loot on the ground', () => {
   const raid = [{ id: 'ana', contribution: 500 }, { id: 'ben', contribution: 300 }, { id: 'cai', contribution: 200 }];
-  const sure = DropTableSchema.parse([{ item: 'gem', chance: 10000 }]);
+  const sure: DropTable = [{ item: 'gem', chance: 10000 }];
   it('personal drops on the ground are private and reserved; shared ones are visible to all, reserved for the owner', async () => {
-    const { canSee, canPickUp, pickedUp } = await import('../src/rules/loot');
+    const { canSee, canPickUp, pickedUp } = await import('../rules/loot');
     const r = distributeLoot({ id: 'b:g1', seed: 's', participants: raid, personal: sure, shared: sure, assign: 'last-hit', lastHit: 'cai', onGround: true });
     expect(r.awards).toEqual([]);
     const mine = r.ground.filter((d) => d.from === 'personal');
@@ -290,7 +272,7 @@ describe('loot on the ground', () => {
   });
 
   it('a 50% chance: personal drops appear for about half the players, a shared drop in about half the kills', () => {
-    const half = DropTableSchema.parse([{ item: 'gem', chance: 5000 }]);
+    const half: DropTable = [{ item: 'gem', chance: 5000 }];
     let personal = 0, shared = 0;
     for (let k = 0; k < 2000; k++) {
       const r = distributeLoot({ id: `b:${k}`, seed: 'season', participants: raid, personal: half, shared: half, onGround: true });
@@ -311,10 +293,10 @@ describe('loot with your own conditions', () => {
     { id: 'ben', contribution: 300, team: 'red', usedKey: true },
     { id: 'cai', contribution: 300 }, // playing alone
   ];
-  const sure = (item: string) => DropTableSchema.parse([{ item, chance: 10000 }]);
+  const sure = (item: string): DropTable => [{ item, chance: 10000 }];
 
   it('a shared item goes to whoever your rule says, and everyone sees it on the ground', async () => {
-    const { canSee, canPickUp } = await import('../src/rules/loot');
+    const { canSee, canPickUp } = await import('../rules/loot');
     const plan = {
       id: 'vault:1', seed: 's', participants: heroes, shared: sure('relic'), onGround: true,
       assign: (_item: string, eligible: readonly Hero[]) => eligible.find((p) => p.usedKey)?.id, // whoever opened the vault

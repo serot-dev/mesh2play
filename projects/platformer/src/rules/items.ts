@@ -1,10 +1,8 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // The items in the boxes, and what each runner can get depending on its place: defensive items for
-// the leaders, the ones that catch up for those behind. The tables are data checked by the
-// library's DropTableSchema, and the roll uses the race's own random generator, so every screen
-// draws the same item and nobody can roll again.
-import { Rng, seedFrom } from '@mesh2play/core';
-import { DropTableSchema, rollDrops, type DropTable } from '@mesh2play/game';
+// the leaders, the ones that catch up for those behind. The tables are plain data, and the roll uses
+// the race's own random generator, so every screen draws the same item and nobody can roll again.
+import { Rng, rollDrops, seedFrom, type DropTable } from '@mesh2play/core';
 
 export const ITEM_IDS = [
   'coins',
@@ -64,17 +62,16 @@ const WEIGHTS: Record<Bucket, Partial<Record<ItemId, number>>> = {
 /** The places that never get a swap: there is hardly anyone to swap with, or no point. */
 export const NO_SWAP = 3;
 
-const table = (b: Bucket, swap: boolean): DropTable =>
-  DropTableSchema.parse([
-    {
-      chance: 10000,
-      oneOf: Object.entries(WEIGHTS[b])
-        .filter(([item]) => swap || item !== 'swap')
-        .map(([item, weight]) => ({ item, weight })),
-    },
-  ]);
+const table = (b: Bucket, swap: boolean): DropTable => [
+  {
+    chance: 10000,
+    oneOf: Object.entries(WEIGHTS[b])
+      .filter(([item]) => swap || item !== 'swap')
+      .map(([item, weight]) => ({ item, weight })),
+  },
+];
 
-/** The tables, checked once when the game loads: with the swap, and without it for the first places. */
+/** The tables: with the swap, and without it for the first places. */
 export const TABLES: Record<Bucket, DropTable> = {
   front: table('front', true),
   middle: table('middle', true),

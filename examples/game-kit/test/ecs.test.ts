@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { World, defineComponent } from '@mesh2play/game';
+import { World, defineComponent } from '..';
 
 const Pos = defineComponent('pos', { x: 0, y: 0 });
 const Hp = defineComponent('hp', { hp: 10 });

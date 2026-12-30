@@ -22,7 +22,7 @@ npm run check            # lo que ejecuta la integración continua: tipos, lint,
 
 - Cada función pública: un test del caso normal y uno del límite.
 - Determinismo: dos réplicas con la misma semilla deben dar el mismo `hash()`.
-- Nada de esperas fijas largas; inyecta relojes (`now`) como en `TokenBucket` y `TicketIssuer`.
+- Nada de esperas fijas largas; inyecta relojes (`now`) como en `TicketIssuer`.
 - Los tests de transporte se ejecutan contra WebTransport (HTTP/3) y WebRTC reales cuando están las dependencias nativas opcionales de desarrollo.
 
 ## Fuzzers

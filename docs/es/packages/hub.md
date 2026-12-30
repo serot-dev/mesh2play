@@ -151,7 +151,7 @@ Códigos de error estables para traducir en el cliente: `invalid_email`, `too_sh
 
 - **bcrypt** con coste 12; se rechazan contraseñas de más de 72 bytes (límite de bcrypt) y las muy comunes.
 - **Sin enumeración de cuentas**: el login tarda lo mismo y responde lo mismo exista o no el email.
-- **Bloqueo creciente** tras 5 fallos: 1 min, 2, 4… (`LoginThrottle`).
+- **Bloqueo creciente** tras 5 fallos: 1 min, 2, 4….
 - **Google**: tokens verificados contra las claves públicas de Google, con audiencia y emisor.
 - **Sin fusión automática** de una cuenta de Google con una de email existente (evita robos de cuenta).
 - **Revocación** mediante `sessionVersion`.
@@ -199,22 +199,11 @@ CREATE TABLE accounts (
 
 | Export | Para qué sirve |
 |---|---|
-| `HUB_API_VERSION` | Versión de la API, el prefijo de las rutas (`/v1`). |
-| `keyProof(accountId)` | Mensaje que firma un dispositivo para demostrar que posee la clave que registra. |
 | `Receipt`, `ReceiptSignature` | Tipos de un recibo de Proof-of-Play y de una firma suya (reexportados de `@mesh2play/proof`). |
 | `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
-| `verifyBans(hubKey, list)`, `bannedBy(list, key, now)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; si una clave está en ella; y cómo se escribe una clave ahí. `World` hace todo esto. |
+| `verifyBans(hubKey, list)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; y cómo se escribe una clave ahí. `World` hace todo esto. |
 | `Published` | Lo que publicó el staff, en una pantalla: toma el documento del hub (del hub o de otro jugador), lo comprueba y da las noticias, avisos, eventos y configuración para este jugador, cada uno a su hora. `World` lleva uno (`world.published`). |
-| `verifyPublications(hubKey, doc)`, `isFor(publication, reader)`, `textIn(texts, language)`, `PUBLICATION_RULES` | Sus partes: si el hub firmó el documento, si una publicación es para un jugador, su texto en un idioma; y los límites, los mismos que en el hub PHP. |
 | `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Si el hub sorteó estos [testigos](/es/guide/how-it-works#quien-vigila-al-comite) para esa cosa (`hub.drawWitnesses(room, thing)`), y sus límites, los mismos en el hub PHP. `World` hace todo esto. |
-| `JUSTICE_RULES` | Límites de avisos, veredictos y apelaciones (cuántos se guardan, caracteres, cuánto vale una apelación firmada), los mismos en el hub PHP. |
-| `ECONOMY_RULES` | Patrones de validación y límites de la economía (ids de moneda y objeto, tamaño de atributos, duración de subastas), compartidos con el hub PHP. |
-| `verifyStripeSignature(header, body, secret, now)`, `hmacHex` | Comprueban la firma de un webhook de Stripe (HMAC-SHA256 con ventana de tiempo). |
-| `GooglePlay`, `verifyAppleTransaction(jws, options)`, `verifyAppleJws`, `APPLE_ROOT_G3_SHA256` | En `@mesh2play/hub/iap`: las comprobaciones de una compra en la App Store o Google Play, para una tienda propia. El hub las hace por sí solo (mira [Tienda con dinero real](/es/recipes/store)). |
 | `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuración y resultado de la verificación de compras in-app (App Store, Google Play). |
-| `hashPassword(pw)` / `verifyPassword(pw, hash)` | Hash bcrypt y comprobación en tiempo constante, para tu propio login fuera de `AuthService`. |
-| `checkPasswordPolicy(pw, min?)` | Devuelve por qué se rechaza una contraseña (`too_short`, `too_long`, `too_common`) o `null`. |
-| `SessionTokens` | Tokens de sesión firmados y con caducidad: `issue(accountId, sessionVersion)` y `verify(token)` (`null` si no vale). |
-| `verifyGoogleIdToken(token, clientId)` | Comprueba un ID token de Google Sign-In y devuelve la identidad, o `null`. |
 
 [API completa (en inglés) →](/api/)

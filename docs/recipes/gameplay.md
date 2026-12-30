@@ -1,6 +1,6 @@
 # Gameplay: items, effects, crafting, quests, events and PvP
 
-Small pieces of `@mesh2play/game` for the rules most games end up writing. They are plain functions and JSON state: deterministic, so every device runs them the same way, and optional, so you use one, several or none, and replace any of them with your own.
+Small pieces of the [game kit](/examples/game-kit), code to copy into your game, for the rules most games end up writing. They are plain functions and JSON state: deterministic, so every device runs them the same way, and optional, so you use one, several or none, and replace any of them with your own.
 
 Nothing here assumes an RPG. Slots are names you choose (`weapon` and `ring1`, or `driver`, `body`, `wheels` and `wing`), stats are any numbers you name (`speed`, `accel`, `handling`), an inventory has as many slots as you say (40, or 2), and requirements such as level or class only apply if your items use them. [A kart racer](#example-a-kart-racer) below is built from the same pieces as the RPG examples.
 
@@ -20,7 +20,7 @@ Nothing here assumes an RPG. Slots are names you choose (`weapon` and `ring1`, o
 ## Inventory and equipment
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry, equipFromInventory, equipmentStats, unequipToInventory, type EquipmentData } from './game-kit';
 
 const items = createItemRegistry().load({
   ring: { type: 'ring', slot: 'ring1', slots: ['ring2'], stats: { luck: 2 } },   // two ring slots
@@ -54,7 +54,7 @@ An inventory is what your game says it is:
 | Tabs and a "sort" button | `inv.list((stack, def) => def.tags?.includes('quest'))`, `inv.sort()` (deterministic, merges stacks) |
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry } from './game-kit';
 
 const items = createItemRegistry().load({
   gold: { type: 'currency', stack: 9_999_999 },
@@ -79,7 +79,7 @@ The hub has its own, much larger cap per account for items it keeps (`maxItems`,
 ## Status effects
 
 ```ts
-import { EffectBook, type ActiveEffect } from '@mesh2play/game';
+import { EffectBook, type ActiveEffect } from './game-kit';
 
 const fx = new EffectBook<{ hp: number }>()
   .define({ id: 'stun', duration: 40, tags: ['cc'], prevents: ['act'] })            // nothing at all
@@ -101,7 +101,7 @@ Buffs, debuffs, damage and healing over time, shields, stacks, refresh or replac
 ## Crafting
 
 ```ts
-import { craft, craftable, type CraftRecipe } from '@mesh2play/game';
+import { craft, craftable, type CraftRecipe } from './game-kit';
 
 const ironSword: CraftRecipe = { needs: { iron: 3, wood: 1 }, gives: { iron_sword: 1 }, tools: ['hammer'], reqLevel: 5 };
 const enchant: CraftRecipe = { needs: { iron_sword: 1, rune: 1 }, gives: { fire_sword: 1 }, chanceBp: 7000 }; // 70%
@@ -116,7 +116,7 @@ const r = craft(bag, enchant, { rng: world.rng });        // 'failed' uses the m
 ## Quests
 
 ```ts
-import { QuestBook, createQuestState } from '@mesh2play/game';
+import { QuestBook, createQuestState } from './game-kit';
 
 const quests = new QuestBook()
   .define({ id: 'wolves', objectives: [{ event: 'kill', target: 'wolf', count: 5 }, { event: 'talk', target: 'smith' }], meta: { gold: 50 } })
@@ -135,7 +135,7 @@ Events are yours (`kill`, `collect`, `craft`, `win`…), so a quest can count an
 ## World events
 
 ```ts
-import { EventCalendar } from '@mesh2play/game';
+import { EventCalendar } from './game-kit';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const calendar = new EventCalendar([
@@ -154,7 +154,7 @@ The calendar is data: ship it with the game, or keep it in hub shared data to ch
 ## Consumables
 
 ```ts
-import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from '@mesh2play/game';
+import { Inventory, counterUid, createInventory, createItemRegistry, useItem } from './game-kit';
 
 const items = createItemRegistry().load({
   potion: { type: 'potion', stack: 20, heal: { hp: 50 } },
@@ -173,7 +173,7 @@ When the potion is a hub item (bought in the shop, traded), using it is a `destr
 ## Active and passive skills
 
 ```ts
-import { SkillBook, applyModifiers, createSkillState } from '@mesh2play/game';
+import { SkillBook, applyModifiers, createSkillState } from './game-kit';
 
 const skills = new SkillBook<{ target: { hp: number } }>()
   .define({ id: 'fireball', cost: 10, cooldown: 40, range: 6, target: 'enemy', cast: (ctx, lvl) => { ctx.target.hp -= 30 + lvl * 5; } })
@@ -192,7 +192,7 @@ Class, level and a resource only count if your game has them: `learn(state, {}, 
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { attack, damageType } from '@mesh2play/game';
+import { attack, damageType } from './game-kit';
 
 const FIRE = damageType('fire');                        // fireMin, fireMax against fireRes
 const ICE = damageType('ice', { canMiss: true });
@@ -205,7 +205,7 @@ Resistance is in basis points (2500 = 25%), capped at 100%; a negative value is 
 ## PvP zones
 
 ```ts
-import { canHarm, type ZoneRule } from '@mesh2play/game';
+import { canHarm, type ZoneRule } from './game-kit';
 
 const zoneAt = (x: number, y: number): ZoneRule => (map.isSafe(x, y) ? 'safe' : pvpAreas.has(areaOf(x, y)) ? 'pvp' : 'pve');
 const ok = canHarm(
@@ -231,7 +231,8 @@ The same pieces, shaped differently: the "equipment" is the kart, chosen once be
 
 ```ts
 import { Rng } from '@mesh2play/core';
-import { DropTableSchema, Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, rollDrops, useItem, type EquipmentData } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
+import { Inventory, checkLoadout, counterUid, createInventory, createItemRegistry, equipItem, equipmentStats, useItem, type EquipmentData } from './game-kit';
 
 // Parts: each with its own stats; the slot names are yours.
 const parts = createItemRegistry().load({
@@ -255,9 +256,9 @@ const pickups = createItemRegistry().load({
   turbo: { type: 'pickup', consumable: true, effect: 'boost' },
   triple_bolt: { type: 'pickup', consumable: true, stack: 3 },   // three uses in one slot
 });
-const box = (place: number) => DropTableSchema.parse([{ chance: 10000, oneOf: place <= 2
+const box = (place: number): DropTable => [{ chance: 10000, oneOf: place <= 2
   ? [{ item: 'oil', weight: 5 }, { item: 'triple_bolt', weight: 1, qty: 3 }]
-  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }]);
+  : [{ item: 'turbo', weight: 4 }, { item: 'triple_bolt', weight: 2, qty: 3 }] }];
 
 const rng = new Rng(raceSeed);                                     // the match's shared seed
 const held = new Inventory(createInventory(2), pickups, counterUid('me-'));

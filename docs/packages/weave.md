@@ -34,11 +34,11 @@ links.sameNetwork(peer); // seen at this player's public address: behind one rou
 
 Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when. Messages to the same player in the same turn go as one (`pack`, default on; a fast one up to about 1 KB, so it is not split on the way); a peer of 0.4 cannot read them. While this player's upload is full (`links.full`), an unreliable message waits and a newer one with the same `key` replaces it: [When a player's upload is full](/guide/weave#when-a-player-s-upload-is-full).
 
-`probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC); `classifyNat(candidates, servers)` is the rule it applies. `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`); `canCarry()` is true on computers (and servers), which carry for others and keep more neighbours. `PeerLinks.has(peer)` says whether a link is open or opening; `drop(peer)` closes one on purpose (not a failure: no wait after it).
+`probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC). `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`); `canCarry()` is true on computers (and servers), which carry for others and keep more neighbours. `PeerLinks.has(peer)` says whether a link is open or opening; `drop(peer)` closes one on purpose (not a failure: no wait after it).
 
 ## Weave and the game's mesh
 
-`Weave` wraps the `PeerLinks` with the same surface, so every player of a room reaches every other one: directly, through another player linked to both (of the room, or a neighbour on the game's mesh), and through the hub for room messages. Messages through anyone else are sealed end to end (`SealKeys`). See [Weave](/guide/weave).
+`Weave` wraps the `PeerLinks` with the same surface, so every player of a room reaches every other one: directly, through another player linked to both (of the room, or a neighbour on the game's mesh), and through the hub for room messages. Messages through anyone else are sealed end to end. See [Weave](/guide/weave).
 
 ```ts
 const signals = new SignalerSet({ fallback: 'mesh' });
@@ -55,9 +55,9 @@ weave.route(peer); weave.live; weave.onRoute((peer, route) => {});
 
 - `Weave`: `member` says who is a player of the scene (the others linked are mesh neighbours: they carry and are carried, but never get the scene's messages); `pass` lets through, from anyone, the messages of a layer above (a newcomer asking for its place in the open world). `connect(peer)` and `release(peer)` keep one more player or stop keeping it (an area neighbour); `tidy()` forgets those no longer members after a change of scene and returns them. `nat` (`probeNat`) and `netmap` are told to the neighbours (`weave.nat`, `weave.reachesHard`). With `turn: 'last'` (default) a pair whose direct link goes through TURN is carried by a computer linked to both without it, not busy and at most 40 ms slower; `detours` (default on) takes a computer much faster than the direct path; after `meetAfterMs` (6 s) with no live way, a player introduces the other to up to two of its neighbours (nearest to both on the Netmap, proven carriers first), who carry the pair. `isMember(peer)`, `inUse(peer)` (a link the room needs), `computer` overrides `canCarry()`, `placeOf` gives a player's Netmap place from its presence note (`weave.placeOf(peer)`: that, or what a neighbour told; `weave.rttOf(peer)`: the round trip last measured on its link; `weave.pathOf(peer)`: which way it went, `'local'` on this player's network; `weave.computer(peer)`: whether it is a computer, as it says once linked). With `sign` (the device key's signature; `verify` defaults to `verifyValue`) and `relay` (a `SignalRelay` around the hub's signaller, given to the `PeerLinks`), a link to a player that one of this player's links reaches opens through that player: each sealing key goes signed once per page, the signals sealed; the hub when nobody is linked to both or nothing came back in 1.5 s. `carrySignals: false` passes on no other player's signals (`bridge: false` alone still does).
 - `GameMesh` keeps the neighbours: the nearest computers on the Netmap from the mesh room's public notes (four on a computer, two on a phone), one at random, a calm swap every 30 s, unused links to players outside the room closed after a minute, `maxLinks`. In a big mesh (more than 50 in its room) it reads the presence every two minutes while every neighbour is linked, at once when one is missing.
-- `Netmap` is this player's place (Vivaldi coordinates with heights): `observe(peer, rtt, theirPlace, theirError)`, `coord`, `error`; `estimate(a, b)` predicts a round trip; `coordText` and `parseCoord` write and read it in a note, `validCoord` checks one told by someone else.
+- `Netmap` is this player's place (Vivaldi coordinates with heights): `observe(peer, rtt, theirPlace, theirError)`, `coord`, `error`; `estimate(a, b)` predicts a round trip; `parseCoord` reads one from a presence note.
 - `SignalerSet` joins several signalling rooms into one signaller: each signal goes to the room where its addressee was seen (`saw`), else to the `fallback`; `remove(name)` stops using one.
-- `publicNote(note)` is the part of a presence note other players get from the hub (`PUBLIC_NOTE_KEYS`: device, network, proven carrier, place).
+- `publicNote(note)` is the part of a presence note other players get from the hub (device, network, proven carrier, place).
 
 ## HubSignaler
 
@@ -96,7 +96,7 @@ for (const w of areas.audience()) links.send(w.id, myState); // w.full: it looks
 areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; areas.where(peer);
 ```
 
-`links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). In a crowd a player sees only its nearest `most` (16), plus whom it focuses and dealt with in the last 5 s (`touch`), and tells its neighbours whom it sees: `audience()` is who sees this player; `full` is set by those that look at it: their 6 nearest (`nearest`), their focus and those they dealt with. `leave()` tells the neighbours at once. A neighbour introduces the players nearest to the other first (its nearest again every 2 s), and `hear(peer, place, speed)` takes where a neighbour sees a player now (`mesh2play` feeds it the crowd's digests): in a crowd of hundreds, each one learns in time which are nearest. With `grain`, this player's place is told rounded to it and with no speed; `place(at, sight, eyes)` also tells what it sees with, and `where(peer)` gives the others' (for a game that hides players). `delaunayNeighbours(points)` gives the cells' neighbours by index.
+`links` needs `send`, `connect` and `release` (any transport; `mesh2play` uses its own). In a crowd a player sees only its nearest `most` (16), plus whom it focuses and dealt with in the last 5 s (`touch`), and tells its neighbours whom it sees: `audience()` is who sees this player; `full` is set by those that look at it: their 6 nearest (`nearest`), their focus and those they dealt with. `leave()` tells the neighbours at once. A neighbour introduces the players nearest to the other first (its nearest again every 2 s), and `hear(peer, place, speed)` takes where a neighbour sees a player now (`mesh2play` feeds it the crowd's digests): in a crowd of hundreds, each one learns in time which are nearest. With `grain`, this player's place is told rounded to it and with no speed; `place(at, sight, eyes)` also tells what it sees with, and `where(peer)` gives the others' (for a game that hides players).
 
 ## Topic: something many follow
 
@@ -122,7 +122,7 @@ What goes up:
 
 What goes down: the newest only (a state), or with `ordered` every message in order (a chat, a document's edits): each player keeps the last 256, and one missed is fetched from the parent (`onGap(from, to)` when it is too old). `cell` gives this player's cell, and the root sends everyone the count per cell once a second (`census`). `move()` leaves the parent for another (not asked again for a minute). `spare` lets a player take others beyond its `fanout` when the tree has no room left anywhere else. `depth`, `size`, `parent`, `children`, `peers` (the links it needs), `latest`, `run` and `seq`, `leave()`.
 
-`links` needs `send`, `connect` and `release`. Totals and data are only as trusted as the keys: pass `sign` (this player's device key) and `verify`; with `verifyLater` (`verifyValueLater`) too, the root checks what comes up away from the page's thread, so a crowd's totals never hold a frame. `reduceValues(how, a, b)` is the combining `reduce` does.
+`links` needs `send`, `connect` and `release`. Totals and data are only as trusted as the keys: pass `sign` (this player's device key) and `verify`; with `verifyLater` (`verifyValueLater`) too, the root checks what comes up away from the page's thread, so a crowd's totals never hold a frame.
 
 **Messages to the root** (`tell(data)`, heard at the root with `onTell(fn(by, data, id, signature))`): an action on what the tree is about, signed by its sender, up the tree (both trees with `DualTopic`); the root hears it once. A relay passes on 20 a second from each player (bursts of 40), a player without a place keeps 64 for two seconds, and one bigger than 2 KB of JSON is refused. This is how a crowd acts on a shared thing.
 
@@ -144,16 +144,9 @@ With `roots`, the root (whoever it is) passes things on in both trees, and `rero
 
 With 200 players passing on to 3 each, a relay's network going without a word every half second: with one tree 11 % of the messages reach a player more than 0.4 s late (those below it wait until they notice); with two, 0.04 %.
 
-## Probe: who is still there
+## Who is still there
 
-Finds the way SWIM does whether the players this one is linked with are still there. Any message is a sign of life; a link silent for a second gets a ping every 200 ms; with no answer, two players linked with both are asked to ping it too. No answer at all: down. An answer only through them: the player is there, but this link is broken. A player whose network went is found within about two seconds (WebRTC takes from several to thirty), a link that loses a third of its messages is never taken down (it asks more pings the more a link loses), and a link that talks costs nothing. `Weave` runs one on its links (`probe: false` to turn it off) and drops a link it finds down. Its messages carry `PROBE_TAG`.
-
-```ts
-const probe = new Probe({ me, links, through: (peer) => linkedWithBoth(peer) });
-links.onMessage((from, msg) => probe.receive(from, msg) || game(from, msg));
-probe.onDown((peer, alive) => links.drop(peer)); // alive: reach it through another player
-setInterval(() => probe.tick(), 200);
-```
+Finds the way SWIM does whether the players this one is linked with are still there. Any message is a sign of life; a link silent for a second gets a ping every 200 ms; with no answer, two players linked with both are asked to ping it too. No answer at all: down. An answer only through them: the player is there, but this link is broken. A player whose network went is found within about two seconds (WebRTC takes from several to thirty), a link that loses a third of its messages is never taken down (it asks more pings the more a link loses), and a link that talks costs nothing. `Weave` runs one on its links (`probe: false` to turn it off) and drops a link it finds down.
 
 ## Edge hubs
 
@@ -260,7 +253,7 @@ A message bigger than 16 KiB goes in numbered pieces on the reliable channel and
 
 The status turns `open` only when **both** sides are: each says so on its reliable channel as soon as it opens and waits to hear the other, so a message sent the moment `open` fires is never lost because the other side was still opening. A peer of 0.3.0, which does not say so, is taken as open after 1.5 s.
 
-`Negotiator` is the signalling half of a WebRTC connection (offer, answer, candidates, IP privacy), shared by `RtcPeer` and `VoiceChat`; `sameNetwork` says whether both sides were seen at one public address (behind one router; never with `privacy: 'relay'`); signals carry an optional `ch` so several connections to the same peer stay apart. An `RtcPeer` not open after 3 s, and again after 8 s, sends again what may have been lost on the way (`resend`: its offer or answer and its candidates; `knock`: "I am here" to the side that offers), and the same offer arriving twice gets its answer again.
+`RtcPeer` and `VoiceChat` share the signalling half of a WebRTC connection (offer, answer, candidates, IP privacy); `sameNetwork` says whether both sides were seen at one public address (behind one router; never with `privacy: 'relay'`); signals carry an optional `ch` so several connections to the same peer stay apart. An `RtcPeer` not open after 3 s, and again after 8 s, sends again what may have been lost on the way (`resend`: its offer or answer and its candidates; `knock`: "I am here" to the side that offers), and the same offer arriving twice gets its answer again.
 
 ### connectBest
 
@@ -310,16 +303,10 @@ await tickets.redeem(t);                      // → accountId once; null if for
 
 Tells a player its line is being flooded (most peers losing half their packets for two seconds), to report it. See [Security](/guide/security#players-ip-addresses-at-no-cost).
 
-### Framing and limits
-
-`frame(bytes)` / `FrameReader` implement `[u32 length][payload]` framing with a maximum frame size, used by stream transports.
-
 ## Other helpers
 
 | Export | What it is for |
 |---|---|
 | `BaseConnection`, `Listeners` | Building blocks for writing your own transport (listener lists with unsubscribe). |
-| `encodeBytes(codec, msg)` | Encodes with any codec and always returns bytes, for binary transports. |
-| `DEFAULT_MAX_FRAME`, `DEFAULT_MAX_DATAGRAM` | Default size limits of a stream frame and of a datagram (see [Framing and limits](#framing-and-limits)). |
 
 [Full API →](/api/)

@@ -117,7 +117,7 @@ Nada en Weave es de juegos: lleva mensajes entre navegadores. Chats, pizarras y 
 
 ## Qué hace un relevo
 
-Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensajes que pasan por otro van sellados de extremo a extremo (`SealKeys`: ECDH sobre P-256 y AES-GCM, con el remitente y el destinatario atados a cada mensaje, así que un relevo no puede leerlos, cambiarlos, repetirlos ni falsificarlos). Las claves públicas viajan por el hub, que garantiza quién envió cada señal, o por la malla, firmadas con la clave del aparato de su jugador. Un mensaje fiable llega en orden, se confirma de extremo a extremo y se reenvía hasta que lo está: un relevo que se va, o el cambio a otro camino, no pierde nada. Cada relevo lleva como mucho 64.000 bytes por segundo por pareja y el presupuesto de cuatro parejas en total; pasadas cuatro parejas dice que está ocupado, y las nuevas buscan en otro sitio.
+Reenvía bytes entre dos jugadores conectados a él, y nunca los lee: los mensajes que pasan por otro van sellados de extremo a extremo (ECDH sobre P-256 y AES-GCM, con el remitente y el destinatario atados a cada mensaje, así que un relevo no puede leerlos, cambiarlos, repetirlos ni falsificarlos). Las claves públicas viajan por el hub, que garantiza quién envió cada señal, o por la malla, firmadas con la clave del aparato de su jugador. Un mensaje fiable llega en orden, se confirma de extremo a extremo y se reenvía hasta que lo está: un relevo que se va, o el cambio a otro camino, no pierde nada. Cada relevo lleva como mucho 64.000 bytes por segundo por pareja y el presupuesto de cuatro parejas en total; pasadas cuatro parejas dice que está ocupado, y las nuevas buscan en otro sitio.
 
 ## Cuando la subida de un jugador está llena
 

@@ -4,7 +4,7 @@ import { hashValue, signValue, verifyValue } from './crypto';
 
 /**
  * What an auditor needs to replay a chunk of game.
- * Your game implements it once (usually wrapping an `@mesh2play/game` `World`).
+ * Your game implements it once (its step and its snapshot).
  */
 export interface ReplayableSim<Snapshot, Input> {
   restore(snapshot: Snapshot): void;
@@ -114,14 +114,6 @@ export function judgeAudit(task: AuditTask, answer: AuditAnswer, expected?: stri
 export function shouldAudit(beaconValue: string, chunkId: string, rateBp: number, value = 0, alwaysAbove = Infinity): boolean {
   if (value >= alwaysAbove) return true;
   return new Rng(seedFrom(beaconValue, chunkId)).chance(Math.min(BP, rateBp));
-}
-
-/**
- * Probability (0..1) that a cheater trying `attempts` times is never caught
- * with an audit rate of `rateBp`.
- */
-export function evasionProbability(attempts: number, rateBp: number): number {
-  return Math.pow(1 - rateBp / BP, attempts);
 }
 
 // ---------------------------------------------------------------------------

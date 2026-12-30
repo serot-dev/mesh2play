@@ -3,7 +3,7 @@
 // keep it together, each running the same `craft` rules on what everyone asks for. A player only
 // says what it wants to do; one that edits its own screen changes nothing.
 import { Rng } from '@mesh2play/core';
-import { Inventory, craft, craftable, createInventory, createItemRegistry, type CraftRecipe, type InventoryData } from '@mesh2play/game';
+import { Inventory, craft, craftable, createInventory, createItemRegistry, type CraftRecipe, type InventoryData } from '../../game-kit';
 import { shared, type Action } from 'mesh2play';
 import { playground, type Player } from '../kit';
 

@@ -1,6 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { InterpolationBuffer, IsoProjection, keysToDir, screenDirToIsoDir, vectorToDir } from 'mesh2play';
+import { InterpolationBuffer, IsoProjection, screenDirToIsoDir } from 'mesh2play';
+import { keysToDir, vectorToDir } from '../src/screen/directions';
 import { createI18n, detectLanguage, translateDom } from 'mesh2play/i18n';
 
 describe('IsoProjection', () => {

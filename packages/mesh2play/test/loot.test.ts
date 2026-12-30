@@ -1,15 +1,16 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /** The code of the "Drops and loot" recipe, played: what a boss gives to those that fought it, and what it leaves on the ground. */
 import { seedFrom } from '@mesh2play/core';
-import { DropTableSchema, distributeLoot, lootGrants, pickUpError, pickedUp, type GroundDrop, type LootAward } from '@mesh2play/game';
+import { type DropTable } from '@mesh2play/core';
+import { distributeLoot, lootGrants, pickUpError, pickedUp, type GroundDrop, type LootAward } from '../../../examples/game-kit';
 import { shared, type World } from 'mesh2play';
 import { describe, expect, it } from 'vitest';
 import { play, setup } from './players.js';
 
 type Boss = { fight: number; hp: number; damage: Record<string, number>; ground: GroundDrop[]; taken: LootAward[] };
 
-const forEach = DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 200, max: 400 }]);
-const forOne = DropTableSchema.parse([{ chance: 10000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }]);
+const forEach: DropTable = [{ item: 'gold', chance: 10000, min: 200, max: 400 }];
+const forOne: DropTable = [{ chance: 10000, oneOf: [{ item: 'crown', weight: 1 }, { item: 'cape', weight: 3 }] }];
 
 /** Who gets what: the same on every member of the committee. */
 const lootOf = (b: Boss, onGround = false) => distributeLoot({

@@ -11,7 +11,7 @@
 // can only be a replay, and the hub flags it. Honest cases (a second device, cleared data, a lost
 // answer, two tabs) are tested never to be flagged.
 import { Mesh2Play, type KeyValueStore } from 'mesh2play';
-import { DropTableSchema, rollDrops } from '@mesh2play/game';
+import { rollDrops, type DropTable } from '@mesh2play/core';
 import { playground, type Player } from '../kit';
 
 /** The device's storage, which this demo can copy and restore (as a player copying the save folder). */
@@ -34,10 +34,10 @@ class DeviceStore implements KeyValueStore {
   }
 }
 
-const CHEST = DropTableSchema.parse([
+const CHEST: DropTable = [
   { item: 'gold', chance: 10000, min: 5, max: 50 },
   { chance: 2500, oneOf: [{ item: 'ring', weight: 3 }, { item: 'crown', weight: 1 }] },
-]);
+];
 const ICON: Record<string, string> = { gold: '🪙', ring: '💍', crown: '👑' };
 type Progress = { tick: number; xp: number; bag: Record<string, number>; chest: number };
 

@@ -25,7 +25,7 @@
  * checks it.
  */
 import { Rng, canonicalJson, hashState, seedFrom } from '@mesh2play/core';
-import { DropTableSchema, distributeLoot, lootGrants, type LootResult } from '@mesh2play/game';
+import { distributeLoot, lootGrants, type LootResult } from '../game-kit';
 import { DeltaCodec, ReplicaStore, Replicator, COMMITTEE_TAG, Committee, type EntityState, type Action, type CommitteeSpec } from '@mesh2play/verified';
 import { generateKeyPair, rankByRtt, signBatch, type KeyPair, type Receipt } from '@mesh2play/proof';
 import { HubClient } from '@mesh2play/hub';
@@ -575,8 +575,8 @@ export async function runRaid(o: {
       id: `raid:${instance}:${s.killTick}`, // the boss instance makes it unique forever: item uids come from it
       seed: seedFrom(seed, 'boss', s.killTick),
       participants: s.heroes.map((h) => ({ id: players.get(h.id)!.id, contribution: h.dmg + h.heal })),
-      personal: DropTableSchema.parse([{ item: 'gold', chance: 10000, min: 200, max: 400 }, { item: 'potion', chance: 3000 }]),
-      shared: DropTableSchema.parse([{ chance: 10000, oneOf: [{ item: 'dragon_crown', weight: 1 }, { item: 'scale_cape', weight: 3 }] }]),
+      personal: [{ item: 'gold', chance: 10000, min: 200, max: 400 }, { item: 'potion', chance: 3000 }],
+      shared: [{ chance: 10000, oneOf: [{ item: 'dragon_crown', weight: 1 }, { item: 'scale_cape', weight: 3 }] }],
       assign: 'contribution',
       minShareBp: 300,
     });

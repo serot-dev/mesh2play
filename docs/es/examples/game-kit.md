@@ -1,9 +1,11 @@
-# @mesh2play/game
+# Kit de juego
 
-Ayudas opcionales para juegos, deterministas y sin red dentro, así que también valen para un juego de un jugador: reglas, mapas, y entidades, componentes y sistemas. Coge lo que necesites: un juego solo lleva lo que usa.
+Reglas, mapas, y entidades, componentes y sistemas para juegos, deterministas y sin red dentro, así que también valen para un juego de un jugador. No es un paquete: es código para copiar en tu juego y cambiarlo como quieras.
+
+Copia la carpeta [`examples/game-kit`](https://github.com/serot-dev/mesh2play/tree/main/examples/game-kit) en tu código, o solo los archivos que necesites, e instala aquello en lo que se apoya:
 
 ```bash
-npm i @mesh2play/game
+npm i @mesh2play/core zod
 ```
 
 ## Reglas
@@ -23,13 +25,13 @@ applyModifiers(stats, [{ stat: 'hp', flat: 50 }, { stat: 'hp', bp: 1000 }]); // 
 ### Contenido validado
 
 ```ts
-import { createItemRegistry, Registry, DropTableSchema } from '@mesh2play/game';
+import { createItemRegistry, Registry } from './game-kit';
 import { z } from 'zod';
 
 const items = createItemRegistry().load(itemsJson);   // lanza un error claro si algo está mal
 items.get('bronze_sword').stats;
 
-const Monster = z.object({ hp: z.number().int().min(1), exp: z.number().int(), drops: DropTableSchema });
+const Monster = z.object({ hp: z.number().int().min(1), exp: z.number().int(), drops: z.array(z.string()) });
 const monsters = new Registry('monster', Monster).load(monstersJson);
 ```
 
@@ -60,7 +62,7 @@ equipmentStats(items, equipment);
 ### Combate
 
 ```ts
-import { attack, PHYSICAL, MAGIC, SPIRIT } from '@mesh2play/game';
+import { attack, PHYSICAL, MAGIC, SPIRIT } from './game-kit';
 
 const r = attack(world.rng, atacante, defensor);                               // físico
 const m = attack(world.rng, mago, objetivo, { kind: MAGIC, powerBp: 15000 });  // bola de fuego x1,5
@@ -72,10 +74,10 @@ Daño = `aleatorio(min..max) × poder − aleatorio(defMin..defMax)`, mínimo 0.
 ### Botín
 
 ```ts
-const table = DropTableSchema.parse([
+const table: DropTable = [
   { item: 'gold', chance: 7000, min: 10, max: 40 },
   { chance: 200, oneOf: [{ item: 'ring', weight: 3 }, { item: 'necklace', weight: 1 }] },
-]);
+];
 rollDrops(table, rng, suerteBp);   // [{ item, qty }]
 ```
 
@@ -132,7 +134,7 @@ Casillas, terreno, quién está cerca, caminos, física y bloques.
 8 direcciones en sentido horario desde el norte: `0=N 1=NE 2=E 3=SE 4=S 5=SO 6=O 7=NO`.
 
 ```ts
-import { DIRS, dirTo, stepDir, tileDist, opposite } from '@mesh2play/game';
+import { DIRS, dirTo, stepDir, tileDist, opposite } from './game-kit';
 stepDir(5, 5, 2);        // [6, 5]
 dirTo(0, 0, 3, 3);       // 3 (SE)
 tileDist(0, 0, 3, 1);    // 3 (las diagonales cuentan 1)
@@ -141,7 +143,7 @@ tileDist(0, 0, 3, 1);    // 3 (las diagonales cuentan 1)
 ### TileMap
 
 ```ts
-import { TileMap } from '@mesh2play/game';
+import { TileMap } from './game-kit';
 
 const map = TileMap.fromRows([
   '#######',
@@ -222,7 +224,7 @@ Un lobo es una entidad con `Position + Health + Fighter + Mob`. Para que vuele, 
 ### Uso
 
 ```ts
-import { World, defineComponent } from '@mesh2play/game';
+import { World, defineComponent } from './game-kit';
 
 const Position = defineComponent('position', { x: 0, y: 0 });
 const Health = defineComponent('health', { hp: 10, max: 10 });
@@ -262,6 +264,8 @@ world.step(); // ejecuta los sistemas y avanza el tick
 ### Snapshots
 
 ```ts
+import { World } from './game-kit';
+
 const foto = world.snapshot();      // serializable (incluye el estado del azar)
 const otro = new World().register(Position, Health);
 otro.restore(foto);                 // continúa EXACTAMENTE igual
@@ -290,4 +294,3 @@ Los snapshots son la base del [rollback](/es/packages/verified#rollback), las au
 | `fromFx(v)` | De punto fijo a casillas, solo para dibujar (lo contrario de `toFx`). |
 | `inRect(r, x, y)` | ¿Está un punto dentro de un rectángulo (salas de `generateTerrain`)? |
 
-[API completa (en inglés) →](/api/)

@@ -9,6 +9,6 @@ Thanks for helping! The full guide is in [docs/guide/contributing.md](docs/guide
 5. Add your change to `CHANGELOG.md` under "Unreleased".
 6. Open a pull request explaining what and why.
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(game): …`, `fix(weave): …`, `docs: …`.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(hub): …`, `fix(weave): …`, `docs: …`.
 
 Publishing a version, the docs site and the temporary dependency overrides are the maintainers' part: [RELEASING.md](RELEASING.md).

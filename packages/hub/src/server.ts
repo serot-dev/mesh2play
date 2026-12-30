@@ -8,13 +8,10 @@ export { createHub, toNodeHandler, withClientIp, DEFAULT_STAFF_ROLES, type HubOp
 export { DEFAULT_ROOM_TYPES } from './rooms';
 export type { EconomyOptions } from './economy';
 export { cloudflareTurn, turnOnly, type CloudflareTurnOptions, type TurnProvider } from './turn';
-export { verifyStripeSignature, hmacHex, type StoreOptions, type StripeOptions } from './payments';
+export type { StoreOptions, StripeOptions } from './payments';
 export type { IapOptions, AppleIapOptions, GoogleIapOptions, VerifiedPurchase } from './iap';
 export { runConformance, type ConformanceResult, type ConformanceOptions } from './conformance';
 export { AuthService, type AuthServiceOptions, type AuthResult, type AuthError } from './auth/service';
-export { SessionTokens, type SessionClaims, type SessionOptions } from './auth/sessions';
-export { hashPassword, verifyPassword, checkPasswordPolicy, BCRYPT_COST, type PasswordProblem } from './auth/passwords';
-export { verifyGoogleIdToken, type GoogleIdentity } from './auth/google';
+export type { GoogleIdentity } from './auth/google';
 export { MemoryAccountStore, type Account, type AccountStore } from './auth/store';
-export { LoginThrottle } from './auth/throttle';
 export { sessionCookie, clearCookie, readCookie, isAllowedOrigin, type CookieOptions } from './auth/http';

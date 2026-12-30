@@ -9,7 +9,7 @@ The complete file is `examples/server/mini-server.ts`; `examples/server/smoke.ts
 ## 1. The world
 
 ```ts
-import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from '@mesh2play/game';
+import { World, defineComponent, AOIGrid, generateTerrain, stepDir } from './game-kit';
 
 const map = generateTerrain({ width: 128, height: 128, seed: 42, towns: [{ x: 58, y: 58, w: 12, h: 12 }] });
 const Position = defineComponent('position', { x: 64, y: 64, dir: 4 });
@@ -138,7 +138,7 @@ net.onMessage((m: any) => {
 
 ## Next steps
 
-- Combat, loot, skills and effects: [`@mesh2play/game`](/packages/game) and the [Dungeon example](/examples/dungeon).
+- Combat, loot, skills and effects: the [game kit](/examples/game-kit) and the [Dungeon example](/examples/dungeon).
 - Zero-lag controls: [Hiding latency](/guide/latency) and the [playable rollback duel](/examples/duel).
 - UDP transports: [Networking & UDP](/guide/networking).
 - The same game with no server: [Quick start](/guide/quick-start).

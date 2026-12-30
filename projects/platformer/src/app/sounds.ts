@@ -153,7 +153,7 @@ export class RaceSounds {
     if (r) {
       // What happened around: explosions, crates breaking, a comet or a seeker coming for this player.
       for (const b of s.blasts) if (b.at > prev.tick && b.at <= s.tick) add('blast', near(b.x) * 1.2);
-      for (const idx of s.broken.slice(prev.broken)) add('crate', near((idx % sim.track.map.width) * TILE));
+      for (const idx of s.broken.slice(prev.broken)) add('crate', near((idx % sim.track.cols) * TILE));
       if (now.comets > prev.comets && s.comets.some((c) => c.target === me)) add('warning');
       if (now.seekers > prev.seekers && s.seekers.some((k) => k.target === me)) add('warning', 0.7);
     }

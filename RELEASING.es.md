@@ -12,7 +12,7 @@ El número de versión está en el `package.json` raíz y debe coincidir en cada
 2. `npm run check` y sube los cambios a `main`.
 3. Cuando sus comprobaciones estén en verde, sube la etiqueta de la versión: `git tag v<versión>` y `git push origin v<versión>`. En GitHub no hay que crear nada a mano.
 
-Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica los paquetes en npm con procedencia y crea la release, con sus notas de `CHANGELOG.md` y adjuntos `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir) y `platform-race-<versión>.zip` (el juego por su cuenta). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions).
+Entonces `.github/workflows/release.yml` comprueba que la etiqueta coincide con la versión, pasa las comprobaciones, publica en npm con procedencia los paquetes que no son `private` y crea la release, con sus notas de `CHANGELOG.md` y adjuntos `mesh2play-hub-php-<versión>.zip` (el hub PHP sin sus tests, listo para subir) y `platform-race-<versión>.zip` (el juego por su cuenta). No necesita ningún token guardado: en npmjs.com cada paquete confía en este repositorio y en `release.yml` (paquete → Settings → Trusted Publisher → GitHub Actions).
 
 **Un paquete nuevo** hay que publicarlo una vez a mano antes de que pueda confiar en el workflow: con la versión subida y las comprobaciones pasadas, `npm login`, `npm run build` y `npm publish -w packages/<nombre> --access public`; después su Trusted Publisher, y la etiqueta. El workflow no toca lo que npm ya tiene.
 

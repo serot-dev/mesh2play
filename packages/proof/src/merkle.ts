@@ -80,7 +80,7 @@ export function verifyMerkleProof(root: string, value: unknown, proof: readonly 
   }
 }
 
-/** Snapshot shape accepted by {@link snapshotLeaves} (e.g. an `@mesh2play/game` `WorldSnapshot`). */
+/** Snapshot shape accepted by {@link snapshotLeaves}. */
 export interface SnapshotLike {
   tick: number;
   components: Record<string, [number, unknown][]>;
