@@ -14,7 +14,7 @@ const runner = own<Runner, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (r,
 
 const world = await joinWorld({
   hub: 'https://my-hub.example',
-  game: { id: 'race', version: '1.0.0' },
+  app: { id: 'race', version: '1.0.0' },
   things: { runner, cursor: presence<{ x: number; y: number }>() },
   room: { quick: { type: 'race' } },           // or { join: code or link } or { create: { type, visibility } }
 });
@@ -39,11 +39,11 @@ A `Room` has its `code`, `owner`, `players`, `spectators`, `members` (with `away
 
 Inside a room, every player shows its seat to the others (`SeatedLinks`): a message from anyone without a valid seat is ignored, so the hub's limits and kicks hold even when a neighbour introduces someone. A seat is renewed every 20 s; a player that stops renewing keeps it for the type's `holdSeconds` while its Echo plays on, then the others drop it. Back later with a place free, it gets in again by itself; otherwise `on('room')` says `lapsed`. The same account entering on another device, or in another tab, takes its place there, and the first is told: `elsewhere`. Closing the page leaves the room at once.
 
-To bring a player back after a reload, call `resume` before showing the menu. `session.lastRoom(game)` says, without connecting to anything, whether there is a room to go back to:
+To bring a player back after a reload, call `resume` before showing the menu. `session.lastRoom(app)` says, without connecting to anything, whether there is a room to go back to:
 
 ```ts
 if (await session.lastRoom('my-game')) {
-  const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things });
+  const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1' }, things });
   if (await world.rooms.resume()) startPlaying(world);
 }
 ```
@@ -68,7 +68,7 @@ const hero = own<Hero, { dx: number; dy: number }>({
     return then && Math.hypot(then.x - aim.x, then.y - aim.y) < 4 ? { ...h, hp: h.hp - 10 } : h;
   },
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
 world.scene;                                          // 'world'
 const target = world.view<Hero>('hero').get(them)!;
 world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
@@ -115,11 +115,11 @@ const chest = shared<Chest, null>({
   gives: (was, is) => (is.open && !was.open ? [{ id: 'gold', player: is.open, add: { gold: 50 } }] : []),
   fresh: (c) => !c.open,
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero, chest }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero, chest }, sight: 300 });
 world.shared<Chest, null>('chest:north-gate').act('open', null);
 ```
 
-The default way between players is `connectWeb`, opened once when the player joins: WebRTC with the hub's STUN, the game's mesh, and Weave for players without a direct link; a new link to a player that one of this player's links reaches is signalled through it, sealed (`ConnectOptions.sign`, the device key), not through the hub. It enters each scene: a room (its players found in the hub's room `r:<id>`, all linked) or the open world (`w:<game>`: contacts to ask for a way in, links only with the players near). `connect` plugs in another (`GameLinks`; tests use a simulated network; `hold` and `unhold` keep a link for a tree in any scene; `placeOf` and `rttOf`, where players are on the Netmap and the round trip measured to each, let a shared thing's leader be the member nearest the others; `sameNetwork`, whether a player is on this one's network, keeps a shared thing's other members off its leader's network; `carries`, whether a player is on a computer, makes it count more than a phone to keep one). `edges` (optional) sends the signalling to edge hubs instead of the home hub: see [what they are for and what they cost](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
+The default way between players is `connectWeb`, opened once when the player joins: WebRTC with the hub's STUN, the game's mesh, and Weave for players without a direct link; a new link to a player that one of this player's links reaches is signalled through it, sealed (`ConnectOptions.sign`, the device key), not through the hub. It enters each scene: a room (its players found in the hub's room `r:<id>`, all linked) or the open world (`w:<app>`: contacts to ask for a way in, links only with the players near). `connect` plugs in another (`GameLinks`; tests use a simulated network; `hold` and `unhold` keep a link for a tree in any scene; `placeOf` and `rttOf`, where players are on the Netmap and the round trip measured to each, let a shared thing's leader be the member nearest the others; `sameNetwork`, whether a player is on this one's network, keeps a shared thing's other members off its leader's network; `carries`, whether a player is on a computer, makes it count more than a phone to keep one). `parseRoomRef` reads a code, a link or a token. `own`, `presence`, `committeeSize` and `Mesh2Play` come from the packages underneath, which stay usable on their own.
 
 ## The session: `Mesh2Play`
 

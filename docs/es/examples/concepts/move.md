@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Con `joinWorld({ hub, game, things, room })` y la dirección de tu hub no hay nada más. Para un mundo sin salas, di dónde está un héroe (`position`) y hasta dónde ve un jugador (`sight`): [El mundo abierto](/es/guide/open-world). Para algo que compartan todos, el siguiente paso es [craftear juntos](/es/examples/concepts/craft).
+Con `joinWorld({ hub, app, things, room })` y la dirección de tu hub no hay nada más. Para un mundo sin salas, di dónde está un héroe (`position`) y hasta dónde ve un jugador (`sight`): [El mundo abierto](/es/guide/open-world). Para algo que compartan todos, el siguiente paso es [craftear juntos](/es/examples/concepts/craft).

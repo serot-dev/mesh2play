@@ -17,7 +17,7 @@ Funciones nuevas, sin cambiar nada de la 0.5.
 | Telemetría, y su parte del panel | Voluntaria, sin datos personales |
 | Web Push; webhooks de veredictos, baneos y apelaciones | |
 | Correo del staff a un jugador (un buzón en el hub) | Lo lee solo esa cuenta; lo que trae se reclama una vez |
-| Anclas cerca de la raíz de los árboles de una multitud, y enlaces con ellas por WebTransport (UDP) | Solo en uno de los dos árboles, para que si una se va el otro siga entero; un mentiroso no puede ponerla bajo una raíz falsa |
+| Edge hubs cerca de la raíz de los árboles de una multitud, y enlaces con ellos por WebTransport (UDP) | Solo en uno de los dos árboles, para que si uno se va el otro siga entero; un mentiroso no puede ponerlo bajo una raíz falsa |
 
 La red de hubs:
 
@@ -70,8 +70,8 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 
 ## Decidido, y por qué
 
-- **Los paquetes se quedan como están.** Un juego instala `mesh2play`, y lo nuevo va dentro del paquete al que pertenece. Solo hay uno nuevo para algo opcional que la mayoría de los juegos no querría llevar, como `game` y `anchor`.
-- **El TURN es opcional, nunca necesario**, y también los hubs del borde, las anclas y los testigos: un juego funciona solo con el hub principal, en cualquier hosting PHP.
+- **Los paquetes se quedan como están.** Un juego instala `mesh2play`, y lo nuevo va dentro del paquete al que pertenece. Solo hay uno nuevo para algo opcional que la mayoría de los juegos no querría llevar, como `game` y `edge`.
+- **El TURN es opcional, nunca necesario**, y también los edge hubs y los testigos: un juego funciona solo con el hub ancla, en cualquier hosting PHP.
 - **Nadie pierde nada porque lo diga alguien**: solo quita algo un veredicto, con una prueba que se puede repetir.
 - **Sin celdas de juego en servidores del borde**: resuelven la conexión, pero piden un servidor aparte del hosting y devuelven el juego a él.
 - **Sin anfitrión para los demás, ni anfitriones por sectores**: los comités, las zonas y los presupuestos hacen ese trabajo sin esperar a nadie.

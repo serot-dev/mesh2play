@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as Ws, WebSocketServer } from 'ws';
 import { generateKeyPair, signValue, type KeyPair } from '@mesh2play/proof';
-import { AnchorDoor, AnchorLink, Netmap, PeerLinks, SignalRelay, Weave, type AnchorDoorOptions, type ClientChannel, type RtcSignal } from '../src';
+import { EdgeDoor, EdgeLink, Netmap, PeerLinks, SignalRelay, Weave, type EdgeDoorOptions, type ClientChannel, type RtcSignal } from '../src';
 
 const Impl = Ws as unknown as typeof WebSocket;
 const until = async (ok: () => boolean, ms = 5000): Promise<void> => {
@@ -17,17 +17,17 @@ const until = async (ok: () => boolean, ms = 5000): Promise<void> => {
 const closing: (() => void)[] = [];
 afterEach(() => closing.splice(0).forEach((fn) => fn()));
 
-/** An anchor's door on a real server. */
-async function door(o: Partial<AnchorDoorOptions> = {}) {
+/** An edge hub's door on a real server. */
+async function door(o: Partial<EdgeDoorOptions> = {}) {
   const keys = generateKeyPair();
   const http: Server = createServer((_q, r) => r.end());
   await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
   const wss = new WebSocketServer({ server: http, path: '/link', maxPayload: 1 << 20 });
-  const d = new AnchorDoor(wss, { me: keys.publicKey, sign: (v) => signValue(keys.secretKey, v), ...o });
+  const d = new EdgeDoor(wss, { me: keys.publicKey, sign: (v) => signValue(keys.secretKey, v), ...o });
   const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   closing.push(() => (d.close(), http.close(), http.closeAllConnections()));
-  const link = (k: KeyPair, x: Partial<ConstructorParameters<typeof AnchorLink>[0]> = {}) => {
-    const l = new AnchorLink({ url, anchor: keys.publicKey, me: k.publicKey, sign: (v) => signValue(k.secretKey, v), WebSocketImpl: Impl, ...x });
+  const link = (k: KeyPair, x: Partial<ConstructorParameters<typeof EdgeLink>[0]> = {}) => {
+    const l = new EdgeLink({ url, edge: keys.publicKey, me: k.publicKey, sign: (v) => signValue(k.secretKey, v), WebSocketImpl: Impl, ...x });
     const why: (string | undefined)[] = [];
     l.onStatus((s, reason) => s === 'closed' && why.push(reason));
     closing.push(() => l.close());
@@ -36,7 +36,7 @@ async function door(o: Partial<AnchorDoorOptions> = {}) {
   return { d, keys, url, wss, link };
 }
 
-describe('AnchorDoor and AnchorLink', () => {
+describe('EdgeDoor and EdgeLink', () => {
   it('each side proves its key, and what is sent as the link opens arrives, both ways', async () => {
     const { d, link } = await door();
     const ana = generateKeyPair(), got: unknown[] = [], heard: unknown[] = [];
@@ -52,25 +52,25 @@ describe('AnchorDoor and AnchorLink', () => {
     l.onStatus((s) => s === 'open' && l.send({ hello: 1 }));
     await until(() => got.length === 1 && heard.length === 1);
     expect([got, heard]).toEqual([[{ hello: 1 }], [{ welcome: 1 }]]);
-    expect(l.stats()).toEqual({ path: 'anchor' });
+    expect(l.stats()).toEqual({ path: 'edge' });
     await until(() => l.stats()?.rtt !== undefined);
     l.close();
     await until(() => theirs!.status === 'closed' && d.size === 0);
   });
 
-  it('nobody comes in as another player, nor passes for the anchor', async () => {
+  it('nobody comes in as another player, nor passes for the edge hub', async () => {
     const { d, link } = await door();
     const [ana, eve] = [generateKeyPair(), generateKeyPair()], came: string[] = [];
     d.onLink((p) => came.push(p));
     const asAna = link(ana, { sign: (v) => signValue(eve.secretKey, v) });
     await until(() => asAna.status === 'closed');
     expect(asAna.why).toEqual(['bad_signature']);
-    // The player expects another anchor at this address: it does not take this one.
-    const other = link(ana, { anchor: eve.publicKey });
+    // The player expects another edge hub at this address: it does not take this one.
+    const other = link(ana, { edge: eve.publicKey });
     await until(() => other.status === 'closed');
-    expect(other.why[0]).toBe('bad_signature'); // (the anchor's name is part of what is signed)
+    expect(other.why[0]).toBe('bad_signature'); // (the edge hub's name is part of what is signed)
     expect(came).toEqual([]);
-    // One that lets anybody in, but cannot sign as the anchor.
+    // One that lets anybody in, but cannot sign as the edge hub.
     const fake = new WebSocketServer({ port: 0 });
     closing.push(() => fake.close());
     fake.on('connection', (s) => {
@@ -79,7 +79,7 @@ describe('AnchorDoor and AnchorLink', () => {
     });
     const fooled = link(ana, { url: `ws://127.0.0.1:${(fake.address() as AddressInfo).port}` });
     await until(() => fooled.status === 'closed');
-    expect(fooled.why).toEqual(['wrong_anchor']);
+    expect(fooled.why).toEqual(['wrong_edge']);
   });
 
   it('refuses the banned, those past its limits, and who says nothing', async () => {
@@ -123,18 +123,18 @@ describe('AnchorDoor and AnchorLink', () => {
   });
 });
 
-/** Players that cannot link with each other, only with the anchors (each starts linked with its own). */
-async function mesh(names: string[], o: { bytesPerPair?: number; anchors?: number } = {}) {
+/** Players that cannot link with each other, only with the edge hubs (each starts linked with its own). */
+async function mesh(names: string[], o: { bytesPerPair?: number; edges?: number } = {}) {
   const lobby = { send: () => {}, onMessage: () => () => {} };
-  const anchors = await Promise.all([...Array(o.anchors ?? 1)].map(async () => {
+  const edges = await Promise.all([...Array(o.edges ?? 1)].map(async () => {
     const { d, keys, link } = await door();
     const at = new PeerLinks({ signaler: lobby, me: keys.publicKey, maxPeers: Infinity, reserveOutbound: 0, accept: () => false });
     d.onLink((p, ch) => at.adopt(p, ch));
-    const weave = new Weave({ links: at, signaler: lobby, me: keys.publicKey, member: () => false, hubLane: false, probe: false, anchor: {}, netmap: new Netmap(), ...(o.bytesPerPair ? { bridgeBytesPerSecond: o.bytesPerPair } : {}) });
+    const weave = new Weave({ links: at, signaler: lobby, me: keys.publicKey, member: () => false, hubLane: false, probe: false, edge: {}, netmap: new Netmap(), ...(o.bytesPerPair ? { bridgeBytesPerSecond: o.bytesPerPair } : {}) });
     closing.push(() => weave.close());
     return { key: keys.publicKey, at, weave, link };
   }));
-  const isAnchor = (p: string) => anchors.some((x) => x.key === p);
+  const isEdge = (p: string) => edges.some((x) => x.key === p);
   const hub = new Map<string, Set<(m: unknown) => void>>(), throughHub: RtcSignal[] = [];
   const players = names.map((name, i) => {
     const k = generateKeyPair(), me = k.publicKey;
@@ -152,24 +152,24 @@ async function mesh(names: string[], o: { bytesPerPair?: number; anchors?: numbe
     const relay = new SignalRelay(signaler);
     const links = new PeerLinks({
       signaler: relay, me,
-      direct: (p) => anchors.find((x) => x.key === p)?.link(k),
+      direct: (p) => edges.find((x) => x.key === p)?.link(k),
       create: () => ({ kind: 'webrtc', status: 'connecting', send: () => {}, onMessage: () => () => {}, onStatus: () => () => {}, close: () => {} }),
     });
-    const weave = new Weave({ links, signaler, relay, me, sign: (v) => signValue(k.secretKey, v), isAnchor, member: (p) => !isAnchor(p), computer: true, netmap: new Netmap() });
+    const weave = new Weave({ links, signaler, relay, me, sign: (v) => signValue(k.secretKey, v), isEdge, member: (p) => !isEdge(p), computer: true, netmap: new Netmap() });
     const got: [string, unknown][] = [];
     weave.onMessage((from, m) => got.push([from, m]));
-    const own = anchors[i % anchors.length]!;
+    const own = edges[i % edges.length]!;
     links.connect(own.key);
     closing.push(() => weave.close());
     return { name, me, links, weave, got, own };
   });
   await until(() => players.every((p) => p.own.at.isOpen(p.me)));
-  return { players, anchor: anchors[0]!.weave, at: anchors[0]!.at, throughHub };
+  return { players, edge: edges[0]!.weave, at: edges[0]!.at, throughHub };
 }
 
-describe('Weave with an anchor', () => {
+describe('Weave with an edge hub', () => {
   it('two players that cannot link play through it at once: sealed, in order, and it says who is there and who goes', async () => {
-    const { players: [a, b, c], anchor, at, throughHub } = await mesh(['a', 'b', 'c']);
+    const { players: [a, b, c], edge, at, throughHub } = await mesh(['a', 'b', 'c']);
     const seen: string[] = [];
     at.onMessage((_p, m) => seen.push(JSON.stringify(m)));
     const t = Date.now();
@@ -182,8 +182,8 @@ describe('Weave with an anchor', () => {
     expect(Date.now() - t).toBeLessThan(1500);
     expect(b!.got.slice(0, 20)).toEqual([...Array(20).keys()].map((i) => [a!.me, { secret: `left-${i}` }]));
     expect(seen.some((m) => m.includes('left-'))).toBe(false); // it carried them, and could not read them
-    expect(throughHub).toEqual([]); // keys and all through the anchor
-    expect(anchor.carrying).toBe(1);
+    expect(throughHub).toEqual([]); // keys and all through the edge hub
+    expect(edge.carrying).toBe(1);
     // A player that is not there: by the hub at once, not after waiting for an answer that never comes.
     const absent = generateKeyPair().publicKey;
     a!.weave.connectAll([b!.me, absent]);
@@ -196,8 +196,8 @@ describe('Weave with an anchor', () => {
     await until(() => a!.weave.route(b!.me) !== 'bridge' && c!.weave.route(b!.me) !== 'bridge', 1000);
   });
 
-  it('two players linked with different anchors meet on one of them', async () => {
-    const { players: [a, b] } = await mesh(['a', 'b'], { anchors: 2 });
+  it('two players linked with different edges meet on one of them', async () => {
+    const { players: [a, b] } = await mesh(['a', 'b'], { edges: 2 });
     const t = Date.now();
     a!.weave.connectAll([b!.me]);
     b!.weave.connectAll([a!.me]);

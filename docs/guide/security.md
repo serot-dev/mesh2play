@@ -25,7 +25,7 @@ Golden rule: **everything that comes from a client is hostile**.
 | Forged player actions in P2P | Every action signed with the player's key, sequence numbers | `signInput`, `InputLedger` |
 | Rigged randomness | Sealed beacon values seed drops and hits | `HashChainBeacon`, `seedFrom` |
 | A player that lies about a shared thing it leads | The others run every tick too: one that comes out otherwise, or an action nobody signed, and it is replaced at once | [`Committee`](/packages/verified#committee-a-shared-thing-kept-by-a-few) |
-| A whole committee that agrees on a lie | What it may give an hour is limited; a witness the hub draws, an anchor or judges for more; undone with all it caused once found | [Proof-of-Play](/guide/proof-of-play) |
+| A whole committee that agrees on a lie | What it may give an hour is limited; a witness the hub draws, an edge hub or judges for more; undone with all it caused once found | [Proof-of-Play](/guide/proof-of-play) |
 | Bribing or attacking those that judge | Drawn in private: nobody knows who until they show their tickets | `sortitionTicket` |
 | Sybil judges minting value (fresh alt accounts) | Judges need reputation or operator trust, distinct accounts, never the beneficiary | hub `decide` |
 | Declaring a tiny value to skip audits | Value floor computed from what the receipt moves | `economyValues` |
@@ -105,7 +105,7 @@ For games where that is not enough, `privacy: 'relay'` with a TURN server hides 
 
 ### Before going live
 
-- [ ] Edge hubs configured with the home hub's URL (`home_url` / `homeUrl`), so bans reach them within ~10 s.
+- [ ] Edge hubs configured with the anchor hub's URL (`home_url` / `homeUrl`), so bans reach them within ~10 s.
 - [ ] Long-poll signalling (`signal_wait_max`) only on a VPS or a dedicated edge, never on shared hosting.
 - [ ] In-app purchases:
   - The app sets `appAccountToken` / `obfuscatedAccountId` to the account id.

@@ -23,10 +23,10 @@ Tres amigos a solas con un boss pueden ponerse de acuerdo en una mentira, y nada
 |---|---|---|---|
 | Dos jugadores del comité como mínimo | `committeeValuePerHour` | Un minuto (`committeeHoldSeconds`) | Ese número: con `0`, el valor por defecto, no se admite nada |
 | Un jugador del comité y un [**testigo**](/es/guide/how-it-works#quien-vigila-al-comite): alguien lejos de allí que sorteó el hub y ejecutó los mismos ticks | `witnessedValuePerHour` | Al momento | Ese número |
-| Un jugador del comité y un [**ancla**](/es/guide/anchors#para-que-vigile-lo-que-dan-las-cosas) tuya que miraba | Sin límite | Al momento | Un servidor pequeño |
+| Un jugador del comité y un [**edge hub**](/es/guide/edge-hubs#para-que-vigile-lo-que-dan-las-cosas) tuyo que miraba | Sin límite | Al momento | Un servidor pequeño |
 | **Jueces** con reputación | Sin límite | Al momento | Al principio, máquinas tuyas |
 
-Lo firme quien lo firme, salvo que mirara un ancla, un recibo que valga `auditAboveValue` o más espera una segunda revisión (una **auditoría**) antes de contar.
+Lo firme quien lo firme, salvo que mirara un edge hub, un recibo que valga `auditAboveValue` o más espera una segunda revisión (una **auditoría**) antes de contar.
 
 Empieza por la primera fila con un número bajo: lo que gana en una hora un buen jugador, y que no compense hacer trampas. Cuenta lo que da una muerte entera a un jugador, no al grupo: cada uno puede firmar para los demás hasta 20 veces eso. Por encima del límite el hub rechaza el regalo, lo dice la consola de quien lo envió, y `/admin` muestra `gift_over_limit` una vez por hora para cada jugador: si ahí aparecen jugadores honrados, el número es demasiado bajo. Añade las siguientes cuando lo que da tu juego valga más. El código del juego es el mismo en las cuatro.
 

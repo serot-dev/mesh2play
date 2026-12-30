@@ -17,7 +17,7 @@ New features, added without changing anything of 0.5.
 | Telemetry, and its part of the panel | Opt-in, without personal data |
 | Web Push; webhooks for verdicts, bans and appeals | |
 | Mail from the staff to one player (an inbox on the hub) | Read by that account only; what it brings, claimed once |
-| Anchors near the root of a crowd's trees, and links with them over WebTransport (UDP) | In one of the two trees only, so one that goes leaves the other whole; a liar cannot put it under a false root |
+| Edge hubs near the root of a crowd's trees, and links with them over WebTransport (UDP) | In one of the two trees only, so one that goes leaves the other whole; a liar cannot put it under a false root |
 
 The network of hubs:
 
@@ -70,8 +70,8 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 
 ## Decided, and why
 
-- **The packages stay as they are.** A game installs `mesh2play`, and what is new goes inside the package it belongs to. There is a new one only for something optional that most games would not want to carry, as `game` and `anchor` are.
-- **TURN is optional, never needed**, and so are edge hubs, anchors and witnesses: a game works with the home hub alone, on any PHP hosting.
+- **The packages stay as they are.** A game installs `mesh2play`, and what is new goes inside the package it belongs to. There is a new one only for something optional that most games would not want to carry, as `game` and `edge` are.
+- **TURN is optional, never needed**, and so are edge hubs and witnesses: a game works with the anchor hub alone, on any PHP hosting.
 - **Nobody loses anything because somebody says so**: only a verdict takes, with a proof that can be run again.
 - **No game cells on edge servers**: they solve connectivity, but need a server apart from the hosting and bring play back to it.
 - **No host for the others, and no hosts by sectors**: committees, areas and budgets do that work with nobody to wait for.

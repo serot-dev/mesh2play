@@ -4,7 +4,7 @@ import { estimate, parseCoord, type Coord, type Netmap } from './netmap';
 import { canCarry } from './connection-info';
 import type { Weave } from './weave';
 
-/** The game's mesh room as `GameMesh` uses it: a `HubSignaler` in the room `m:<game>`. */
+/** The game's mesh room as `GameMesh` uses it: a `HubSignaler` in the room `m:<app>`. */
 export interface MeshLobby {
   /** Refreshes presence and returns the room's players (the most recently active, 50 at most). */
   start(): Promise<string[]>;
@@ -38,10 +38,10 @@ export interface GameMeshOptions {
    */
   everyMs?: number;
   /**
-   * Links that are nobody's neighbours and are kept by others: anchors (`true`: kept even while
+   * Links that are nobody's neighbours and are kept by others: edge hubs (`true`: kept even while
    * nothing uses them; `false`: as any other link). Undefined for a player.
    */
-  anchor?: (peer: string) => boolean | undefined;
+  edge?: (peer: string) => boolean | undefined;
   /** Called with each presence list (to tell a `SignalerSet` that these players are in the mesh room). */
   onPresence?: (peers: string[]) => void;
   now?: () => number;
@@ -153,7 +153,7 @@ export class GameMesh {
         const ms = mine && s.place ? estimate(mine, s.place) : 200;
         return ms + (s.computer ? 0 : 150) + (s.proven ? 0 : 20);
       };
-      const free = peers.filter((p) => !this.chosen.has(p) && this.o.anchor?.(p) === undefined && (this.leftAlone.get(p) ?? 0) <= t && (this.o.links.retryAt(p) ?? 0) <= t);
+      const free = peers.filter((p) => !this.chosen.has(p) && this.o.edge?.(p) === undefined && (this.leftAlone.get(p) ?? 0) <= t && (this.o.links.retryAt(p) ?? 0) <= t);
       free.sort((a, b) => score(a) - score(b) || (a < b ? -1 : 1));
       // The nearest, and one at random (changing every 10 minutes): the mesh never splits in islands.
       const want = this.size;
@@ -224,14 +224,14 @@ export class GameMesh {
     const t = this.now();
     const others = this.o.links.open.filter((p) => !this.o.weave.isMember(p));
     for (const p of [...this.extraSince.keys()]) if (!others.includes(p)) this.extraSince.delete(p);
-    const idle = others.filter((p) => !this.chosen.has(p) && !this.o.weave.inUse(p) && !this.o.anchor?.(p));
+    const idle = others.filter((p) => !this.chosen.has(p) && !this.o.weave.inUse(p) && !this.o.edge?.(p));
     for (const p of idle) {
       const since = this.extraSince.get(p) ?? t;
       this.extraSince.set(p, since);
       if (t - since >= 60_000) this.o.links.drop(p);
     }
     const max = this.o.maxLinks ?? 3 * this.size;
-    const kept = this.o.links.open.filter((p) => !this.o.weave.isMember(p) && !this.o.anchor?.(p));
+    const kept = this.o.links.open.filter((p) => !this.o.weave.isMember(p) && !this.o.edge?.(p));
     if (kept.length <= max) return;
     // Over the limit: idle ones first, then neighbours that are not in use, never what carries.
     const order = kept.filter((p) => !this.o.weave.inUse(p)).sort((a, b) => Number(this.chosen.has(a)) - Number(this.chosen.has(b)));

@@ -17,7 +17,7 @@ A modular TypeScript library for **developing online multiplayer games and real-
 | [`mesh2play`](packages/mesh2play) | The one way in: `joinWorld`, rooms and the open world, things kept by a few, trees many follow; the player's session, saves and controls |
 | [`@mesh2play/hub`](packages/hub) | The minimal server: HTTP API, typed client, reference hub and conformance suite; accounts, economy, moderation, the staff page. On shared hosting, upload its PHP edition (`hub-php/`) instead |
 | [`@mesh2play/game`](packages/game) | Optional, with no network inside: rules (items, inventory, combat, loot, skills, quests), maps, paths, voxels, fixed-point physics, entities and systems |
-| [`@mesh2play/anchor`](packages/anchor) | Optional: a server of yours that is always there on the players' mesh, to introduce them sooner and to carry for those that cannot link |
+| [`@mesh2play/edge`](packages/edge) | Optional: a server of yours that is always there on the players' mesh, to introduce them sooner and to carry for those that cannot link |
 
 **What is inside.** `mesh2play` is the library whole: it brings these four and puts them to work, so there is no need to know them to use it. Each one can also be used on its own, to build something else with it, and a game carries only what it imports.
 

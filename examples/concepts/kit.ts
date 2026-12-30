@@ -34,7 +34,7 @@ export interface Player {
    * The game's world: `joinWorld`, for this player and the others of this page only. What a game
    * uses; `join`, below, is for the examples that show one piece on its own.
    */
-  world: (o: Omit<JoinOptions, 'hub' | 'game'>) => Promise<World>;
+  world: (o: Omit<JoinOptions, 'hub' | 'app'>) => Promise<World>;
   /** Direct links with everyone in the page's room, and nothing else (`HubSignaler` and `PeerLinks`). */
   join: () => Promise<PeerLinks>;
   /** The signaling of `join` (voice can share it: its signals are kept apart). */
@@ -176,9 +176,9 @@ export function playground(
       const met = (count: number) => {
         stateEl.textContent = count ? `${t('connected to', 'conectado con')} ${count}` : t('in the hub', 'en el hub');
       };
-      const world = async (options: Omit<JoinOptions, 'hub' | 'game'>) => {
+      const world = async (options: Omit<JoinOptions, 'hub' | 'app'>) => {
         // (Each page is a game of its own: nobody else is in it.)
-        const w = await joinWorld({ hub: game, game: { id: `concept-${room.replace(/[^\w-]/g, '')}`, version: '1' }, ...options });
+        const w = await joinWorld({ hub: game, app: { id: `concept-${room.replace(/[^\w-]/g, '')}`, version: '1' }, ...options });
         w.on('message', learn);
         w.on('join', (player) => {
           w.send(hello, player);

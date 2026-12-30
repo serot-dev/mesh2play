@@ -31,7 +31,7 @@ $c['guild_max_members'] = 3;
 $c['committee_value_per_hour'] = 1000;
 $c['witnessed_value_per_hour'] = 5000;
 // (The key of the secret 'a5' repeated 32 times.)
-$c['anchors'] = [['url' => 'wss://anchor.test/eu', 'key' => '29e5833a915a6429a4e3a7948475c338ef436eb82be89c92f059704403db9d55', 'region' => 'eu']];
+$c['edges'] = [['url' => 'wss://edge.test/eu', 'key' => '29e5833a915a6429a4e3a7948475c338ef436eb82be89c92f059704403db9d55', 'region' => 'eu']];
 $c['committee_boards'] = ['race.*'];
 $c['committee_spaces'] = ['sleep'];
 // (Its signing keys: `packages/hub/test/stripe-mock.mjs`.)

@@ -16,7 +16,7 @@ npm i @mesh2play/weave ws   # ws only on a server of your own
 | Send something to a crowd, and count what it sends | [`Topic`, `DualTopic`](#topic-something-many-follow) |
 | Talk | [`Chat`](#chat), [`VoiceChat`](#voicechat) |
 | Test on a network that fails, the same way every time | [`SimNet`](#simnet-a-simulated-network-the-same-every-time) |
-| Keep a player that is always there | [`AnchorDoor`, `AnchorLink`](#anchors) |
+| Keep a player that is always there | [`EdgeDoor`, `EdgeLink`](#edge-hubs) |
 | Reach a server of your own | [Transports](#transports) |
 
 ## PeerLinks
@@ -28,7 +28,7 @@ const { iceServers } = await hub.iceServers();
 const links = new PeerLinks({ signaler, me, rtc: { iceServers } });
 links.connectAll(await signaler.start());
 links.onMessage((from, msg) => {}); links.broadcast(msg, { reliable: false }); links.open;
-await links.stats(peer); // { path: 'local' | 'public' | 'turn' | 'anchor', rtt?: ms, relay?: 'udp' | 'tcp' | 'tls' }
+await links.stats(peer); // { path: 'local' | 'public' | 'turn' | 'edge', rtt?: ms, relay?: 'udp' | 'tcp' | 'tls' }
 links.sameNetwork(peer); // seen at this player's public address: behind one router
 ```
 
@@ -43,7 +43,7 @@ Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'
 ```ts
 const signals = new SignalerSet({ fallback: 'mesh' });
 signals.add('room', roomSignaler);
-signals.add('mesh', meshSignaler); // the hub's room m:<game>
+signals.add('mesh', meshSignaler); // the hub's room m:<app>
 const relay = new SignalRelay(signals); // the links' signals: through the mesh when they can
 const links = new PeerLinks({ signaler: relay, me, rtc });
 const netmap = new Netmap();
@@ -155,20 +155,20 @@ probe.onDown((peer, alive) => links.drop(peer)); // alive: reach it through anot
 setInterval(() => probe.tick(), 200);
 ```
 
-## Anchors
+## Edge hubs
 
-A player with an address of its own, always there: see [Anchors](/guide/anchors), and [`@mesh2play/anchor`](/packages/anchor) to run one. Its links need no signalling: a WebSocket on which each side proves its key.
+A player with an address of its own, always there: see [Edge hubs](/guide/edge-hubs), and [`@mesh2play/edge`](/packages/edge) to run one. Its links need no signalling: a WebSocket on which each side proves its key.
 
 ```ts
 // a player: PeerLinks opens this link in place of a WebRTC one
-const links = new PeerLinks({ signaler, me, direct: (p) => (p === anchor.key ? new AnchorLink({ url: anchor.url, anchor: anchor.key, me, sign }) : undefined) });
-const weave = new Weave({ links, signaler, me, sign, isAnchor: (p) => p === anchor.key });
-// the anchor, over a `ws` server
-const door = new AnchorDoor(wss, { me: anchor.key, sign, refuse: (player) => banned.has(player), maxLinks: 2000 });
-door.onLink((player, channel) => anchorLinks.adopt(player, channel));
+const links = new PeerLinks({ signaler, me, direct: (p) => (p === edge.key ? new EdgeLink({ url: edge.url, edge: edge.key, me, sign }) : undefined) });
+const weave = new Weave({ links, signaler, me, sign, isEdge: (p) => p === edge.key });
+// the edge hub, over a `ws` server
+const door = new EdgeDoor(wss, { me: edge.key, sign, refuse: (player) => banned.has(player), maxLinks: 2000 });
+door.onLink((player, channel) => edgeLinks.adopt(player, channel));
 ```
 
-`Weave` asks an anchor which players it reaches (it is told again as that changes), tries it first to open a link, and has the pairs that cannot link meet on it. With `anchor: {}` it is the anchor's side.
+`Weave` asks an edge hub which players it reaches (it is told again as that changes), tries it first to open a link, and has the pairs that cannot link meet on it. With `edge: {}` it is the edge hub's side.
 
 ## Chat
 

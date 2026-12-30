@@ -25,7 +25,7 @@ Regla de oro: **todo lo que viene de un cliente es hostil**.
 | Acciones de jugador falsificadas en P2P | Cada acción firmada con la clave del jugador y numerada | `signInput`, `InputLedger` |
 | Azar amañado | Valores del faro sellado como semilla de drops y golpes | `HashChainBeacon`, `seedFrom` |
 | Un jugador que miente sobre una cosa compartida que lidera | Los demás también ejecutan cada tick: si uno sale distinto, o hay una acción que nadie firmó, se le sustituye al momento | [`Committee`](/es/packages/verified#committee-una-cosa-compartida-que-llevan-unos-pocos) |
-| Un comité entero que se pone de acuerdo en una mentira | Lo que puede dar por hora está limitado; para más, un testigo que sortea el hub, un ancla o jueces; al descubrirse se deshace con todo lo que causó | [Proof-of-Play](/es/guide/proof-of-play) |
+| Un comité entero que se pone de acuerdo en una mentira | Lo que puede dar por hora está limitado; para más, un testigo que sortea el hub, un edge hub o jueces; al descubrirse se deshace con todo lo que causó | [Proof-of-Play](/es/guide/proof-of-play) |
 | Sobornar o atacar a quienes juzgan | Se sortean en privado: nadie sabe quiénes son hasta que enseñan su papeleta | `sortitionTicket` |
 | Jueces Sybil fabricando valor (cuentas alternativas nuevas) | Los jueces necesitan reputación o confianza del operador, cuentas distintas, nunca el beneficiario | `decide` del hub |
 | Declarar un valor diminuto para saltarse auditorías | Valor mínimo calculado según lo que mueve el recibo | `economyValues` |
@@ -56,7 +56,7 @@ Mesh2Play reduce la superficie de ataque por diseño, pero un servicio público 
 | Inundaciones HTTP contra el hub | Cubo de tokens por dirección IPv4 o bloque IPv6 /64 (`rate_per_minute`, APCu o BD), límite de 512 KiB por petición, el límite se comprueba antes de cualquier otro trabajo | Reglas de límite / WAF de Cloudflare en `/v1/auth/*`; configura `trusted_ip_headers` para limitar por la IP real |
 | Fuerza bruta en el login | bcrypt, respuestas de tiempo constante, bloqueo exponencial por cuenta | CAPTCHA (p. ej. Turnstile) en el registro si ves bots |
 | Peticiones caras | Lotes limitados (500 recibos), bandeja de señalización limitada (200 mensajes, 2 min), cargas limitadas (16 KB por señal, 64 KB por guardado) | Mantén estos límites; súbelos solo con mediciones |
-| Spam de señalización | Solo claves registradas pueden señalizar; solo a jugadores presentes en la sala; el hub marca el remitente real | Hubs edge por región para repartir la carga |
+| Spam de señalización | Solo claves registradas pueden señalizar; solo a jugadores presentes en la sala; el hub marca el remitente real | Edge hubs por región para repartir la carga |
 | Ataques a los jugadores que llevan cosas compartidas | El siguiente miembro de un comité toma el relevo desde el último tick confirmado (`leaseMs`) | Encontrar al atacante (gratis, ver abajo); un relé **TURN** con `privacy: 'relay'` oculta las IP del todo |
 | Punto único de fallo | Hubs sin estado; los edges no necesitan BD; los jugadores siguen jugando offline con cadenas de intentos | Varias instancias del hub tras un balanceador; copias de seguridad |
 
@@ -67,7 +67,7 @@ Una conexión directa siempre muestra la IP de quien envía; solo un relé la oc
 1. **Pocos la conocen.** Solo los jugadores autenticados presentes en la misma sala pueden señalizar a un jugador, así que una dirección llega a los jugadores que tiene cerca, no a internet.
 2. **Nadie sabe a quién atacar.** Ningún jugador ejecuta el juego para los demás, y lo que comparten cambia de manos.
 3. **Tumbar a uno sirve de poco.** Se paran sus propias cosas; una cosa compartida que llevaba sigue con el siguiente miembro de su comité, cuya dirección quizá no tenga el atacante.
-4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con hubs edge, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
+4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con edge hubs, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
 5. **Un juego puede denunciarlo solo.** `FloodWatch` (en `@mesh2play/weave`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Lo que dirige ese jugador no necesita nada: un comité sustituye a un líder cuyos ticks llegan tarde.
 
 ```ts
@@ -105,7 +105,7 @@ Para juegos donde no baste, `privacy: 'relay'` con un servidor TURN oculta las d
 
 ### Antes de lanzar
 
-- [ ] Hubs edge configurados con la URL del hub principal (`home_url` / `homeUrl`), para que los baneos les lleguen en ~10 s.
+- [ ] Edge hubs configurados con la URL del hub ancla (`home_url` / `homeUrl`), para que los baneos les lleguen en ~10 s.
 - [ ] Señalización con espera larga (`signal_wait_max`) solo en un VPS o un edge dedicado, nunca en un hosting compartido.
 - [ ] Compras dentro de la app:
   - La app pone el id de la cuenta en `appAccountToken` / `obfuscatedAccountId`.

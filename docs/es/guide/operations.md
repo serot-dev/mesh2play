@@ -52,7 +52,7 @@ await hub.adminStatus(adminToken, { maintenance: true, message: 'Volvemos a las 
 await hub.adminStatus(adminToken, { maintenance: false });
 ```
 
-En mantenimiento cada petición de cualquier otro (inicio de sesión, registro, sondeos, guardados…) recibe `503 maintenance`, así que todos los demás quedan fuera a la vez. Sus sesiones no se cierran: cuando acaba el mantenimiento, el juego sigue sin volver a iniciar sesión. Los hubs de borde siguen al hub principal en su sondeo de revocaciones (10 s por defecto).
+En mantenimiento cada petición de cualquier otro (inicio de sesión, registro, sondeos, guardados…) recibe `503 maintenance`, así que todos los demás quedan fuera a la vez. Sus sesiones no se cierran: cuando acaba el mantenimiento, el juego sigue sin volver a iniciar sesión. Los edge hubs siguen al hub ancla en su sondeo de revocaciones (10 s por defecto).
 
 En el juego basta con un manejador:
 
@@ -186,7 +186,7 @@ En código, `adminOnline(t)` (`flags`), de página en página.
 | Conexiones | A cuántos jugadores de su sala llega en directo (red local, internet, TURN), por otro jugador, por el hub, aún conectando o sin ninguna vía |
 | Lleva a otros | Parejas que lleva para otros, sus vecinos en la malla del juego, y si llega sin TURN a jugadores con NAT difícil |
 
-Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con hubs de borde, el hub principal solo lista a los jugadores que señalizan a través de él.
+Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con edge hubs, el hub ancla solo lista a los jugadores que señalizan a través de él.
 
 ## Antes del lanzamiento
 

@@ -3,7 +3,7 @@ import { canonicalJson } from '@mesh2play/core';
 import { AttemptChain, BeaconVerifier, MerkleTree, generateKeyPair, publicKeyOf, receiptId, signBatch, signReceipt, signValue, type KeyPair, type Receipt } from '@mesh2play/proof';
 import { HubError, verifyBans, verifyPublications, verifyRevocation, verifySeat, type HubClient } from './client';
 import { bannedBy } from './justice';
-import { anchorHello } from './anchors';
+import { edgeHello } from './edges';
 import { verifyDraw } from './witness';
 import { hmacHex } from './payments';
 import type { Publications, RoomEntry, RoomJoin, ShopEntry, WitnessDraw } from './types';
@@ -29,7 +29,7 @@ export interface ConformanceOptions {
    */
   edgeClient?: (token: string) => HubClient;
   /**
-   * The edge pulls revocations from the home hub with no delay (test setting:
+   * The edge pulls revocations from the anchor hub with no delay (test setting:
    * `revocationPollMs: 0` / `revocation_poll_seconds => 0`). Enables the
    * "banned tickets stop working on edges at once" check.
    */
@@ -57,8 +57,8 @@ export interface ConformanceOptions {
   committeeCap?: number;
   /** The hub's `witnessedValuePerHour` (10 times `committeeCap`, say): checks what a witness it drew allows. */
   witnessedCap?: number;
-  /** An anchor the hub lists (`anchors`), and its secret key: checks how it comes in, and what it watches. */
-  anchor?: { url: string; region?: string; secret: string };
+  /** An edge hub the hub lists (`edges`), and its secret key: checks how it comes in, and what it watches. */
+  edge?: { url: string; region?: string; secret: string };
   /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
   committeeKeepMs?: number;
   /** The hub has `committeeBoards: ['race.*']`: checks what a committee may put on a leaderboard. */
@@ -1644,7 +1644,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       await expectError(player.c.me(), 'maintenance');
       await expectError(player.relogin(), 'maintenance');
       if (edge) {
-        await expectError(o.edgeClient!(edge.t).announce(`m-${uniq()}`, edge.k.publicKey), 'maintenance'); // edges follow the home hub
+        await expectError(o.edgeClient!(edge.t).announce(`m-${uniq()}`, edge.k.publicKey), 'maintenance'); // edges follow the anchor hub
         const es = await o.edgeClient!(edge.t).status(); // and tell players connected only to them
         assert(es.maintenance && es.message === 'Back at 18:00', 'the edge hub shows the maintenance');
       }
@@ -2520,22 +2520,22 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     assert((await send(gift(n, 'i'), { x: seen })).status === 'final' && (await wins.c.assets()).items.length === 2 * n, 'past what a committee gives by itself');
   });
 
-  if (o.anchor && o.committeeCap) await check('anchors: told to the players; one comes in by its key alone, is drawn before anybody else, and what it watched is given with no limit', async () => {
-    const { secret, ...info } = o.anchor!, key = publicKeyOf(secret), hub = await o.client().hubKey();
+  if (o.edge && o.committeeCap) await check('edge hubs: told to the players; one comes in by its key alone, is drawn before anybody else, and what it watched is given with no limit', async () => {
+    const { secret, ...info } = o.edge!, key = publicKeyOf(secret), hub = await o.client().hubKey();
     const [asks, wins] = [await user(), await user()], committee = [await user(), await user()], others = [await user(), await user(), await user(), await user()];
-    assert(canonicalJson((await asks.c.iceServers()).anchors) === canonicalJson([{ ...info, key }]), 'listed as configured');
+    assert(canonicalJson((await asks.c.iceServers()).edges) === canonicalJson([{ ...info, key }]), 'listed as configured');
     const now = async () => (await o.client().health()).time;
     const c = o.client(), at = await now();
-    const hello = (k: string, when: number, sig: string) => o.client().call('POST', '/auth/anchor', { key: k, at: when, sig });
+    const hello = (k: string, when: number, sig: string) => o.client().call('POST', '/auth/edge', { key: k, at: when, sig });
     const stranger = generateKeyPair();
-    await expectError(hello(stranger.publicKey, at, signValue(stranger.secretKey, anchorHello(hub, at))), 'unauthorized'); // not one of its anchors
-    await expectError(hello(key, at, signValue(stranger.secretKey, anchorHello(hub, at))), 'unauthorized');
-    await expectError(hello(key, at, signValue(secret, anchorHello('f'.repeat(64), at))), 'unauthorized'); // said to another hub
-    await expectError(hello(key, at - 120_000, signValue(secret, anchorHello(hub, at - 120_000))), 'unauthorized'); // long ago
-    const first = await c.anchor(secret, key, at), again = await o.client().anchor(secret, key, at);
+    await expectError(hello(stranger.publicKey, at, signValue(stranger.secretKey, edgeHello(hub, at))), 'unauthorized'); // not one of its edge hubs
+    await expectError(hello(key, at, signValue(stranger.secretKey, edgeHello(hub, at))), 'unauthorized');
+    await expectError(hello(key, at, signValue(secret, edgeHello('f'.repeat(64), at))), 'unauthorized'); // said to another hub
+    await expectError(hello(key, at - 120_000, signValue(secret, edgeHello(hub, at - 120_000))), 'unauthorized'); // long ago
+    const first = await c.signInAsEdge(secret, key, at), again = await o.client().signInAsEdge(secret, key, at);
     assert(first.account.id === again.account.id && first.account.keys.includes(key) && !first.account.guest && first.account.email === null, 'one account of its own');
     // Drawn first, whoever else is there; and as anybody, only while it is there.
-    const room = `m:anchor-${uniq()}`;
+    const room = `m:edge-${uniq()}`;
     for (const x of [asks, ...others]) await x.c.announce(room, x.k.publicKey, 'd=p;l=1');
     assert(!(await asks.c.drawWitnesses(room, 'chest')).by.includes(key), 'not there yet');
     await c.announce(room, key, 'd=p;l=1');
@@ -2547,8 +2547,8 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       (await committee[0]!.c.submitReceipts([{ receipt: r, members: committee.map((x) => x.k.publicKey), signatures: committee.map((x) => signReceipt(x.k.secretKey, x.k.publicKey, r)), witness: { draw, node, sig: signReceipt(by, node, r).sig } }])).results[0]!.status;
     const player = others.find((x) => draw.by.includes(x.k.publicKey))!;
     assert((await send(gift, player.k.publicKey, player.k.secretKey)) === 'rejected', 'past what a player drawn may watch');
-    assert((await send(gift, key, stranger.secretKey)) === 'rejected', 'not signed by the anchor');
-    assert((await send(gift, key, secret)) === 'final', 'watched by the anchor: given');
+    assert((await send(gift, key, stranger.secretKey)) === 'rejected', 'not signed by the edge hub');
+    assert((await send(gift, key, secret)) === 'final', 'watched by the edge hub: given');
     const has = (await wins.c.assets()).items;
     assert(has.length === n && has.every((x) => x.until === undefined), 'and not on hold');
   });

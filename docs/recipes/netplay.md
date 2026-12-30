@@ -32,7 +32,7 @@ Integers, no `Math.random` (use `Rng` in the state), no clock — see [Good prac
 ```ts
 import { joinWorld, lockstep } from 'mesh2play';
 
-const world = await joinWorld({ hub: 'https://my-hub.example', game: { id: 'arena', version: '1' }, things: {}, room: { create: { type: 'party' } } });
+const world = await joinWorld({ hub: 'https://my-hub.example', app: { id: 'arena', version: '1' }, things: {}, room: { create: { type: 'party' } } });
 const arena = new Game();
 
 type Begin = { match: string; players: readonly string[]; start: number };

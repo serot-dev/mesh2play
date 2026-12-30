@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * A regional edge hub: signalling only, no database, close to the players.
- * Shares HUB_SECRET with the home hub (PHP or TypeScript), which issues the
+ * Shares HUB_SECRET with the anchor hub (PHP or TypeScript), which issues the
  * edge tickets. Run one or more per region and pick them with `pickEdge`.
  *
  * Run: HUB_SECRET=... HOME_URL=https://api.mygame.com PORT=8081 ORIGINS=https://mygame.com npx tsx examples/server/edge-hub.ts
@@ -11,11 +11,11 @@ import { createServer } from 'node:http';
 import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
 const secret = process.env.HUB_SECRET;
-if (!secret || secret.length < 32) throw new Error('Set HUB_SECRET (same value as the home hub, ≥ 32 chars)');
+if (!secret || secret.length < 32) throw new Error('Set HUB_SECRET (same value as the anchor hub, ≥ 32 chars)');
 const hub = createHub({
   secret,
   edgeOnly: true,
-  homeUrl: process.env.HOME_URL, // pulls revocations (bans, erasures) from the home hub
+  homeUrl: process.env.HOME_URL, // pulls revocations (bans, erasures) from the anchor hub
   allowedOrigins: (process.env.ORIGINS ?? '').split(',').filter(Boolean),
   ratePerMinute: Number(process.env.RATE ?? 600),
 });

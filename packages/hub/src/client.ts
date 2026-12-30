@@ -2,7 +2,7 @@
 import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
 import { signValue, verifyValue, type KeyPair } from '@mesh2play/proof';
 import type { MarketRule } from './economy';
-import { anchorHello, type AnchorInfo } from './anchors';
+import { edgeHello, type EdgeInfo } from './edges';
 import { JUSTICE_RULES } from './justice';
 import { PUBLICATION_RULES } from './publications';
 import type {
@@ -34,7 +34,7 @@ export interface HubClientOptions {
   fetch?: typeof fetch;
   /**
    * Called once when a request fails with 401; returns a fresh token (e.g. a
-   * new edge ticket from the home hub) and the request is retried.
+   * new edge ticket from the anchor hub) and the request is retried.
    */
   refreshToken?: () => Promise<string>;
   /** This tab's id for the device and tab limits (default: a new random id per client). */
@@ -174,9 +174,9 @@ export class HubClient {
     this.token = r.token;
     return r;
   }
-  /** Comes in as an anchor the hub lists (`HubOptions.anchors`), by its key: `@mesh2play/anchor` does it. */
-  async anchor(secretKey: string, key: string, at = Date.now()): Promise<AuthResponse> {
-    const r = await this.call<AuthResponse>('POST', '/auth/anchor', { key, at, sig: signValue(secretKey, anchorHello(await this.hubKey(), at)) });
+  /** Comes in as an edge hub the hub lists (`HubOptions.edges`), by its key: `@mesh2play/edge` does it. */
+  async signInAsEdge(secretKey: string, key: string, at = Date.now()): Promise<AuthResponse> {
+    const r = await this.call<AuthResponse>('POST', '/auth/edge', { key, at, sig: signValue(secretKey, edgeHello(await this.hubKey(), at)) });
     this.token = r.token;
     return r;
   }
@@ -221,10 +221,10 @@ export class HubClient {
    * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is
    * configured (`iceServers`, `turn`). Empty when the hub has none: use your own default then (a
    * public STUN). TURN credentials from `turn` expire after `ttl` seconds: ask again for new rooms.
-   * `anchors`: the game's anchors, if it has any (`World` links with the nearest).
+   * `edges`: the game's edge hubs, if it has any (`World` links with the nearest).
    */
   iceServers() {
-    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number; anchors?: AnchorInfo[] }>('GET', '/ice');
+    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number; edges?: EdgeInfo[] }>('GET', '/ice');
   }
   /**
    * Takes this device's key out of a room at once (otherwise it lapses 60 s after the last poll), so
@@ -309,7 +309,7 @@ export class HubClient {
     return this.call<{ root: string; results: ReceiptResult[] }>('POST', '/receipts/batch', batch);
   }
 
-  /** Ticket for regional edge hubs (signalling without touching the home hub). */
+  /** Ticket for regional edge hubs (signalling without touching the anchor hub). */
   edgeTicket() {
     return this.call<EdgeTicket>('POST', '/edge/ticket', {});
   }

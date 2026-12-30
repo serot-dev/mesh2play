@@ -77,7 +77,7 @@ ui.alEnviar(() => buzon.activity());    // alguien habla: otra vez cada 3 s
 
 - **Cerrado:** ninguna petición propia. La consulta que el juego ya hace para la señalización trae `mail`, el id del mensaje más nuevo para este jugador, su gremio o su grupo. Cuando crece, el buzón trae una vez las líneas privadas (un susurro sigue apareciendo).
 - **Abierto:** consulta con espera creciente, 3 s mientras la gente habla, doblando hasta 30 s cuando el canal está en calma. Los canales públicos solo se leen con el chat abierto.
-- Activa `mailHints` en el señalizador de la sala donde está el jugador, no en todos: cuesta al hub PHP una consulta pequeña por consulta de señalización. Los hubs de borde nunca envían `mail`.
+- Activa `mailHints` en el señalizador de la sala donde está el jugador, no en todos: cuesta al hub PHP una consulta pequeña por consulta de señalización. Los edge hubs nunca envían `mail`.
 
 | Estado del chat | Peticiones extra al hub por jugador y minuto |
 |---|---|

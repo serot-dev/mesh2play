@@ -98,14 +98,13 @@ export class LawfulLinks {
       get neighbours() {
         return l.neighbours?.filter(ok);
       },
-      get anchor() {
-        return l.anchor;
+      get edge() {
+        return l.edge;
       },
       ...(l.placeOf ? { placeOf: (p: string) => (ok(p) ? l.placeOf!(p) : undefined) } : {}),
       ...(l.rttOf ? { rttOf: (p: string) => l.rttOf!(p) } : {}),
       ...(l.sameNetwork ? { sameNetwork: (p: string) => l.sameNetwork!(p) } : {}),
       ...(l.carries ? { carries: (p: string) => l.carries!(p) } : {}),
-      ...(l.draw ? { draw: (t: string) => l.draw!(t) } : {}),
       ...(l.onHub ? { onHub: (fn) => l.onHub!(fn) } : {}),
       close: () => {
         this.closed = true;

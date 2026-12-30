@@ -6,7 +6,7 @@
  * it. Every player is in charge of what it controls, so nobody waits for anybody.
  */
 import { Rng, engineMark, fnv1a, hashState } from '@mesh2play/core';
-import { HubClock, HubError, Published, type AnchorInfo, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
+import { HubClock, HubError, Published, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type SendOptions, type TopicValue } from '@mesh2play/weave';
 import { Mesh2Play, type LastRoom, type StoreLike } from './session/game';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/proof';
@@ -30,11 +30,11 @@ export type RoomChoice =
 export interface JoinOptions {
   /** The anchor hub's address, or a session made with `Mesh2Play.create` (signed in or not). */
   hub: string | Mesh2Play;
-  /** The rules version: matches only meet players of the same game and version. */
-  game: { id: string; version: string };
+  /** What is shared: a game, an experience or an app, by its id, and the version of its rules: only those with the same two meet. */
+  app: { id: string; version: string };
   /**
    * One of the hub's worlds (`worlds()`: the server picker): its players have their own mesh and
-   * open world (the rooms `m:<world>:<game>` and `w:<world>:<game>`), and count as its players
+   * open world (the rooms `m:<world>:<app>` and `w:<world>:<app>`), and count as its players
    * online. Default: one for the whole game.
    */
   world?: string;
@@ -73,17 +73,6 @@ export interface JoinOptions {
   connect?: Connect;
   /** Carry for other players and keep more neighbours on the game's mesh (default: on computers). */
   bridge?: boolean;
-  /**
-   * Edge hubs (optional, for large games): the signalling goes to them instead of the home hub,
-   * each room to one edge (`pickEdge`). Node edges answer at once (long-poll). See the hub guide:
-   * what they cost and when they are worth it.
-   */
-  edges?: readonly string[];
-  /**
-   * Anchors (optional): servers of the game's owner that are always there on its mesh. Default:
-   * those the hub lists, so a game needs to say nothing; `false`: none.
-   */
-  anchors?: false | readonly AnchorInfo[];
   /**
    * Whether this player watches the shared things of others when the hub draws it (a few KB a second
    * each; default: on computers, and never as a guest), and how many at once at most (default 2).
@@ -134,10 +123,10 @@ export interface NetReport {
   readonly received: number;
   /** This player's network (`probeNat`): null until known, or with a transport that does not tell. */
   readonly nat: NatInfo | null;
-  /** How many neighbours it has on the game's mesh, its anchor too (0 with a transport that has none). */
+  /** How many neighbours it has on the game's mesh, its edge hub too (0 with a transport that has none). */
   readonly neighbours: number;
-  /** The anchor it is linked with (its address, where it is, and the round trip), if the game has any. */
-  readonly anchor: { readonly url: string; readonly region?: string; readonly rtt?: number } | null;
+  /** The edge hub it is linked with (its address, where it is, and the round trip), if the game has any. */
+  readonly edge: { readonly url: string; readonly region?: string; readonly rtt?: number } | null;
   /** How many players it sees in the open world (0 elsewhere). */
   readonly nearby: number;
   /** How many more it sees in the crowd, through its neighbours (`World.crowd`). */
@@ -172,7 +161,7 @@ export interface SharedKind {
  *
  * @example
  * ```ts
- * const world = await joinWorld({ hub, game, things: { hero, chest: shared<Chest, number>({ spawn, step, gives }) } });
+ * const world = await joinWorld({ hub, app, things: { hero, chest: shared<Chest, number>({ spawn, step, gives }) } });
  * const c = world.shared<Chest, number>('chest:north-gate');
  * ```
  */
@@ -834,7 +823,7 @@ class WorldImpl implements World, RoomHost {
     this.published = new Published({
       hub, hubKey, now: clock,
       reader: {
-        account, version: o.game.version, device: ({ p: 'computer', t: 'tablet', m: 'phone' } as const)[deviceKind()], roles: session.account?.roles ?? [],
+        account, version: o.app.version, device: ({ p: 'computer', t: 'tablet', m: 'phone' } as const)[deviceKind()], roles: session.account?.roles ?? [],
         ...(o.world !== undefined ? { world: o.world } : {}),
         ...((l) => (l ? { language: l } : {}))((globalThis as { navigator?: { language?: string } }).navigator?.language),
       },
@@ -960,7 +949,7 @@ class WorldImpl implements World, RoomHost {
       (this.timer as { unref?: () => void }).unref?.();
     }
     // The hub's clock drifts from this device's: measured again every 5 minutes. And a world left
-    // open for days (a board nobody closes, an anchor) keeps its session.
+    // open for days (a board nobody closes, an edge hub) keeps its session.
     this.resync = setInterval(() => {
       void hubClock?.sync().catch(() => {});
       this.session.keepSession();
@@ -975,8 +964,8 @@ class WorldImpl implements World, RoomHost {
     this.verified?.leave(); // the others drop this player from the match before at once
     const spectator = this.room?.seat.as === 'spectator';
     const where = this.room ? this.room.id : this.scene === 'world' ? 'world' : 'solo';
-    this.matchId = `${this.o.game.id}@${this.o.game.version}/${where}/${id}`;
-    this.giftsOf = `${this.o.game.id}/${where}/${id}`;
+    this.matchId = `${this.o.app.id}@${this.o.app.version}/${where}/${id}`;
+    this.giftsOf = `${this.o.app.id}/${where}/${id}`;
     this.vis.clear();
     this.sentTick.clear();
     this.verified = new VerifiedWorld({
@@ -1174,7 +1163,7 @@ class WorldImpl implements World, RoomHost {
     const stateAt = (tick: number): S => {
       if (tick !== n) {
         let rng: Rng | undefined;
-        st = o.at(tick, { tick, dt: tickMs / 1000, owner: `ambient/${id}`, random: () => (rng ??= new Rng(fnv1a(`${this.o.world ?? ''}:${this.o.game.id}|ambient/${id}|${tick}`))).float(), config: config(tick * tickMs) });
+        st = o.at(tick, { tick, dt: tickMs / 1000, owner: `ambient/${id}`, random: () => (rng ??= new Rng(fnv1a(`${this.o.world ?? ''}:${this.o.app.id}|ambient/${id}|${tick}`))).float(), config: config(tick * tickMs) });
         n = tick;
       }
       return st as S;
@@ -1328,7 +1317,7 @@ class WorldImpl implements World, RoomHost {
   }
 
   private sleepsAt(id: string): string {
-    return sleepKey(`${this.o.world ?? ''}.${this.o.game.id}.${id}`);
+    return sleepKey(`${this.o.world ?? ''}.${this.o.app.id}.${id}`);
   }
 
   /** The name the hub keeps a thing's gifts by: its place (`game/room or world/match`) and its id. (Each world of the game has its own chests, the same in every version of the game.) */
@@ -1340,8 +1329,8 @@ class WorldImpl implements World, RoomHost {
   private watch(id: string, place: string, wire: string, members: () => readonly string[]): ReturnType<ConstructorParameters<typeof Watches>[0]['open']> {
     const o = this.kindOf(id), [game, where, match, more] = place.split('/');
     const world = where === 'world' && match === 'world';
-    if (!o?.gives || more !== undefined || game !== this.o.game.id || !match || !(world || /^[0-9a-f]{16}$/.test(where ?? ''))) return undefined;
-    if (wire !== `${id}@${world ? '' : `${where}/`}${this.o.game.version}`) return undefined;
+    if (!o?.gives || more !== undefined || game !== this.o.app.id || !match || !(world || /^[0-9a-f]{16}$/.test(where ?? ''))) return undefined;
+    if (wire !== `${id}@${world ? '' : `${where}/`}${this.o.app.version}`) return undefined;
     const trees = `m2p.sh:${wire}`;
     const c = new Committee<unknown, unknown>({
       ...this.rulesOf(id, wire, o, world ? o.sleep : undefined), audit: true, size: 5,
@@ -1364,7 +1353,7 @@ class WorldImpl implements World, RoomHost {
         w: new Watched({
           wire, id: e.id, place: this.giftsOf, thing, me: this.me, hubKey: this.hubKey, now: this.clock,
           send: (to, m) => this.links.send(to, m, { reliable: true }),
-          ask: (t) => (this.links.draw ? this.links.draw(t) : this.hub.drawWitnesses(`m:${this.o.world ? `${this.o.world}:` : ''}${this.o.game.id}`.slice(0, 64), t)),
+          ask: (t) => this.hub.drawWitnesses(`m:${this.o.world ? `${this.o.world}:` : ''}${this.o.app.id}`.slice(0, 64), t),
         }),
       };
     // (Only of a kind every player knows: nobody else could run it.)
@@ -1374,7 +1363,7 @@ class WorldImpl implements World, RoomHost {
   /** A shared thing in this place: its committee (and trees), its messages under the place's own id. */
   private startShared<S, A>(id: string, o: WorldSharedOptions<S, A>, fns: Set<(state: S, tick: number, confirmed: boolean) => void>) {
     // (Of this version of the game: another's step gives another state, and neither would be lying.)
-    const wire = `${id}@${this.room ? `${this.room.id}/` : ''}${this.o.game.version}`;
+    const wire = `${id}@${this.room ? `${this.room.id}/` : ''}${this.o.app.version}`;
     // (A room's things end with it: none sleeps.)
     const sleep = this.room ? undefined : o.sleep;
     const tickMs = o.tickMs ?? 100;
@@ -1952,7 +1941,7 @@ class WorldImpl implements World, RoomHost {
 
   /** A match of this game in another version: said once for each player. */
   private versionIn(from: string, match: string): void {
-    const { id, version } = this.o.game;
+    const { id, version } = this.o.app;
     if (!match.startsWith(`${id}@`) || match.startsWith(`${id}@${version}/`) || this.otherVersions.has(from) || this.otherVersions.size >= 1000) return;
     const at = match.indexOf('/');
     if (at < 0) return;
@@ -1972,7 +1961,7 @@ class WorldImpl implements World, RoomHost {
    * game and world, so nothing signed in one is worth anything in another.
    */
   private signing() {
-    const w = `${this.o.world ?? ''}/${this.o.game.id}`;
+    const w = `${this.o.world ?? ''}/${this.o.app.id}`;
     return {
       sign: (v: unknown) => signValue(this.secret, { w, v }),
       verify: (p: string, v: unknown, s: string) => verifyValue(p, { w, v }, s),
@@ -2499,15 +2488,15 @@ class WorldImpl implements World, RoomHost {
   /** Notes the room this device is in, for `rooms.resume`: if the page goes away without a word, this is what is left. */
   private keepRoom(): void {
     const room = this.room;
-    if (room) void this.session.remember(`room.${this.o.game.id}`, { code: room.code, as: room.seat.as, at: this.clock() } satisfies LastRoom).catch(() => {});
+    if (room) void this.session.remember(`room.${this.o.app.id}`, { code: room.code, as: room.seat.as, at: this.clock() } satisfies LastRoom).catch(() => {});
   }
 
   forgetRoom(): void {
-    void this.session.remember(`room.${this.o.game.id}`, null).catch(() => {});
+    void this.session.remember(`room.${this.o.app.id}`, null).catch(() => {});
   }
 
   async lastRoom(): Promise<LastRoom | null> {
-    const last = await this.session.lastRoom(this.o.game.id);
+    const last = await this.session.lastRoom(this.o.app.id);
     if (!last) return null;
     // (A page being reloaded frees its lock a moment after the new one starts.)
     const free = await this.roomLock({ signal: AbortSignal.timeout(1000) }, () => true);
@@ -2521,7 +2510,7 @@ class WorldImpl implements World, RoomHost {
   private async roomLock(options: object, run: (held: unknown) => unknown): Promise<unknown> {
     const { document, navigator } = globalThis as { document?: unknown; navigator?: { locks?: { request(name: string, o: object, fn: (l: unknown) => unknown): Promise<unknown> } } };
     if (!document || !navigator?.locks) return undefined;
-    return navigator.locks.request(`mesh2play.room.${this.o.game.id}.${this.me}`, options, run).catch(() => false);
+    return navigator.locks.request(`mesh2play.room.${this.o.app.id}.${this.me}`, options, run).catch(() => false);
   }
 
   /** Frees the lock of the room this player is in. */
@@ -2560,7 +2549,7 @@ class WorldImpl implements World, RoomHost {
       received: s.received,
       nat: this.links.nat ?? null,
       neighbours: this.links.neighbours?.length ?? 0,
-      anchor: ((a) => (a ? { url: a.url, ...(a.region ? { region: a.region } : {}), ...(a.rtt === undefined ? {} : { rtt: a.rtt }) } : null))(this.links.anchor),
+      edge: ((a) => (a ? { url: a.url, ...(a.region ? { region: a.region } : {}), ...(a.rtt === undefined ? {} : { rtt: a.rtt }) } : null))(this.links.edge),
       nearby: this.byAreas ? this.announced.size : 0,
       crowd: this.crowd().size,
       watching: this.watches.size,
@@ -2599,7 +2588,7 @@ class WorldImpl implements World, RoomHost {
  * ```ts
  * const world = await joinWorld({
  *   hub: 'https://my-hub.example',
- *   game: { id: 'race', version: '1.0.0' },
+ *   app: { id: 'race', version: '1.0.0' },
  *   things: { runner },
  *   room: { quick: { type: 'race' } },
  * });
@@ -2634,7 +2623,7 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   const hubKey = await hub.hubKey();
   // Linked with the game's players from the start: the game's mesh first, then the scene.
   if (o.world !== undefined && !/^[\w.-]{1,24}$/.test(o.world)) throw new Error('world: letters, digits, `_`, `.` or `-`, 24 at most');
-  const net = await (o.connect ?? connectWeb)({ hub, me, game: o.world ? `${o.world}:${o.game.id}` : o.game.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}), ...(o.edges?.length ? { edges: o.edges } : {}), ...(o.anchors === undefined ? {} : { anchors: o.anchors || [] }) });
+  const net = await (o.connect ?? connectWeb)({ hub, me, app: o.world ? `${o.world}:${o.app.id}` : o.app.id, sign: (v) => signValue(key.secretKey, v), ...(o.bridge !== undefined ? { bridge: o.bridge } : {}) });
   const world = new WorldImpl(session, hub, me, session.account!.id, hubKey, key.secretKey, now, net, o);
   let slow: ReturnType<typeof setTimeout> | undefined;
   world.published.take(await Promise.race([published, new Promise<undefined>((r) => (slow = setTimeout(() => r(undefined), PUBLISHED_WAIT_MS)))]));

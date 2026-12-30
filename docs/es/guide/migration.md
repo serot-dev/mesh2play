@@ -13,7 +13,7 @@ Actualiza el hub antes que el juego: un juego de la 0.4 funciona con un hub de l
 
 - **PHP:** sube los archivos nuevos encima de los viejos y conserva `config.php`. La primera petición actualiza la base de datos.
 - **Node:** el hub se importa ahora de `@mesh2play/hub/server`: `import { createHub, toNodeHandler } from '@mesh2play/hub/server'`.
-- **Hubs edge**, si tienes alguno: lo mismo, después del hub principal.
+- **Edge hubs**, si tienes alguno: lo mismo, después del hub ancla.
 - **Compruébalo:** `https://<tu hub>/v1/status` trae `signIn` en su respuesta (un hub de la 0.4 no).
 
 Lo que tiene que mirar el dueño del juego, en `createHub` (Node) o `config.php` (PHP):
@@ -72,7 +72,7 @@ Lo que un juego montaba a mano en la 0.4, y qué lo hace ahora:
 
 | En la 0.4 escribías | En la 0.5 |
 |---|---|
-| `Mesh2Play.create`, `HubSignaler`, `iceServers`, `PeerLinks`, `connectAll` | `joinWorld({ hub, game, things })` |
+| `Mesh2Play.create`, `HubSignaler`, `iceServers`, `PeerLinks`, `connectAll` | `joinWorld({ hub, app, things })` |
 | Salas a partir de quién hay en una sala de señalización | `world.rooms`: un código o un enlace de invitación, salas públicas, partida rápida, listas de espera |
 | Tus propios mensajes de posición y un `InterpolationBuffer` | Un tipo `own`: lo ejecuta su dueño y los demás lo predicen con exactitud |
 | Un anfitrión que lleva el monstruo, y qué hacer cuando se va | `world.shared` |

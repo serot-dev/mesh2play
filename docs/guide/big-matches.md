@@ -40,7 +40,7 @@ See [Signalling rooms](/guide/hub#signalling-rooms).
 
 ```ts
 const runner = own<Runner, Input>({ idle, spawn, step: stepRunner, position: (r) => r, affect: pushed });
-const world = await joinWorld({ hub: session, game, things: { runner }, sight: 200, room: { join: code } });
+const world = await joinWorld({ hub: session, app, things: { runner }, sight: 200, room: { join: code } });
 world.move(input); // every frame
 world.affect(target, 'push', { dx: 1 }); // reaches its owner, which decides
 ```

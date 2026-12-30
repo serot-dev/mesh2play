@@ -55,7 +55,7 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 | Fake low ping | RTT timed against our own ping; median of others' measurements | `mesh.test.ts`, `trust.test.ts` |
 | A false leader shown to the crowd, or a hit sent twice | The crowd follows only a leader whose mandate most of the committee before it signed; each player's total signed and counted once | `committee.test.ts`, `shared-crowd.test.ts` |
 | Hostile binary packets | Bounded, stateless decoder that throws, fuzzed with 5000 random inputs (TypeScript and Rust) | `sync.test.ts`, `compat.rs` |
-| Banned players on edges | Revocation feed from the home hub (≤ 10 s) | conformance (`edgeRevokes`) |
+| Banned players on edges | Revocation feed from the anchor hub (≤ 10 s) | conformance (`edgeRevokes`) |
 | Timing attacks, IP spoofing, huge bodies | Constant-time compares, trusted proxy headers only, body limits | `attacks.test.ts` |
 | DDoS | Rate limits per IP, CDN in front of the hub, edges for signalling, per-peer budgets in the mesh | `docs/guide/security` |
 

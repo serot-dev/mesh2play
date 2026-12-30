@@ -56,7 +56,7 @@ Object.assign(globalThis, { RTCPeerConnection }); // (browsers have it)
 async function person(name: string, code?: string): Promise<World> {
   const session = await Mesh2Play.create({ hubUrl, store: new MemoryStore() });
   await session.register(`${name}@example.com`, 'a-good-password');
-  return joinWorld({ hub: session, game: { id: 'board', version: '1' }, things, room: code ? { join: code } : { create: { type: 'team', visibility: 'private' } } });
+  return joinWorld({ hub: session, app: { id: 'board', version: '1' }, things, room: code ? { join: code } : { create: { type: 'team', visibility: 'private' } } });
 }
 const until = async (what: string, ok: () => boolean) => {
   for (const end = Date.now() + 20_000; !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error(`waited for: ${what}`);

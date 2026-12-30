@@ -1,13 +1,13 @@
 {
-  "name": "@mesh2play/anchor",
+  "name": "@mesh2play/edge",
   "version": "0.5.0",
-  "description": "An anchor for Mesh2Play (optional): a server of yours that is always there on the players' mesh. It introduces players to each other in a moment, carries for those that cannot link, and watches what shared things give.",
+  "description": "An edge hub for Mesh2Play (optional): a server of yours that is always there on the players' mesh. It introduces players to each other in a moment, carries for those that cannot link, and watches what shared things give.",
   "author": "Serot.Dev",
-  "homepage": "https://serot-dev.github.io/mesh2play/packages/anchor",
+  "homepage": "https://serot-dev.github.io/mesh2play/packages/edge",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/serot-dev/mesh2play.git",
-    "directory": "packages/anchor"
+    "directory": "packages/edge"
   },
   "bugs": {
     "url": "https://github.com/serot-dev/mesh2play/issues"
@@ -47,7 +47,7 @@
     "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\""
   },
   "bin": {
-    "mesh2play-anchor": "dist/cli.js"
+    "mesh2play-edge": "dist/cli.js"
   },
   "dependencies": {
     "@mesh2play/core": "0.5.0",

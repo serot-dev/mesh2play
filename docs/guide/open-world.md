@@ -10,7 +10,7 @@ const hero = own<Hero, { dx: number; dy: number }>({
   step: (h, i) => ({ x: h.x + i.dx, y: h.y + i.dy }),
   position: (h) => h, // where it is: the open world needs it
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
 for (const h of world.view<Hero>('hero').values()) draw(h.state); // this player and those in sight
 ```
 
@@ -20,7 +20,7 @@ A player not in a room is in the open world when its `own` kind has `position` a
 
 - **Cells.** Each player is a point, and the map splits by itself into cells around the players (Voronoi). Each one links only with the players whose cells touch its own and those within sight, a little beyond it so the link is open before they come into sight. A crowded spot just has small cells: nobody hosts anything.
 - **Introductions.** A neighbour that sees someone come near introduces it, the nearest to you first. Knowing your cell's neighbours is enough to learn who enters your area.
-- **A way in.** The hub's room `w:<game>` lists who is in the open world (not where). A newcomer asks one of them, the nearest on the Netmap; the question goes on to whoever is nearer the newcomer's place until no one is, and that player welcomes it with the players around.
+- **A way in.** The hub's room `w:<app>` lists who is in the open world (not where). A newcomer asks one of them, the nearest on the Netmap; the question goes on to whoever is nearer the newcomer's place until no one is, and that player welcomes it with the players around.
 - **Places with speed.** Each player's place goes to its neighbours with its speed; they guess where it is from both, and a new one goes when the guess is off by a twentieth of the sight. Walking straight costs one message a second.
 - **Links through the mesh.** A new link is signalled through a player already linked to both, sealed: a few round trips, not the hub's polls ([Weave](/guide/weave#links-opened-through-the-mesh)). In the arena, 87 % of the links open this way, 98 % in a crowd.
 
@@ -118,7 +118,7 @@ const soldier = own<Soldier, { dx: number; dy: number; thermal?: boolean }>({
     return (viewer.eyes as { thermal?: boolean } | undefined)?.thermal ? 'far' : false;
   },
 });
-const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
 ```
 
 - **Rough places.** With `visibleTo` in a kind, players tell the others their place only to a grid (`grain` in `joinWorld`, default a tenth of `sight`), with no speed, as soon as they enter another cell. `viewer.place` is that rough place; the viewer is within `viewer.spread` of it (half a cell's diagonal), give or take what it walks in about 0.2 s: a rule that leans to showing counts both in, as `inView` above.

@@ -52,7 +52,7 @@ await hub.adminStatus(adminToken, { maintenance: true, message: 'Back at 18:15',
 await hub.adminStatus(adminToken, { maintenance: false });
 ```
 
-In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) gets `503 maintenance`, so everyone else is taken out at once. Their sessions are not ended: when maintenance ends, the game carries on without signing in again. Edge hubs follow the home hub within their revocation poll (10 s by default).
+In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) gets `503 maintenance`, so everyone else is taken out at once. Their sessions are not ended: when maintenance ends, the game carries on without signing in again. Edge hubs follow the anchor hub within their revocation poll (10 s by default).
 
 In the game, one handler covers it:
 
@@ -186,7 +186,7 @@ In code, `adminOnline(t)` (`flags`), a page at a time.
 | Connections | How many players of its room it reaches directly (local network, internet, TURN), through another player, through the hub, still connecting, or with no way |
 | Carrying | Pairs it carries for others, its neighbours on the game's mesh, and whether it reaches players on hard NATs without TURN |
 
-Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the home hub lists only the players who signal through it.
+Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the anchor hub lists only the players who signal through it.
 
 ## Before a launch
 

@@ -169,7 +169,7 @@ export function setup(clock?: { t: number }, delayMs = 0) {
     const session = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch });
     // (A player with an account: what a guest is given is never kept.)
     if (o.account) await session.register(`p${Math.random().toString(36).slice(2)}@test.dev`, 'a-good-password');
-    return joinWorld({ hub: session, game: { id: 'test', version: '1' }, things: { runner, cursor }, connect: bus.connect, run: false, now: () => clock?.t ?? Date.now(), ...o });
+    return joinWorld({ hub: session, app: { id: 'test', version: '1' }, things: { runner, cursor }, connect: bus.connect, run: false, now: () => clock?.t ?? Date.now(), ...o });
   };
   return { bus, join, fetch, admin: new HubClient({ url: 'http://hub.test', fetch }) };
 }

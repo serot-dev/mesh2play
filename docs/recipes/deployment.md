@@ -17,7 +17,7 @@ Start small; every step keeps the same game code and the same API. Numbers come 
 
 ## Step 3 — edge hubs per region (hundreds of thousands)
 
-Move idle signalling polls off the home hub:
+Move idle signalling polls off the anchor hub:
 
 ```bash
 # on each edge machine (any cheap VPS, no database)
@@ -33,7 +33,7 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 
 ## Step 4 — a million players
 
-- 3–4 home hub servers (PHP) behind a load balancer; they are stateless.
+- 3–4 anchor hub servers (PHP) behind a load balancer; they are stateless.
 - A managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB).
 - ~16 edge processes across regions.
 - Your judges send receipts in batches (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.

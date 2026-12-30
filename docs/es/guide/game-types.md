@@ -29,7 +29,7 @@ description: "Qué piezas de Mesh2Play usar para cada tipo de juego: lucha, carr
 | Necesidad | Pieza |
 |---|---|
 | Cuentas, login con Google, sesiones | hub (`register`, `login`, `loginWithGoogle`) |
-| Encontrar jugadores, servidores, regiones | `world.rooms`, `worlds`, hubs edge |
+| Encontrar jugadores, servidores, regiones | `world.rooms`, `worlds`, edge hubs |
 | Conexiones directas | `joinWorld`; por separado, `PeerLinks`, `ManualSignaler`; STUN/TURN del hub ( [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)) |
 | Azar determinista, botín | `Rng`, `seedFrom`, `rollDrops`, loot sellado |
 | Inventario, intercambios, mercado | `assets`, `offerTrade`, `sell` |

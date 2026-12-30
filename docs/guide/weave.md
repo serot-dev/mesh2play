@@ -10,18 +10,18 @@ Two players who cannot reach each other directly are the hardest case of any pee
 |---|---|---|---|
 | 1 | **Direct** (WebRTC, with the hub's STUN servers to learn each player's public address) | Nothing | Almost always |
 | 2 | **Through a player linked to both**: a third player of the room, or a neighbour on the game's mesh introduced for the pair | Nothing; that player sends a few KB/s more | No direct link; the direct link goes through TURN; or it is much slower than going through that player (a detour) |
-| 3 | **An [anchor](/guide/anchors)** (optional, a small server of yours) | That server | You have one, and no player as near can carry the pair |
+| 3 | **An [edge hub](/guide/edge-hubs)** (optional, a small server of yours) | That server | You have one, and no player as near can carry the pair |
 | 4 | **TURN** (optional, a provider or your own) | The provider's price, only for these pairs | You configured one, and nobody can carry the pair |
 | 5 | **The hub**, for the room's messages: no live play | The hub's requests | Nothing above worked |
 | 6 | **A clear message** | — | Nothing above was possible |
 
 - **Room messages** (who is in the room, ready, runner, votes, chat) **always get through**, by the hub if nothing else, so two players who cannot connect still see each other and are told why they cannot play together.
-- **What no player can carry.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Links between browsers need UDP, so there only something on port 443 gets through: an anchor, or a TURN over TLS on 443 (`turns:…:443`). The same goes for two players alone on hard networks with nobody else online.
+- **What no player can carry.** Some networks (some offices, schools and public Wi-Fi) let out only web traffic, over TCP port 443. Links between browsers need UDP, so there only something on port 443 gets through: an edge hub, or a TURN over TLS on 443 (`turns:…:443`). The same goes for two players alone on hard networks with nobody else online.
 
 | Set-up | Who connects for live play |
 |---|---|
 | Direct + the players | The great majority |
-| + an anchor, or a TURN over TLS on 443 | Practically everyone |
+| + an edge hub, or a TURN over TLS on 443 | Practically everyone |
 | Neither | Everyone but networks that block UDP and pairs nobody can carry, who still share the room and are told why they cannot race |
 
 A race sends about 15 KB/s per pair of players (inputs, not video), so a computer carries a few pairs without its player noticing.
@@ -38,7 +38,7 @@ A WebRTC link needs a few signals before it opens (a knock, an offer, an answer,
 
 ## The game's mesh
 
-Every player of a game, whatever its room, is in the hub's mesh room `m:<game>`. Its presence gives each player's **public note**: device, network and place on the Netmap (the rest of the note stays for staff). From it, each player keeps **neighbours** (`GameMesh`):
+Every player of a game, whatever its room, is in the hub's mesh room `m:<app>`. Its presence gives each player's **public note**: device, network and place on the Netmap (the rest of the note stays for staff). From it, each player keeps **neighbours** (`GameMesh`):
 
 - **The nearest on the Netmap, computers first**: four on a computer, two on a phone or tablet, and one chosen at random, so the mesh never splits into islands.
 - **Calm**: every 30 s the farthest neighbour is swapped for one at least 30 % nearer, one at a time, never one carrying or carried; a neighbour that closes the link is left alone for 10 minutes; links to players outside the room that nobody uses close after a minute; past `maxLinks` (three times the neighbours) the least useful go first.
@@ -109,7 +109,7 @@ weave.onRoute((peer, route) => console.log(peer, route)); // 'direct', 'bridge',
 - **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**, or 3,000 in an open world.
 - **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**.
 
-To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, [edge hubs](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it) take the signalling off the home hub (optional: what they are for, and what they cost).
+To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, more PHP servers on the same database take more players; a client that does its own signalling can move it to [hubs in `edgeOnly` mode](/guide/hub#when-it-is-worth-it) (optional: what they are for, and what they cost).
 
 ## Not only games
 

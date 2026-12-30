@@ -1,6 +1,6 @@
 # Worlds and server picker
 
-In Mesh2Play a **world** is just a prefix for signalling rooms: `joinWorld({ world })` gives its players their own mesh and open world (the hub's rooms `m:<world>:<game>` and `w:<world>:<game>`). Accounts, friends, guilds, leaderboards and the ledger are global; only *who meets whom* depends on the world. Players in different worlds never see each other in game, but can still be friends, chat through the hub and share a guild.
+In Mesh2Play a **world** is just a prefix for signalling rooms: `joinWorld({ world })` gives its players their own mesh and open world (the hub's rooms `m:<world>:<app>` and `w:<world>:<app>`). Accounts, friends, guilds, leaderboards and the ledger are global; only *who meets whom* depends on the world. Players in different worlds never see each other in game, but can still be friends, chat through the hub and share a guild.
 
 ## Configure the worlds
 
@@ -23,7 +23,7 @@ TypeScript hub: `createHub({ secret, worlds: [...] })`.
 No `world`: every player of the game shares one mesh and one open world, wherever they live. Each one links with the players near it in the game and on the [Netmap](/guide/mesh-network), so ping stays as low as the players' locations allow.
 
 ```ts
-const world = await joinWorld({ hub, game: { id: 'my-game', version: '1' }, things });
+const world = await joinWorld({ hub, app: { id: 'my-game', version: '1' }, things });
 ```
 
 ## One world per region
@@ -31,7 +31,7 @@ const world = await joinWorld({ hub, game: { id: 'my-game', version: '1' }, thin
 Classic MMO servers: lower ping, separate economies or shared economy, as you choose (the ledger is global unless you filter by world in your receipts' `data`).
 
 ```ts
-const world = await joinWorld({ hub, game: { id: 'my-game', version: '1' }, things, world: 'eu1' }); // m:eu1:my-game
+const world = await joinWorld({ hub, app: { id: 'my-game', version: '1' }, things, world: 'eu1' }); // m:eu1:my-game
 ```
 
 ## Server picker

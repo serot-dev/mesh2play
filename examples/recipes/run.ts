@@ -4,7 +4,7 @@
  *  1. Randomness: deterministic, sealed, private sortition, public drand.
  *  2. Worlds: one world for everyone vs one world per region, server picker.
  *  3. Economy: valuable state rebuilt from the ledger of final receipts.
- *  4. Scaling: home hub + edge hubs with rendezvous routing.
+ *  4. Scaling: anchor hub + edge hubs with rendezvous routing.
  *  5. Shop, trading, market and a furnished house.
  *
  * Run: npx tsx examples/recipes/run.ts

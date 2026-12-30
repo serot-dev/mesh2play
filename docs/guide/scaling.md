@@ -13,7 +13,7 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 | The whole game, one hub | ~200 in rooms or ~3,000 in open worlds on shared PHP hosting; ~10,000 on a small Node hub or edge | [What each player asks of the hub](/guide/hub#on-a-5-€-hosting-or-a-raspberry-pi) |
 | The whole game, more servers | a million by the plan below (calculated, not measured) | Edges side by side, PHP servers on one database, and players spread over rooms and [worlds](/recipes/worlds) |
 
-More edges, or more PHP servers on the same database, let more people play the game at once. Two home hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
+More PHP servers on the same database, or more edges, let more people play the game at once. (`joinWorld` signals through the anchor hub; edges take the signalling of clients that open their own rooms with [`pickEdge`](/guide/hub#edge-hubs-signalling-near-the-players), and the plan below counts on them.) Two anchor hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
 
 ## Where the load goes
 
@@ -23,7 +23,7 @@ More edges, or more PHP servers on the same database, let more people play the g
 | Game traffic (inputs, deltas) | Player-to-player (WebRTC) | Per player, with those near it: independent of total players |
 | Something many follow (a boss, a scoreboard) | Two trees from its root | A few messages per player, tens a second at the root |
 | Signalling (idle polls, handshakes) | Edge hubs, per region | Stateless, add edges as you grow |
-| Accounts, saves, receipts | Home hub + database | Stateless PHP behind a load balancer; receipts aggregated |
+| Accounts, saves, receipts | Anchor hub + database | Stateless PHP behind a load balancer; receipts aggregated |
 | Assets (sprites, audio, maps) | CDN | Content-addressed, cached forever |
 
 ## Measured numbers
@@ -46,12 +46,12 @@ Assumptions: an idle player polls two rooms on its edge every 25 s (its game's m
 | Piece | Load | What to run |
 |---|---|---|
 | Edge hubs (signalling) | ~115,000 req/s | ~16 Node edge processes (2–3 per region), `pickEdge` routes rooms |
-| Home hub (accounts, saves, receipts) | ~17,000 receipts/s aggregated + ~5,000 req/s saves/logins | 3–4 PHP servers behind a load balancer |
+| Anchor hub (accounts, saves, receipts) | ~17,000 receipts/s aggregated + ~5,000 req/s saves/logins | 3–4 PHP servers behind a load balancer |
 | Database | a few thousand writes/s | Managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | launch-day downloads | CDN with `immutable` caching |
 | Simulation | all game logic | the players' own machines |
 
-All pieces exist and are tested today: stateless home hubs, edge tickets and edge-only hubs, rendezvous routing, receipt batches and `ReceiptBatcher`. The PHP hub uses only standard SQL with upserts, and passes the conformance suite on MariaDB, PostgreSQL and SQLite.
+All pieces exist and are tested today: stateless anchor hubs, edge tickets and edge-only hubs, rendezvous routing, receipt batches and `ReceiptBatcher`. The PHP hub uses only standard SQL with upserts, and passes the conformance suite on MariaDB, PostgreSQL and SQLite.
 
 For comparison, a classic authoritative MMO would also have to pay for the **simulation** of every player on its own servers — usually the largest cost.
 

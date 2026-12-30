@@ -23,7 +23,7 @@ const table = turns<Table, Play>({
   time: { ms: 30_000, out: (t) => ({ ...t, next: 1 - t.next }) },
 });
 
-const world = await joinWorld({ hub: 'https://my-hub.example', game: { id: 'cards', version: '1' }, things: { table }, room: { create: { type: 'party' } } });
+const world = await joinWorld({ hub: 'https://my-hub.example', app: { id: 'cards', version: '1' }, things: { table }, room: { create: { type: 'party' } } });
 const game = world.turns<Table, Play>('table');
 
 game.play({ sit: true });

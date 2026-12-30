@@ -68,7 +68,7 @@ export const GAME = { id: 'platform-race', version: '2' };
 export function openWorld(game: Mesh2Play, holder: RaceHolder, o: { bridge?: boolean; lag?: { ms: number } } = {}): Promise<World> {
   return joinWorld({
     hub: game,
-    game: GAME,
+    app: GAME,
     things: { runner: runnerKind(() => holder.setup), result: resultKind((p) => holder.raced?.(p) ?? false) },
     spawn: false,
     bridge: o.bridge !== false && bridgeAllowed(),

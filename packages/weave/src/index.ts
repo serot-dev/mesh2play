@@ -17,7 +17,7 @@ export { MemoryTransport, type MemoryTransportOptions } from './transport/memory
 export { TokenBucket } from './transport/ratelimit';
 export { MessageRouter, type RouterOptions, type RejectReason, type MessageSchema } from './transport/router';
 export { TicketIssuer } from './transport/tickets';
-export { AnchorDoor, AnchorLink, type AnchorDoorOptions, type AnchorLinkOptions } from './transport/anchor-link';
+export { EdgeDoor, EdgeLink, type EdgeDoorOptions, type EdgeLinkOptions } from './transport/edge-link';
 export { WsServerTransport, type WsTransportOptions, type WsSocketLike, type WsServerLike, type UpgradeRequest } from './transport/ws-server';
 export { WebSocketClient, type WebSocketClientOptions } from './transport/ws-client';
 export {

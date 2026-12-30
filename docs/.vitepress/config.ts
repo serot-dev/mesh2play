@@ -21,7 +21,7 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'game', 'anchor'];
+const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'game', 'edge'];
 /** Pages before 0.5, which npm and old links still point to: each sends to where it is now. */
 const moved = {
   ...Object.fromEntries(Object.entries({ net: 'weave', mesh: 'weave', sync: 'verified', trust: 'proof', auth: 'hub', sdk: 'mesh2play', client: 'mesh2play', rules: 'game', world: 'game', ecs: 'game' }).map(([old, now]) => [`packages/${old}`, `packages/${now}`])),
@@ -84,7 +84,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('The hub (PHP / cPanel)', 'El hub (PHP / cPanel)'), link: `${p}/guide/hub` },
         { text: t('Running the game', 'Gestionar el juego'), link: `${p}/guide/operations` },
         { text: t('From 0.4 to 0.5', 'De la 0.4 a la 0.5'), link: `${p}/guide/migration` },
-        { text: t('Anchors (optional)', 'Anclas (opcionales)'), link: `${p}/guide/anchors` },
+        { text: t('Edge hubs (optional)', 'Edge hubs (opcionales)'), link: `${p}/guide/edge-hubs` },
         { text: t('Deployment and scaling', 'Despliegue y escalado'), link: `${p}/recipes/deployment` },
         { text: t('Scaling to millions', 'Escalar a millones'), link: `${p}/guide/scaling` },
         { text: t('Native engines', 'Motores nativos'), link: `${p}/recipes/engines` },

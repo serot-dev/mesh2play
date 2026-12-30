@@ -8,7 +8,7 @@ A Mesh2Play game runs on the players' devices, linked with each other. The hub k
 <div class="how-it-works">
 <svg width="100%" viewBox="0 0 680 420" role="img" aria-labelledby="hiw-p-t hiw-p-d" style="max-width:680px;display:block;margin:1.5rem auto">
   <title id="hiw-p-t">The pieces of a Mesh2Play game</title>
-  <desc id="hiw-p-d">Above, the players' devices, linked with each other: they play the game, keep shared things together and pass things on. Below, the hub keeps accounts, saves, the economy and receipts, and introduces players; an edge hub, optional, takes the signalling near the players. Receipts, saves and first signals go down to the hub; introductions and bans come up.</desc>
+  <desc id="hiw-p-d">Above, the players' devices, linked with each other: they play the game, keep shared things together and pass things on. Below, the hub keeps accounts, saves, the economy and receipts, and introduces players; an edge hub, optional, introduces the players and carries for them. Receipts, saves and first signals go down to the hub; introductions and bans come up.</desc>
   <defs><marker id="hiw-p-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
   <rect x="30" y="20" width="620" height="200" rx="20" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
   <text x="340" y="44" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-brand-1)">The players' devices</text>
@@ -45,8 +45,8 @@ A Mesh2Play game runs on the players' devices, linked with each other. The hub k
   <rect x="470" y="286" width="180" height="120" rx="20" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1" stroke-dasharray="5 4"/>
   <text x="560" y="316" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">Edge hub</text>
   <text x="560" y="340" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Optional</text>
-  <text x="560" y="362" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Signalling near</text>
-  <text x="560" y="384" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">the players</text>
+  <text x="560" y="362" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Introduces players</text>
+  <text x="560" y="384" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">and carries</text>
 </svg>
 </div>
 
@@ -54,8 +54,7 @@ A Mesh2Play game runs on the players' devices, linked with each other. The hub k
 |---|---|---|---|
 | **Each player's device** | Runs its own things, shows the others', keeps shared things with other players, passes things on for others | The browser, a native app, a bot | Yes |
 | **The hub** | Accounts, saves, inventories, the economy, the final word on every receipt; introduces players (signalling) and hands out STUN and TURN. Never in the game loop: the game goes on while it is down | PHP on any web hosting, or Node, Bun, Deno, Cloudflare Workers | Yes, for anything that must last |
-| **Edge hubs** | Signalling near the players: faster first links, less load on the home hub | A small Node (or PHP) server per region | No ([when it is worth it](#optional-servers)) |
-| **Anchors** | Players that are always there: they introduce, carry, and watch what things give | A small server of yours per region | No ([what they buy](/guide/anchors)) |
+| **Edge hubs** | Players that are always there: they introduce, carry, and watch what things give | A small server of yours per region | No ([what they buy](/guide/edge-hubs)) |
 | **TURN** | Relays the few pairs no player can carry | A provider or your own | No |
 
 ## 1. Players link with each other
@@ -463,12 +462,12 @@ With 300, each thing is followed by 150 players and its leader still sends to ea
 
 ## Optional servers
 
-Every game works with the home hub alone. Add servers only for what they buy:
+Every game works with the anchor hub alone. Add servers only for what they buy:
 
 | | What it buys | What it costs | When |
 |---|---|---|---|
-| **Edge hub** | Signalling near the players: first links in a few hundred ms instead of 1 to 2 s on PHP, and the home hub freed of polls (~10,000 players per small Node edge) | A server to run (about 5 € a month), sharing the home hub's secret | When the home hub's polls are what limits you, or first links must open faster ([detail](/guide/hub#with-joinworld-optional-and-when-it-is-worth-it)) |
-| **[Anchor](/guide/anchors)** | A player that is always there: live play for those whose networks block UDP, first links in a moment, and no limit on what the things it watches give | A small server of yours, and the bandwidth of the pairs it carries | When some of your players cannot reach each other, or what your things give is worth more than a committee may give ([when not](/guide/anchors#when-you-do-not-need-one)) |
+| **Hub in `edgeOnly` mode** | For clients that do their own signalling (`joinWorld` signals through the anchor hub): first links in a few hundred ms instead of 1 to 2 s on PHP, and the anchor hub freed of polls (~10,000 players per small Node edge) | A server to run (about 5 € a month), sharing the anchor hub's secret | When the anchor hub's polls are what limits you, or first links must open faster ([detail](/guide/hub#when-it-is-worth-it)) |
+| **[Edge hub](/guide/edge-hubs)** | A player that is always there: live play for those whose networks block UDP, first links in a moment, and no limit on what the things it watches give | A small server of yours, and the bandwidth of the pairs it carries | When some of your players cannot reach each other, or what your things give is worth more than a committee may give ([when not](/guide/edge-hubs#when-you-do-not-need-one)) |
 | **TURN** | Live play for the few pairs no player can carry (networks that block UDP) | The provider's price, for those pairs only | When those players must play live, not only see the room |
 
 ## What it does not do yet

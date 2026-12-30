@@ -13,7 +13,7 @@ Update the hub before the game: a 0.4 game works with a 0.5 hub, but a 0.5 game 
 
 - **PHP:** upload the new files over the old ones and keep `config.php`. The first request updates the database.
 - **Node:** the hub is imported from `@mesh2play/hub/server` now: `import { createHub, toNodeHandler } from '@mesh2play/hub/server'`.
-- **Edge hubs**, if you have any: the same, after the main hub.
+- **Edge hubs**, if you have any: the same, after the anchor hub.
 - **Check it:** `https://<your hub>/v1/status` has `signIn` in its answer (a 0.4 hub has none).
 
 What the game's owner should look at, in `createHub` (Node) or `config.php` (PHP):
@@ -72,7 +72,7 @@ What a game wired by hand in 0.4, and what does it now:
 
 | In 0.4 you wrote | In 0.5 |
 |---|---|
-| `Mesh2Play.create`, `HubSignaler`, `iceServers`, `PeerLinks`, `connectAll` | `joinWorld({ hub, game, things })` |
+| `Mesh2Play.create`, `HubSignaler`, `iceServers`, `PeerLinks`, `connectAll` | `joinWorld({ hub, app, things })` |
 | Rooms from a signalling room's presence | `world.rooms`: a code or an invite link, public rooms, quick play, waiting lists |
 | Your own position messages and an `InterpolationBuffer` | An `own` kind: its owner runs it, the others predict it exactly |
 | A host that runs the monster, and what to do when it leaves | `world.shared` |

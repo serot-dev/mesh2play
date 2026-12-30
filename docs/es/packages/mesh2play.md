@@ -14,7 +14,7 @@ const runner = own<Runner, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (r,
 
 const world = await joinWorld({
   hub: 'https://my-hub.example',
-  game: { id: 'race', version: '1.0.0' },
+  app: { id: 'race', version: '1.0.0' },
   things: { runner, cursor: presence<{ x: number; y: number }>() },
   room: { quick: { type: 'race' } },           // o { join: código o enlace } o { create: { type, visibility } }
 });
@@ -39,11 +39,11 @@ Una `Room` tiene su `code`, `owner`, `players`, `spectators`, `members` (con `aw
 
 Dentro de una sala, cada jugador enseña su plaza a los demás (`SeatedLinks`): un mensaje de quien no tiene plaza válida se ignora, así que los límites y las expulsiones del hub se cumplen aunque lo presente un vecino. La plaza se renueva cada 20 s; un jugador que deja de renovarla la conserva los `holdSeconds` del tipo mientras su Eco sigue jugando, y después los demás lo quitan. Si vuelve más tarde y hay sitio, entra otra vez solo; si no, `on('room')` dice `lapsed`. Si la misma cuenta entra en otro dispositivo, o en otra pestaña, su plaza pasa allí y el primero lo sabe: `elsewhere`. Cerrar la página sale de la sala al instante.
 
-Para que un jugador vuelva tras recargar, llama a `resume` antes de enseñar el menú. `session.lastRoom(game)` dice, sin conectarse a nada, si hay una sala a la que volver:
+Para que un jugador vuelva tras recargar, llama a `resume` antes de enseñar el menú. `session.lastRoom(app)` dice, sin conectarse a nada, si hay una sala a la que volver:
 
 ```ts
 if (await session.lastRoom('my-game')) {
-  const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things });
+  const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1' }, things });
   if (await world.rooms.resume()) startPlaying(world);
 }
 ```
@@ -68,7 +68,7 @@ const hero = own<Hero, { dx: number; dy: number }>({
     return then && Math.hypot(then.x - aim.x, then.y - aim.y) < 4 ? { ...h, hp: h.hp - 10 } : h;
   },
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
 world.scene;                                          // 'world'
 const target = world.view<Hero>('hero').get(them)!;
 world.affect(them, 'shoot', { x: target.state.x, y: target.state.y });
@@ -115,11 +115,11 @@ const chest = shared<Chest, null>({
   gives: (was, is) => (is.open && !was.open ? [{ id: 'gold', player: is.open, add: { gold: 50 } }] : []),
   fresh: (c) => !c.open,
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero, chest }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero, chest }, sight: 300 });
 world.shared<Chest, null>('chest:north-gate').act('open', null);
 ```
 
-La forma por defecto entre jugadores es `connectWeb`, que se abre una vez al entrar el jugador: WebRTC con el STUN del hub, la malla del juego, y Weave para quien no tiene enlace directo; una conexión nueva con un jugador al que llega una de las conexiones de este jugador se señaliza a través de él, sellada (`ConnectOptions.sign`, la clave del aparato), no por el hub. Entra en cada escena: una sala (sus jugadores, en la sala `r:<id>` del hub, todos conectados) o el mundo abierto (`w:<juego>`: contactos a los que pedir sitio, conexiones solo con los jugadores cercanos). `connect` permite otra (`GameLinks`; los tests usan una red simulada; `hold` y `unhold` mantienen una conexión para un árbol en cualquier escena; `placeOf` y `rttOf`, dónde están los jugadores en el Netmap y la ida y vuelta medida a cada uno, hacen que el líder de una cosa compartida sea el miembro más cercano a los demás; `sameNetwork`, si un jugador está en la red de este, deja a los demás miembros de una cosa compartida fuera de la red de su líder; `carries`, si un jugador está en un ordenador, hace que cuente más que un móvil para llevar una). `edges` (opcional) envía la señalización a hubs edge en lugar del hub principal: ver [para qué sirven y lo que cuestan](/es/guide/hub#con-joinworld-opcional-y-cuando-merece-la-pena). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
+La forma por defecto entre jugadores es `connectWeb`, que se abre una vez al entrar el jugador: WebRTC con el STUN del hub, la malla del juego, y Weave para quien no tiene enlace directo; una conexión nueva con un jugador al que llega una de las conexiones de este jugador se señaliza a través de él, sellada (`ConnectOptions.sign`, la clave del aparato), no por el hub. Entra en cada escena: una sala (sus jugadores, en la sala `r:<id>` del hub, todos conectados) o el mundo abierto (`w:<app>`: contactos a los que pedir sitio, conexiones solo con los jugadores cercanos). `connect` permite otra (`GameLinks`; los tests usan una red simulada; `hold` y `unhold` mantienen una conexión para un árbol en cualquier escena; `placeOf` y `rttOf`, dónde están los jugadores en el Netmap y la ida y vuelta medida a cada uno, hacen que el líder de una cosa compartida sea el miembro más cercano a los demás; `sameNetwork`, si un jugador está en la red de este, deja a los demás miembros de una cosa compartida fuera de la red de su líder; `carries`, si un jugador está en un ordenador, hace que cuente más que un móvil para llevar una). `parseRoomRef` lee un código, un enlace o un token. `own`, `presence`, `committeeSize` y `Mesh2Play` vienen de los paquetes de debajo, que se pueden seguir usando por separado.
 
 ## La sesión: `Mesh2Play`
 
@@ -135,7 +135,7 @@ La cuenta, la clave del dispositivo, los guardados y lo que se juega sin conexi�
 | `record(tick, action)` / `sync()` / `attempts()` | Cadena de intentos y detección de repeticiones |
 | `close()` | Suelta el registro offline para que el juego abierto de nuevo pueda registrar al momento (se hace solo al cerrar o recargar la página) |
 | `banned` / `verdicts(appeal?)` | La cuenta con la que este dispositivo inició sesión por última vez, o lo intentó, si el staff del hub la baneó; qué se decidió sobre ella y por qué, y su apelación ([Avisos, veredictos y apelaciones](/es/guide/hub#avisos-veredictos-y-apelaciones)) |
-| `edge(url)` | Cliente para un hub edge regional (ticket que se renueva solo) |
+| `edge(url)` | Cliente para un edge hub regional (ticket que se renueva solo) |
 | `worlds(edgeUrls?)` | Datos del selector de servidor, sumando los conectados de los edges |
 | `rebuild(initial, reducer, after?)` | Estado con valor reconstruido desde el libro de recibos finales |
 | `buildManifest` / `verifyAsset` / `AssetLoader` | Assets direccionados por contenido, integridad, espejos |

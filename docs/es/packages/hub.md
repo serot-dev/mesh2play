@@ -74,13 +74,13 @@ const results = await runConformance({ client: () => new HubClient({ url }), adm
 
 Unas cien comprobaciones, las mismas para cualquier hub: cuentas y claves, señalización, salas con plazas, guardados, recibos y auditorías, la economía y deshacerla, avisos, veredictos y apelaciones, loot sellado, amigos, gremios, mensajes, invitados, staff y privacidad. Cada parte que tenga tu hub se enciende con su opción (`ConformanceOptions`).
 
-## Lotes de recibos y hubs edge
+## Lotes de recibos y edge hubs
 
 ```ts
 await hub.submitBatch({ receipts, signatures, members });   // firmas de signBatch
 const edgeUrl = pickEdge(room, edgeUrls);                    // hashing de rendezvous
 const edge = await hub.edge(edgeUrl);                        // renueva el ticket ante un 401
-createHub({ secret, edgeOnly: true });                       // hub edge: solo health y señalización
+createHub({ secret, edgeOnly: true });                       // edge hub: solo health y señalización
 ```
 
 `HubClientOptions.refreshToken` permite a cualquier cliente renovar su token una vez ante un `401` y reintentar. `timeoutMs` (30 s por defecto; las esperas largas suman su espera) corta con `HubError('timeout')` una petición que el hub nunca responde.

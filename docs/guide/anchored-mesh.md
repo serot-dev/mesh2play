@@ -31,7 +31,7 @@ description: "Anchored Mesh, the architecture of Mesh2Play: Verified P2P between
   <line x1="480" y1="255" x2="480" y2="203" stroke="var(--vp-c-text-2)" stroke-width="1.5" marker-end="url(#am-arrow)"/>
   <text x="492" y="229" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Signals and bans</text>
   <rect x="40" y="260" width="600" height="170" rx="20" fill="var(--vp-c-default-soft)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
-  <text x="340" y="286" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">Anchor hub · the anchor</text>
+  <text x="340" y="286" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">Anchor hub</text>
   <text x="340" y="308" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Minimal client-server, PHP or Node</text>
   <rect x="60" y="330" width="170" height="70" rx="10" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
   <text x="145" y="357" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="var(--vp-c-text-1)">Accounts</text>
@@ -45,7 +45,7 @@ description: "Anchored Mesh, the architecture of Mesh2Play: Verified P2P between
 </svg>
 </div>
 
-The heavy, fast part (the game itself) runs on the players' devices; the small, slow part that has to be trusted (who owns what) runs on the anchor. That is why an online game costs what a website costs, and why a cheater gains nothing.
+The heavy, fast part (the game itself) runs on the players' devices; the small, slow part that has to be trusted (who owns what) runs on the anchor hub. That is why an online game costs what a website costs, and why a cheater gains nothing.
 
 ## The classic problems of P2P, solved
 
@@ -54,9 +54,9 @@ The heavy, fast part (the game itself) runs on the players' devices; the small, 
 | **Cheating**: the host, or any client, can change the result | Several players run what they share and check each other; with **Proof-of-Play**, several sign every receipt, and the hub checks them before anything counts | [Proof-of-Play](/guide/proof-of-play), [Security](/guide/security) |
 | **The host leaves** and the game ends for everyone | There is no host: each player runs its own things, and what they share is kept by a committee whose next member takes over from the last confirmed tick (0.5–1 s in the raid example) | [The player mesh](/guide/mesh-network) |
 | **Lost progress**: nothing survives the match | Accounts, saves, inventories and the economy live on the anchor hub | [The hub](/guide/hub) |
-| **Finding players** needs a server anyway | The anchor matches players and introduces them; the game itself never goes through it | [Matchmaking](/recipes/matchmaking) |
+| **Finding players** needs a server anyway | The anchor hub matches players and introduces them; the game itself never goes through it | [Matchmaking](/recipes/matchmaking) |
 | **NAT and firewalls** block direct connections | STUN (free public servers, handed out by the hub); other players as carriers ([Weave](/guide/weave)); a TURN relay as the last option | [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn) |
-| **Everyone sees your IP** | Only signed-in players of your own room learn it, and attacking it achieves little: a committee's next member takes over and the anchor finds the attacker. To hide it completely, `privacy: 'relay'` | [Players' IP addresses](/guide/security#players-ip-addresses-at-no-cost) |
+| **Everyone sees your IP** | Only signed-in players of your own room learn it, and attacking it achieves little: a committee's next member takes over and the anchor hub finds the attacker. To hide it completely, `privacy: 'relay'` | [Players' IP addresses](/guide/security#players-ip-addresses-at-no-cost) |
 | **Lag and desyncs** | Rollback netcode with prediction, tested at 80% packet loss with no desync; desyncs detected and repaired | [Online as easy as local](/recipes/netplay) |
 | **It does not scale** past a handful of players | Each player runs only its own things and links with those near it; what everyone shares is kept by a few and followed through trees | [The open world](/guide/open-world) |
 
@@ -67,6 +67,6 @@ Every system, one by one, with diagrams: [How it works](/guide/how-it-works).
 Verified P2P also works with no hub at all, for games where nothing has to outlive the match:
 
 - **Works without a hub:** connecting two or more players (by a code they pass by copy/paste, QR or chat), rollback and lockstep netcode, deterministic simulation, sealed randomness nobody can rig, signed messages, desync detection, shared things that outlive whoever leaves, and offline play with its own attempt log.
-- **Needs the anchor:** finding strangers to play with, accounts and progress that last, an economy and real money, the final anti-cheat verdict and bans, and finding who attacks a player.
+- **Needs the anchor hub:** finding strangers to play with, accounts and progress that last, an economy and real money, the final anti-cheat verdict and bans, and finding who attacks a player.
 
-In short: without a hub, a match between players is safe (nobody can change the shared game unnoticed), but nothing is kept once it ends, because no neutral party holds it. Adding the anchor later needs no change to the game code. See [Games without a server](/recipes/serverless).
+In short: without a hub, a match between players is safe (nobody can change the shared game unnoticed), but nothing is kept once it ends, because no neutral party holds it. Adding the anchor hub later needs no change to the game code. See [Games without a server](/recipes/serverless).

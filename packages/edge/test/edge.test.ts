@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket as Ws } from 'ws';
 import { createHub, toNodeHandler, type HubOptions } from '@mesh2play/hub/server';
 import { Mesh2Play, MemoryStore, joinWorld, own, shared, type JoinOptions, type World } from 'mesh2play';
-import { anchorKey, createAnchor, type Anchor, type AnchorOptions } from '../src';
+import { edgeKey, createEdge, type Edge, type EdgeOptions } from '../src';
 
-const SECRET = 'an anchor secret of 32 characters or more';
+const SECRET = 'an edge hub secret of 32 characters or more';
 const g = globalThis as { WebSocket?: unknown; RTCPeerConnection?: unknown };
 const before = { ws: g.WebSocket, rtc: g.RTCPeerConnection };
 const closing: (() => unknown)[] = [];
@@ -61,30 +61,30 @@ const freePort = async () => {
   return port;
 };
 
-async function game(o: { anchors?: number; hub?: Partial<HubOptions>; anchor?: Partial<AnchorOptions> } = {}) {
-  const ports = await Promise.all([...Array(o.anchors ?? 1)].map(freePort)), secrets = ports.map((_, i) => `${SECRET} ${i}`);
+async function app(o: { edges?: number; hub?: Partial<HubOptions>; edge?: Partial<EdgeOptions> } = {}) {
+  const ports = await Promise.all([...Array(o.edges ?? 1)].map(freePort)), secrets = ports.map((_, i) => `${SECRET} ${i}`);
   const hub = createHub({
     secret: 'h'.repeat(40), adminToken: 'admin-token', bcryptCost: 4, ratePerMinute: 100_000, iceServers: [], committeeValuePerHour: 100,
-    anchors: ports.map((port, i) => ({ url: `http://127.0.0.1:${port}`, key: anchorKey(secrets[i]!), region: `r${i}` })), ...o.hub,
+    edges: ports.map((port, i) => ({ url: `http://127.0.0.1:${port}`, key: edgeKey(secrets[i]!), region: `r${i}` })), ...o.hub,
   });
   const url = `http://127.0.0.1:${await listen(createServer(toNodeHandler(hub.fetch)))}`;
-  const start = async (i: number): Promise<Anchor> => {
-    const a = await createAnchor({ hub: url, game: { id: 'arena', version: '1' }, secret: secrets[i]!, port: ports[i]!, log: () => {}, ...o.anchor });
+  const start = async (i: number): Promise<Edge> => {
+    const a = await createEdge({ hub: url, app: { id: 'arena', version: '1' }, secret: secrets[i]!, port: ports[i]!, log: () => {}, ...o.edge });
     closing.push(() => a.close());
-    await until(() => a.stats().hub, 'the anchor in the hub');
+    await until(() => a.stats().hub, 'the edge hub in the hub');
     return a;
   };
-  const anchors: Anchor[] = [];
-  for (let i = 0; i < ports.length; i++) anchors.push(await start(i));
+  const edges: Edge[] = [];
+  for (let i = 0; i < ports.length; i++) edges.push(await start(i));
   let n = 0;
   const player = async (x: Partial<JoinOptions> = {}): Promise<World> => {
     const session = await Mesh2Play.create({ hubUrl: url, store: new MemoryStore() });
     await session.register(`p${++n}@example.com`, 'a-good-password-123');
-    const w = await joinWorld({ hub: session, game: { id: 'arena', version: '1' }, things: { dot }, room: { quick: { type: 'default' } }, ...x });
+    const w = await joinWorld({ hub: session, app: { id: 'arena', version: '1' }, things: { dot }, room: { quick: { type: 'default' } }, ...x });
     closing.push(() => w.leave());
     return w;
   };
-  return { hub, url, anchors, start, player, ports };
+  return { hub, url, edges, start, player, ports };
 }
 
 const dot = own<{ x: number }, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (d, dx) => ({ x: d.x + dx }) });
@@ -97,53 +97,53 @@ const chest = shared<Chest, null>({
   importance: 'normal',
 });
 
-describe('an anchor', () => {
+describe('an edge hub', () => {
   it('two players whose networks let no UDP through play together in a moment, with nothing said in the game', async () => {
-    const { player, anchors } = await game();
+    const { player, edges } = await app();
     const a = await player();
-    await until(() => a.net().anchor !== null, 'linked with the anchor');
-    expect(a.net().anchor).toMatchObject({ region: 'r0' });
+    await until(() => a.net().edge !== null, 'linked with the edge hub');
+    expect(a.net().edge).toMatchObject({ region: 'r0' });
     const t = Date.now(), b = await player();
     await until(() => a.net().links[0]?.route === 'bridge' && b.net().links[0]?.route === 'bridge', 'they reach each other');
     expect(Date.now() - t).toBeLessThan(5000);
     b.move(1);
     await until(() => (a.view<{ x: number }>('dot').get(b.me)?.state.x ?? 0) > 10, 'one sees the other move');
-    expect(anchors[0]!.stats()).toMatchObject({ links: 2, carrying: 1, watching: 0, hub: true });
+    expect(edges[0]!.stats()).toMatchObject({ links: 2, carrying: 1, watching: 0, hub: true });
   });
 
-  it('its anchor goes: they go on through the next one; with none left the game says who it does not reach, and one that comes back is found', async () => {
-    const { player, anchors, start } = await game({ anchors: 2 });
+  it('its edge hub goes: they go on through the next one; with none left the game says who it does not reach, and one that comes back is found', async () => {
+    const { player, edges, start } = await app({ edges: 2 });
     const [a, b] = [await player(), await player()];
     const bridged = () => [a, b].every((w) => w.net().links[0]?.route === 'bridge');
-    await until(() => a.net().anchor !== null && b.net().anchor !== null && bridged(), 'reached');
-    const first = a.net().anchor!.region === 'r0' ? 0 : 1;
-    await anchors[first]!.close();
-    await until(() => a.net().anchor?.region === `r${1 - first}` && b.net().anchor?.region === `r${1 - first}` && bridged(), 'through the other');
-    await anchors[1 - first]!.close();
-    await until(() => a.net().anchor === null && !bridged(), 'none left');
+    await until(() => a.net().edge !== null && b.net().edge !== null && bridged(), 'reached');
+    const first = a.net().edge!.region === 'r0' ? 0 : 1;
+    await edges[first]!.close();
+    await until(() => a.net().edge?.region === `r${1 - first}` && b.net().edge?.region === `r${1 - first}` && bridged(), 'through the other');
+    await edges[1 - first]!.close();
+    await until(() => a.net().edge === null && !bridged(), 'none left');
     await start(1 - first);
     // (They ask again later each time, every 30 s at most.)
-    await until(() => a.net().anchor !== null && b.net().anchor !== null && bridged(), 'back', 45_000);
+    await until(() => a.net().edge !== null && b.net().edge !== null && bridged(), 'back', 45_000);
   }, 90_000);
 
   it('who the staff bans is let go, and not let in again', async () => {
-    const { player, anchors } = await game();
+    const { player, edges } = await app();
     const [a, b] = [await player(), await player()];
-    await until(() => anchors[0]!.stats().links === 2, 'both linked');
+    await until(() => edges[0]!.stats().links === 2, 'both linked');
     await a.session.hub!.adminVerdict('admin-token', { account: b.account, kind: 'cheating', reason: 'a test', until: 0 });
-    await until(() => anchors[0]!.stats().links === 1, 'let go', 60_000);
-    expect(a.net().anchor).not.toBeNull();
+    await until(() => edges[0]!.stats().links === 1, 'let go', 60_000);
+    expect(a.net().edge).not.toBeNull();
   }, 70_000);
 
   it('it watches what a thing gives, and the hub takes it whole: past what a committee may give, and at once', async () => {
-    const { player, anchors } = await game({ anchor: { things: { chest } } });
+    const { player, edges } = await app({ edge: { things: { chest } } });
     const things = { dot, chest }, room = { create: { type: 'default' } } as const;
     const a = await player({ things, room }), join = { join: a.room!.code }, b = await player({ things, room: join }), c = await player({ things, room: join });
-    await until(() => anchors[0]!.stats().links === 3, 'linked');
+    await until(() => edges[0]!.stats().links === 3, 'linked');
     const chests = [a, b, c].map((w) => w.shared<Chest, null>('chest:hall'));
     await until(() => chests.every((x) => x.state?.open === null && x.members.length === 2), 'a chest');
-    await until(() => anchors[0]!.stats().watching === 1, 'watched by the anchor');
-    // …and its leader has the anchor's word that its state is true (it saw it new).
+    await until(() => edges[0]!.stats().watching === 1, 'watched by the edge hub');
+    // …and its leader has the edge hub's word that its state is true (it saw it new).
     type Entry = { c: { isLeader: boolean }; watched?: { w: { on: Map<string, { sure: boolean }> } } };
     const sure = (w: World) => [...(w as unknown as { sharedThings: Map<string, Entry> }).sharedThings.values()].some((e) => e.c.isLeader && [...(e.watched?.w.on.values() ?? [])].some((x) => x.sure));
     await until(() => [a, b, c].some(sure), 'the leader knows');
@@ -156,7 +156,7 @@ describe('an anchor', () => {
   it('the hub does not list it, or cannot be reached: it says so, takes nobody, and goes in when it can', async () => {
     const said: string[] = [];
     const port = await freePort(), hubPort = await freePort();
-    const a = await createAnchor({ hub: `http://127.0.0.1:${hubPort}`, game: { id: 'arena' }, secret: SECRET, port, log: (t) => said.push(t) });
+    const a = await createEdge({ hub: `http://127.0.0.1:${hubPort}`, app: { id: 'arena' }, secret: SECRET, port, log: (t) => said.push(t) });
     closing.push(() => a.close());
     const get = async (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
     expect([(await get('/ping')).status, (await get('/health')).status]).toEqual([503, 503]);
@@ -166,7 +166,7 @@ describe('an anchor', () => {
     expect(out[0]).toContain('503');
     await until(() => said.length === 1, 'said');
     expect(said[0]).toMatch(/did not take it in/);
-    const hub = createHub({ secret: 'h'.repeat(40), bcryptCost: 4, anchors: [{ url: 'wss://x.example', key: a.key }] });
+    const hub = createHub({ secret: 'h'.repeat(40), bcryptCost: 4, edges: [{ url: 'wss://x.example', key: a.key }] });
     await listen(createServer(toNodeHandler(hub.fetch)), hubPort);
     await until(() => a.stats().hub, 'in, once there is a hub', 20_000);
     expect((await get('/ping')).status).toBe(204);

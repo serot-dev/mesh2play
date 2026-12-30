@@ -13,13 +13,13 @@ Habla una API HTTP+JSON versionada (`/v1`). Dos implementaciones pasan **la mism
 | Base de datos | MySQL/MariaDB, PostgreSQL o SQLite (PDO), con la suite de conformidad pasada en las tres | En memoria, guardado en un archivo ([Conservar los datos](#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)) |
 | Espera larga | Opcional, en un VPS (`signal_wait_max`) | Incluida |
 | Firmas | libsodium (nativo) | OpenSSL en Node, @noble en navegador/edge |
-| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, hubs edge, juegos pequeños en un VPS |
+| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, edge hubs, juegos pequeños en un VPS |
 
 **Qué montaje.** Cualquiera de ellos lo hace todo (cuentas, guardados, salas, [Weave](/es/guide/weave)):
 
 - **Solo PHP**, en un hosting compartido: el más barato. Sin espera larga, los jugadores en salas consultan cada 2 s, así que aguanta unos cientos de jugadores a la vez en salas; el hub no puede llevar el juego en directo (mantén un TURN como último recurso).
 - **Solo Node**, en un VPS o un hosting web que ejecute Node: espera larga, así que miles de jugadores. Su estado vive en memoria y se guarda en un archivo cada pocos segundos: una caída pierde como mucho esos segundos, y es un solo proceso. Para juegos pequeños y medianos.
-- **PHP + hubs edge de Node**: cuentas y guardados en la base de datos de PHP, señalización (salas, puentes, el hub como relay en directo) en [hubs edge](#hubs-edge-senalizacion-cerca-de-los-jugadores) con espera larga. Para juegos grandes.
+- **PHP + edge hubs de Node**: cuentas y guardados en la base de datos de PHP, señalización (salas, puentes, el hub como relay en directo) en [edge hubs](#edge-hubs-senalizacion-cerca-de-los-jugadores) con espera larga. Para juegos grandes.
 
 ::: tip ¿Por qué HTTP con sondeo y no WebSockets?
 Un hosting compartido no puede mantener miles de WebSockets abiertos. El hub solo hace **señalización** (unos pocos mensajes por conexión) y peticiones **poco frecuentes**; el tráfico en tiempo real va de jugador a jugador por WebRTC. Un jugador inactivo cuesta unas 2,4 peticiones por minuto.
@@ -58,7 +58,7 @@ server {
 }
 ```
 
-**Dispositivos y pestañas.** Una cuenta juega en línea desde como mucho `maxDevices` dispositivos a la vez (3 por defecto), y como mucho `maxTabsPerDevice` pestañas o ventanas en cada uno (3 por defecto). Un dispositivo es una clave de dispositivo: un navegador o una instalación de la app. Dos navegadores distintos en un mismo ordenador cuentan como dos dispositivos, porque saber que comparten ordenador obligaría a identificar al jugador por huella digital. El límite se comprueba cuando el juego entra en una sala, y cada consulta de señalización mantiene el asiento; una pestaña cerrada lo libera 60 s después de su última consulta. Pasado el límite, `announce` responde 409 `device_limit` o `tab_limit` y `HubSignaler` llama a `onLimit`: muestra "cierra el juego en otro dispositivo". Con hubs de borde, cada borde cuenta los asientos de sus propias salas.
+**Dispositivos y pestañas.** Una cuenta juega en línea desde como mucho `maxDevices` dispositivos a la vez (3 por defecto), y como mucho `maxTabsPerDevice` pestañas o ventanas en cada uno (3 por defecto). Un dispositivo es una clave de dispositivo: un navegador o una instalación de la app. Dos navegadores distintos en un mismo ordenador cuentan como dos dispositivos, porque saber que comparten ordenador obligaría a identificar al jugador por huella digital. El límite se comprueba cuando el juego entra en una sala, y cada consulta de señalización mantiene el asiento; una pestaña cerrada lo libera 60 s después de su última consulta. Pasado el límite, `announce` responde 409 `device_limit` o `tab_limit` y `HubSignaler` llama a `onLimit`: muestra "cierra el juego en otro dispositivo". Con edge hubs, cada borde cuenta los asientos de sus propias salas.
 
 **Actualizar:** sube los archivos nuevos encima de los viejos (conserva `config.php`). La primera petición tras actualizar crea las tablas y columnas nuevas; los procesos y servidores que arrancan a la vez se turnan. El esquema 16 (personajes) además convierte todas las tablas de MySQL/MariaDB a comparación byte a byte (`utf8mb4_bin`), lo que reescribe cada tabla una vez: con una base de datos grande, actualiza a una hora tranquila.
 
@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // salas públi
 
 ### Salas de señalización
 
-Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, el mundo abierto `w:<juego>` ([El mundo abierto](/es/guide/open-world)), y cada jugador de un juego está también en la sala de malla del juego `m:<juego>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). El propio hub rechaza con `room_full` a quien llega a una llena, haga lo que haga un cliente modificado: la malla de un juego y su mundo abierto admiten 1.000 jugadores cada uno, una sala con plazas tantos como el mayor de los `roomTypes` (espectadores incluidos, 64 como mínimo) y cualquier otra `maxRoomPeers` (64). `roomLimits` pone otros por el principio del nombre: `{ 'w:': 5000, 'm:': 5000 }`.
+Los jugadores se encuentran en **salas de señalización** para abrir sus conexiones: una sala con plazas usa `r:<id>`, el mundo abierto `w:<app>` ([El mundo abierto](/es/guide/open-world)), y cada jugador de un juego está también en la sala de malla del juego `m:<app>` ([Weave](/es/guide/weave)). `announce` devuelve quién está, los más activos primero (50 como mucho), con la **parte pública** de la nota de cada uno (`notes`: dispositivo, red y lugar en el Netmap; el resto de la nota es para el staff). El propio hub rechaza con `room_full` a quien llega a una llena, haga lo que haga un cliente modificado: la malla de un juego y su mundo abierto admiten 1.000 jugadores cada uno, una sala con plazas tantos como el mayor de los `roomTypes` (espectadores incluidos, 64 como mínimo) y cualquier otra `maxRoomPeers` (64). `roomLimits` pone otros por el principio del nombre: `{ 'w:': 5000, 'm:': 5000 }`.
 
 ### Invitados
 
@@ -187,8 +187,8 @@ const hub = createHub({
 | `POST /v1/keys` | Registrar clave de dispositivo (prueba de posesión). Hay cinco activas; una sexta retira la más antigua (sigue siendo de la cuenta, y su dispositivo la vuelve a registrar cuando regresa) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s&also=sala]` | Señalización WebRTC y presencia (consultar mantiene presente al jugador; `announce` da la parte pública de la nota de cada uno); `wait` = espera larga (long-poll) donde esté activada; `also` = otra sala en la que está el jugador, consultada en la misma petición (cada mensaje dice su sala, un cursor para las dos). Solo un jugador que está en la sala puede enviar señales en ella |
 | `POST /v1/signal/leave` | Sale de una sala al momento (si no, el sitio de un jugador caduca 60 s después de su última consulta); `HubSignaler.stop()` lo manda |
-| `POST /v1/auth/anchor` | Un [ancla](/es/guide/anchors) de `anchors` entra con su clave: una cuenta propia, sin correo ni contraseña |
-| `GET /v1/ice` | Las anclas del juego, si tiene, y los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
+| `POST /v1/auth/edge` | Un [edge hub](/es/guide/edge-hubs) de `edges` entra con su clave: una cuenta propia, sin correo ni contraseña |
+| `GET /v1/ice` | Los edge hubs del juego, si tiene, y los servidores STUN/TURN para las conexiones directas de los jugadores (con sesión), el TURN con una contraseña propia que caduca: ver [Conectar jugadores por internet](#conectar-jugadores-por-internet-stun-y-turn) |
 | `GET /v1/key` | La clave pública Ed25519 del hub: con ella se firman plazas y expulsiones |
 | `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `POST /v1/rooms/match` (`type`) · `GET /v1/rooms?type=` | Salas con plazas: crear, entrar con código o enlace (o esperar), partida rápida, la sala de la partida en la que está esta cuenta, listar las públicas (filtros `s.<ajuste>=`); mira [Salas con plazas](#salas-con-plazas) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | Una sala para sus miembros: renovar la plaza, salir; lo que hace el dueño; enlaces de invitación |
@@ -198,7 +198,7 @@ const hub = createHub({
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Personajes](/es/recipes/characters) |
 | `POST /v1/receipts` · `POST /v1/receipts/batch` · `GET /v1/receipts/:id` · `POST /v1/audits` | Recibos Proof-of-Play (sueltos o agregados) y auditorías |
-| `POST /v1/edge/ticket` | Ticket de corta duración para hubs edge regionales |
+| `POST /v1/edge/ticket` | Ticket de corta duración para edge hubs regionales |
 | `GET /v1/ledger` | Recibos finales de un jugador, en orden (la fuente de verdad del valor) |
 | `GET /v1/worlds` | Mundos configurados con jugadores conectados (selector de servidor) |
 | `GET /v1/assets[?account=]` | Saldos y objetos (posesiones indexadas, no el libro de cuentas); los tuyos, con lo que está en espera (`held`, el `until` de un objeto) y lo que debes (`owed`) |
@@ -230,7 +230,7 @@ const hub = createHub({
 | `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Datos compartidos con versión (un mundo persistente); mira [Un mundo compartido persistente](/es/recipes/shared-world). En un espacio de `committeeSpaces`, un `PUT` con `signed` (las firmas de dos cuentas) de un jugador sin reputación |
 | `POST`/`GET`/`DELETE /v1/match` | Emparejamiento: un ticket por cuenta, cerca en habilidad, respetando bloqueos; mira [Emparejamiento](/es/recipes/matchmaking) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Invitaciones a sala entre amigos (una por amigo, 10 minutos); mira [Salas con amigos](/es/recipes/rooms) |
-| `GET /v1/edge/revocations` | Hub principal → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
+| `GET /v1/edge/revocations` | Hub ancla → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [Gestionar el juego](/es/guide/operations) |
 | `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente, cuándo se publicó algo o se vetó a alguien por última vez, y cómo puede entrar un jugador (`signIn`: `guests`, y `google` con el id de cliente) (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |
@@ -336,7 +336,7 @@ await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'Tenías razón, perdo
 
 ## Arrancar la confianza
 
-Un juego nuevo aún no tiene reputación. Empieza con un `committeeValuePerHour` bajo: lo que da una hora normal de juego. Para más, deja que el hub sortee testigos (`witnessedValuePerHour`), pon un [ancla](/es/guide/anchors) o marca unas pocas máquinas tuyas como jueces de confianza ([Proof-of-Play](/es/guide/proof-of-play)). Si hay valor con dinero real, mantén `trusted_auditors_only` activado.
+Un juego nuevo aún no tiene reputación. Empieza con un `committeeValuePerHour` bajo: lo que da una hora normal de juego. Para más, deja que el hub sortee testigos (`witnessedValuePerHour`), pon un [edge hub](/es/guide/edge-hubs) o marca unas pocas máquinas tuyas como jueces de confianza ([Proof-of-Play](/es/guide/proof-of-play)). Si hay valor con dinero real, mantén `trusted_auditors_only` activado.
 
 ## Opciones en los dos hubs
 
@@ -347,7 +347,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `secret` · `adminToken` · `googleClientId` | `secret` · `admin_token` · `google_client_id` | — |
 | `verifyGoogle` (tu propia comprobación de un token de Google: tests, claves que descargas tú) | — (`google_jwks`, la URL de las claves de Google) | las claves publicadas por Google |
 | `hooks.onReceiptFinal` (ver [Ampliar](/es/guide/extending#_5-hooks-del-hub-reacciones-en-el-servidor)) | `on_receipt_final` | — |
-| `now` · `fetch` (el reloj y el `fetch` para llegar al hub principal: tests) | — | `Date.now` · `fetch` global |
+| `now` · `fetch` (el reloj y el `fetch` para llegar al hub ancla: tests) | — | `Date.now` · `fetch` global |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `judgeMinReputation` · `trustedAuditorsOnly` | `judge_min_reputation` · `trusted_auditors_only` | `100` · `false` |
 | `committeeValuePerHour` (recibos firmados por jugadores sin reputación, como el comité de una cosa compartida da su botín: cuánto valor puede recibir un jugador con ellos por hora; cada uno puede firmar para los demás hasta 20 veces eso, y por encima el hub lo rechaza y crea la marca `gift_over_limit`; dos cuentas firmantes como mínimo (la firma de un invitado o de un dispositivo retirado no cuenta, y un comité con un baneado no da nada); cada regalo una vez, a un solo jugador, lo firme quien lo firme; solo `grant` y notas como un paso de una misión, nunca lo que quita o mueve lo de un jugador, ni un `score`) | `committee_value_per_hour` | `0`: nunca (los recibos necesitan jueces con reputación) |
@@ -379,7 +379,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; mira [Invitados](#invitados)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | desactivado · activado: 7 días · 5 · `100000` |
 | `roomTypes` (tipos de sala: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; mira [Salas con plazas](#salas-con-plazas)) | `room_types` (`hold_seconds`) | un tipo `default`: 8 jugadores, todas las visibilidades |
 | `maxRoomPeers` (jugadores presentes a la vez en una sala) · `roomLimits` (otros límites por el principio del nombre de la sala, gana el más largo; p. ej. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · `m:` y `w:` 1.000, `r:` el mayor de los `roomTypes` |
-| `anchors` (tus [anclas](/es/guide/anchors), opcionales: `url`, `key` y `region` de cada una; se dan a los jugadores con los STUN) | `anchors` | ninguna |
+| `edges` (tus [edge hubs](/es/guide/edge-hubs), opcionales: `url`, `key` y `region` de cada uno; se dan a los jugadores con los STUN) | `edges` | ninguno |
 | `iceServers` (STUN/TURN para los jugadores, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: tu TURN con contraseñas que caducan, añadido como plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN de la API de un proveedor, por jugador) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | STUN públicos gratuitos (Cloudflare, Google) · ninguno (12 h si se pone) · ninguno (4 h si se pone) |
 | `economyPolicy` (tu regla para compras, anuncios, pujas, intercambios y cambios; mira [Comercio](/es/recipes/trading#tus-propias-reglas)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 caracteres · 30 por minuto · 200 guardados · 30 días |
@@ -449,13 +449,13 @@ const { root, results } = await hub.submitBatch({ receipts, signatures, members:
 
 `ReceiptBatcher` encola recibos, sella lotes y reúne firmas hasta tener quórum.
 
-## Hubs edge: señalización cerca de los jugadores
+## Edge hubs: señalización cerca de los jugadores
 
-Los sondeos de señalización en reposo son la mayor parte del tráfico del hub. Llévalos a **hubs edge**: servidores pequeños sin base de datos de cuentas, uno o varios por región, que comparten el `secret` del hub principal.
+Los sondeos de señalización en reposo son la mayor parte del tráfico del hub. Llévalos a **edge hubs**: servidores pequeños sin base de datos de cuentas, uno o varios por región, que comparten el `secret` del hub ancla. Solo atienden peticiones: el que se enlaza con los jugadores y lleva sus mensajes es [otro programa](/es/guide/edge-hubs), y pueden estar en la misma máquina.
 
-1. El juego inicia sesión en el hub principal y pide un **ticket edge** (`POST /v1/edge/ticket`, válido 15 minutos, lleva las claves de dispositivo de la cuenta).
-2. Señaliza a través del hub edge que `pickEdge` asigna a la sala (hashing de rendezvous: todos los de una sala coinciden en el mismo edge).
-3. Cuando el ticket caduca, el cliente lo renueva solo desde el hub principal.
+1. El juego inicia sesión en el hub ancla y pide un **ticket edge** (`POST /v1/edge/ticket`, válido 15 minutos, lleva las claves de dispositivo de la cuenta).
+2. Señaliza a través del edge hub que `pickEdge` asigna a la sala (hashing de rendezvous: todos los de una sala coinciden en el mismo edge).
+3. Cuando el ticket caduca, el cliente lo renueva solo desde el hub ancla.
 
 ```ts
 import { pickEdge } from '@mesh2play/hub';
@@ -464,33 +464,29 @@ const edge = await game.edge(url);                    // HubClient con ticket qu
 const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
-Puedes montar un hub edge con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub principal (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub principal no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub principal, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
+Puedes montar un edge hub con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub ancla (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub ancla no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub ancla, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
 
-**Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<juego>`. Las salas con plazas se quedan en el hub principal, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
+**Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<app>`. Las salas con plazas se quedan en el hub ancla, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
 
-### Con `joinWorld`: opcional, y cuándo merece la pena
+### Cuándo merece la pena
 
-Un edge es **opcional**: un juego funciona sin él, solo con el hub principal (también PHP en un hosting compartido). Dale a `joinWorld` las direcciones de los edges y cada sala de señalización del juego va al edge que le toca: la malla del juego (`m:<juego>`), el mundo abierto (`w:<juego>`) y la presencia de cada sala (`r:<id>`). El hub principal se queda con las cuentas, las plazas, los guardados y la economía.
+Es **opcional**: un juego funciona solo con el hub ancla (también PHP en un hosting compartido). Es para clientes que abren sus propias salas de señalización, como arriba: `joinWorld` señaliza por el hub ancla.
 
-```ts
-const world = await joinWorld({ hub: 'https://api.mijuego.com', game, things, edges: ['https://edge-eu1.mijuego.com'] });
-```
+**Para qué sirve.** La mayor parte del trabajo de un hub es la señalización: jugadores diciendo que siguen ahí (consultas) y las señales que abren conexiones. Sacarla del hub ancla permite que un hub PHP barato atienda a muchos más jugadores, y un edge de Node responde al momento (espera larga) en lugar de en la siguiente consulta.
 
-**Para qué sirve.** La mayor parte del trabajo de un hub es la señalización: jugadores diciendo que siguen ahí (consultas) y las señales que abren conexiones. Sacarla del hub principal permite que un hub PHP barato atienda a muchos más jugadores, y un edge de Node responde al momento (espera larga) en lugar de en la siguiente consulta.
-
-| | Sin edge (solo el hub principal) | Con un edge de Node |
+| | Sin edge (solo el hub ancla) | Con un edge de Node |
 |---|---|---|
 | Una conexión que nadie conectado a los dos puede señalizar (las primeras que abre un jugador) | De 1 a 2 s por las consultas de un hub PHP | Unos cientos de ms |
 | Conexiones señalizadas a través de otro jugador (del 87 al 99 %, ver [Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)) | Igual: no tocan ningún hub | Igual |
-| Carga del hub principal | Cada consulta de cada jugador (en PHP, ~34 por minuto cada uno en una sala, ~3 en el mundo abierto) | Solo inicios de sesión, plazas y guardados |
+| Carga del hub ancla | Cada consulta de cada jugador (en PHP, ~34 por minuto cada uno en una sala, ~3 en el mundo abierto) | Solo inicios de sesión, plazas y guardados |
 | Jugadores a la vez, más o menos | ~200 en salas o ~3.000 en un mundo abierto, en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
 
 **Lo que cuesta.**
-- **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub principal. Una cosa más que actualizar y vigilar.
-- **Un edge por sala.** Todos los de una sala coinciden en el mismo edge (`pickEdge`): un mundo abierto muy grande (`w:<juego>`) vive en un solo edge, así que sube su límite de sala allí (`roomLimits: { 'w:': 5000 }`). Un edge que no responde devuelve sus salas al hub principal, así que nada se para, pero pierden la velocidad del edge hasta que vuelve.
-- **Tickets.** Cada jugador pide un ticket al hub principal (15 minutos, se renueva solo); los baneos y las cuentas borradas llegan a los edges en ~10 s con `homeUrl`.
+- **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub ancla. Una cosa más que actualizar y vigilar.
+- **Un edge por sala.** Todos los de una sala coinciden en el mismo edge (`pickEdge`): un mundo abierto muy grande (`w:<app>`) vive en un solo edge, así que sube su límite de sala allí (`roomLimits: { 'w:': 5000 }`).
+- **Tickets.** Cada jugador pide un ticket al hub ancla (15 minutos, se renueva solo); los baneos y las cuentas borradas llegan a los edges en ~10 s con `homeUrl`.
 
-**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub principal, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub principal, o cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP. A los jugadores en redes que bloquean UDP lo que les ayuda es un [ancla](/es/guide/anchors) o un TURN.
+**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub ancla, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub ancla, o cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP. A los jugadores en redes que bloquean UDP lo que les ayuda es un [edge hub](/es/guide/edge-hubs) o un TURN.
 
 **Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 
@@ -522,7 +518,7 @@ Medido con `examples/bench/hub-load.ts` en una máquina en la nube de 2 vCPU (co
 | PHP 8.3 + MariaDB, 4 workers | ~1.060 pet/s | ~600 pet/s | ~960 /s | ~8.900 /s |
 | Hub TypeScript en Node 22, 1 proceso | ~7.000–9.900 pet/s | ~6.000–8.900 pet/s | ~800 /s | ~13.000 /s |
 
-Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con hubs edge recogiendo los sondeos, el hub principal solo ve inicios de sesión, guardados y recibos. Mira [Escalar a millones](/es/guide/scaling) para un plan completo.
+Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con edge hubs recogiendo los sondeos, el hub ancla solo ve inicios de sesión, guardados y recibos. Mira [Escalar a millones](/es/guide/scaling) para un plan completo.
 
 ### En un hosting de 5 € o una Raspberry Pi
 
@@ -541,4 +537,4 @@ Medido: el hub PHP con SQLite, limitado a **un núcleo de CPU**, responde unas *
 | Jugador de `joinWorld` en un mundo abierto grande (sus dos salas en una consulta) | ~3 | ~3.000 |
 | 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~125 pet./s: casi todo lo que da un hosting barato |
 
-Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade hubs edge para las consultas (ver «Hubs edge» más abajo).
+Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade edge hubs para las consultas (ver «Edge hubs» más abajo).

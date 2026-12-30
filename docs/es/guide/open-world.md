@@ -10,7 +10,7 @@ const hero = own<Hero, { dx: number; dy: number }>({
   step: (h, i) => ({ x: h.x + i.dx, y: h.y + i.dy }),
   position: (h) => h, // dónde está: el mundo abierto lo necesita
 });
-const world = await joinWorld({ hub, game: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'arena', version: '1' }, things: { hero }, sight: 300 });
 for (const h of world.view<Hero>('hero').values()) draw(h.state); // este jugador y los que tiene a la vista
 ```
 
@@ -20,7 +20,7 @@ Un jugador que no está en una sala está en el mundo abierto cuando su tipo `ow
 
 - **Celdas.** Cada jugador es un punto, y el mapa se reparte solo en celdas alrededor de los jugadores (Voronoi). Cada uno se conecta solo con los jugadores cuyas celdas tocan la suya y con los que tiene a la vista, un poco más allá para que la conexión esté abierta antes de que entren en la vista. Un sitio lleno de gente solo tiene celdas pequeñas: nadie hace de anfitrión.
 - **Presentaciones.** Un vecino que ve acercarse a alguien lo presenta, primero a los más cercanos a ti. Basta con conocer a los vecinos de tu celda para enterarte de quién entra en tu zona.
-- **Cómo entrar.** La sala `w:<juego>` del hub dice quién está en el mundo abierto (no dónde). Un recién llegado pregunta a uno de ellos, el más cercano en el Netmap; la pregunta pasa a quien esté más cerca del sitio del recién llegado hasta que nadie lo está más, y ese jugador lo recibe con los jugadores de alrededor.
+- **Cómo entrar.** La sala `w:<app>` del hub dice quién está en el mundo abierto (no dónde). Un recién llegado pregunta a uno de ellos, el más cercano en el Netmap; la pregunta pasa a quien esté más cerca del sitio del recién llegado hasta que nadie lo está más, y ese jugador lo recibe con los jugadores de alrededor.
 - **Sitios con velocidad.** El sitio de cada jugador llega a sus vecinos con su velocidad; ellos calculan dónde está con ambos, y se envía uno nuevo cuando el cálculo se desvía una vigésima parte del alcance. Andar en línea recta cuesta un mensaje por segundo.
 - **Conexiones por la malla.** Una conexión nueva se señaliza a través de un jugador ya conectado a los dos, sellada: unas pocas idas y vueltas, no las consultas del hub ([Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)). En la arena, el 87 % de las conexiones se abren así, el 98 % en una aglomeración.
 
@@ -118,7 +118,7 @@ const soldier = own<Soldier, { dx: number; dy: number; thermal?: boolean }>({
     return (viewer.eyes as { thermal?: boolean } | undefined)?.thermal ? 'far' : false;
   },
 });
-const world = await joinWorld({ hub, game: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
+const world = await joinWorld({ hub, app: { id: 'ops', version: '1' }, things: { soldier }, sight: 300 });
 ```
 
 - **Sitios aproximados.** Con `visibleTo` en un tipo, los jugadores cuentan su sitio a los demás solo en una rejilla (`grain` en `joinWorld`, por defecto una décima parte de `sight`), sin velocidad, en cuanto entran en otra celda. `viewer.place` es ese sitio aproximado; quien mira está a menos de `viewer.spread` de él (media diagonal de una celda), más lo que camine en unos 0,2 s: una regla que prefiera mostrar suma las dos cosas, como `inView` arriba.

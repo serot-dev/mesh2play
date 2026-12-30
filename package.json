@@ -22,7 +22,7 @@
     "packages/verified",
     "packages/game",
     "packages/mesh2play",
-    "packages/anchor"
+    "packages/edge"
   ],
   "scripts": {
     "build": "npm run build --workspaces",
@@ -44,7 +44,7 @@
     "docs:check": "node scripts/check-doc-snippets.mjs && node scripts/check-doc-comments.mjs && node scripts/check-error-codes.mjs && node scripts/check-overrides.mjs && node scripts/check-version.mjs && node scripts/check-doc-coverage.mjs && node scripts/check-doc-links.mjs",
     "load": "tsx examples/load/run.ts",
     "check:packages": "node scripts/check-packages.mjs",
-    "e2e:browser": "node examples/browser/build.mjs && node examples/concepts/test.mjs && node examples/browser/duel-check.mjs && node projects/platformer/test/browser-check.mjs && node examples/browser/e2e/run.mjs && node examples/browser/e2e/run.mjs voice && node examples/browser/e2e/run.mjs outage && node examples/browser/e2e/world.mjs && node examples/browser/e2e/anchor.mjs && node examples/browser/e2e/panel.mjs"
+    "e2e:browser": "node examples/browser/build.mjs && node examples/concepts/test.mjs && node examples/browser/duel-check.mjs && node projects/platformer/test/browser-check.mjs && node examples/browser/e2e/run.mjs && node examples/browser/e2e/run.mjs voice && node examples/browser/e2e/run.mjs outage && node examples/browser/e2e/world.mjs && node examples/browser/e2e/edge.mjs && node examples/browser/e2e/panel.mjs"
   },
   "engines": {
     "node": ">=20"

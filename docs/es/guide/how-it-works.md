@@ -8,7 +8,7 @@ Un juego con Mesh2Play se ejecuta en los dispositivos de los jugadores, conectad
 <div class="how-it-works">
 <svg width="100%" viewBox="0 0 680 420" role="img" aria-labelledby="hiw-p-t hiw-p-d" style="max-width:680px;display:block;margin:1.5rem auto">
   <title id="hiw-p-t">Las piezas de un juego con Mesh2Play</title>
-  <desc id="hiw-p-d">Arriba, los dispositivos de los jugadores, conectados entre sí: juegan, llevan juntos las cosas compartidas y pasan cosas a otros. Abajo, el hub guarda cuentas, partidas, la economía y los recibos, y presenta a los jugadores; un hub edge, opcional, lleva la señalización cerca de los jugadores. Los recibos, las partidas y las primeras señales bajan al hub; las presentaciones y los baneos suben.</desc>
+  <desc id="hiw-p-d">Arriba, los dispositivos de los jugadores, conectados entre sí: juegan, llevan juntos las cosas compartidas y pasan cosas a otros. Abajo, el hub guarda cuentas, partidas, la economía y los recibos, y presenta a los jugadores; un edge hub, opcional, los presenta entre sí y lleva sus mensajes. Los recibos, las partidas y las primeras señales bajan al hub; las presentaciones y los baneos suben.</desc>
   <defs><marker id="hiw-p-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
   <rect x="30" y="20" width="620" height="200" rx="20" fill="var(--vp-c-brand-soft)" stroke="var(--vp-c-brand-1)" stroke-width="1"/>
   <text x="340" y="44" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-brand-1)">Los dispositivos de los jugadores</text>
@@ -43,10 +43,10 @@ Un juego con Mesh2Play se ejecuta en los dispositivos de los jugadores, conectad
   <text x="240" y="360" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">La última palabra sobre cada recibo</text>
   <text x="240" y="382" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Presenta a los jugadores; STUN, TURN</text>
   <rect x="470" y="286" width="180" height="120" rx="20" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1" stroke-dasharray="5 4"/>
-  <text x="560" y="316" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">Hub edge</text>
+  <text x="560" y="316" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">Edge hub</text>
   <text x="560" y="340" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Opcional</text>
-  <text x="560" y="362" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Señalización cerca</text>
-  <text x="560" y="384" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">de los jugadores</text>
+  <text x="560" y="362" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Presenta y lleva</text>
+  <text x="560" y="384" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">mensajes</text>
 </svg>
 </div>
 
@@ -54,8 +54,7 @@ Un juego con Mesh2Play se ejecuta en los dispositivos de los jugadores, conectad
 |---|---|---|---|
 | **El dispositivo de cada jugador** | Ejecuta sus propias cosas, muestra las de los demás, lleva cosas compartidas con otros jugadores, pasa cosas para otros | El navegador, una app nativa, un bot | Sí |
 | **El hub** | Cuentas, partidas, inventarios, la economía, la última palabra sobre cada recibo; presenta a los jugadores (señalización) y reparte STUN y TURN. Nunca está en el bucle del juego: la partida sigue mientras está caído | PHP en cualquier hosting web, o Node, Bun, Deno, Cloudflare Workers | Sí, para todo lo que tiene que durar |
-| **Hubs edge** | La señalización cerca de los jugadores: primeras conexiones más rápidas y menos carga en el hub principal | Un servidor Node (o PHP) pequeño por región | No ([cuándo compensa](#servidores-opcionales)) |
-| **Anclas** | Jugadores que siempre están: presentan, llevan mensajes y vigilan lo que dan las cosas | Un servidor pequeño tuyo por región | No ([qué aportan](/es/guide/anchors)) |
+| **Edge hubs** | Jugadores que siempre están: presentan, llevan mensajes y vigilan lo que dan las cosas | Un servidor pequeño tuyo por región | No ([qué aportan](/es/guide/edge-hubs)) |
 | **TURN** | Retransmite las pocas parejas que ningún jugador puede llevar | Un proveedor o uno propio | No |
 
 ## 1. Los jugadores se conectan entre sí
@@ -463,12 +462,12 @@ Con 300, a cada cosa la siguen 150 jugadores y su líder aún envía a cada uno 
 
 ## Servidores opcionales
 
-Todo juego funciona solo con el hub principal. Añade servidores solo por lo que aportan:
+Todo juego funciona solo con el hub ancla. Añade servidores solo por lo que aportan:
 
 | | Qué aporta | Qué cuesta | Cuándo |
 |---|---|---|---|
-| **Hub edge** | Señalización cerca de los jugadores: primeras conexiones en unos cientos de ms en lugar de 1 a 2 s con PHP, y el hub principal libre de consultas (unos 10.000 jugadores por cada edge Node pequeño) | Un servidor que mantener (unos 5 € al mes), con el secreto del hub principal | Cuando lo que te limita son las consultas al hub principal, o las primeras conexiones tienen que abrirse antes ([detalle](/es/guide/hub#con-joinworld-opcional-y-cuando-merece-la-pena)) |
-| **[Ancla](/es/guide/anchors)** | Un jugador que siempre está: juego en vivo para quienes están en redes que bloquean UDP, los primeros enlaces al momento, y sin límite para lo que dan las cosas que vigila | Un servidor pequeño tuyo, y el ancho de banda de las parejas que lleva | Cuando algunos de tus jugadores no llegan unos a otros, o lo que dan tus cosas vale más de lo que puede dar un comité ([cuándo no](/es/guide/anchors#cuando-no-la-necesitas)) |
+| **Hub en modo `edgeOnly`** | Para clientes que llevan su propia señalización (`joinWorld` señaliza por el hub ancla): primeras conexiones en unos cientos de ms en lugar de 1 a 2 s con PHP, y el hub ancla libre de consultas (unos 10.000 jugadores por cada edge Node pequeño) | Un servidor que mantener (unos 5 € al mes), con el secreto del hub ancla | Cuando lo que te limita son las consultas al hub ancla, o las primeras conexiones tienen que abrirse antes ([detalle](/es/guide/hub#cuando-merece-la-pena)) |
+| **[Edge hub](/es/guide/edge-hubs)** | Un jugador que siempre está: juego en vivo para quienes están en redes que bloquean UDP, los primeros enlaces al momento, y sin límite para lo que dan las cosas que vigila | Un servidor pequeño tuyo, y el ancho de banda de las parejas que lleva | Cuando algunos de tus jugadores no llegan unos a otros, o lo que dan tus cosas vale más de lo que puede dar un comité ([cuándo no](/es/guide/edge-hubs#cuando-no-lo-necesitas)) |
 | **TURN** | Juego en vivo para las pocas parejas que ningún jugador puede llevar (redes que bloquean UDP) | Lo que cobre el proveedor, solo por esas parejas | Cuando esos jugadores tienen que jugar en vivo, no solo ver la sala |
 
 ## Lo que todavía no hace

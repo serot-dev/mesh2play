@@ -31,7 +31,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `audit_above_value`, `required_audits` | `1000`, `1` | Proof-of-Play receipt policy |
 | `session_ttl` | 7 days | Session lifetime (seconds) |
 | `bcrypt_cost` | `12` | Password hashing cost |
-| `edge_only` | `false` | Serve only health + signalling (an edge hub; share `secret` with the home hub) |
+| `edge_only` | `false` | Serve only health + signalling (an edge hub; share `secret` with the anchor hub) |
 | `edge_ticket_ttl` | `900` | Edge ticket lifetime in seconds |
 | `worlds` | `[]` | Worlds for the server picker (`id`, `name`, `region`, `capacity`) |
 | `catalog` | `[]` | Shop entries (`sku`, `kind`, `price` => [`currency`, `amount`], `attrs`, `unique`) |
@@ -57,7 +57,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `max_room_peers` | `64` | Players present in one signalling room at once. A newcomer to a full room gets `409 room_full` (those inside never); written first and counted after, so parallel requests never overfill it |
 | `room_limits` | `[]` | Other limits by signalling-room prefix, the longest wins: `['r:' => 8, 'm:' => 1000, 'w:' => 1000]` (`m:` is the game's mesh room, `w:` its open world) |
 | `room_types` | `null` (one type `default`: 8 players, every visibility) | Kinds of room players may create: `['race' => ['max' => 8, 'spectators' => 4, 'visibility' => ['public', 'private'], 'guests' => true, 'hold_seconds' => 60, 'reserved' => 0, 'persistent' => false]]`. A mistake stops the hub with a clear message |
-| `anchors` | `[]` | Your [anchors](https://serot-dev.github.io/mesh2play/guide/anchors), optional: `[['url' => 'https://anchor.example.com', 'key' => '…', 'region' => 'eu']]`, handed to signed-in players with the STUN servers |
+| `edges` | `[]` | Your [edge hubs](https://serot-dev.github.io/mesh2play/guide/edge-hubs), optional: `[['url' => 'https://edge.example.com', 'key' => '…', 'region' => 'eu']]`, handed to signed-in players with the STUN servers |
 | `ice_servers` | free public STUN (Cloudflare, Google) | STUN (and fixed TURN) servers handed to signed-in players by `GET /v1/ice`, so players on different networks can connect. Change them, add your own, or `[]` for none |
 | `turn` | `null` | Your TURN as a plan B, with a password per player that expires (coturn `use-auth-secret`): `['urls' => ['turn:turn.mygame.com:3478'], 'secret' => '…', 'ttl' => 43200]` |
 | `lower_is_better` | `[]` | Leaderboards where the lowest score wins (lap times): names or `prefix*` |
@@ -71,7 +71,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `markets` | `['global' => []]` | Markets and their rules (`currencies`, `feeBp`, `auctions`, `bidStepBp`, `auctionMinMs`, `auctionMaxMs`, `noteMax`) |
 | `economy_policy` | `null` | Callable `fn (array $e): ?string` asked before every purchase, listing, bid, trade and exchange; a returned code refuses it (409) |
 | `chat_limits` | 500 chars, 30/min, 200 kept, 30 days | `['maxLength' => …, 'perMinute' => …, 'keep' => …, 'keepDays' => …]` |
-| `home_url`, `revocation_poll_seconds` | `''`, `10` | Edge hubs: the home hub to pull bans, erasures and the maintenance status from, and how often |
+| `home_url`, `revocation_poll_seconds` | `''`, `10` | Edge hubs: the anchor hub to pull bans, erasures and the maintenance status from, and how often |
 | `signal_wait_max` | `0` | Longest a signalling poll may wait (long-poll, seconds; each waiting poll keeps a PHP worker busy) |
 | `data_dir` | `data/` (the installer picks it; it is never served) | Where the hub keeps small files: the beacon's hash chain (it holds future beacon values: never in a served folder), schema flags, Google's keys |
 | `google_jwks` | Google's URL | Where Google's sign-in keys are fetched |

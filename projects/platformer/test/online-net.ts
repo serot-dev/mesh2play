@@ -115,7 +115,7 @@ export async function room(net: Net, n: number, o: { accounts?: boolean; things?
     if (o.accounts) await game.register(`p${i}@test.dev`, 'a-good-password');
     const join = (holder: RaceHolder) => onPage(() => joinWorld({
       hub: game,
-      game: { id: 'platform-race', version: 'test' },
+      app: { id: 'platform-race', version: 'test' },
       things: { runner: o.things?.(i, holder) ?? runnerKind(() => holder.setup), result: resultKind((p) => holder.raced?.(p) ?? false) },
       spawn: false,
       connect: net.connect,

@@ -23,10 +23,10 @@ Three friends alone with a boss can agree on a lie, and nothing they send tells 
 |---|---|---|---|
 | Two players at least of the committee | `committeeValuePerHour` | A minute (`committeeHoldSeconds`) | That number: `0`, the default, takes nothing |
 | A player of the committee and a [**witness**](/guide/how-it-works#who-watches-the-committee): somebody far away that the hub drew, who ran the same ticks | `witnessedValuePerHour` | At once | That number |
-| A player of the committee and an [**anchor**](/guide/anchors#so-that-it-watches-what-things-give) of yours that watched | No limit | At once | A small server |
+| A player of the committee and an [**edge hub**](/guide/edge-hubs#so-that-it-watches-what-things-give) of yours that watched | No limit | At once | A small server |
 | **Judges** with standing | No limit | At once | Your own machines at first |
 
-Whoever signs it, unless an anchor watched, a receipt worth `auditAboveValue` or more waits for a second look (an **audit**) before it counts.
+Whoever signs it, unless an edge hub watched, a receipt worth `auditAboveValue` or more waits for a second look (an **audit**) before it counts.
 
 Start with the first row and a low number: what a good player wins in an hour, not worth cheating for. Count what a whole kill gives to one player, not to the group: each may sign for the others up to 20 times that. Past the limit the hub refuses the gift, the console of whoever sent it says so, and `/admin` shows `gift_over_limit` once an hour for each player: if honest ones appear there, the number is too low. Add the next rows when what your game gives is worth more. The game's code is the same in all four.
 

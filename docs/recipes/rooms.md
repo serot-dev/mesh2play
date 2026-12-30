@@ -8,7 +8,7 @@ A game where one player opens a room and invites friends. The hub keeps the room
 import { joinWorld, own } from 'mesh2play';
 
 const avatar = own<{ x: number }, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (a, dx) => ({ x: a.x + dx }) });
-const world = await joinWorld({ hub: 'https://api.mygame.com', game: { id: 'party', version: '1' }, things: { avatar } });
+const world = await joinWorld({ hub: 'https://api.mygame.com', app: { id: 'party', version: '1' }, things: { avatar } });
 
 const room = await world.rooms.create({ type: 'party', visibility: 'private' });
 show(room.code);                                   // six characters to type or say

@@ -16,7 +16,7 @@ export interface PeerLinksOptions {
    */
   create?: (remote: string, initiator: boolean, first?: RtcSignal) => ClientChannel;
   /**
-   * A player with an address of its own (an anchor: `AnchorLink`): its channel, opened with no
+   * A player with an address of its own (an edge hub: `EdgeLink`): its channel, opened with no
    * signalling. Undefined for any other: linked over WebRTC.
    */
   direct?: (remote: string) => ClientChannel | undefined;
@@ -77,7 +77,7 @@ interface Held {
 }
 
 /** Which way a direct link goes: see `PeerLinks.path`. */
-export type LinkPath = 'local' | 'public' | 'turn' | 'anchor';
+export type LinkPath = 'local' | 'public' | 'turn' | 'edge';
 
 /** How a direct link is doing: see `PeerLinks.stats`. */
 export interface LinkStats {
@@ -231,7 +231,7 @@ export class PeerLinks {
   }
 
   /**
-   * Takes a link that `remote` opened another way (an anchor's door: `AnchorDoor`), its key proved.
+   * Takes a link that `remote` opened another way (an edge hub's door: `EdgeDoor`), its key proved.
    * One there was with it goes: that player started over (its page loaded again).
    */
   adopt(remote: string, ch: ClientChannel): void {
@@ -357,7 +357,7 @@ export class PeerLinks {
   /**
    * Which way the open link with `peer` really goes: `'local'` (the same network), `'public'`
    * (directly over the internet, addresses found through STUN), `'turn'` (through a TURN server) or
-   * `'anchor'` (`peer` is one). Undefined when the link is not open or the channel cannot tell.
+   * `'edge'` (`peer` is one). Undefined when the link is not open or the channel cannot tell.
    */
   async path(peer: string): Promise<LinkPath | undefined> {
     return (await this.stats(peer))?.path;

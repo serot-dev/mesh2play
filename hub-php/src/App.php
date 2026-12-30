@@ -83,9 +83,9 @@ final class App
             // TURN from a provider's API, per player and short-lived (HubOptions.turnProvider):
             // ['provider' => 'cloudflare', 'key_id' => '...', 'api_token' => '...', 'ttl' => 14400], or null.
             'turn_provider' => null,
-            // Your anchors (@mesh2play/anchor; HubOptions.anchors), handed to the players by GET /v1/ice:
-            // [['url' => 'https://anchor.example.com', 'key' => '64 hex characters', 'region' => 'eu']].
-            'anchors' => [],
+            // Your edge hubs (@mesh2play/edge; HubOptions.edges), handed to the players by GET /v1/ice:
+            // [['url' => 'https://edge.example.com', 'key' => '64 hex characters', 'region' => 'eu']].
+            'edges' => [],
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
             'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms']],
@@ -150,28 +150,28 @@ final class App
         }
     }
 
-    /** @return array<string, array{url: string, key: string, region?: string}> the anchors by key; a wrong one is left out and logged once. */
-    private function anchors(): array
+    /** @return array<string, array{url: string, key: string, region?: string}> the edge hubs by key; a wrong one is left out and logged once. */
+    private function edges(): array
     {
-        if ($this->anchors === null) {
-            $this->anchors = [];
-            foreach ((array) $this->cfg['anchors'] as $a) {
+        if ($this->edges === null) {
+            $this->edges = [];
+            foreach ((array) $this->cfg['edges'] as $a) {
                 $url = is_array($a) ? ($a['url'] ?? null) : null;
                 $key = is_array($a) ? ($a['key'] ?? null) : null;
                 if (!is_string($url) || !preg_match('/^(https?|wss?):\/\/[^\s"<>]{1,250}$/D', $url) || !is_string($key) || !preg_match('/^[0-9a-f]{64}$/D', $key)) {
-                    if (!isset(self::$iceLogged['anchors'])) {
-                        self::$iceLogged['anchors'] = true;
-                        error_log('Mesh2Play hub: anchors: each one needs its url (https:// or wss://) and its key (64 hex characters). A wrong one is left out until config.php is fixed.');
+                    if (!isset(self::$iceLogged['edges'])) {
+                        self::$iceLogged['edges'] = true;
+                        error_log('Mesh2Play hub: edges: each one needs its url (https:// or wss://) and its key (64 hex characters). A wrong one is left out until config.php is fixed.');
                     }
                     continue;
                 }
-                $this->anchors[$key] = ['url' => $url, 'key' => $key] + (($a['region'] ?? '') !== '' ? ['region' => mb_substr((string) $a['region'], 0, 32)] : []);
+                $this->edges[$key] = ['url' => $url, 'key' => $key] + (($a['region'] ?? '') !== '' ? ['region' => mb_substr((string) $a['region'], 0, 32)] : []);
             }
         }
-        return $this->anchors;
+        return $this->edges;
     }
 
-    private ?array $anchors = null;
+    private ?array $edges = null;
 
     /**
      * GET /v1/ice: the STUN/TURN servers for the game's direct connections (HubOptions.iceServers,
@@ -213,7 +213,7 @@ final class App
             }
         }
         // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-        return ['iceServers' => $out, 'ttl' => $ttl] + ($this->anchors() ? ['anchors' => array_values($this->anchors())] : []);
+        return ['iceServers' => $out, 'ttl' => $ttl] + ($this->edges() ? ['edges' => array_values($this->edges())] : []);
     }
 
     private function now(): int
@@ -263,7 +263,7 @@ final class App
             }
             $this->body = null;
             $ctx = ['raw' => $raw, 'headers' => $headers, 'query' => $query];
-            // Edge hubs also answer /status (they follow the home hub's) and public rooms (their
+            // Edge hubs also answer /status (they follow the anchor hub's) and public rooms (their
             // presence lives on the edge), as in the Node hub.
             if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|key$|signal/)#', $path)) {
                 return $out(404, ['error' => 'not_found']);
@@ -323,7 +323,7 @@ final class App
             ['POST', '/auth/password', fn ($c) => $this->changePassword($c)],
             ['POST', '/auth/google', fn ($c) => $this->google($c)],
             ['POST', '/auth/guest', fn ($c) => $this->guest($c)],
-            ['POST', '/auth/anchor', fn ($c) => $this->anchorIn($c)],
+            ['POST', '/auth/edge', fn ($c) => $this->edgeIn($c)],
             ['POST', '/auth/upgrade', fn ($c) => $this->upgrade($c)],
             ['GET', '/me', fn ($c) => $this->view($this->authed($c))],
             ['POST', '/keys', fn ($c) => $this->addKey($c)],
@@ -1012,17 +1012,17 @@ final class App
     }
 
     /**
-     * An anchor of `anchors` comes in by its key: an account of its own, made the first time, with
+     * An edge hub of `edges` comes in by its key: an account of its own, made the first time, with
      * neither email nor password. What it signs is for this hub and this minute.
      */
-    private function anchorIn(array $c): array
+    private function edgeIn(array $c): array
     {
         $b = $this->json($c);
         $key = self::match(self::HEX64, $b->key ?? null);
         $at = self::int($b->at ?? null);
         $sig = self::str($b->sig ?? null, 256);
         $hub = bin2hex(sodium_crypto_sign_publickey($this->hubKeyPair()));
-        if (!isset($this->anchors()[$key]) || abs($this->now() - $at) > 60000 || !Canonical::verify($key, (object) ['t' => 'm2p.anchor', 'hub' => $hub, 'at' => $at], $sig)) {
+        if (!isset($this->edges()[$key]) || abs($this->now() - $at) > 60000 || !Canonical::verify($key, (object) ['t' => 'm2p.edge', 'hub' => $hub, 'at' => $at], $sig)) {
             throw new Fail(401, 'unauthorized');
         }
         $find = fn () => $this->db->one('SELECT a.* FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ? AND k.retired IS NULL', [$key]);
@@ -1113,7 +1113,7 @@ final class App
         $this->db->upsert('m2p_revocations', ['account' => $account, 'at' => $this->now()], ['account']);
     }
 
-    /** Home hub → edges: accounts whose tickets are void. Authenticated with the shared secret. */
+    /** Anchor hub → edges: accounts whose tickets are void. Authenticated with the shared secret. */
     private function revocations(array $c): array
     {
         if (!preg_match('/^Edge (\d{1,16})\.([0-9a-f]{64})$/D', (string) ($c['headers']['authorization'] ?? ''), $m)
@@ -1127,7 +1127,7 @@ final class App
         return ['revocations' => array_map(static fn ($r) => ['account' => $r['account'], 'at' => (int) $r['at']], $rows), 'now' => $this->now(), 'status' => $this->status()];
     }
 
-    /** Edge hubs: refresh revocations from the home hub at most every `revocation_poll_seconds` (fails open). */
+    /** Edge hubs: refresh revocations from the anchor hub at most every `revocation_poll_seconds` (fails open). */
     private function pullRevocations(): void
     {
         $home = rtrim((string) $this->cfg['home_url'], '/');
@@ -1141,10 +1141,10 @@ final class App
             return;
         }
         $this->db->upsert('m2p_kv', ['k' => 'revocations_at', 'v' => (string) $this->now()], ['k']);
-        // Signed with the home hub's time (home clock minus ours, learnt below): it accepts 60 s either
+        // Signed with the anchor hub's time (its clock minus ours, learnt below): it accepts 60 s either
         // way, and an edge whose clock was further off was refused every time and stopped hearing of bans.
         $offset = (int) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'home_clock_offset'")['v'] ?? 0);
-        // From the last answer that arrived, by the home hub's own clock: counting from the last
+        // From the last answer that arrived, by the anchor hub's own clock: counting from the last
         // attempt lost every ban made during an outage longer than a minute.
         $since = (int) ($this->db->one("SELECT v FROM m2p_kv WHERE k = 'revocations_since'")['v'] ?? 0);
         $ask = function () use ($home, $since, &$offset): array {
@@ -1153,12 +1153,12 @@ final class App
         };
         [$status, $data] = $ask();
         if ($status === 401) {
-            // Perhaps our clock: read the home hub's (public /health) and try once more.
+            // Perhaps our clock: read the anchor hub's (public /health) and try once more.
             [$hs, $health] = Http::json('GET', $home . '/v1/health', [], '', 2);
             if ($hs === 200 && is_int($health['time'] ?? null)) {
                 $offset = $health['time'] - $this->now();
                 if (abs($offset) > 30000) {
-                    error_log('mesh2play edge hub: this server\'s clock is ' . intdiv($offset, 1000) . ' s off the home hub\'s; using the home hub\'s time (set up NTP)');
+                    error_log('mesh2play edge hub: this server\'s clock is ' . intdiv($offset, 1000) . ' s off the anchor hub\'s; using the anchor hub\'s time (set up NTP)');
                 }
                 $this->db->upsert('m2p_kv', ['k' => 'home_clock_offset', 'v' => (string) $offset], ['k']);
                 [$status, $data] = $ask();
@@ -1167,7 +1167,7 @@ final class App
         if ($status !== 200 || !is_array($data['revocations'] ?? null)) {
             return; // home unreachable: keep the last list (tickets still expire)
         }
-        // An edge hub follows the home hub's status.
+        // An edge hub follows the anchor hub's status.
         $home = $data['status'] ?? null;
         if (is_array($home) && is_int($home['rev'] ?? null) && is_bool($home['maintenance'] ?? null)) {
             $this->statusCache = self::statusOf((string) json_encode($home));
@@ -1187,7 +1187,7 @@ final class App
         });
     }
 
-    /** Session token (home hub) or edge ticket (any hub sharing the secret). */
+    /** Session token (anchor hub) or edge ticket (any hub sharing the secret). */
     private function signalAuth(array $c): array
     {
         $token = (string) preg_replace('/^Bearer /', '', (string) ($c['headers']['authorization'] ?? ''));
@@ -3215,7 +3215,7 @@ final class App
                 }
             }
             $witness = $this->witnessOf($receipt, $members, $w);
-            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $witness, $witness !== null && isset($this->anchors()[$w->node]));
+            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $witness, $witness !== null && isset($this->edges()[$w->node]));
             $won = $this->storeReceipt($id, $receipt, $status, $members);
             if (!$won && $status !== 'rejected') {
                 $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
@@ -3352,12 +3352,12 @@ final class App
      * `witnessed_value_per_hour`; a score on `committee_boards`, `SCORES`, counted apart); past it,
      * the staff is told once. Counted when it is.
      */
-    private function vouch(\stdClass $r, array $signers, ?string $witness = null, bool $anchor = false): bool
+    private function vouch(\stdClass $r, array $signers, ?string $witness = null, bool $edge = false): bool
     {
-        // (An anchor is the owner's own machine: what it saw has no limit.)
+        // (An edge hub is the owner's own machine: what it saw has no limit.)
         $kind = (string) ($r->kind ?? '');
         $score = $kind === 'score';
-        $cap = $anchor ? PHP_INT_MAX : ($score ? self::SCORES : max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0)));
+        $cap = $edge ? PHP_INT_MAX : ($score ? self::SCORES : max((int) ($this->cfg['committee_value_per_hour'] ?? 0), $witness === null ? 0 : (int) ($this->cfg['witnessed_value_per_hour'] ?? 0)));
         // They only give (grant) or note (a quest step): never take, move or change what a player has, nor score, but on `committee_boards`.
         if ($cap <= 0 || in_array($kind, ['consume', 'modify', 'transact'], true)
             || ($score && !(is_string($r->data->board ?? null) && $this->boardIn($r->data->board, 'committee_boards')))) {
@@ -3375,7 +3375,7 @@ final class App
         if (count($by) + ($witness === null ? 0 : 1) < 2 || !$by || !$player) {
             return false;
         }
-        if ($anchor) {
+        if ($edge) {
             return true;
         }
         $key = fn (string $a) => $score ? self::scoreKey($a) : $a;
@@ -3424,7 +3424,7 @@ final class App
      */
     private function witnessOf(\stdClass $r, array $members, ?\stdClass $w): ?string
     {
-        if ($w === null || ((int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0 && !isset($this->anchors()[$w->node]))) {
+        if ($w === null || ((int) ($this->cfg['witnessed_value_per_hour'] ?? 0) <= 0 && !isset($this->edges()[$w->node]))) {
             return null;
         }
         $d = $w->draw;
@@ -3457,16 +3457,16 @@ final class App
         $thing = self::match(Witness::THING, $b->thing ?? null);
         $period = intdiv($this->now(), Witness::EVERY_MS);
         $players = $this->cfg['edge_only'] || (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) > 0;
-        $anchors = array_keys($this->anchors());
-        if (!$players && !$anchors) {
+        $edges = array_keys($this->edges());
+        if (!$players && !$edges) {
             throw new Fail(404, 'not_found'); // it takes none
         }
         $by = [];
         $point = $this->hmac("witness|{$a['id']}|$period");
         $mine = $a['keys'] ?? array_column($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL', [$a['id']]), 'pk');
-        // (Past that point, then from the first: the keys make a ring. Anchors go first: the owner's own machines.)
-        $marks = implode(', ', array_fill(0, count($anchors), '?'));
-        $from = [...($anchors ? [["peer IN ($marks)", $anchors]] : []), ...($players ? [["(info = 'd=p' OR info LIKE 'd=p;%')", []]] : [])];
+        // (Past that point, then from the first: the keys make a ring. Edge hubs go first: the owner's own machines.)
+        $marks = implode(', ', array_fill(0, count($edges), '?'));
+        $from = [...($edges ? [["peer IN ($marks)", $edges]] : []), ...($players ? [["(info = 'd=p' OR info LIKE 'd=p;%')", []]] : [])];
         foreach ($from as [$who, $args]) {
             foreach (['peer >= ?', 'peer < ?'] as $side) {
                 if (count($by) < Witness::EACH) {
@@ -3495,7 +3495,7 @@ final class App
      * whether only players without standing vouch for it.
      * @return array{0: string, 1: bool}
      */
-    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = [], ?string $witness = null, bool $anchor = false): array
+    private function decide(string $id, \stdClass $r, bool $quorumOk, array $members, array $signers = [], ?string $witness = null, bool $edge = false): array
     {
         // (Only the hub writes that a receipt was undone, or given back.)
         if (!$quorumOk || in_array($r->kind, ['undo', 'restore'], true)) {
@@ -3529,11 +3529,11 @@ final class App
         if ($gift !== null && !$this->give($gift, $id)) {
             return ['rejected', false];
         }
-        if (!$standing && !$this->vouch($r, $signers, $witness, $anchor)) {
+        if (!$standing && !$this->vouch($r, $signers, $witness, $edge)) {
             $this->db->run('DELETE FROM m2p_given WHERE k = ? AND receipt = ?', [$gift, $id]);
             return ['rejected', false];
         }
-        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] && !$anchor ? 'pending_audit' : 'final', !$standing && $witness === null];
+        return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] && !$edge ? 'pending_audit' : 'final', !$standing && $witness === null];
     }
 
     private function membersKnown(array $members): bool
@@ -3598,8 +3598,8 @@ final class App
     }
 
     /**
-     * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<game>` and
-     * `w:<world>:<game>`; none for a game with no world (`m:<game>`) or a room with seats (`r:…`).
+     * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<app>` and
+     * `w:<world>:<app>`; none for a game with no world (`m:<app>`) or a room with seats (`r:…`).
      */
     private static function worldOf(string $room): ?string
     {
@@ -4390,15 +4390,15 @@ final class App
         $this->db->tx(function () use ($queue, $size) {
             $list = $this->waitingIn($queue, $size);
             for ($i = 0; $i < count($list); $i++) {
-                $anchor = $list[$i];
-                $window = 100 + intdiv($this->now() - $anchor['joined'], 1000) * 10;
-                $group = [$anchor['id']];
-                $players = $anchor['members'];
+                $first = $list[$i];
+                $window = 100 + intdiv($this->now() - $first['joined'], 1000) * 10;
+                $group = [$first['id']];
+                $players = $first['members'];
                 foreach (array_slice($list, $i + 1) as $t) {
                     if (count($players) === $size) {
                         break;
                     }
-                    if (count($players) + count($t['members']) > $size || abs($t['skill'] - $anchor['skill']) > $window || $this->anyBlocked($t['members'], $players)) {
+                    if (count($players) + count($t['members']) > $size || abs($t['skill'] - $first['skill']) > $window || $this->anyBlocked($t['members'], $players)) {
                         continue;
                     }
                     $group[] = $t['id'];

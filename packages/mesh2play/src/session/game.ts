@@ -352,11 +352,11 @@ export class Mesh2Play {
   }
 
   /**
-   * The room of a game that this account was last in on this device and did not leave (its page was
+   * The room of an app (its `id`, as in `joinWorld`) that this account was last in on this device and did not leave (its page was
    * closed or reloaded), and when, on the hub's clock; or null. `World.rooms.resume` goes back into it.
    */
-  async lastRoom(game: string): Promise<LastRoom | null> {
-    const l = (await this.recall(`room.${game}`)) as LastRoom | null;
+  async lastRoom(app: string): Promise<LastRoom | null> {
+    const l = (await this.recall(`room.${app}`)) as LastRoom | null;
     return l && typeof l === 'object' && typeof l.code === 'string' && (l.as === 'player' || l.as === 'spectator') && Number.isFinite(l.at) ? l : null;
   }
 
@@ -414,11 +414,11 @@ export class Mesh2Play {
     return this.signIn(this.needHub().guest());
   }
 
-  /** Comes in as one of the hub's anchors, by its key (`@mesh2play/anchor` does it). */
-  async signInAsAnchor(secretKey: string): Promise<AccountView> {
+  /** Comes in as one of the hub's edge hubs, by its key (`@mesh2play/edge` does it). */
+  async signInAsEdge(secretKey: string): Promise<AccountView> {
     const hub = this.needHub(), key: KeyPair = { secretKey, publicKey: publicKeyOf(secretKey) };
-    await this.store.set(this.keyName(null), JSON.stringify(key)); // this device's key is the anchor's
-    return this.signIn(hub.anchor(secretKey, key.publicKey, (await hub.health()).time));
+    await this.store.set(this.keyName(null), JSON.stringify(key)); // this device's key is the edge hub's
+    return this.signIn(hub.signInAsEdge(secretKey, key.publicKey, (await hub.health()).time));
   }
 
   /**
@@ -472,7 +472,7 @@ export class Mesh2Play {
 
   /**
    * Client for a regional edge hub (signalling close to the player). Uses
-   * short-lived tickets from the home hub and renews them automatically.
+   * short-lived tickets from the anchor hub and renews them automatically.
    * Pass it as `hub` to `HubSignaler`.
    */
   edge(url: string): Promise<HubClient> {

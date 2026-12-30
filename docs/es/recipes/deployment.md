@@ -15,9 +15,9 @@ Empieza pequeño; cada paso mantiene el mismo código de juego y la misma API. L
 - Instala APCu (límite de peticiones en memoria).
 - Sirve los assets desde un CDN con `buildManifest` (ficheros inmutables, direccionados por contenido).
 
-## Paso 3: hubs edge por región (cientos de miles)
+## Paso 3: edge hubs por región (cientos de miles)
 
-Saca del hub principal los sondeos de señalización:
+Saca del hub ancla los sondeos de señalización:
 
 ```bash
 # en cada máquina edge (cualquier VPS barato, sin base de datos)
@@ -33,14 +33,14 @@ const signaler = new HubSignaler({ hub: edge, room, peer });
 
 ## Paso 4: un millón de jugadores
 
-- 3–4 servidores de hub principal (PHP) tras un balanceador; no guardan estado.
+- 3–4 servidores de hub ancla (PHP) tras un balanceador; no guardan estado.
 - MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB).
 - ~16 procesos edge repartidos por regiones.
 - Tus jueces envían los recibos por lotes (`ReceiptBatcher`): ~17.000 recibos/s caben en unos pocos servidores de hub.
 
 ## Lista antes del lanzamiento
 
-- El mismo `secret` en el hub principal y en los edges; fuera del repositorio.
+- El mismo `secret` en el hub ancla y en los edges; fuera del repositorio.
 - `allowed_origins` con el dominio de tu juego.
 - Servidores STUN en el hub (`ice_servers`, ya puestos por defecto) y, para jugadores en redes que no permiten conexión directa, un TURN (`turn`). Prueba con dos jugadores en redes distintas: un móvil con datos y un ordenador en casa.
 - Copias de seguridad de la base de datos; el `secret` hace falta para verificar tokens y semillas antiguas.

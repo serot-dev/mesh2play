@@ -13,7 +13,7 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 | Todo el juego, un hub | ~200 en salas o ~3.000 en mundos abiertos en un hosting PHP compartido; ~10.000 en un hub o edge de Node pequeño | [Lo que cada jugador le pide al hub](/es/guide/hub#en-un-hosting-de-5-€-o-una-raspberry-pi) |
 | Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edges uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/recipes/worlds) |
 
-Más edges, o más servidores PHP sobre la misma base de datos, dejan jugar a más gente a la vez. Dos hubs principales con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
+Más servidores PHP sobre la misma base de datos, o más edges, dejan jugar a más gente a la vez. (`joinWorld` señaliza por el hub ancla; los edges se quedan con la señalización de los clientes que abren sus propias salas con [`pickEdge`](/es/guide/hub#edge-hubs-senalizacion-cerca-de-los-jugadores), y el plan de más abajo cuenta con ellos.) Dos hubs ancla con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
 
 ## A dónde va la carga
 
@@ -22,8 +22,8 @@ Más edges, o más servidores PHP sobre la misma base de datos, dejan jugar a m�
 | Simulación en tiempo real (movimiento, combate, IA) | Cada jugador, sus propias cosas; un comité de unos pocos para cada cosa compartida | Crece **con** los jugadores: cada uno paga lo suyo |
 | Tráfico de juego (entradas, deltas) | De jugador a jugador (WebRTC) | Por jugador, con los que tiene cerca: independiente del total |
 | Algo que siguen muchos (un jefe, un marcador) | Dos árboles desde su raíz | Unos pocos mensajes por jugador, decenas por segundo en la raíz |
-| Señalización (sondeos, conexiones) | Hubs edge, por región | Sin estado; añade edges según creces |
-| Cuentas, guardados, recibos | Hub principal + base de datos | PHP sin estado tras un balanceador; recibos agregados |
+| Señalización (sondeos, conexiones) | Edge hubs, por región | Sin estado; añade edges según creces |
+| Cuentas, guardados, recibos | Hub ancla + base de datos | PHP sin estado tras un balanceador; recibos agregados |
 | Assets (sprites, audio, mapas) | CDN | Direccionados por contenido, caché para siempre |
 
 ## Números medidos
@@ -37,7 +37,7 @@ Más edges, o más servidores PHP sobre la misma base de datos, dejan jugar a m�
 | | Sondeos inactivos | Recibos (agregados) |
 |---|---|---|
 | PHP + MariaDB, servidor pequeño de 2 vCPU | ~1.060 pet/s | ~8.900 /s |
-| Hub edge/referencia en Node, 1 proceso | ~7.000–9.900 pet/s | ~13.000 /s |
+| Edge hub/referencia en Node, 1 proceso | ~7.000–9.900 pet/s | ~13.000 /s |
 
 ## Plan para un millón de jugadores simultáneos
 
@@ -45,8 +45,8 @@ Supuestos: un jugador en reposo sondea dos salas en su edge cada 25 s (la malla 
 
 | Pieza | Carga | Qué montar |
 |---|---|---|
-| Hubs edge (señalización) | ~115.000 pet/s | ~16 procesos edge en Node (2–3 por región); `pickEdge` reparte las salas |
-| Hub principal (cuentas, guardados, recibos) | ~17.000 recibos/s agregados + ~5.000 pet/s de guardados y logins | 3–4 servidores PHP tras un balanceador |
+| Edge hubs (señalización) | ~115.000 pet/s | ~16 procesos edge en Node (2–3 por región); `pickEdge` reparte las salas |
+| Hub ancla (cuentas, guardados, recibos) | ~17.000 recibos/s agregados + ~5.000 pet/s de guardados y logins | 3–4 servidores PHP tras un balanceador |
 | Base de datos | unos miles de escrituras/s | MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | descargas del día de lanzamiento | CDN con caché `immutable` |
 | Simulación | toda la lógica del juego | las máquinas de los propios jugadores |

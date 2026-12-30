@@ -12,7 +12,7 @@ import { joinWorld, own } from 'mesh2play';
 const runner = own<{ x: number }, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (r, dx) => ({ x: r.x + dx }) });
 const world = await joinWorld({
   hub: 'https://my-hub.example',
-  game: { id: 'race', version: '1.0.0' },
+  app: { id: 'race', version: '1.0.0' },
   things: { runner },
   room: { quick: { type: 'race' } },
 });

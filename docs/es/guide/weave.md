@@ -10,18 +10,18 @@ Dos jugadores que no pueden conectarse directamente son el caso más difícil de
 |---|---|---|---|
 | 1 | **Directo** (WebRTC, con los STUN del hub para que cada jugador sepa su dirección pública) | Nada | Casi siempre |
 | 2 | **Por un jugador conectado a ambos**: un tercero de la sala, o un vecino de la malla del juego presentado para la pareja | Nada; ese jugador envía unos KB/s más | No hay conexión directa; la directa va por TURN; o es mucho más lenta que pasar por ese jugador (un desvío) |
-| 3 | **Un [ancla](/es/guide/anchors)** (opcional, un servidor pequeño tuyo) | Ese servidor | La tienes, y ningún jugador igual de cercano puede llevar a la pareja |
+| 3 | **Un [edge hub](/es/guide/edge-hubs)** (opcional, un servidor pequeño tuyo) | Ese servidor | Tienes uno, y ningún jugador igual de cercano puede llevar a la pareja |
 | 4 | **TURN** (opcional, de un proveedor o propio) | Lo que cobre el proveedor, solo por esas parejas | Lo has configurado, y nadie puede llevar a la pareja |
 | 5 | **El hub**, para los mensajes de la sala: sin juego en directo | Las peticiones del hub | Nada de lo anterior funcionó |
 | 6 | **Un mensaje claro** | — | Nada de lo anterior fue posible |
 
 - **Los mensajes de la sala** (quién está, listo, corredor, votos, chat) **llegan siempre**, por el hub si no hay otra cosa, así que dos jugadores que no pueden conectarse se siguen viendo y saben por qué no pueden jugar juntos.
-- **Lo que ningún jugador puede llevar.** Algunas redes (algunas oficinas, colegios y wifis públicas) solo dejan salir tráfico web, por TCP en el puerto 443. Las conexiones entre navegadores necesitan UDP, así que ahí solo pasa algo que esté en el 443: un ancla, o un TURN con TLS en el 443 (`turns:…:443`). Lo mismo para dos jugadores solos en redes difíciles sin nadie más conectado.
+- **Lo que ningún jugador puede llevar.** Algunas redes (algunas oficinas, colegios y wifis públicas) solo dejan salir tráfico web, por TCP en el puerto 443. Las conexiones entre navegadores necesitan UDP, así que ahí solo pasa algo que esté en el 443: un edge hub, o un TURN con TLS en el 443 (`turns:…:443`). Lo mismo para dos jugadores solos en redes difíciles sin nadie más conectado.
 
 | Montaje | Quién se conecta para jugar en directo |
 |---|---|
 | Directo + los jugadores | La gran mayoría |
-| + un ancla, o un TURN con TLS en el 443 | Prácticamente todos |
+| + un edge hub, o un TURN con TLS en el 443 | Prácticamente todos |
 | Ninguno de los dos | Todos menos las redes que bloquean UDP y las parejas que nadie puede llevar, que siguen compartiendo la sala y saben por qué no pueden correr |
 
 Una carrera envía unos 15 KB/s por pareja de jugadores (los mandos, no vídeo), así que un ordenador lleva unas cuantas parejas sin que su jugador lo note.
@@ -38,7 +38,7 @@ Una conexión WebRTC necesita unas pocas señales antes de abrirse (una llamada,
 
 ## La malla del juego
 
-Cada jugador de un juego, esté en la sala que esté, está en la sala de malla del hub `m:<juego>`. Su presencia da la **nota pública** de cada jugador: dispositivo, red y lugar en el Netmap (el resto de la nota queda para el staff). Con ella, cada jugador mantiene **vecinos** (`GameMesh`):
+Cada jugador de un juego, esté en la sala que esté, está en la sala de malla del hub `m:<app>`. Su presencia da la **nota pública** de cada jugador: dispositivo, red y lugar en el Netmap (el resto de la nota queda para el staff). Con ella, cada jugador mantiene **vecinos** (`GameMesh`):
 
 - **Los más cercanos en el Netmap, primero ordenadores**: cuatro en un ordenador, dos en un móvil o una tablet, y uno elegido al azar, para que la malla nunca se parta en islas.
 - **Con calma**: cada 30 s el vecino más lejano se cambia por uno al menos un 30 % más cercano, de uno en uno, nunca uno que lleve o sea llevado; a un vecino que cierra la conexión se le deja en paz 10 minutos; las conexiones con jugadores de fuera de la sala que nadie usa se cierran al minuto; pasado `maxLinks` (tres veces los vecinos) se cierran primero las menos útiles.

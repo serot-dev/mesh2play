@@ -40,7 +40,7 @@ describe('joinWorld', () => {
         : hub.fetch(req);
     }) as typeof globalThis.fetch;
     const session = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch });
-    await expect(joinWorld({ hub: session, game: { id: 'test', version: '1' }, things: { runner }, connect: new Bus().connect, run: false })).rejects.toMatchObject({ code: 'hub_outdated', status: 404 });
+    await expect(joinWorld({ hub: session, app: { id: 'test', version: '1' }, things: { runner }, connect: new Bus().connect, run: false })).rejects.toMatchObject({ code: 'hub_outdated', status: 404 });
   });
 
   it('ignores anyone without a seat, even introduced by a neighbour', async () => {
@@ -1168,7 +1168,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
 
   it('two versions of the game in one open world (a page open since yesterday): each keeps its own shared things by its own rules, nobody is found at fault, each is told of the other, and a chest gives once', async () => {
     const { join } = setup();
-    const at = (version: string) => ({ things: { ghost }, sight: 300, grain: 10, account: true, game: { id: 'race', version } });
+    const at = (version: string) => ({ things: { ghost }, sight: 300, grain: 10, account: true, app: { id: 'race', version } });
     const told: string[] = [], reports: string[] = [];
     const ws: World[] = [];
     for (let i = 0; i < 8; i++) {
@@ -1237,7 +1237,7 @@ describe('joinWorld: a shared thing (a committee)', () => {
     store.set('m2p.token', out.session.hub!.token!).set('m2p.account', id).set(`m2p.device.${id}`, JSON.stringify(key));
     const again = await Mesh2Play.create({ hubUrl: 'http://hub.test', fetch, store: kv, namespace: 'm2p' });
     expect([again.account, again.banned]).toEqual([null, id]);
-    await expect(joinWorld({ hub: again, game: { id: 'test', version: '1' }, things: {}, run: false })).rejects.toMatchObject({ code: 'banned', more: { account: id } });
+    await expect(joinWorld({ hub: again, app: { id: 'test', version: '1' }, things: {}, run: false })).rejects.toMatchObject({ code: 'banned', more: { account: id } });
     expect((await again.verdicts()).map((v) => [v.reason, v.until])).toEqual([['Insults', 0]]);
     expect((await again.verdicts({ verdict: verdict!.id, text: 'Not me' }))[0]!.appeal!.text).toBe('Not me');
     await admin.adminAppeal(ADMIN, verdict!.id, false, 'Sorry');

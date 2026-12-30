@@ -34,11 +34,10 @@ const q = new URLSearchParams(location.search);
 const out = window as unknown as { state?: () => unknown; go?: (x: number, y: number) => void; create?: () => Promise<string>; join?: (code: string) => Promise<void>; chest?: (open: boolean) => void; cut?: () => void; error?: string };
 try {
   // `?bridge=0`: like a phone, two neighbours on the game's mesh and nothing carried for others.
-  // `?edge=`: the signalling through that edge hub, not the home hub.
   // With an account: what a guest is given is not kept, and a guest watches nothing.
   const hub = await Mesh2Play.create({ hubUrl: q.get('hub')!, store: localStorage });
   await hub.register(`${crypto.randomUUID()}@test.dev`, 'a-good-password');
-  const world = await joinWorld({ hub, game: { id: `open-${q.get('run')}`, version: '1' }, things: { walker, chest }, sight: 100, ...(q.get('bridge') === '0' ? { bridge: false } : {}), ...(q.get('edge') ? { edges: [q.get('edge')!] } : {}) });
+  const world = await joinWorld({ hub, app: { id: `open-${q.get('run')}`, version: '1' }, things: { walker, chest }, sight: 100, ...(q.get('bridge') === '0' ? { bridge: false } : {}) });
   out.go = (x, y) => world.move({ to: [x, y] });
   out.go(Number(q.get('x')), 0);
   // A big room (more than 16 seats) plays by areas too.

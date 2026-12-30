@@ -9,7 +9,7 @@ import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
 import type { AccountView, BanList, CatalogEntry, FriendView, Grant, HubErrorCode, LedgerEntry, Publication, Publications, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
 import { mostSeats, ROOM_RULES, RoomBook, WORLD_PLAYERS, type RoomCaller } from './rooms';
-import { ANCHOR_HELLO_MS, anchorHello, checkAnchors, type AnchorInfo } from './anchors';
+import { EDGE_HELLO_MS, edgeHello, checkEdges, type EdgeInfo } from './edges';
 import { WITNESS_RULES, drawSigned, verifyDraw } from './witness';
 import { PUBLICATION_RULES, PublicationBook, isFor, soonest } from './publications';
 import { JUSTICE_RULES, Justice, banMark, ownVerdict, verdictView, type StoredVerdict } from './justice';
@@ -136,13 +136,13 @@ export interface HubOptions {
    */
   iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
   /**
-   * Your anchors (optional): servers of yours that are always there on the players' mesh
-   * (`@mesh2play/anchor`). Handed to every signed-in player by `GET /v1/ice`, so a game uses them with
+   * Your edge hubs (optional): servers of yours that are always there on the players' mesh
+   * (`@mesh2play/edge`). Handed to every signed-in player by `GET /v1/ice`, so a game uses them with
    * no new version: each player links with the nearest one, which introduces players to each other and
-   * carries for those that cannot link. An anchor comes in by its key (`POST /v1/auth/anchor`); drawn
+   * carries for those that cannot link. An edge hub comes in by its key (`POST /v1/auth/edge`); drawn
    * before anybody else to watch what shared things give, what it saw is kept with no limit and at once.
    */
-  anchors?: readonly AnchorInfo[];
+  edges?: readonly EdgeInfo[];
   /**
    * Your TURN server with time-limited credentials (coturn's `use-auth-secret` with the same
    * `static-auth-secret`): each signed-in player gets a username `<expiry>:<account id>` and a
@@ -190,20 +190,20 @@ export interface HubOptions {
   bcryptCost?: number;
   /**
    * Edge mode: serve only `/health` and signalling, authenticated with edge
-   * tickets issued by the home hub (same `secret`). Edge hubs need no
+   * tickets issued by the anchor hub (same `secret`). Edge hubs need no
    * database, so you can run one per region close to the players.
    */
   edgeOnly?: boolean;
   /** Lifetime of edge tickets in seconds (default 900). */
   edgeTicketTtl?: number;
   /**
-   * Edge hubs: URL of the home hub. The edge then pulls bans and erased
+   * Edge hubs: URL of the anchor hub. The edge then pulls bans and erased
    * accounts every `revocationPollMs` (default 10 000) and refuses their
    * tickets at once instead of waiting for them to expire.
    */
   homeUrl?: string;
   revocationPollMs?: number;
-  /** `fetch` used to reach the home hub (default: global fetch). */
+  /** `fetch` used to reach the anchor hub (default: global fetch). */
   fetch?: typeof fetch;
   /** Longest a signalling poll may wait for a message (long-poll), in ms. Default 25 000; 0 disables it. */
   signalWaitMaxMs?: number;
@@ -627,7 +627,7 @@ export function createHub(o: HubOptions) {
   /** Accounts whose edge tickets are void (banned or erased) → when, in ms. */
   const revocations = new Map<string, number>();
   let revokedFetchedAt = -Infinity;
-  /** The home hub's clock at the last answer that arrived: the next pull starts there (a minute early). */
+  /** The anchor hub's clock at the last answer that arrived: the next pull starts there (a minute early). */
   let revokedSince = 0;
   const saves = new Map<string, { version: number; data: unknown }>();
   const characters = new Map<string, Character[]>(); // account → its characters, oldest first
@@ -785,34 +785,34 @@ export function createHub(o: HubOptions) {
 
   const revoke = (account: string) => revocations.set(account, now());
   /**
-   * Home clock minus this edge's clock, learnt from the home hub's answers. A request is signed
-   * with the home hub's time: it accepts 60 s either way, and an edge whose clock was further off
+   * The anchor hub's clock minus this edge's clock, learnt from the anchor hub's answers. A request is signed
+   * with the anchor hub's time: it accepts 60 s either way, and an edge whose clock was further off
    * (a small machine without NTP) was refused every time and silently stopped hearing of bans.
    */
   let homeOffset = 0;
-  /** Signs edge ↔ home requests with the shared secret (valid for 60 s). */
+  /** Signs edge hub ↔ anchor hub requests with the shared secret (valid for 60 s). */
   const edgeAuth = async () => {
     const ts = now() + homeOffset;
     return `Edge ${ts}.${await hmac(`revocations|${ts}`)}`;
   };
-  /** Edge hubs: refresh the revocation list from the home hub (fails open: tickets still expire). */
+  /** Edge hubs: refresh the revocation list from the anchor hub (fails open: tickets still expire). */
   async function pullRevocations() {
     // A clock set back (NTP, or a machine without a battery-backed clock) must not stop the polls until it catches up.
     const since = now() - revokedFetchedAt;
     if (!o.homeUrl || (since >= 0 && since < (o.revocationPollMs ?? 10_000))) return;
     revokedFetchedAt = now();
     try {
-      // From the last answer that arrived, by the home hub's own clock: counting from the last
+      // From the last answer that arrived, by the anchor hub's own clock: counting from the last
       // attempt lost every ban made during an outage longer than a minute.
       const homeBase = o.homeUrl.replace(/\/$/, '');
       const ask = async () => (o.fetch ?? fetch)(`${homeBase}/v1/edge/revocations?since=${Math.max(0, revokedSince - 60_000)}`, { headers: { authorization: await edgeAuth() } });
       let res = await ask();
       if (res.status === 401) {
-        // Perhaps our clock: read the home hub's (public /health) and try once more.
+        // Perhaps our clock: read the anchor hub's (public /health) and try once more.
         const h = (await (await (o.fetch ?? fetch)(`${homeBase}/v1/health`)).json()) as { time?: number };
         if (typeof h.time === 'number' && Number.isFinite(h.time)) {
           const off = h.time - now();
-          if (Math.abs(off) > 30_000 && Math.abs(off - homeOffset) > 30_000) console.warn(`mesh2play edge hub: this machine's clock is ${Math.round(off / 1000)} s off the home hub's; using the home hub's time (set up NTP)`);
+          if (Math.abs(off) > 30_000 && Math.abs(off - homeOffset) > 30_000) console.warn(`mesh2play edge hub: this machine's clock is ${Math.round(off / 1000)} s off the anchor hub's; using the anchor hub's time (set up NTP)`);
           homeOffset = off;
           res = await ask();
         }
@@ -820,7 +820,7 @@ export function createHub(o: HubOptions) {
       if (!res.ok) return;
       const { revocations: list, status: home, now: homeNow } = (await res.json()) as { revocations: { account: string; at: number }[]; status?: HubStatus; now?: number };
       for (const r of list.slice(0, 100_000)) if (typeof r.account === 'string' && Number.isFinite(r.at)) revocations.set(r.account, Math.max(r.at, revocations.get(r.account) ?? 0));
-      // An edge hub follows the home hub's status.
+      // An edge hub follows the anchor hub's status.
       if (home && typeof home.rev === 'number' && typeof home.maintenance === 'boolean') {
         const newer = home.rev !== status.rev;
         for (const k of Object.keys(status) as (keyof HubStatus)[]) if (home[k] !== undefined) (status as unknown as Record<string, unknown>)[k] = home[k];
@@ -832,7 +832,7 @@ export function createHub(o: HubOptions) {
     }
   }
 
-  /** Signalling accepts a session token (home hub) or an edge ticket (any hub sharing the secret). */
+  /** Signalling accepts a session token (anchor hub) or an edge ticket (any hub sharing the secret). */
   async function signalAuth(req: Request): Promise<{ id: string; keys: string[] }> {
     const [payload, sig] = bearer(req);
     if (payload && sig && safeEqual(await hmac(`edge|${payload}`), sig)) {
@@ -966,10 +966,10 @@ export function createHub(o: HubOptions) {
   /** Publication id → the accounts that claimed its gift. */
   const claims = new Map<string, Set<string>>();
   const minJudge = o.judgeMinReputation ?? 100;
-  const anchors = checkAnchors(o.anchors ?? []);
-  const anchorKeys: ReadonlySet<string> = new Set(anchors.map((a) => a.key));
+  const edges = checkEdges(o.edges ?? []);
+  const edgeKeys: ReadonlySet<string> = new Set(edges.map((a) => a.key));
   /** Who watched what a receipt gives, from outside its committee. */
-  type Witnessed = { readonly account: string; readonly anchor: boolean };
+  type Witnessed = { readonly account: string; readonly edge: boolean };
   const eligibleKey = (k: string) => trusted.has(k) || rep(k) >= minJudge;
   /** Why a set of members may not judge (null = fine). Beneficiaries never judge themselves. */
   function judgeProblem(members: string[], player: string | null): string | null {
@@ -1024,9 +1024,9 @@ export function createHub(o: HubOptions) {
    * on those of `committeeBoards` (`SCORES` an hour, counted apart from loot).
    */
   function vouch(r: Receipt, signers: readonly string[], witness?: Witnessed): boolean {
-    // (An anchor is the owner's own machine: what it saw has no limit.)
+    // (An edge hub is the owner's own machine: what it saw has no limit.)
     const score = r.kind === 'score';
-    const cap = witness?.anchor ? Infinity : score ? SCORES : Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
+    const cap = witness?.edge ? Infinity : score ? SCORES : Math.max(o.committeeValuePerHour ?? 0, witness === undefined ? 0 : (o.witnessedValuePerHour ?? 0));
     if (!(cap > 0) || (r.kind !== 'grant' && ECONOMY_KINDS.has(r.kind)) || (score && !(typeof r.data.board === 'string' && listed(o.committeeBoards, r.data.board)))) return false;
     const by = new Set<string>();
     for (const k of signers) {
@@ -1057,11 +1057,11 @@ export function createHub(o: HubOptions) {
    * and none of the committee's nor the one that gets it (it is then as if it had not signed).
    */
   async function witnessOf(r: Receipt, members: readonly string[], w: { draw: WitnessDraw; node: string; sig: string } | undefined): Promise<Witnessed | undefined> {
-    if (!w || (!((o.witnessedValuePerHour ?? 0) > 0) && !anchorKeys.has(w.node)) || !r.checkpoint.startsWith(`${w.draw.thing}|`) || !w.draw.by.includes(w.node)) return undefined;
+    if (!w || (!((o.witnessedValuePerHour ?? 0) > 0) && !edgeKeys.has(w.node)) || !r.checkpoint.startsWith(`${w.draw.thing}|`) || !w.draw.by.includes(w.node)) return undefined;
     const acc = voucher(w.node);
     if (!acc || beneficiary(r) === acc.id || members.some((m) => keyOwner.get(m) === acc.id)) return undefined;
     if (!verifyDraw(await hubPublic, w.draw, w.draw.thing, now(), WITNESS_RULES.lateMs)) return undefined;
-    return evaluateReceipt(r, [{ node: w.node, sig: w.sig }], [w.node], {}).signers.length ? { account: acc.id, anchor: anchorKeys.has(w.node) } : undefined;
+    return evaluateReceipt(r, [{ node: w.node, sig: w.sig }], [w.node], {}).signers.length ? { account: acc.id, edge: edgeKeys.has(w.node) } : undefined;
   }
   /** Final status of one receipt given the quorum result, and whether only players without standing vouch for it (`vouched`: what it gives is on hold; not with a witness). */
   function decide(r: Receipt, quorumOk: boolean, members: string[], signers: readonly string[] = [], witness?: Witnessed): { status: ReceiptStatus; vouched?: true } {
@@ -1081,7 +1081,7 @@ export function createHub(o: HubOptions) {
     if (gift !== undefined && given.has(gift)) return rejected;
     if (!standing && !vouch(r, signers, witness)) return rejected;
     if (gift !== undefined) given.add(gift);
-    return { status: worth(r) >= (o.auditAboveValue ?? 1000) && !witness?.anchor ? 'pending_audit' : 'final', ...(standing || witness !== undefined ? {} : { vouched: true as const }) };
+    return { status: worth(r) >= (o.auditAboveValue ?? 1000) && !witness?.edge ? 'pending_audit' : 'final', ...(standing || witness !== undefined ? {} : { vouched: true as const }) };
   }
 
   /** Final receipts in order, indexed per player (so reading one ledger never scans everyone's). */
@@ -1426,12 +1426,12 @@ export function createHub(o: HubOptions) {
   });
 
   /**
-   * An anchor of `anchors` comes in by its key: an account of its own, made the first time, with
+   * An edge hub of `edges` comes in by its key: an account of its own, made the first time, with
    * neither email nor password. What it signs is for this hub and this minute.
    */
-  route('POST', '/auth/anchor', async (req) => {
+  route('POST', '/auth/edge', async (req) => {
     const { key, at, sig } = await body(req, z.object({ key: Peer, at: z.number().int(), sig: z.string().max(256) }));
-    if (!anchorKeys.has(key) || Math.abs(now() - at) > ANCHOR_HELLO_MS || !verifyValue(key, anchorHello(await hubPublic, at), sig)) fail(401, 'unauthorized');
+    if (!edgeKeys.has(key) || Math.abs(now() - at) > EDGE_HELLO_MS || !verifyValue(key, edgeHello(await hubPublic, at), sig)) fail(401, 'unauthorized');
     let a = accounts.get(keyOwner.get(key) ?? '');
     if (!a) {
       a = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [key], banned: false, sv: 0 };
@@ -1698,8 +1698,8 @@ export function createHub(o: HubOptions) {
 
   // ----- worlds (server picker) -----
   /**
-   * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<game>` (its mesh)
-   * and `w:<world>:<game>` (its open world); none for a game with no world (`m:<game>`) or a room
+   * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<app>` (its mesh)
+   * and `w:<world>:<app>` (its open world); none for a game with no world (`m:<app>`) or a room
    * with seats (`r:…`: its players are in their game's mesh too).
    */
   const worldOf = (room: string): string | undefined => {
@@ -1787,12 +1787,12 @@ export function createHub(o: HubOptions) {
     const { room, thing } = await body(req, z.object({ room: Room, thing: z.string().regex(WITNESS_RULES.thing) }));
     const period = Math.floor(now() / WITNESS_RULES.everyMs), at = period * WITNESS_RULES.everyMs, until = at + 2 * WITNESS_RULES.everyMs;
     const players = o.edgeOnly || (o.witnessedValuePerHour ?? 0) > 0;
-    if (!players && !anchors.length) fail(404, 'not_found'); // it takes none
+    if (!players && !edges.length) fail(404, 'not_found'); // it takes none
     const point = await hmac(`witness|${a.id}|${period}`), by: string[] = [];
-    // (Anchors go first: the owner's own machines.)
-    const after = (k: string) => `${anchorKeys.has(k) ? 0 : 1}${k >= point ? 0 : 1}${k}`, mine = new Set(a.keys);
+    // (Edge hubs go first: the owner's own machines.)
+    const after = (k: string) => `${edgeKeys.has(k) ? 0 : 1}${k >= point ? 0 : 1}${k}`, mine = new Set(a.keys);
     for (const p of alive(room).keys()) {
-      if (mine.has(p) || !(anchorKeys.has(p) || (players && /^d=p(;|$)/.test(peerInfo.get(`${room}|${p}`) ?? '')))) continue;
+      if (mine.has(p) || !(edgeKeys.has(p) || (players && /^d=p(;|$)/.test(peerInfo.get(`${room}|${p}`) ?? '')))) continue;
       by.push(p);
       if (by.length > WITNESS_RULES.each) by.sort((x, y) => (after(x) < after(y) ? -1 : 1)).pop();
     }
@@ -1821,7 +1821,7 @@ export function createHub(o: HubOptions) {
       ttls.push(provided.left);
     }
     // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0, ...(anchors.length ? { anchors } : {}) };
+    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0, ...(edges.length ? { edges } : {}) };
   });
 
   // ---------- Rooms with seats ----------
@@ -2439,7 +2439,7 @@ export function createHub(o: HubOptions) {
   });
 
   route('POST', '/edge/ticket', async (req) => issueTicket(await authed(req)));
-  /** Home hub → edge hubs: accounts whose tickets are void. Authenticated with the shared secret. */
+  /** Anchor hub → edge hubs: accounts whose tickets are void. Authenticated with the shared secret. */
   route('GET', '/edge/revocations', async (req, url) => {
     const m = /^Edge (\d{1,16})\.([0-9a-f]{64})$/.exec(req.headers.get('authorization') ?? '');
     if (!m || Math.abs(now() - Number(m[1])) > 60_000 || !safeEqual(await hmac(`revocations|${m[1]}`), m[2]!)) fail(401, 'unauthorized');
@@ -2752,13 +2752,13 @@ export function createHub(o: HubOptions) {
   function tryMatch(queue: string, size: number) {
     let list = waitingIn(queue, size);
     for (let i = 0; i < list.length; i++) {
-      const [anchorId, anchor] = list[i]!;
-      const window = matchWindow(now() - anchor.joined);
-      const group = [anchorId];
-      let players = [...anchor.members];
+      const [firstId, first] = list[i]!;
+      const window = matchWindow(now() - first.joined);
+      const group = [firstId];
+      let players = [...first.members];
       for (const [id, t] of list.slice(i + 1)) {
         if (players.length === size) break;
-        if (players.length + t.members.length > size || Math.abs(t.skill - anchor.skill) > window) continue;
+        if (players.length + t.members.length > size || Math.abs(t.skill - first.skill) > window) continue;
         if (t.members.some((m) => players.some((p) => blocked(m, p)))) continue;
         group.push(id);
         players = [...players, ...t.members];
@@ -3563,9 +3563,9 @@ export function createHub(o: HubOptions) {
         return new Response(ADMIN_PAGE, { status: 200, headers: ADMIN_PAGE_HEADERS });
       }
       for (const [method, re, h] of routes) {
-        // Edge hubs also answer /status (they follow the home hub's), or players connected only to
+        // Edge hubs also answer /status (they follow the anchor hub's), or players connected only to
         // an edge would never hear about maintenance or a new version; and public rooms, whose
-        // presence lives on the edge (a home hub's list would be empty).
+        // presence lives on the edge (an anchor hub's list would be empty).
         if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|key$|signal\/)/.test(url.pathname)) break;
         const m = url.pathname.match(re);
         // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it); the

@@ -31,7 +31,7 @@ description: "Anchored Mesh, la arquitectura de Mesh2Play: P2P verificado entre 
   <line x1="480" y1="255" x2="480" y2="203" stroke="var(--vp-c-text-2)" stroke-width="1.5" marker-end="url(#am-arrow)"/>
   <text x="492" y="229" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Señales y baneos</text>
   <rect x="40" y="260" width="600" height="170" rx="20" fill="var(--vp-c-default-soft)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
-  <text x="340" y="286" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">Hub ancla · el ancla</text>
+  <text x="340" y="286" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">Hub ancla</text>
   <text x="340" y="308" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="var(--vp-c-text-2)">Cliente-servidor mínimo, PHP o Node</text>
   <rect x="60" y="330" width="170" height="70" rx="10" fill="var(--vp-c-bg)" stroke="var(--vp-c-text-3)" stroke-width="1"/>
   <text x="145" y="357" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="var(--vp-c-text-1)">Cuentas</text>
@@ -45,7 +45,7 @@ description: "Anchored Mesh, la arquitectura de Mesh2Play: P2P verificado entre 
 </svg>
 </div>
 
-La parte pesada y rápida (el juego) se ejecuta en los dispositivos de los jugadores; la parte pequeña y lenta en la que hay que confiar (quién tiene qué) se ejecuta en el ancla. Por eso un juego online cuesta lo que cuesta una web, y un tramposo no gana nada.
+La parte pesada y rápida (el juego) se ejecuta en los dispositivos de los jugadores; la parte pequeña y lenta en la que hay que confiar (quién tiene qué) se ejecuta en el hub ancla. Por eso un juego online cuesta lo que cuesta una web, y un tramposo no gana nada.
 
 ## Los problemas clásicos del P2P, resueltos
 
@@ -54,9 +54,9 @@ La parte pesada y rápida (el juego) se ejecuta en los dispositivos de los jugad
 | **Trampas**: el anfitrión, o cualquier cliente, puede cambiar el resultado | Varios jugadores ejecutan lo que comparten y se comprueban entre sí; con **Proof-of-Play**, varios firman cada recibo, y el hub los comprueba antes de que nada cuente | [Proof-of-Play](/es/guide/proof-of-play), [Seguridad](/es/guide/security) |
 | **El anfitrión se va** y la partida termina para todos | No hay anfitrión: cada jugador ejecuta sus cosas, y lo que comparten lo lleva un comité cuyo siguiente miembro toma el relevo desde el último tick confirmado (0,5–1 s en el ejemplo de la banda) | [La red de jugadores](/es/guide/mesh-network) |
 | **Se pierde el progreso**: nada sobrevive a la partida | Cuentas, guardados, inventarios y economía viven en el hub ancla | [El hub](/es/guide/hub) |
-| **Encontrar jugadores** necesita un servidor igualmente | El ancla empareja a los jugadores y los presenta; el juego nunca pasa por ella | [Emparejamiento](/es/recipes/matchmaking) |
+| **Encontrar jugadores** necesita un servidor igualmente | El hub ancla empareja a los jugadores y los presenta; el juego nunca pasa por él | [Emparejamiento](/es/recipes/matchmaking) |
 | **NAT y firewalls** bloquean la conexión directa | STUN (servidores públicos gratuitos, que reparte el hub); otros jugadores como relevos ([Weave](/es/guide/weave)); un relé TURN como última opción | [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn) |
-| **Todos ven tu IP** | Solo la conocen los jugadores con sesión iniciada de tu propia sala, y atacarla sirve de poco: el siguiente miembro de un comité toma el relevo y el ancla encuentra al atacante. Para ocultarla del todo, `privacy: 'relay'` | [Las IP de los jugadores](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
+| **Todos ven tu IP** | Solo la conocen los jugadores con sesión iniciada de tu propia sala, y atacarla sirve de poco: el siguiente miembro de un comité toma el relevo y el hub ancla encuentra al atacante. Para ocultarla del todo, `privacy: 'relay'` | [Las IP de los jugadores](/es/guide/security#las-ip-de-los-jugadores-sin-coste) |
 | **Lag y desincronizaciones** | Netcode de rollback con predicción, probado con un 80 % de pérdida de paquetes sin ninguna desincronización; se detectan y se reparan | [Online tan fácil como en local](/es/recipes/netplay) |
 | **No escala** más allá de unos pocos jugadores | Cada jugador ejecuta solo sus cosas y se enlaza con los que tiene cerca; lo que comparten todos lo llevan unos pocos y se sigue por árboles | [El mundo abierto](/es/guide/open-world) |
 
@@ -67,6 +67,6 @@ Cada sistema, uno a uno, con diagramas: [Cómo funciona](/es/guide/how-it-works)
 El P2P verificado también funciona sin ningún hub, para juegos en los que nada tiene que sobrevivir a la partida:
 
 - **Funciona sin hub:** conectar a dos o más jugadores (con un código que se pasan por copiar y pegar, QR o chat), netcode de rollback y lockstep, simulación determinista, azar sellado que nadie puede trucar, mensajes firmados, detección de desincronización, cosas compartidas que siguen aunque alguien se vaya, y juego offline con su propio registro de intentos.
-- **Necesita el ancla:** encontrar desconocidos con quien jugar, cuentas y progreso que perduren, una economía y dinero real, el veredicto final anti-trampas y los baneos, y saber quién ataca a un jugador.
+- **Necesita el hub ancla:** encontrar desconocidos con quien jugar, cuentas y progreso que perduren, una economía y dinero real, el veredicto final anti-trampas y los baneos, y saber quién ataca a un jugador.
 
-En resumen: sin hub, una partida entre jugadores es segura (nadie puede cambiar el juego compartido sin que se note), pero nada se guarda al acabar, porque no hay nadie neutral que lo guarde. Añadir el ancla más tarde no exige cambiar el código del juego. Consulta [Juegos sin servidor](/es/recipes/serverless).
+En resumen: sin hub, una partida entre jugadores es segura (nadie puede cambiar el juego compartido sin que se note), pero nada se guarda al acabar, porque no hay nadie neutral que lo guarde. Añadir el hub ancla más tarde no exige cambiar el código del juego. Consulta [Juegos sin servidor](/es/recipes/serverless).

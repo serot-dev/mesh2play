@@ -152,7 +152,7 @@ export async function simPlayers(net: SimWorldNet, o: { players: number; seed: n
   const worlds: World[] = [];
   for (let i = 0; i < o.players; i++) {
     const session = await Mesh2Play.create({ hubUrl: `http://${o.game}.test`, fetch, store: seededStore() });
-    worlds.push(await joinWorld({ hub: session, game: { id: o.game, version: '1' }, things: typeof o.things === 'function' ? o.things(i) : o.things, sight: o.sight, connect: net.connect, run: false, now: () => net.t }));
+    worlds.push(await joinWorld({ hub: session, app: { id: o.game, version: '1' }, things: typeof o.things === 'function' ? o.things(i) : o.things, sight: o.sight, connect: net.connect, run: false, now: () => net.t }));
   }
   return worlds;
 }

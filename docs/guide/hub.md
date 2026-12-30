@@ -3,7 +3,7 @@ description: "The anchor hub: accounts, saves, economy and anti-cheat verdicts f
 ---
 # The hub (PHP / cPanel)
 
-The **hub** is Mesh2Play's only server — the anchor of [Anchored Mesh](/guide/anchored-mesh) — and it is small on purpose. It never runs the game: players do. It keeps what needs one trusted place — accounts, device keys, cloud saves, receipts, sealed loot seeds, reputation, leaderboards, friends and guilds — and introduces players to each other.
+The **hub** is Mesh2Play's only server — the anchor hub of [Anchored Mesh](/guide/anchored-mesh) — and it is small on purpose. It never runs the game: players do. It keeps what needs one trusted place — accounts, device keys, cloud saves, receipts, sealed loot seeds, reputation, leaderboards, friends and guilds — and introduces players to each other.
 
 It speaks a versioned HTTP+JSON API (`/v1`). Two implementations pass the **same conformance suite**:
 
@@ -102,7 +102,7 @@ const { rooms } = await hub.rooms('race', { map: 'dunes' });     // public rooms
 
 ### Signalling rooms
 
-Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, the open world `w:<game>` ([The open world](/guide/open-world)), and every player of a game is also in the game's mesh room `m:<game>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). The hub itself turns away with `room_full` whoever comes to a full one, whatever a modified client does: a game's mesh and its open world hold 1,000 players each, a room with seats as many as the biggest of `roomTypes` has (spectators too, 64 at least), and any other `maxRoomPeers` (64). `roomLimits` sets others by the start of the name: `{ 'w:': 5000, 'm:': 5000 }`.
+Players meet in **signalling rooms** to open their links: a room with seats uses `r:<id>`, the open world `w:<app>` ([The open world](/guide/open-world)), and every player of a game is also in the game's mesh room `m:<app>` ([Weave](/guide/weave)). `announce` returns who is there, the most recently active first (50 at most), with the **public part** of each one's note (`notes`: device, network and place on the Netmap; the rest of the note is for staff). The hub itself turns away with `room_full` whoever comes to a full one, whatever a modified client does: a game's mesh and its open world hold 1,000 players each, a room with seats as many as the biggest of `roomTypes` has (spectators too, 64 at least), and any other `maxRoomPeers` (64). `roomLimits` sets others by the start of the name: `{ 'w:': 5000, 'm:': 5000 }`.
 
 ### Guests
 
@@ -187,8 +187,8 @@ const hub = createHub({
 | `POST /v1/keys` | Register a device key (proof of possession). Five are active; a sixth retires the oldest (it stays the account's, and its device registers it again when it comes back) |
 | `POST /v1/signal/announce`, `/send` · `GET /v1/signal/poll[?wait=s&also=room]` | WebRTC signalling and presence (polling keeps a player present; `announce` gives the public part of each one's note); `wait` = long-poll where enabled; `also` = another room the player is in, polled in the same request (each message says its room, one cursor for both). Only a player in the room can send signals in it |
 | `POST /v1/signal/leave` | Leaves a room at once (otherwise a player's place lapses 60 s after its last poll); `HubSignaler.stop()` sends it |
-| `POST /v1/auth/anchor` | An [anchor](/guide/anchors) of `anchors` comes in by its key: an account of its own, with no email or password |
-| `GET /v1/ice` | The game's anchors, if it has any, and the STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
+| `POST /v1/auth/edge` | An [edge hub](/guide/edge-hubs) of `edges` comes in by its key: an account of its own, with no email or password |
+| `GET /v1/ice` | The game's edge hubs, if it has any, and the STUN/TURN servers for the players' direct connections (signed in), TURN with a password of its own that expires: see [Connecting players over the internet](#connecting-players-over-the-internet-stun-and-turn) |
 | `GET /v1/key` | The hub's Ed25519 public key: seats and kicks are signed with it |
 | `POST /v1/rooms` · `POST /v1/rooms/join` · `POST /v1/rooms/quick` (`type`) · `POST /v1/rooms/match` (`type`) · `GET /v1/rooms?type=` | Rooms with seats: create, enter by code or link (or wait), quick play, the room of the match this account is in, list public ones (`s.<setting>=` filters); see [Rooms with seats](#rooms-with-seats) |
 | `GET /v1/rooms/:id` · `POST /v1/rooms/:id/seat`, `/leave`, `/kick`, `/lock`, `/transfer`, `/settings`, `/invite`, `/link` | A room for its members: renew the seat, leave; the owner's actions; invite links |
@@ -336,7 +336,7 @@ await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'You were right, sorry
 
 ## Bootstrapping trust
 
-A new game has no reputation yet. Start with a low `committeeValuePerHour`: what a normal hour of play gives. For more, let the hub draw witnesses (`witnessedValuePerHour`), run an [anchor](/guide/anchors), or mark a few machines of yours as trusted judges ([Proof-of-Play](/guide/proof-of-play)). For real-money value, keep `trusted_auditors_only` on.
+A new game has no reputation yet. Start with a low `committeeValuePerHour`: what a normal hour of play gives. For more, let the hub draw witnesses (`witnessedValuePerHour`), run an [edge hub](/guide/edge-hubs), or mark a few machines of yours as trusted judges ([Proof-of-Play](/guide/proof-of-play)). For real-money value, keep `trusted_auditors_only` on.
 
 ## Options in both hubs
 
@@ -347,7 +347,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `secret` · `adminToken` · `googleClientId` | `secret` · `admin_token` · `google_client_id` | — |
 | `verifyGoogle` (your own check of a Google ID token: tests, keys you fetch yourself) | — (`google_jwks`, the URL of Google's keys) | Google's published keys |
 | `hooks.onReceiptFinal` (see [Extending](/guide/extending#_5-hub-hooks-server-side-reactions)) | `on_receipt_final` | — |
-| `now` · `fetch` (the clock and the `fetch` used to reach the home hub: tests) | — | `Date.now` · global `fetch` |
+| `now` · `fetch` (the clock and the `fetch` used to reach the anchor hub: tests) | — | `Date.now` · global `fetch` |
 | `auditAboveValue` · `requiredAudits` | `audit_above_value` · `required_audits` | `1000` · `1` |
 | `judgeMinReputation` · `trustedAuditorsOnly` | `judge_min_reputation` · `trusted_auditors_only` | `100` · `false` |
 | `committeeValuePerHour` (receipts signed by players without standing, as a shared thing's committee gives its loot: how much value a player may be given with them an hour; each may sign for the others up to 20 times that, and past it the hub refuses and flags `gift_over_limit`; two signer accounts at least (a guest's or a retired device's signature counts for none, and a committee with a banned player gives nothing); each gift once, to one player, whoever signs it; only `grant` and notes such as a quest step, never what takes or moves a player's things, nor a `score`) | `committee_value_per_hour` | `0`: never (receipts need judges with standing) |
@@ -379,7 +379,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `guests` (`ttlDays`, `perIpPerHour`, `max`; see [Guests](#guests)) | `guests` (`ttl_days`, `per_ip_per_hour`, `max`) | off · when on: 7 days · 5 · `100000` |
 | `roomTypes` (kinds of room: `max`, `spectators`, `visibility`, `guests`, `holdSeconds`, `reserved`, `persistent`; see [Rooms with seats](#rooms-with-seats)) | `room_types` (`hold_seconds`) | one type `default`: 8 players, every visibility |
 | `maxRoomPeers` (players present in one room at once) · `roomLimits` (other limits by room-name prefix, the longest wins, e.g. `{ 'race-': 8 }`) | `max_room_peers` · `room_limits` | `64` · `m:` and `w:` 1,000, `r:` the biggest of `roomTypes` |
-| `anchors` (your [anchors](/guide/anchors), optional: `url`, `key` and `region` of each; handed to the players with the STUN servers) | `anchors` | none |
+| `edges` (your [edge hubs](/guide/edge-hubs), optional: `url`, `key` and `region` of each; handed to the players with the STUN servers) | `edges` | none |
 | `iceServers` (STUN/TURN for the players, `GET /v1/ice`) · `turn` (`urls`, `secret`, `ttl`: your TURN with passwords that expire, added as a plan B) · `turnProvider` (`cloudflareTurn({ keyId, apiToken, ttl })`: TURN from a provider's API, per player) | `ice_servers` · `turn` · `turn_provider` (`provider`, `key_id`, `api_token`, `ttl`) | free public STUN (Cloudflare, Google) · none (12 h when set) · none (4 h when set) |
 | `economyPolicy` (your rule for purchases, listings, bids, trades and exchanges; see [Trading](/recipes/trading#your-own-rules)) | `economy_policy` | — |
 | `chatLimits` (`maxLength`, `perMinute`, `keep`, `keepDays`) | `chat_limits` | 500 characters · 30 a minute · 200 kept · 30 days |
@@ -451,11 +451,11 @@ const { root, results } = await hub.submitBatch({ receipts, signatures, members:
 
 ## Edge hubs: signalling near the players
 
-Idle signalling polls are most of the hub's traffic. Move them to **edge hubs**: small servers with no accounts database, one or more per region, sharing the home hub's `secret`.
+Idle signalling polls are most of the hub's traffic. Move them to **edge hubs**: small servers with no accounts database, one or more per region, sharing the anchor hub's `secret`. They answer requests only: the one that links with the players and carries for them is [another program](/guide/edge-hubs), and both can be on the same machine.
 
-1. The game logs in to the home hub and asks for an **edge ticket** (`POST /v1/edge/ticket`, valid 15 minutes, lists the account's device keys).
+1. The game logs in to the anchor hub and asks for an **edge ticket** (`POST /v1/edge/ticket`, valid 15 minutes, lists the account's device keys).
 2. It signals through the edge hub chosen for the room with `pickEdge` (rendezvous hashing: everyone in a room meets on the same edge).
-3. When the ticket expires, the client renews it from the home hub automatically.
+3. When the ticket expires, the client renews it from the anchor hub automatically.
 
 ```ts
 import { pickEdge } from '@mesh2play/hub';
@@ -464,33 +464,29 @@ const edge = await game.edge(url);                    // HubClient with auto-ren
 const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
-Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the home hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the home hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the home hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
+Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the anchor hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the anchor hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the anchor hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
 
-**Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<game>` too. Rooms with seats stay on the home hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
+**Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<app>` too. Rooms with seats stay on the anchor hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
 
-### With `joinWorld`: optional, and when it is worth it
+### When it is worth it
 
-An edge is **optional**: a game works without one, on the home hub alone (PHP on shared hosting included). Give `joinWorld` the edges' addresses and every signalling room of the game goes to the edge chosen for it: the game's mesh (`m:<game>`), the open world (`w:<game>`) and each room's presence (`r:<id>`). The home hub keeps accounts, seats, saves and the economy.
+It is **optional**: a game works on the anchor hub alone (PHP on shared hosting included). It is for clients that open their own signalling rooms, as above: `joinWorld` signals through the anchor hub.
 
-```ts
-const world = await joinWorld({ hub: 'https://api.mygame.com', game, things, edges: ['https://edge-eu1.mygame.com'] });
-```
+**What it is for.** Most of a hub's work is signalling: players saying they are there (polls) and the signals that open links. Taking it off the anchor hub lets a cheap PHP hub serve many more players, and a Node edge answers at once (long-poll) instead of at the next poll.
 
-**What it is for.** Most of a hub's work is signalling: players saying they are there (polls) and the signals that open links. Taking it off the home hub lets a cheap PHP hub serve many more players, and a Node edge answers at once (long-poll) instead of at the next poll.
-
-| | Without an edge (home hub only) | With a Node edge |
+| | Without an edge (anchor hub only) | With a Node edge |
 |---|---|---|
 | A link that nobody linked to both can signal (the first ones a player opens) | 1 to 2 s through a PHP hub's polls | A few hundred ms |
 | Links signalled through another player (87 to 99 % of them, see [Weave](/guide/weave#links-opened-through-the-mesh)) | Unchanged: they do not touch any hub | Unchanged |
-| Load on the home hub | Every poll of every player (on PHP, ~34 a minute each in a room, ~3 in the open world) | Logins, seats, saves only |
+| Load on the anchor hub | Every poll of every player (on PHP, ~34 a minute each in a room, ~3 in the open world) | Logins, seats, saves only |
 | Players at once, roughly | ~200 in rooms, ~3,000 in an open world, on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
 
 **What it costs.**
-- **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the home hub's `secret`. One more thing to update and watch.
-- **One edge per room.** Everyone in a room meets on the same edge (`pickEdge`): a very big open world (`w:<game>`) lives on one edge, so raise its room limit there (`roomLimits: { 'w:': 5000 }`). An edge that cannot be reached sends its rooms back to the home hub, so nothing stops, but they lose the edge's speed until it is back.
-- **Tickets.** Each player asks the home hub for a ticket (15 minutes, renewed by itself); bans and erased accounts reach the edges within ~10 s with `homeUrl`.
+- **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the anchor hub's `secret`. One more thing to update and watch.
+- **One edge per room.** Everyone in a room meets on the same edge (`pickEdge`): a very big open world (`w:<app>`) lives on one edge, so raise its room limit there (`roomLimits: { 'w:': 5000 }`).
+- **Tickets.** Each player asks the anchor hub for a ticket (15 minutes, renewed by itself); bans and erased accounts reach the edges within ~10 s with `homeUrl`.
 
-**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the home hub is enough, and an edge only adds a server. Add one when the home hub's polls are what limits you, or when first links must open faster than PHP's polls allow. For players on networks that block UDP, what helps is an [anchor](/guide/anchors) or a TURN.
+**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the anchor hub is enough, and an edge only adds a server. Add one when the anchor hub's polls are what limits you, or when first links must open faster than PHP's polls allow. For players on networks that block UDP, what helps is an [edge hub](/guide/edge-hubs) or a TURN.
 
 **Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 
@@ -522,7 +518,7 @@ Measured with `examples/bench/hub-load.ts` on a 2 vCPU cloud machine (database o
 | PHP 8.3 + MariaDB, 4 workers | ~1,060 req/s | ~600 req/s | ~960 /s | ~8,900 /s |
 | TypeScript hub on Node 22, 1 process | ~7,000–9,900 req/s | ~6,000–8,900 req/s | ~800 /s | ~13,000 /s |
 
-By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the home hub only sees logins, saves and receipts. See [Scaling to millions](/guide/scaling) for a full plan.
+By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the anchor hub only sees logins, saves and receipts. See [Scaling to millions](/guide/scaling) for a full plan.
 
 ### On a 5 € hosting or a Raspberry Pi
 

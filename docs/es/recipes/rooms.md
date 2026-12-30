@@ -8,7 +8,7 @@ Un juego en el que un jugador abre una sala e invita a sus amigos. El hub guarda
 import { joinWorld, own } from 'mesh2play';
 
 const avatar = own<{ x: number }, number>({ idle: 0, spawn: () => ({ x: 0 }), step: (a, dx) => ({ x: a.x + dx }) });
-const world = await joinWorld({ hub: 'https://api.mygame.com', game: { id: 'party', version: '1' }, things: { avatar } });
+const world = await joinWorld({ hub: 'https://api.mygame.com', app: { id: 'party', version: '1' }, things: { avatar } });
 
 const room = await world.rooms.create({ type: 'party', visibility: 'private' });
 show(room.code);                                   // seis caracteres para escribir o decir

@@ -62,7 +62,7 @@ const ballot = turns<Ballot, Vote>({
 ```ts
 const world = await joinWorld({
   hub: 'https://my-hub.example',
-  game: { id: 'board', version: '1' },
+  app: { id: 'board', version: '1' },
   things: { board, ballot, cursor: presence<{ x: number; y: number }>({ rate: 20 }) },
   room: { join: code },
   identity: 'account', // personas con cuenta, no invitados

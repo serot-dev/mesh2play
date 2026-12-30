@@ -9,14 +9,14 @@ npm i mesh2play
 ## Cómo se entra
 
 1. El jugador inicia sesión en el [hub](/es/guide/hub) y registra una clave de dispositivo.
-2. `HubSignaler` lo anuncia en la sala de la malla del juego (`m:<juego>`) y en su sala, si está en una, y recibe una muestra de los jugadores que ya están.
+2. `HubSignaler` lo anuncia en la sala de la malla del juego (`m:<app>`) y en su sala, si está en una, y recibe una muestra de los jugadores que ya están.
 3. Los saludos WebRTC pasan por la API HTTP del hub: consulta rápido mientras hay uno en marcha, cada 25 s en reposo, cada 5 s en los ordenadores (reciben a los que llegan).
 4. Una vez enlazado un jugador, **las nuevas presentaciones viajan por la malla**: un jugador enlazado con los dos pasa las señales, selladas (`SignalRelay`). Solo se pregunta al hub cuando nadie está enlazado con ambos o no volvió nada en 1,5 s.
 
 ```ts
 import { joinWorld } from 'mesh2play';
 
-const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
 ```
 
 `joinWorld` hace todo esto. Las piezas de debajo (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) están en [@mesh2play/weave](/es/packages/weave), para un juego que quiera las suyas.

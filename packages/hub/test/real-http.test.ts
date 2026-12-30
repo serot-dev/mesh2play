@@ -18,7 +18,7 @@ beforeAll(async () => {
   server = createServer(toNodeHandler(hub.fetch));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  // An edge hub, also over real HTTP, pulling bans from the home hub over real HTTP.
+  // An edge hub, also over real HTTP, pulling bans from the anchor hub over real HTTP.
   const edge = createHub({ secret: 'r'.repeat(40), edgeOnly: true, ratePerMinute: 1e9, homeUrl: url, revocationPollMs: 0 });
   edgeServer = createServer(toNodeHandler(edge.fetch));
   await new Promise<void>((r) => edgeServer.listen(0, '127.0.0.1', () => r()));

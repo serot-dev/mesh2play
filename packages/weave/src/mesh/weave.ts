@@ -123,16 +123,16 @@ export interface WeaveOptions {
    */
   probe?: boolean;
   /**
-   * Which players are anchors (those the hub lists): always there, linked with most players. They are
+   * Which players are edge hubs (those the hub lists): always there, linked with most players. They are
    * asked who they reach, not told by a list, tried first to open a link, and introduced sooner to a
    * pair that cannot link.
    */
-  isAnchor?: (peer: string) => boolean;
+  isEdge?: (peer: string) => boolean;
   /**
-   * This is an anchor: it tells each player, of those it asks about, which are linked here, and
+   * This is an edge hub: it tells each player, of those it asks about, which are linked here, and
    * carries within `bytesPerSecond` in all (default 12,000,000), `bridgeBytesPerSecond` for a pair.
    */
-  anchor?: { readonly bytesPerSecond?: number };
+  edge?: { readonly bytesPerSecond?: number };
   now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   setInterval?: (fn: () => void, ms: number) => unknown;
@@ -176,15 +176,15 @@ const KEY = 'm2p.w.key';
 const KEY_WAIT_MS = 1500;
 /** A link in use that was lost is opened again at once, but not twice within this long. */
 const RELINK_MS = 10_000;
-/** To an anchor: "which of these are linked with you?"; and its answer, again as it changes. */
+/** To an edge hub: "which of these are linked with you?"; and its answer, again as it changes. */
 const ASK = 'm2p.w.ask';
 const HAVE = 'm2p.w.have';
-/** Most players one asks an anchor about at once. */
+/** Most players one asks an edge hub about at once. */
 const ASKED = 256;
-/** An anchor is introduced to a pair with no live way this soon (WebRTC usually takes one or two seconds). */
-const ANCHOR_MEET_MS = 2000;
-/** Going through an anchor (TCP: a lost packet holds up the next) weighs this much more than through a player. */
-const ANCHOR_MS = 15;
+/** An edge hub is introduced to a pair with no live way this soon (WebRTC usually takes one or two seconds). */
+const EDGE_MEET_MS = 2000;
+/** Going through an edge hub (TCP: a lost packet holds up the next) weighs this much more than through a player. */
+const EDGE_MS = 15;
 /** Signals of the hub lane and key exchange travel as their own channel, which WebRTC ignores. */
 const LANE = 'm2p.weave';
 
@@ -287,11 +287,11 @@ export class Weave {
   /** Per player: when a signal of its links last came through the hub (its own way to this player). */
   private readonly hubSignalled = new Map<string, number>();
   private ticks = 0;
-  /** What each anchor was last asked about, and the players it said it does not reach. */
-  private readonly askedAnchor = new Map<string, string>();
+  /** What each edge hub was last asked about, and the players it said it does not reach. */
+  private readonly askedEdge = new Map<string, string>();
   private readonly lacks = new Map<string, Set<string>>();
   private askDue = false;
-  /** As an anchor: whom each player asks about; who asks about each; and the round trip last told of each. */
+  /** As an edge hub: whom each player asks about; who asks about each; and the round trip last told of each. */
   private readonly asks = new Map<string, readonly string[]>();
   private readonly askers = new Map<string, Set<string>>();
   private readonly toldRtt = new Map<string, number>();
@@ -328,7 +328,7 @@ export class Weave {
         if (s !== 'closed') this.learn(peer); // (one just let go stays forgotten)
         else this.unasked(peer);
         if (s !== 'connecting') this.answer(peer);
-        this.askAnchors();
+        this.askEdges();
         this.tellHaves();
         this.update();
       }),
@@ -385,7 +385,7 @@ export class Weave {
   hold(peer: string): void {
     if (peer === this.o.me || this.closed) return;
     this.held.add(peer);
-    this.askAnchors();
+    this.askEdges();
     this.o.links.connectAll([peer]);
   }
 
@@ -604,7 +604,7 @@ export class Weave {
     const cost = (c: string) => {
       const a = this.paths.get(c)?.rtt;
       const b = this.nbr.get(c)?.rtt.get(peer);
-      return a === undefined || b === undefined ? undefined : a + b + (this.o.isAnchor?.(c) ? ANCHOR_MS : 0);
+      return a === undefined || b === undefined ? undefined : a + b + (this.o.isEdge?.(c) ? EDGE_MS : 0);
     };
     if (!this.o.links.isOpen(peer)) {
       const all = open.filter((c) => c !== peer && this.haves.get(c)?.has(peer));
@@ -659,7 +659,7 @@ export class Weave {
       queueMicrotask(() => early.msgs.forEach((m) => this.deliver(peer, m)));
     }
     this.known.set(peer, this.now());
-    this.askAnchors();
+    this.askEdges();
     void this.sendKey(peer);
   }
 
@@ -742,35 +742,35 @@ export class Weave {
     // Unless it says it does not reach that player (a neighbour cannot make itself the way to anyone).
     if (v && this.now() - v.at < 30_000 && v.c !== peer && open.includes(v.c) && (this.haves.get(v.c)?.has(peer) ?? true)) return v.c;
     const by = (a: string, b: string) => (this.paths.get(a)?.rtt ?? 1e6) - (this.paths.get(b)?.rtt ?? 1e6) || (a < b ? -1 : 1);
-    // An anchor most likely reaches it too: tried unless it said it does not (it says so at once).
-    return open.filter((c) => c !== peer && this.haves.get(c)?.has(peer)).sort(by)[0] ?? open.filter((c) => c !== peer && this.o.isAnchor?.(c) && !this.lacks.get(c)?.has(peer)).sort(by)[0];
+    // An edge hub most likely reaches it too: tried unless it said it does not (it says so at once).
+    return open.filter((c) => c !== peer && this.haves.get(c)?.has(peer)).sort(by)[0] ?? open.filter((c) => c !== peer && this.o.isEdge?.(c) && !this.lacks.get(c)?.has(peer)).sort(by)[0];
   }
 
   /**
-   * Asks each anchor linked with which players of interest it is linked too (those of the scene, those
+   * Asks each edge hub linked with which players of interest it is linked too (those of the scene, those
    * held, those being linked with): it answers, and again as that changes.
    */
-  private askAnchors(): void {
-    if (this.askDue || !this.o.isAnchor || this.closed) return;
+  private askEdges(): void {
+    if (this.askDue || !this.o.isEdge || this.closed) return;
     this.askDue = true;
     queueMicrotask(() => {
       this.askDue = false;
       if (this.closed) return;
-      for (const a of this.askedAnchor.keys()) if (!this.o.links.isOpen(a)) this.unasked(a);
+      for (const a of this.askedEdge.keys()) if (!this.o.links.isOpen(a)) this.unasked(a);
       for (const a of this.o.links.open) {
-        if (!this.o.isAnchor!(a)) continue;
-        const about = [...new Set([...this.known.keys(), ...this.held, ...this.sigQueue.keys()])].filter((p) => p !== a && !this.o.isAnchor!(p)).slice(0, ASKED).sort();
+        if (!this.o.isEdge!(a)) continue;
+        const about = [...new Set([...this.known.keys(), ...this.held, ...this.sigQueue.keys()])].filter((p) => p !== a && !this.o.isEdge!(p)).slice(0, ASKED).sort();
         const sig = about.join();
-        if (sig === (this.askedAnchor.get(a) ?? '')) continue;
-        this.askedAnchor.set(a, sig);
+        if (sig === (this.askedEdge.get(a) ?? '')) continue;
+        this.askedEdge.set(a, sig);
         this.o.links.send(a, { t: ASK, p: about });
       }
     });
   }
 
-  /** An anchor's answer: the players it reaches, with its round trip to each, and those it does not. */
-  private anchorSays(a: string, raw: unknown): void {
-    if (!this.o.isAnchor?.(a)) return;
+  /** An edge hub's answer: the players it reaches, with its round trip to each, and those it does not. */
+  private edgeSays(a: string, raw: unknown): void {
+    if (!this.o.isEdge?.(a)) return;
     const m = raw as { h?: unknown; n?: unknown };
     const have = this.haves.get(a) ?? new Set<string>(), lack = this.lacks.get(a) ?? new Set<string>();
     this.haves.set(a, have);
@@ -807,7 +807,7 @@ export class Weave {
 
   /** That link is gone, and what was asked and told through it. */
   private unasked(peer: string): void {
-    this.askedAnchor.delete(peer);
+    this.askedEdge.delete(peer);
     if (this.lacks.delete(peer)) {
       this.haves.delete(peer);
       this.nbr.delete(peer);
@@ -817,9 +817,9 @@ export class Weave {
     this.toldRtt.delete(peer);
   }
 
-  /** As an anchor: a player asks which of these are linked here. */
+  /** As an edge hub: a player asks which of these are linked here. */
   private whichHere(from: string, raw: unknown): void {
-    if (!this.o.anchor) return;
+    if (!this.o.edge) return;
     const p = (raw as { p?: unknown }).p;
     if (!Array.isArray(p)) return;
     for (const x of this.asks.get(from) ?? []) this.askers.get(x)?.delete(from);
@@ -832,7 +832,7 @@ export class Weave {
     this.tellAbout(from, about);
   }
 
-  /** As an anchor: what it knows of these players, to one that asked. */
+  /** As an edge hub: what it knows of these players, to one that asked. */
   private tellAbout(to: string, about: readonly string[]): void {
     const h: Record<string, number | null> = {}, n: string[] = [];
     for (const x of about) {
@@ -842,9 +842,9 @@ export class Weave {
     this.o.links.send(to, { t: HAVE, h, n });
   }
 
-  /** As an anchor: `peer` came, went, or is nearer or farther than told: those that asked about it hear. */
+  /** As an edge hub: `peer` came, went, or is nearer or farther than told: those that asked about it hear. */
   private answer(peer: string): void {
-    if (!this.o.anchor) return;
+    if (!this.o.edge) return;
     const ms = this.paths.get(peer)?.rtt;
     if (ms !== undefined) this.toldRtt.set(peer, ms);
     for (const to of this.askers.get(peer) ?? []) this.tellAbout(to, [peer]);
@@ -932,11 +932,11 @@ export class Weave {
     if (typeof x.to === 'string' && x.to !== this.o.me) {
       // As a carrier: on to the player it is for, if linked, 20 a second at most from each.
       if (x.from !== undefined || this.o.carrySignals === false) return;
-      if (!this.o.links.isOpen(x.to)) return void (this.o.anchor && this.tellAbout(link, [x.to]));
+      if (!this.o.links.isOpen(x.to)) return void (this.o.edge && this.tellAbout(link, [x.to]));
       const k = `k|${link}`;
       const n = (this.carried.get(k) ?? 0) + 1;
       const all = (this.carried.get('k|*') ?? 0) + 1;
-      if (n > 20 || (!this.o.anchor && all > 200)) return;
+      if (n > 20 || (!this.o.edge && all > 200)) return;
       this.carried.set(k, n);
       this.carried.set('k|*', all);
       this.o.links.send(x.to, { t: KEY, from: link, pub: x.pub, at: x.at, s: x.s });
@@ -970,7 +970,7 @@ export class Weave {
    * players spent hundreds of KB a second on it.
    */
   private tellHaves(force = false): void {
-    if (this.o.anchor) return this.tellAnchored(force);
+    if (this.o.edge) return this.tellAsEdge(force);
     // A player that carries for nobody still tells its place and network, with no links to offer.
     const carries = this.o.bridge !== false;
     const open = carries ? this.o.links.open : [];
@@ -995,8 +995,8 @@ export class Weave {
     for (const p of this.o.links.open) this.o.links.send(p, msg);
   }
 
-  /** An anchor tells its place and how busy it is; whom it reaches, to whoever asks. */
-  private tellAnchored(force: boolean): void {
+  /** An edge hub tells its place and how busy it is; whom it reaches, to whoever asks. */
+  private tellAsEdge(force: boolean): void {
     const map = this.o.netmap, busy = this.load > this.budget() * 0.8;
     const co = map ? [map.coord.x, map.coord.y, map.coord.h, map.error].map((n) => Math.round(n * 10) / 10) : undefined;
     const sig = `${busy}|${co ? co.slice(0, 3).map((n) => Math.round(n / 10)).join() : ''}`;
@@ -1007,7 +1007,7 @@ export class Weave {
 
   /** The most this player carries for others in a second, in all. */
   private budget(): number {
-    return this.o.anchor ? (this.o.anchor.bytesPerSecond ?? 12_000_000) : (this.o.bridgeBytesPerSecond ?? 64_000) * 4;
+    return this.o.edge ? (this.o.edge.bytesPerSecond ?? 12_000_000) : (this.o.bridgeBytesPerSecond ?? 64_000) * 4;
   }
 
   /** Checks how each direct link goes (through TURN or not, and its round trip): every 3 s. */
@@ -1022,7 +1022,7 @@ export class Weave {
       // the real cost of that pair, but the server's detour would skew the map, so they are left out).
       const n = this.nbr.get(p);
       if (st?.rtt !== undefined && st.path !== 'turn' && n?.co) this.o.netmap?.observe(p, st.rtt, n.co, n.err);
-      if (this.o.anchor && st?.rtt !== undefined && Math.abs(st.rtt - (this.toldRtt.get(p) ?? -Infinity)) >= 20) this.answer(p);
+      if (this.o.edge && st?.rtt !== undefined && Math.abs(st.rtt - (this.toldRtt.get(p) ?? -Infinity)) >= 20) this.answer(p);
     }
     this.tellHaves();
     this.update();
@@ -1140,8 +1140,8 @@ export class Weave {
           if (typeof ms === 'number' && ms >= 0 && ms < 10_000) rtt.set(p, ms);
       const co = Array.isArray(x.co) && x.co.length === 4 ? { x: x.co[0] as number, y: x.co[1] as number, h: x.co[2] as number } : undefined;
       const err = Array.isArray(x.co) ? (x.co[3] as number) : undefined;
-      // (An anchor's links are asked about, not listed.)
-      const listed = Array.isArray(x.open) || !this.o.isAnchor?.(from), was = this.nbr.get(from);
+      // (An edge hub's links are asked about, not listed.)
+      const listed = Array.isArray(x.open) || !this.o.isEdge?.(from), was = this.nbr.get(from);
       this.nbr.set(from, {
         free: listed ? ids(x.free) : (was?.free ?? new Set()),
         rtt: listed ? rtt : (was?.rtt ?? new Map()),
@@ -1154,7 +1154,7 @@ export class Weave {
       return this.update();
     }
     if (m?.t === KEY) return this.certIn(from, raw);
-    if (m?.t === HAVE) return this.anchorSays(from, raw);
+    if (m?.t === HAVE) return this.edgeSays(from, raw);
     if (m?.t === ASK) return this.whichHere(from, raw);
     if (m?.t === 'm2p.w') {
       const env = raw as WeaveEnvelope;
@@ -1290,7 +1290,7 @@ export class Weave {
    * and they carry the pair. Asked again every 15 s while it is still needed.
    */
   private introduce(): void {
-    const anchored = !!this.o.isAnchor && this.o.links.open.some((p) => this.o.isAnchor!(p));
+    const edgeReady = !!this.o.isEdge && this.o.links.open.some((p) => this.o.isEdge!(p));
     for (const peer of this.known.keys()) {
       const route = this.route(peer);
       const needs = route === 'connecting' || route === 'hub' || route === 'none' || (route === 'direct' && this.paths.get(peer)?.path === 'turn');
@@ -1300,7 +1300,7 @@ export class Weave {
       }
       const since = this.stuck.get(peer) ?? this.now();
       this.stuck.set(peer, since);
-      if (!this.keys.has(peer) || this.now() - since < (anchored ? ANCHOR_MEET_MS : (this.o.meetAfterMs ?? 6000)) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
+      if (!this.keys.has(peer) || this.now() - since < (edgeReady ? EDGE_MEET_MS : (this.o.meetAfterMs ?? 6000)) || this.now() - (this.asked.get(peer) ?? -Infinity) < 15_000) continue;
       const via = this.carriersFor(peer);
       if (!via.length) continue;
       this.asked.set(peer, this.now());
@@ -1315,7 +1315,7 @@ export class Weave {
       const n = this.nbr.get(c)!;
       const toMe = this.paths.get(c)?.rtt ?? (n.co && this.o.netmap ? estimate(this.o.netmap.coord, n.co) : 100);
       const toPeer = n.co && target ? estimate(n.co, target) : 100;
-      return (n.proven ? 0 : 1000) + toMe + toPeer; // (an anchor is proven: everybody reaches it)
+      return (n.proven ? 0 : 1000) + toMe + toPeer; // (an edge hub is proven: everybody reaches it)
     };
     return this.o.links.open
       .filter((c) => {

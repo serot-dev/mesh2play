@@ -25,14 +25,14 @@ describe('reference hub', () => {
         iap: iapStore,
         webhookSecret: 'custom-webhook-secret',
         stripe: { secretKey: 'sk_test_x', webhookSecret: 'whsec_test', fetch: (async () => new Response(JSON.stringify({ id: 'cs_test_1', url: 'https://checkout.stripe.test/cs_test_1' }))) as typeof fetch },
-      }, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }, { id: 'global', name: 'Global' }], currencies: { crystals: { earnable: false, tradeable: false } }, exchange: [{ from: 'silver', to: 'gold', give: 100, get: 1 }, { from: 'gold', to: 'silver', give: 1, get: 100 }], markets: { global: {}, desert: { currencies: ['sand'], feeBp: 1000, auctions: false }, fast: { bidStepBp: 1000, auctionMaxMs: 60000, noteMax: 0 } }, lowerIsBetter: ['laps.*'], sumBoards: ['kills.*'], committeeBoards: ['race.*'], googleClientId: GOOGLE_CLIENT, verifyGoogle: (cred, id) => verifyGoogleIdToken(cred, id, createLocalJWKSet(googleCerts())), committeeSpaces: ['sleep'], committeeKeepDays: 8 / 86_400, guildMaxMembers: 3, committeeValuePerHour: 1000, witnessedValuePerHour: 5000, anchors: [{ url: 'wss://anchor.test/eu', key: publicKeyOf('a5'.repeat(32)), region: 'eu' }], guests: { perIpPerHour: 4 }, roomLimits: { 'cap-': 2 }, roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private', 'friends', 'guild', 'invite'], holdSeconds: 10 }, trio: { max: 3, reserved: 1, visibility: ['private'] }, hall: { max: 20, visibility: ['guild', 'invite'], persistent: true, guests: false } }, turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, turnProvider: cloudflareTurn({ keyId: CF_KEY, apiToken: CF_TOKEN, fetch: cloudflareTurnMock() as typeof fetch }), staffRoles: { admin: ['*'], gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], moderator: ['ban', 'judge', 'mute', 'kick', 'flags'], lead: ['roles', 'mute', 'kick'] }, economyPolicy: (e) => (e.kind?.startsWith('cursed') || e.kinds?.some((k) => k.startsWith('cursed')) ? 'cursed_item' : null), catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))] });
+      }, worlds: [{ id: 'eu1', name: 'Europe 1', region: 'eu', capacity: 5000 }, { id: 'global', name: 'Global' }], currencies: { crystals: { earnable: false, tradeable: false } }, exchange: [{ from: 'silver', to: 'gold', give: 100, get: 1 }, { from: 'gold', to: 'silver', give: 1, get: 100 }], markets: { global: {}, desert: { currencies: ['sand'], feeBp: 1000, auctions: false }, fast: { bidStepBp: 1000, auctionMaxMs: 60000, noteMax: 0 } }, lowerIsBetter: ['laps.*'], sumBoards: ['kills.*'], committeeBoards: ['race.*'], googleClientId: GOOGLE_CLIENT, verifyGoogle: (cred, id) => verifyGoogleIdToken(cred, id, createLocalJWKSet(googleCerts())), committeeSpaces: ['sleep'], committeeKeepDays: 8 / 86_400, guildMaxMembers: 3, committeeValuePerHour: 1000, witnessedValuePerHour: 5000, edges: [{ url: 'wss://edge.test/eu', key: publicKeyOf('a5'.repeat(32)), region: 'eu' }], guests: { perIpPerHour: 4 }, roomLimits: { 'cap-': 2 }, roomTypes: { duel: { max: 2, spectators: 1, visibility: ['public', 'private', 'friends', 'guild', 'invite'], holdSeconds: 10 }, trio: { max: 3, reserved: 1, visibility: ['private'] }, hall: { max: 20, visibility: ['guild', 'invite'], persistent: true, guests: false } }, turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, turnProvider: cloudflareTurn({ keyId: CF_KEY, apiToken: CF_TOKEN, fetch: cloudflareTurnMock() as typeof fetch }), staffRoles: { admin: ['*'], gm: ['grant', 'resolve', 'kick', 'announce', 'maintenance', 'flags'], moderator: ['ban', 'judge', 'mute', 'kick', 'flags'], lead: ['roles', 'mute', 'kick'] }, economyPolicy: (e) => (e.kind?.startsWith('cursed') || e.kinds?.some((k) => k.startsWith('cursed')) ? 'cursed_item' : null), catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))] });
     const client = () => new HubClient({ url: 'http://hub.test', fetch: (input, init) => hub.fetch(new Request(input, init)) });
-    const results = await runConformance({ client, adminToken: 'admin-token-123', worlds: ['eu1', 'global'], store: { product: 'starter', webhookSecret: 'custom-webhook-secret', stripeWebhookSecret: 'whsec_test' }, iap: { apple: appleTx, google: googleToken }, money: true, leadRole: true, lowerBoards: true, sumBoards: true, committeeBoards: true, google: { clientId: GOOGLE_CLIENT, credential: googleCredential }, committeeSpaces: true, committeeKeepMs: 8000, guildCap: 3, committeeCap: 1000, witnessedCap: 5000, anchor: { url: 'wss://anchor.test/eu', region: 'eu', secret: 'a5'.repeat(32) }, guests: { perIpPerHour: 4 }, roomCap: { prefix: 'cap-', max: 2 }, rooms: true, ice: { stun: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, provider: { urls: CF_TURN_URLS, secret: CF_TOKEN } } });
+    const results = await runConformance({ client, adminToken: 'admin-token-123', worlds: ['eu1', 'global'], store: { product: 'starter', webhookSecret: 'custom-webhook-secret', stripeWebhookSecret: 'whsec_test' }, iap: { apple: appleTx, google: googleToken }, money: true, leadRole: true, lowerBoards: true, sumBoards: true, committeeBoards: true, google: { clientId: GOOGLE_CLIENT, credential: googleCredential }, committeeSpaces: true, committeeKeepMs: 8000, guildCap: 3, committeeCap: 1000, witnessedCap: 5000, edge: { url: 'wss://edge.test/eu', region: 'eu', secret: 'a5'.repeat(32) }, guests: { perIpPerHour: 4 }, roomCap: { prefix: 'cap-', max: 2 }, rooms: true, ice: { stun: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], turn: { urls: ['turn:turn.test:3478'], secret: 'turn-secret-0123456789', ttl: 3600 }, provider: { urls: CF_TURN_URLS, secret: CF_TOKEN } } });
     expect(results.some((r) => r.name.includes('App Store'))).toBe(true);
     expect(results.some((r) => r.name.startsWith('guests:'))).toBe(true);
     expect(results.some((r) => r.name.startsWith('rooms: a full room'))).toBe(true);
     expect(results.some((r) => r.name.startsWith('ice:'))).toBe(true);
-    expect(results.some((r) => r.name.startsWith('anchors:'))).toBe(true);
+    expect(results.some((r) => r.name.startsWith('edge hubs:'))).toBe(true);
     expect(results.filter((r) => r.name.startsWith('rooms:')).length).toBeGreaterThanOrEqual(7);
     const failed = results.filter((r) => !r.ok);
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
@@ -56,7 +56,7 @@ describe('reference hub', () => {
     await expect(e.poll('room', 'a'.repeat(64))).rejects.toMatchObject({ code: 'forbidden' }); // renewed, then key check
   }, 60_000);
 
-  it('an edge whose home hub was down for minutes still learns of a ban made meanwhile', async () => {
+  it('an edge whose anchor hub was down for minutes still learns of a ban made meanwhile', async () => {
     const secret = 'e'.repeat(40);
     let t = 1_000_000, down = false;
     const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });
@@ -78,7 +78,7 @@ describe('reference hub', () => {
     await expect(e.poll('room', k.publicKey)).rejects.toMatchObject({ status: 401 });
   });
 
-  it('an edge whose clock is 10 minutes off the home hub still hears of bans (it uses the home hub\'s time)', async () => {
+  it('an edge whose clock is 10 minutes off the anchor hub still hears of bans (it uses the anchor hub\'s time)', async () => {
     const secret = 'k'.repeat(40);
     let t = 5_000_000;
     const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });
@@ -104,7 +104,7 @@ describe('reference hub', () => {
     }
   });
 
-  it('an edge whose clock is set back still polls the home hub (it waited for the clock to catch up)', async () => {
+  it('an edge whose clock is set back still polls the anchor hub (it waited for the clock to catch up)', async () => {
     const secret = 'b'.repeat(40);
     let t = 9_000_000, et = 9_000_000;
     const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });

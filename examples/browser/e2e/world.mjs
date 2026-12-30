@@ -4,8 +4,7 @@
 // WebRTC only with the players near it, and sees one come into sight and go out of it; a fourth comes
 // near all three, and a link of its own that is cut comes back signalled through another player, not
 // the hub; then three enter a big room, which plays by
-// areas too. The first two keep a chest, and the third, far from them, watches what it gives. All
-// the signalling goes through an edge hub; the home hub only signs in and seats.
+// areas too. The first two keep a chest, and the third, far from them, watches what it gives.
 //   node examples/browser/e2e/world.mjs
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
 import { createServer } from 'node:http';
@@ -21,15 +20,13 @@ await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
 const hub = createHub({ secret: 'w'.repeat(40), adminToken: 'an-admin-token', bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], committeeValuePerHour: 1000, witnessedValuePerHour: 5000, roomTypes: { royale: { max: 50, visibility: ['private'] } } });
-// The links' signals handed to a hub, by pair; and every signalling request, by hub.
+// The links' signals handed to a hub, by pair.
 const hubSignals = new Map();
-const signalling = { home: 0, edge: 0 };
 // How often what is published was asked for.
 let asked = 0;
 // What things gave, as it came to the hub: with the signature of a witness, and without.
 const gifts = { witnessed: [], alone: 0 };
-const counted = (which, target) => async (req) => {
-  if (new URL(req.url).pathname.includes('/signal/')) signalling[which]++;
+const counted = (target) => async (req) => {
   if (new URL(req.url).pathname.endsWith('/v1/publications')) asked++;
   if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/signal/send')) {
     const body = await req.clone().json().catch(() => null);
@@ -47,14 +44,9 @@ const counted = (which, target) => async (req) => {
   }
   return res;
 };
-const hubSrv = createServer(toNodeHandler(counted('home', hub)));
+const hubSrv = createServer(toNodeHandler(counted(hub)));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
-// An edge hub: signalling only, the same secret as the home hub (which hands out its tickets).
-const edgeHub = createHub({ secret: 'w'.repeat(40), edgeOnly: true, homeUrl: hubUrl, revocationPollMs: 1000, ratePerMinute: 1e6, allowedOrigins: [origin] });
-const edgeSrv = createServer(toNodeHandler(counted('edge', edgeHub)));
-await new Promise((r) => edgeSrv.listen(0, '127.0.0.1', r));
-const edgeUrl = `http://127.0.0.1:${edgeSrv.address().port}`;
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--headless=new'] });
 const run = Date.now().toString(36), errors = [];
@@ -65,7 +57,7 @@ const open = async (name, x, extra = '') => {
   // (The browser logs a 404 when a signal is for a player who left a moment before: expected.)
   // (Nor what the console says of a coin the hub refused: here two keep the chest, and before a witness comes nobody else signs it.)
   p.on('console', (m) => m.type() === 'error' && !m.text().includes('the hub did not take something') && !(m.text().includes('404') && m.location().url?.endsWith('/v1/signal/send')) && errors.push(`${name}: ${m.text()} ${m.location().url ?? ''}`));
-  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&edge=${encodeURIComponent(edgeUrl)}&run=${run}&x=${x}${extra}`);
+  await p.goto(`${origin}/?hub=${encodeURIComponent(hubUrl)}&run=${run}&x=${x}${extra}`);
   return p;
 };
 const state = (p) => p.evaluate(() => (window.error ? { error: window.error } : window.state ? window.state() : null));
@@ -92,7 +84,7 @@ const steps = [];
 // ana and ben are 50 apart and see each other; cris, 400 away, sees nobody and nobody sees it.
 let [a, b, c] = await until(([x, y]) => sees(x, y) && sees(y, x));
 steps.push({ near: sees(a, b) && sees(b, a) && c.players.length === 0 && !a.drawn.includes(c.me) });
-// ana and ben keep a chest between them; cris, far from it, is drawn by the hub (the edge) to watch what it gives.
+// ana and ben keep a chest between them; cris, far from it, is drawn by the hub to watch what it gives.
 for (const p of [pages[0], pages[1]]) await p.evaluate(() => window.chest(false));
 for (let i = 0; i < 30 && !gifts.witnessed.length; i++) {
   await new Promise((r) => setTimeout(r, 2000));
@@ -141,9 +133,8 @@ const t0 = Date.now();
 [a, b, c, d] = await until((st) => st.every((x) => x.news[0] === 'Hello'), 90);
 const news = { ms: Date.now() - t0, asked: asked - was };
 steps.push({ news: [a, b, c, d].every((x) => x.news[0] === 'Hello') });
-steps.push({ edge: signalling.home === 0 && signalling.edge > 0 });
 const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean));
-console.log(JSON.stringify({ steps, cut, news, signalling, gifts: { witnessed: gifts.witnessed.length, alone: gifts.alone }, ana: a, ben: b, cris: c, dan: d, errors }));
+console.log(JSON.stringify({ steps, cut, news, gifts: { witnessed: gifts.witnessed.length, alone: gifts.alone }, ana: a, ben: b, cris: c, dan: d, errors }));
 console.log(ok ? 'browser e2e: Chrome pages in an open world, then in a big room, link only with the players near them, over WebRTC; a link that was cut comes back through another player, not the hub; a player far away watches what a chest gives' : 'browser e2e: FAILED');
-await browser.close(); page.close(); hubSrv.close(); edgeSrv.close();
+await browser.close(); page.close(); hubSrv.close();
 process.exit(ok ? 0 : 1);

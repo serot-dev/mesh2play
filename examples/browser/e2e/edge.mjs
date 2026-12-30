@@ -1,9 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /* global window, setTimeout */
-// An anchor and real Chrome pages: two that let no UDP out (as on a school's or an office's
+// An edge hub and real Chrome pages: two that let no UDP out (as on a school's or an office's
 // network) play in a room through it; and two that can, link directly in a moment, playing through it
 // meanwhile, with none of their signals through the hub.
-//   node examples/browser/e2e/anchor.mjs
+//   node examples/browser/e2e/edge.mjs
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed).
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
@@ -11,17 +11,17 @@ import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
 import { sources } from '../../../scripts/sources.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
-const js = (await build({ entryPoints: [path.join(here, 'anchor.ts')], bundle: true, format: 'esm', write: false, target: 'es2022', alias: sources() })).outputFiles[0].text;
+const js = (await build({ entryPoints: [path.join(here, 'edge.ts')], bundle: true, format: 'esm', write: false, target: 'es2022', alias: sources() })).outputFiles[0].text;
 const page = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`));
 await new Promise((r) => page.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${page.address().port}`;
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
-const { createAnchor, anchorKey } = await import(path.join(root, 'packages/anchor/dist/index.js'));
-const secret = 'the secret of the anchor of this test', free = createServer();
+const { createEdge, edgeKey } = await import(path.join(root, 'packages/edge/dist/index.js'));
+const secret = 'the secret of the edge hub of this test', free = createServer();
 await new Promise((r) => free.listen(0, '127.0.0.1', r));
-const anchorPort = free.address().port;
+const edgePort = free.address().port;
 await new Promise((r) => free.close(r));
-const hub = createHub({ secret: 'a'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], anchors: [{ url: `http://127.0.0.1:${anchorPort}`, key: anchorKey(secret), region: 'test' }] });
+const hub = createHub({ secret: 'a'.repeat(40), bcryptCost: 4, ratePerMinute: 1e6, allowedOrigins: [origin], iceServers: [], edges: [{ url: `http://127.0.0.1:${edgePort}`, key: edgeKey(secret), region: 'test' }] });
 // The signals that open links handed to the hub, by pair.
 const signals = new Map();
 const hubSrv = createServer(toNodeHandler(async (req) => {
@@ -37,8 +37,8 @@ const hubSrv = createServer(toNodeHandler(async (req) => {
 }));
 await new Promise((r) => hubSrv.listen(0, '127.0.0.1', r));
 const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`, run = Date.now().toString(36);
-const anchor = await createAnchor({ hub: hubUrl, game: { id: `anchor-${run}` }, secret, port: anchorPort, log: () => {} });
-while (!anchor.stats().hub) await new Promise((r) => setTimeout(r, 50));
+const edge = await createEdge({ hub: hubUrl, app: { id: `edge-${run}` }, secret, port: edgePort, log: () => {} });
+while (!edge.stats().hub) await new Promise((r) => setTimeout(r, 50));
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default; // a dev dependency: no browser is downloaded
 const errors = [], steps = [];
 /** Two pages in a room, with UDP or without: what they see once they see each other move. */
@@ -60,12 +60,12 @@ const play = async (udp) => {
       if (st.every(Boolean) && ok(st)) return st;
       await new Promise((r) => setTimeout(r, 100));
     }
-    console.log(JSON.stringify({ steps, states: st, errors, anchor: anchor.stats() }));
+    console.log(JSON.stringify({ steps, states: st, errors, edge: edge.stats() }));
     console.log('browser e2e: FAILED');
     process.exit(1);
   };
   const a = await open('ana', '');
-  const [{ code }] = await until([a], ([x]) => !!x.code && x.anchor === 'test');
+  const [{ code }] = await until([a], ([x]) => !!x.code && x.edge === 'test');
   const b = await open('ben', code);
   const t = Date.now();
   const st = await until([a, b], (all) => all.every((x) => x.other > 5));
@@ -77,17 +77,17 @@ const play = async (udp) => {
 const blocked = await play(0);
 const through = await blocked.settled('bridge');
 // (Asking the hub who is in the room as it comes round, every 15 s, would be late.)
-steps.push({ blocked: through.join() === 'bridge,bridge' && anchor.stats().carrying === 1, soon: blocked.first.ms < 8000 });
+steps.push({ blocked: through.join() === 'bridge,bridge' && edge.stats().carrying === 1, soon: blocked.first.ms < 8000 });
 const slow = blocked.first.ms;
 await blocked.close();
-// UDP allowed: straight to each other, signalled through the anchor.
+// UDP allowed: straight to each other, signalled through the edge hub.
 const open = await play(1);
 steps.push({ direct: (await open.settled('direct')).join() === 'direct,direct', signalsThroughHub: open.signals() === 0 });
 await open.close();
 const ok = !errors.length && steps.every((s) => Object.values(s).every(Boolean));
 console.log(JSON.stringify({ steps, ms: { blocked: slow, open: open.first.ms }, first: open.first.routes, hubSignals: open.signals(), errors }));
-console.log(ok ? 'browser e2e: with an anchor, two Chrome pages that let no UDP out play through it, and two that do link directly with no signal through the hub' : 'browser e2e: FAILED');
-await anchor.close();
+console.log(ok ? 'browser e2e: with an edge hub, two Chrome pages that let no UDP out play through it, and two that do link directly with no signal through the hub' : 'browser e2e: FAILED');
+await edge.close();
 page.close();
 hubSrv.close();
 process.exit(ok ? 0 : 1);

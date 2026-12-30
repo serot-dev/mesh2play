@@ -77,7 +77,7 @@ const chest = shared<Chest, null>({
 ```ts
 const world = await joinWorld({
   hub: 'http://localhost:8080',
-  game: { id: 'my-game', version: '1' },
+  app: { id: 'my-game', version: '1' },
   things: { hero, chest },
   room: { create: { type: 'party', visibility: 'private' } }, // or { join: code }
 });
@@ -117,5 +117,5 @@ That is all of it. `joinWorld` signs the player in (here, as a guest), takes the
 
 - A real `secret` (64 random hexadecimal characters), your page in `allowed_origins`, and HTTPS everywhere.
 - Cloudflare or similar in front of the hub ([DDoS and abuse](/guide/security#ddos-and-abuse)).
-- STUN comes by default, free; add a TURN or an [anchor](/guide/anchors) if some of your players are on networks that block UDP ([connecting players over the internet](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+- STUN comes by default, free; add a TURN or an [edge hub](/guide/edge-hubs) if some of your players are on networks that block UDP ([connecting players over the internet](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
 - [Good practices](/guide/best-practices).

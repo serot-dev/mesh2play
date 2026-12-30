@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * Links with an anchor: a player that is always there, on a server with an address of its own. No
+ * Links with an edge hub: a player that is always there, on a server with an address of its own. No
  * signalling: a WebSocket, and each side proves its key by signing what the other made up. It gets
  * through where WebRTC does not (networks that block UDP) and opens in two round trips.
  */
@@ -23,7 +23,7 @@ const KEY = /^[\w.:-]{1,128}$/;
 const text = new TextDecoder();
 const nonce = (): string => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 /** What each side signs: whose door it is, who knocks, and what the other made up. */
-const words = (side: 'anchor' | 'player', anchor: string, player: string, made: string) => ({ k: DOOR, side, anchor, player, n: made });
+const words = (side: 'edge' | 'player', edge: string, player: string, made: string) => ({ k: DOOR, side, edge, player, n: made });
 
 /** A socket as both sides use it. */
 interface Raw {
@@ -75,14 +75,14 @@ class SocketLink implements ClientChannel {
   }
 
   /** The round trip, measured each time it is asked (Weave asks every 3 s). */
-  stats(): { path: 'anchor'; rtt?: number } | undefined {
+  stats(): { path: 'edge'; rtt?: number } | undefined {
     if (this.status !== 'open') return undefined;
     const t = Date.now();
     if (!this.pinged || t - this.pinged > 10_000) {
       this.pinged = t;
       this.put({ t: DOOR, p: t });
     }
-    return { path: 'anchor', ...(this.rtt === undefined ? {} : { rtt: Math.round(this.rtt) }) };
+    return { path: 'edge', ...(this.rtt === undefined ? {} : { rtt: Math.round(this.rtt) }) };
   }
 
   protected put(msg: unknown): void {
@@ -123,12 +123,12 @@ class SocketLink implements ClientChannel {
   }
 }
 
-/** Options for `AnchorLink`. */
-export interface AnchorLinkOptions {
-  /** The anchor's address: `https://` or `wss://` (`http://` and `ws://` for tests). */
+/** Options for `EdgeLink`. */
+export interface EdgeLinkOptions {
+  /** The edge hub's address: `https://` or `wss://` (`http://` and `ws://` for tests). */
   url: string;
-  /** Its public key, as the hub lists it: one that cannot sign with it is not the anchor. */
-  anchor: string;
+  /** Its public key, as the hub lists it: one that cannot sign with it is not the edge hub. */
+  edge: string;
   /** This player's key, and how it signs with it. */
   me: string;
   sign: (value: unknown) => string;
@@ -139,15 +139,15 @@ export interface AnchorLinkOptions {
 }
 
 /**
- * This player's link with an anchor (`AnchorDoor`): a channel like any other, for `PeerLinks`
+ * This player's link with an edge hub (`EdgeDoor`): a channel like any other, for `PeerLinks`
  * (`direct`). It does not reconnect by itself: whoever keeps the links opens another.
  */
-export class AnchorLink extends SocketLink {
-  constructor(o: AnchorLinkOptions) {
+export class EdgeLink extends SocketLink {
+  constructor(o: EdgeLinkOptions) {
     super(o.codec ?? jsonCodec, null);
     const verify = o.verify ?? verifyValue;
     const Impl = o.WebSocketImpl ?? (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
-    if (!Impl) throw new Error("AnchorLink: no WebSocket here (Node before 22): pass WebSocketImpl, e.g. `import { WebSocket } from 'ws'`");
+    if (!Impl) throw new Error("EdgeLink: no WebSocket here (Node before 22): pass WebSocketImpl, e.g. `import { WebSocket } from 'ws'`");
     const ws = new Impl(`${o.url.replace(/^http/, 'ws').replace(/\/+$/, '')}/link`);
     ws.binaryType = 'arraybuffer';
     this.raw = ws as Raw;
@@ -156,9 +156,9 @@ export class AnchorLink extends SocketLink {
       const msg = this.decode(e.data);
       if (this.status === 'open') return this.take(msg);
       const m = msg as { t?: unknown; n?: unknown; s?: unknown } | null | undefined;
-      if (m?.t !== DOOR) return this.close('not_an_anchor');
-      if (typeof m.n === 'string' && NONCE.test(m.n)) return this.put({ t: DOOR, k: o.me, n: mine, s: o.sign(words('player', o.anchor, o.me, m.n)) });
-      if (typeof m.s !== 'string' || !verify(o.anchor, words('anchor', o.anchor, o.me, mine), m.s)) return this.close('wrong_anchor');
+      if (m?.t !== DOOR) return this.close('not_an_edge');
+      if (typeof m.n === 'string' && NONCE.test(m.n)) return this.put({ t: DOOR, k: o.me, n: mine, s: o.sign(words('player', o.edge, o.me, m.n)) });
+      if (typeof m.s !== 'string' || !verify(o.edge, words('edge', o.edge, o.me, mine), m.s)) return this.close('wrong_edge');
       this.set('open');
     };
     ws.onclose = (e: CloseEvent) => this.set('closed', e.reason || 'disconnected');
@@ -166,16 +166,16 @@ export class AnchorLink extends SocketLink {
   }
 }
 
-/** Options for `AnchorDoor`. */
-export interface AnchorDoorOptions {
-  /** The anchor's key, and how it signs with it. */
+/** Options for `EdgeDoor`. */
+export interface EdgeDoorOptions {
+  /** The edge hub's key, and how it signs with it. */
   me: string;
   sign: (value: unknown) => string;
   verify?: (key: string, value: unknown, signature: string) => boolean;
   codec?: Codec;
   /** A player that may not come in (banned). */
   refuse?: (player: string) => boolean;
-  /** Most links at once (default 2,000): past them, `full`, and the player tries another anchor. */
+  /** Most links at once (default 2,000): past them, `full`, and the player tries another edge hub. */
   maxLinks?: number;
   /** Most links from one address (default 64: a school or an office share one). */
   maxPerAddress?: number;
@@ -192,7 +192,7 @@ export interface AnchorDoorOptions {
   helloMs?: number;
 }
 
-/** The anchor's side of one link. */
+/** The edge hub's side of one link. */
 class DoorLink extends SocketLink {
   private readonly messages: TokenBucket;
   private readonly bytes: TokenBucket;
@@ -234,7 +234,7 @@ class DoorLink extends SocketLink {
 }
 
 /**
- * An anchor's door: takes the players' links from a `ws` server and hands each one over once its
+ * An edge hub's door: takes the players' links from a `ws` server and hands each one over once its
  * player has proved its key. Who does not within `helloMs`, comes past `maxLinks`, or is refused, is
  * let go.
  *
@@ -242,16 +242,16 @@ class DoorLink extends SocketLink {
  * ```ts
  * import { WebSocketServer } from 'ws';
  * const wss = new WebSocketServer({ server: httpServer, path: '/link', maxPayload: 1 << 20 });
- * const door = new AnchorDoor(wss, { me: keys.publicKey, sign });
+ * const door = new EdgeDoor(wss, { me: keys.publicKey, sign });
  * door.onLink((player, channel) => links.adopt(player, channel));
  * ```
  */
-export class AnchorDoor {
+export class EdgeDoor {
   private readonly fns = new Listeners<[string, ClientChannel]>();
   private readonly links = new Set<DoorLink>();
   private readonly perAddress = new Map<string, number>();
 
-  constructor(private readonly server: WsServerLike, o: AnchorDoorOptions) {
+  constructor(private readonly server: WsServerLike, o: EdgeDoorOptions) {
     const codec = o.codec ?? jsonCodec;
     const verify = o.verify ?? verifyValue;
     server.on('connection', (socket, req) => {
@@ -285,7 +285,7 @@ export class AnchorDoor {
         if (!verify(m.k, words('player', o.me, m.k, made), m.s)) return link.close('bad_signature');
         if (o.refuse?.(m.k)) return link.close('refused');
         clearTimeout(wait);
-        link.hello({ t: DOOR, s: o.sign(words('anchor', o.me, m.k, m.n)) });
+        link.hello({ t: DOOR, s: o.sign(words('edge', o.me, m.k, m.n)) });
         // Handed over first, so nobody misses its first messages.
         this.fns.emit(m.k, link);
         link.opened();
@@ -304,7 +304,7 @@ export class AnchorDoor {
     return this.links.size;
   }
 
-  /** Lets everyone go (their games open a link with another anchor) and stops taking more. */
+  /** Lets everyone go (their games open a link with another edge hub) and stops taking more. */
   close(): void {
     for (const l of [...this.links]) l.close('closing');
     this.server.close();

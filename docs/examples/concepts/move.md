@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-`joinWorld({ hub, game, things, room })` with your hub's address is all there is. For a world with no rooms, say where a hero is (`position`) and how far a player sees (`sight`): [The open world](/guide/open-world). For something everybody shares, the next step is [crafting together](/examples/concepts/craft).
+`joinWorld({ hub, app, things, room })` with your hub's address is all there is. For a world with no rooms, say where a hero is (`position`) and how far a player sees (`sight`): [The open world](/guide/open-world). For something everybody shares, the next step is [crafting together](/examples/concepts/craft).

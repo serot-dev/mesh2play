@@ -1,17 +1,17 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * The anchor this player keeps a link with, of those the hub lists: the nearest that answers, and
- * the next one when it goes. An anchor is a player that is always there, on a server: it introduces
+ * The edge hub this player keeps a link with, of those the hub lists: the nearest that answers, and
+ * the next one when it goes. An edge hub is a player that is always there, on a server: it introduces
  * players to each other and carries for those that cannot link. Without any, everything works as well,
  * only through the players.
  */
-import type { AnchorInfo } from '@mesh2play/hub';
+import type { EdgeInfo } from '@mesh2play/hub';
 
-/** Anchors measured before choosing, at most (a random few of a longer list). */
+/** Edge hubs measured before choosing, at most (a random few of a longer list). */
 const MEASURED = 8;
 /** Once one answers, the others have this long more. */
 const MORE_MS = 400;
-/** On the way in, a game waits this long for its first link with an anchor. */
+/** On the way in, a game waits this long for its first link with an edge hub. */
 const FIRST_MS = 600;
 /** None answers in this long: tried again later. */
 const ANSWER_MS = 4000;
@@ -26,16 +26,16 @@ interface Links {
   onStatus(fn: (peer: string, status: 'connecting' | 'open' | 'closed') => void): () => void;
 }
 
-export interface AnchorsOptions {
-  list: readonly AnchorInfo[];
+export interface EdgesOptions {
+  list: readonly EdgeInfo[];
   links: Links;
-  /** The round trip to an anchor, in ms (default: two small requests, the second one timed). */
+  /** The round trip to an edge hub, in ms (default: two small requests, the second one timed). */
   measure?: (url: string) => Promise<number>;
   now?: () => number;
 }
 
-export class Anchors {
-  private readonly by: ReadonlyMap<string, AnchorInfo>;
+export class Edges {
+  private readonly by: ReadonlyMap<string, EdgeInfo>;
   private readonly ms = new Map<string, number>();
   private readonly away = new Map<string, number>();
   private readonly off: () => void;
@@ -46,7 +46,7 @@ export class Anchors {
   private choosing = false;
   private closed = false;
 
-  constructor(private readonly o: AnchorsOptions) {
+  constructor(private readonly o: EdgesOptions) {
     this.by = new Map(o.list.map((a) => [a.key, a]));
     this.now = o.now ?? (() => Date.now());
     this.off = o.links.onStatus((peer, s) => {
@@ -70,13 +70,13 @@ export class Anchors {
     if (!this.chosen) void this.choose();
   };
 
-  /** What the hub says of an anchor, by its key. */
-  get(key: string): AnchorInfo | undefined {
+  /** What the hub says of an edge hub, by its key. */
+  get(key: string): EdgeInfo | undefined {
     return this.by.get(key);
   }
 
   /** The one this player is linked with now. */
-  get current(): AnchorInfo | undefined {
+  get current(): EdgeInfo | undefined {
     return this.chosen && this.o.links.isOpen(this.chosen) ? this.by.get(this.chosen) : undefined;
   }
 
@@ -141,7 +141,7 @@ export class Anchors {
     (this.timer as { unref?: () => void }).unref?.();
   }
 
-  private measure(list: readonly AnchorInfo[]): Promise<void> {
+  private measure(list: readonly EdgeInfo[]): Promise<void> {
     const time = this.o.measure ?? ping;
     return new Promise((done) => {
       let left = list.length, more: ReturnType<typeof setTimeout> | undefined;
@@ -163,7 +163,7 @@ async function ping(url: string): Promise<number> {
   const ask = async () => {
     const r = await fetch(at, { cache: 'no-store', signal: AbortSignal.timeout(ANSWER_MS) });
     await r.arrayBuffer();
-    if (!r.ok) throw new Error(`anchor: ${r.status}`);
+    if (!r.ok) throw new Error(`edge: ${r.status}`);
   };
   await ask();
   const t = performance.now();

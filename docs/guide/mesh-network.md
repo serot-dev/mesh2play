@@ -9,14 +9,14 @@ npm i mesh2play
 ## Joining
 
 1. The player logs in to the [hub](/guide/hub) and registers a device key.
-2. `HubSignaler` announces it in the game's mesh room (`m:<game>`) and in its room, if it is in one, and gets a sample of the players already there.
+2. `HubSignaler` announces it in the game's mesh room (`m:<app>`) and in its room, if it is in one, and gets a sample of the players already there.
 3. WebRTC handshakes go through the hub's HTTP API: polling fast while one is under way, every 25 s when idle, every 5 s on computers (they greet newcomers).
 4. Once a player is linked, **new introductions travel through the mesh**: a player linked with both passes the signals on, sealed (`SignalRelay`). The hub is asked only when nobody is linked with both or nothing came back in 1.5 s.
 
 ```ts
 import { joinWorld } from 'mesh2play';
 
-const world = await joinWorld({ hub: session, game: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
+const world = await joinWorld({ hub: session, app: { id: 'my-game', version: '1' }, things: { hero }, sight: 300 });
 ```
 
 `joinWorld` does all of this. The pieces underneath (`PeerLinks`, `Weave`, `Areas`, `DualTopic`) are in [@mesh2play/weave](/packages/weave), for a game that wants its own.

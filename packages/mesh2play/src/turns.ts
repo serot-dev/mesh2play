@@ -164,7 +164,7 @@ function step<S, M>(o: TurnsOptions<S, M>, t: Table<S, M>, actions: Parameters<W
  *   apply: (t, m, by) => ('sit' in m ? { ...t, seats: [...t.seats, by] } : { ...t, pile: [...t.pile, m.card], next: 1 - t.next }),
  *   time: { ms: 30_000, out: (t) => ({ ...t, next: 1 - t.next }) },
  * });
- * const world = await joinWorld({ hub, game, things: { table } });
+ * const world = await joinWorld({ hub, app, things: { table } });
  * const game = world.turns<Table, Play>('table');
  * if (game.mine) game.play({ card: 7 });
  * ```

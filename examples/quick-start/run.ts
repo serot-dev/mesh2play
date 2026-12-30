@@ -47,7 +47,7 @@ const chest = shared<Chest, null>({
 
 // ---------- 3. A player: this is what your page does ----------
 const join = (room: RoomChoice) =>
-  joinWorld({ hub: hubUrl, game: { id: 'quick-start', version: '1' }, things: { hero, chest }, room, store: new MemoryStore() }); // (no `store` in a browser: it uses localStorage)
+  joinWorld({ hub: hubUrl, app: { id: 'quick-start', version: '1' }, things: { hero, chest }, room, store: new MemoryStore() }); // (no `store` in a browser: it uses localStorage)
 
 const ana = await join({ create: { type: 'party', visibility: 'private' } });
 console.log('ana opened a room; its code to share:', ana.room!.code);
