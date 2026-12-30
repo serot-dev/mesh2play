@@ -57,6 +57,10 @@ export interface Player {
 const q = new URLSearchParams(location.search);
 const es = q.get('lang') === 'es' || (!q.has('lang') && navigator.language.startsWith('es'));
 export const t = (en: string, of: string): string => (es ? of : en);
+/** Text from another player, safe to put in a page's HTML: without the characters that mean something there. */
+export const plain = (text: string, most = 20): string => text.replace(/[<>&"'`]/g, '').slice(0, most);
+/** An account id, as hubs write them. */
+export const isAccount = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 const COLORS = ['#5ed6f0', '#f0a35e', '#9be07a', '#d98cf0'];
 const NAMES = ['Ana', 'Ben', 'Cai', 'Dan'];
 
@@ -170,8 +174,8 @@ export function playground(
       const hello = { t: 'hello', name, color: COLORS[n]! };
       const learn = (from: string, m: unknown) => {
         const h = m as Partial<typeof hello> | null;
-        if (h?.t === 'hello' && typeof h.name === 'string' && typeof h.color === 'string')
-          names.set(from, { name: h.name.slice(0, 16), color: h.color.slice(0, 16) });
+        if (h?.t === 'hello' && typeof h.name === 'string' && typeof h.color === 'string' && /^#[0-9a-f]{6}$/.test(h.color))
+          names.set(from, { name: plain(h.name, 16), color: h.color });
       };
       const met = (count: number) => {
         stateEl.textContent = count ? `${t('connected to', 'conectado con')} ${count}` : t('in the hub', 'en el hub');

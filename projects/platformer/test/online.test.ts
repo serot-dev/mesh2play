@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
 import { BODIES } from '../src/rules/bodies';
-import { ContactMemo, contacts, ending, placeOf, readReport, reportOf } from '../src/rules/online';
+import { ContactMemo, contacts, ending, isRace, placeOf, readReport, reportOf } from '../src/rules/online';
 import { RaceSim, soloStart, standings, type RaceSetup, type RaceState } from '../src/rules/race';
 import { CASTLE } from '../src/tracks/castle';
 import { MOUNTAIN } from '../src/tracks/mountain';
@@ -18,6 +18,44 @@ function same(races: readonly OnlineRace[]): string[] {
   for (const id of order) expect(new Set(races.map((r) => r.known!.runners[id]!.finish)).size, id).toBe(1);
   return order;
 }
+
+describe('a race from another screen', () => {
+  const setup: RaceSetup = { track: CASTLE, players: [{ id: 'a', body: 'tall' }, { id: 'b', body: 'short' }], seed: 5 };
+  const track = new Track(CASTLE);
+  /** A race under way, with this changed in it. */
+  const changed = (change: (s: Partial<RaceState>, r: Record<string, unknown>) => void): unknown => {
+    const sim = new RaceSim(setup);
+    sim.state = soloStart(setup, 'a');
+    for (let i = 0; i < 240; i++) sim.step({ a: 2 });
+    change(sim.state, sim.state.runners.a as unknown as Record<string, unknown>);
+    return sim.state;
+  };
+
+  it('as the rules leave it, it is taken', () => {
+    expect(isRace(soloStart(setup, 'a'), track)).toBe(true);
+    expect(isRace(changed(() => {}), track)).toBe(true);
+  });
+
+  it('anything in it that would stop this screen is refused: missing, out of the circuit, or without end', () => {
+    const bad: Parameters<typeof changed>[0][] = [
+      (_, r) => (r.x = 1e300), // (counting its tiles would never end)
+      (_, r) => delete r.vy,
+      (_, r) => (r.gate = 99),
+      (_, r) => (r.on = 99),
+      (_, r) => (r.items = ['coins', 'nothing']),
+      (_, r) => (r.taken = null),
+      (s) => (s.mines = [null as never]),
+      (s) => (s.mines = [{ x: 0, y: 0, owner: 'a', armed: 0, away: false, on: 99, dx: 0, falling: false, vy: 0 }]),
+      (s) => (s.blasts = [{ x: 0, y: Number.NaN, at: 0 }]),
+      (s) => (s.loose = Array.from({ length: 1000 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, from: 'a', at: 0 }))),
+      (s) => (s.comets = [{ owner: 'b', target: 7 as never, hit: 9 }]),
+      (s) => delete s.casts,
+      (s) => (s.boxes = []),
+      (s) => (s.order = ['toString']),
+    ];
+    for (const change of bad) expect(isRace(changed(change), track), String(change)).toBe(false);
+  });
+});
 
 describe('the race online: nobody waits for anybody', () => {
   it('four screens and a bot, 100 ± 50 ms and 10 % loss: everyone ends the race with the same results', async () => {
@@ -179,7 +217,7 @@ describe('a player who is not there for a while', () => {
           else back = own.x;
         },
       });
-      if (track === MOUNTAIN) expect(there - left).toBeGreaterThan(200); // it went on a good way
+      if (track === MOUNTAIN) expect(there - left).toBeGreaterThan(60); // it went on, more than the least a step back would show below
       expect(Math.abs(back - there), track.id).toBeLessThan(60);
     }
   }, 120_000);

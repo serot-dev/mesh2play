@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { rateKey } from '../src/create-hub';
+import { rateKey } from '../src/address';
 
 const cases: [string, string][] = [
   ['1.2.3.4', '1.2.3.4'], ['::1', '0000000000000000::/64'], ['2001:db8::1', '20010db800000000::/64'],

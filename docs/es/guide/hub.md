@@ -220,7 +220,7 @@ const hub = createHub({
 | `POST /v1/appeals` · `GET /v1/bans` | Los veredictos de un jugador, y su apelación, firmada con la clave de su dispositivo (también baneado); quién no puede jugar, firmado por el hub |
 | `POST /v1/admin/restore` | Devuelve recibos deshechos: `{ receipts: [ids] }`, 100 como mucho (permiso `undo`) |
 | `GET /v1/admin/reports` · `/verdicts` · `POST /v1/admin/verdict` · `/appeal` | Qué se dice de quién, qué se decidió y las respuestas a las apelaciones (permiso `judge`) |
-| `GET /v1/beacon` | Faro de cadena de hashes (usa drand para aleatoriedad pública) |
+| `GET /v1/beacon` | Faro de cadena de hashes: un valor por minuto, `epoch` de 1 a 10.080, y cada semana (`season`) una cadena nueva con su propio `commitment` (usa drand para aleatoriedad pública) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Semilla de loot sellado (igual hasta reclamarla) |
 | `POST /v1/offline/sync` | Cabeza de la sesión offline (detección de repeticiones) |
 | `GET /v1/leaderboards/:id` | Clasificaciones (con recibos `score` finales; el mejor de cada jugador, o el menor en los tableros de `lowerIsBetter`, como los tiempos de vuelta, o la suma en los tableros de `sumBoards`, como las bajas): una fila por jugador, juegue en el dispositivo que juegue, con el nombre (`name`) de su primer personaje; `mine` es la marca y el puesto de quien pregunta, salga o no en la lista |
@@ -241,7 +241,7 @@ Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido 
 
 ## Seguridad incluida
 
-- Solo consultas preparadas; validación estricta; límite de 256 KB por petición.
+- Solo consultas preparadas; validación estricta; peticiones de 64 KiB como mucho (512 KiB en los lotes de recibos y los avisos de pago).
 - Tokens firmados con HMAC y revocados al instante al banear (sube la versión de sesión).
 - Contraseñas con bcrypt, login de tiempo constante (no revela qué emails existen), bloqueo exponencial.
 - Cubo de tokens por IP (APCu si existe; si no, base de datos). Pon Cloudflare (plan gratuito) delante contra DDoS volumétricos y configura `trusted_ip_headers => ['CF-Connecting-IP']`.
@@ -252,7 +252,7 @@ Los errores siempre son `{"error": "<código>"}` con un estado HTTP con sentido 
 - **Los auditores también necesitan reputación** y cada uno cuenta una vez; con `trusted_auditors_only` solo los auditores del operador confirman recibos valiosos (recomendado: el hub no puede saber si un auditor de verdad repitió el checkpoint).
 - **La reputación** viene solo de cuentas que ya la tienen (`agree`, una opinión por cuenta y nodo, conferida desde los nodos de confianza del operador hacia fuera), así que una multitud de cuentas nuevas no puede inflar a nadie. **Nada de lo que se diga contra un jugador se la quita**: solo un [veredicto](#avisos-veredictos-y-apelaciones) del staff.
 - **Las auditorías son votos**: cada desacuerdo debe compensarse (`confirmaciones − desacuerdos ≥ requiredAudits` → final; al revés con uno más → en disputa, para que lo resuelva un administrador con `POST /v1/admin/resolve`). Un auditor hostil retrasa un recibo; no puede ni tumbarlo ni aprobarlo.
-- **Los recibos rechazados no se recuerdan**: una copia enviada antes con firmas malas no puede bloquear el envío legítimo.
+- **Los recibos rechazados no se recuerdan** (solo los que rechazó tu staff): no dejan nada en el hub, y una copia enviada antes con firmas malas no puede bloquear el envío legítimo.
 - **Aritmética exacta**: una operación mueve como mucho 10¹² unidades, los saldos se quedan en ≤ 2⁵³−1 y las comisiones se calculan exactas; lo que se pase se rechaza, nunca se redondea.
 
 ### Deshacer lo que causó una trampa
@@ -355,7 +355,7 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `committeeHoldSeconds` (cuánto está en espera lo que dan esos recibos: se usa al momento, pero aún no pasa a otro jugador) | `committee_hold_seconds` | `60` (`0`: nada) |
 | `undoDays` (días que se guarda lo que cambió un recibo, para poder deshacerlo) | `undo_days` | `30` (`0`: nunca) |
 | `ratePerMinute` | `rate_per_minute` | `120`: por dirección para las peticiones sin sesión (registro, inicio de sesión, health; cada inicio de sesión cuesta un hash de contraseña). Con sesión iniciada, cada cuenta tiene el triple (un jugador en una sala consulta cada 2 s, más los puentes y los saludos), y una dirección IPv4 o bloque IPv6 /64, 128 veces (los jugadores detrás de una misma dirección compartida tienen cada uno el suyo, también cinco en una de sus 8 partes) |
-| `trustProxyHeaders` (`cf-connecting-ip` y después `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (la lista que indiques) | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |
+| `trustedIpHeaders` (las cabeceras donde tu proxy escribe la dirección del jugador) · `ipOf` | `trusted_ip_headers` | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | ninguno · 7 días · `12` |
 | `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
 | `signalWaitMaxMs` | `signal_wait_max` (segundos) | 25 s en Node · 0 (desactivado) en PHP, donde cada consulta en espera ocupa un proceso |
@@ -465,6 +465,8 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
 Puedes montar un edge hub con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub ancla (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub ancla no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub ancla, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
+
+**Un hub `edgeOnly` guarda la clave del hub.** `secret` firma todas las sesiones: quien la lea en ese servidor puede entrar en tu hub como cualquier jugador, también como staff. Ponlo solo en una máquina tan protegida como la del hub ancla. Un [edge hub de `@mesh2play/edge`](/es/guide/edge-hubs) tiene en cambio una clave propia, y perderla no da la sesión de nadie.
 
 **Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<app>`. Las salas con plazas se quedan en el hub ancla, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
 

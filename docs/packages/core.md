@@ -42,7 +42,7 @@ const copy = Rng.fromState(state);       // restore
 ## Integer math
 
 ```ts
-import { BP, applyBp, clamp, floorDiv, isqrt, ipow } from '@mesh2play/core';
+import { BP, applyBp, clamp, floorDiv, isqrt } from '@mesh2play/core';
 applyBp(200, 1500);   // 30 (15% of 200)
 isqrt(99);            // 9
 ```
@@ -93,29 +93,15 @@ plain({ hp: 0 / 0 });                                                 // TypeErr
 dmath.sin(0.5);                                                       // the same on every device
 ```
 
-## Choosing without asking: rendezvous and two choices
+## Choosing without asking: rendezvous
 
-Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys. `twoChoices(candidates, load, rng)` takes the less loaded of two drawn at random, which keeps the busiest one far less busy than picking one at random.
+Every device gets the same answer from the same list, without asking anyone. `rendezvous(key, candidates, k, id, weight?)` gives the `k` best candidates for a key; removing one only moves what it had, spread over the rest, and a candidate with twice the `weight` gets about twice the keys.
 
 ```ts
-import { Rng, rendezvous, twoChoices } from '@mesh2play/core';
+import { rendezvous } from '@mesh2play/core';
 
 const players = [{ id: 'ana', cap: 3 }, { id: 'ben', cap: 1 }];
 const [owner] = rendezvous('boss-1', players, 1, (p) => p.id, (p) => p.cap);
-const relay = twoChoices(players, (p) => load(p.id), new Rng(42));
-```
-
-## HybridClock: who did it first
-
-A reading close to the wall clock that still orders events by cause, so two screens agree on which of two actions came first even when their clocks disagree. `now()` reads it for a local event, `receive(reading)` takes in another device's, and `HybridClock.compare(a, b)` orders two readings (the device breaks ties).
-
-```ts
-import { HybridClock } from '@mesh2play/core';
-
-const clock = new HybridClock(myId);
-const at = clock.now();            // send it with an action
-clock.receive(theirs);             // when one arrives
-HybridClock.compare(at, theirs);   // < 0: mine came first
 ```
 
 ## Bytes as text
@@ -136,6 +122,7 @@ new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
 |---|---|
 | `fnv1a(text)` | Fast 32-bit hash of a string (not cryptographic): bucketing, cache keys. |
 | `engineMark()` | Eight characters that say how this browser's `Math` rounds where engines differ: two devices with the same mark get the same from the same step, whatever it uses. Committees go by it before they find a leader at fault. |
+| `rateKey(address)` | What an internet address counts as when you limit by address: itself, or its /64 with IPv6 (what one home gets, so nobody passes a limit by changing address inside it). |
 | `VERSION` | Library version, e.g. to show it in a debug panel. |
 
 [Full API →](/api/)

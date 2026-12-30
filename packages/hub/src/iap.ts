@@ -260,8 +260,9 @@ export class GooglePlay {
 
   constructor(private readonly o: GoogleIapOptions) {}
 
-  private get f() {
-    return this.o.fetch ?? fetch;
+  /** Google answers within ten seconds, or the purchase is tried again later. */
+  private f(url: string, init: RequestInit): Promise<Response> {
+    return (this.o.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(10_000) });
   }
 
   private async accessToken(now: number): Promise<string> {

@@ -285,8 +285,11 @@ export interface OfflineSyncResult {
   branches: number;
 }
 
-/** Current random beacon of the hub (to draw judges nobody can predict). */
+/** Current random beacon of the hub (to draw judges nobody can predict): one value a minute, a new chain each week. */
 export interface BeaconView {
+  /** The week of the chain (weeks since 1970): a `BeaconVerifier` serves for one. */
+  season: number;
+  /** The minute of the season, from 1. */
   epoch: number;
   value: string;
   commitment: string;

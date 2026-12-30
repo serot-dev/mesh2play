@@ -147,7 +147,6 @@ export class TrialView {
         looks: this.looks,
         prev: new Map(),
         alpha: 1,
-        settled: null,
         preview: true,
       });
       return;
@@ -170,7 +169,6 @@ export class TrialView {
       looks: this.looks,
       prev: race.prev,
       alpha,
-      settled: null,
       actionKey: this.stage.actionKey,
       preview: race.shown, // finished: the picture alone behind the result
     });

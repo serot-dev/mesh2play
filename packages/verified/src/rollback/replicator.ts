@@ -218,7 +218,13 @@ export class Replicator {
       return;
     }
     k.pending.push({ tick, version: sh.version, state: sh.state }); // shared snapshots are replaced, never mutated
-    if (k.pending.length > 64) k.pending.shift(); // a client that never acks: keep memory bounded
+    if (k.pending.length > 64) {
+      // A long silence (a tunnel): what it has can no longer be told, so it starts again from the
+      // full state. Forgetting the oldest left a field changed and changed back wrong for good.
+      k.pending = [];
+      k.acked = {};
+      k.version = -1;
+    }
     let list = view.packets.get(tick);
     if (!list) {
       view.packets.set(tick, (list = []));

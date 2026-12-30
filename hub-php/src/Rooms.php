@@ -24,6 +24,7 @@ final class Rooms
     public const LINK_DEFAULT_SECONDS = 86400;
     public const LINK_MAX_SECONDS = 30 * 86400;
     public const LINK_MAX_USES = 1000;
+    public const MAX_LINKS = 100;
     public const LINK_KEEP_MS = 86400000;
     public const MAX_INVITED = 1000;
     public const KEEP_REVOKED = 50;
@@ -502,6 +503,9 @@ final class Rooms
             if ($r['visibility'] !== 'public' && $r['visibility'] !== 'private' && $r['owner'] !== $who['id'] && !$who['staff']) {
                 throw new Fail(403, 'forbidden');
             }
+            if ((int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_room_links WHERE room = ? AND expires >= ?', [$id, $this->now()])['n'] >= self::MAX_LINKS) {
+                throw new Fail(409, 'limit_reached');
+            }
             $until = $this->now() + ($expiresIn ?? self::LINK_DEFAULT_SECONDS) * 1000;
             $link = bin2hex(random_bytes(12));
             $this->db->run('INSERT INTO m2p_room_links (id, room, uses, expires) VALUES (?, ?, ?, ?)', [$link, $id, $uses, $until]);
@@ -517,6 +521,29 @@ final class Rooms
             $this->drop($id);
             return [];
         });
+    }
+
+    /** An account is erased: out of every room, waiting and list, and the kept rooms it owned go to who is in them, or close. */
+    public function erase(string $account): void
+    {
+        $in = array_column($this->db->all('SELECT room FROM m2p_room_members WHERE account = ? UNION SELECT id FROM m2p_rooms WHERE owner = ?', [$account, $account]), 'room');
+        $this->db->lockRows('m2p_rooms', 'id', $in);
+        $this->db->run('DELETE FROM m2p_room_waiting WHERE account = ?', [$account]);
+        $this->db->run('DELETE FROM m2p_room_lists WHERE account = ?', [$account]);
+        foreach ($in as $id) {
+            if ($this->db->run('DELETE FROM m2p_room_members WHERE room = ? AND account = ?', [$id, $account])->rowCount() > 0 && ($r = $this->row($id))) {
+                $this->changed($r);
+            }
+            if (($this->row($id)['owner'] ?? null) !== $account) {
+                continue;
+            }
+            $next = $this->db->one("SELECT account FROM m2p_room_members WHERE room = ? AND role = 'player' ORDER BY since, pos LIMIT 1", [$id]);
+            if ($next) {
+                $this->db->run('UPDATE m2p_rooms SET owner = ? WHERE id = ?', [$next['account'], $id]);
+            } else {
+                $this->drop($id);
+            }
+        }
     }
 
     /**

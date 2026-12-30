@@ -83,6 +83,9 @@ export class LawfulLinks {
       get peers() {
         return l.peers.filter(ok);
       },
+      get full() {
+        return l.full ?? false;
+      },
       route: (p) => (ok(p) ? l.route(p) : 'none'),
       enter: (s) => l.enter(s),
       get contacts() {

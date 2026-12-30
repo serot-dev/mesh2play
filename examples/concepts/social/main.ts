@@ -7,7 +7,7 @@
 //   (and to queue together for a match).
 // - A guild: a lasting club with a name and its own chat.
 import { HubError, type FriendView, type GuildView, type MailView, type PartyView } from '@mesh2play/hub';
-import { playground, type Player } from '../kit';
+import { isAccount, plain, playground, type Player } from '../kit';
 
 playground(
   async (p: Player) => {
@@ -58,7 +58,7 @@ playground(
     for (const peer of links.open) introduce(peer);
     links.onMessage((_from, raw) => {
       const m = raw as { t?: string; id?: unknown; name?: unknown };
-      if (m?.t === 'account' && typeof m.id === 'string' && typeof m.name === 'string') nameOf.set(m.id, m.name.slice(0, 20));
+      if (m?.t === 'account' && isAccount(m.id) && typeof m.name === 'string') nameOf.set(m.id, plain(m.name));
     });
     const who = (account: string) => nameOf.get(account) ?? `${account.slice(0, 6)}…`;
 
@@ -108,7 +108,7 @@ playground(
           pr.invites.map((i) => `${who(i.from)} ${p.t('invites you', 'te invita')} ${btn(`pjoin="${i.party}"`, p.t('Join', 'Unirme'))}`).join(' ');
 
       $('guild').innerHTML = guild
-        ? `🏰 <b>${guild.name}</b> · ${guild.members.map(who).join(', ')} ${btn('ginvite', p.t('Invite my friends', 'Invitar a mis amigos'))} ${btn('gleave', p.t('Leave', 'Salir'))}`
+        ? `🏰 <b>${plain(guild.name, 40)}</b> · ${guild.members.map(who).join(', ')} ${btn('ginvite', p.t('Invite my friends', 'Invitar a mis amigos'))} ${btn('gleave', p.t('Leave', 'Salir'))}`
         : `<input class="gname" maxlength="24" value="${p.t(`${p.name} Clan`, `Clan de ${p.name}`)}" style="width:120px" /> ${btn('gcreate', p.t('Found a guild', 'Fundar un gremio'))}`;
 
       $('mail').innerHTML = mail

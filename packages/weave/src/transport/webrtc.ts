@@ -64,7 +64,7 @@ export interface RtcPeerOptions {
 
 /**
  * The signalling half of a WebRTC connection: offer/answer, ICE candidates, and the IP privacy
- * of `privacy: 'relay'`. Shared by the data connection ({@link RtcPeer}) and voice (`VoicePeer`);
+ * of `privacy: 'relay'`. Shared by the data connection ({@link RtcPeer}) and voice (`VoiceChat`);
  * `ch` keeps several connections to the same peer apart.
  */
 export class Negotiator {
@@ -175,9 +175,10 @@ export class Negotiator {
         if ((typeof m.for === 'string' && m.for !== this.sid) || (sid && this.remoteSid && sid !== this.remoteSid)) return;
         // The same description again (a signal delivered twice) changes nothing: applying it again
         // made the browser answer again, or refuse the second answer, and the connection broke. The
-        // same offer again does get the answer again (sent as before): the first may have been lost.
+        // same offer again does get the answer again (sent as before): the first may have been
+        // lost. Once a second at most, or each copy of one small signal would send dozens through the hub.
         if (m.description.sdp === this.pc.remoteDescription?.sdp && m.description.type === this.pc.remoteDescription?.type) {
-          if (m.description.type === 'offer' && this.sentDesc?.d.type === 'answer') this.resend();
+          if (m.description.type === 'offer' && this.sentDesc?.d.type === 'answer' && Date.now() - this.sentDesc.at > 1000) this.resend();
           return;
         }
         if (m.description.sdp === this.applying) return;
@@ -363,15 +364,15 @@ export class RtcPeer implements ClientChannel {
     };
   }
 
+  get late(): number {
+    return this.fastWait.late;
+  }
+
   /**
    * Sends a message: on the fast lane if `reliable: false`, else on the reliable one. One bigger
    * than 16 KiB goes in pieces on the reliable lane, put together on the other side. Never throws:
    * a message the channel will not take (closing, its buffer full) is dropped, as on a link that went.
    */
-  get late(): number {
-    return this.fastWait.late;
-  }
-
   send(msg: unknown, opts?: SendOptions): void {
     const data = encodeBytes(this.codec, msg);
     const big = data.length > PIECE_BYTES;

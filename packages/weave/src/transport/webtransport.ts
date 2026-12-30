@@ -279,12 +279,12 @@ export class WebTransportClient implements ClientChannel {
 
   private async connect() {
     this.setStatus('connecting');
+    let made: WtSessionLike | undefined;
     try {
       const Impl = this.o.WebTransportImpl ?? (globalThis as unknown as { WebTransport: WebTransportCtor }).WebTransport;
       if (!Impl) throw new Error('WebTransport not available');
       const opts = this.o.serverCertificateHashes ? { serverCertificateHashes: this.o.serverCertificateHashes } : {};
-      const session = new Impl(this.url, opts);
-      this.session = session;
+      const session = (this.session = made = new Impl(this.url, opts));
       // A handshake that fails rejects `closed` too, before anything waits on it: unhandled, it
       // stopped a Node process (a bot, a server).
       session.closed.catch(() => {});
@@ -334,6 +334,12 @@ export class WebTransportClient implements ClientChannel {
       const info = (await session.closed.catch((e: unknown) => e)) as { reason?: string } | undefined;
       this.onClosed(info?.reason ?? 'closed');
     } catch (e) {
+      // One that opened and could not sign in (no ticket) is not left open behind the next try.
+      try {
+        made?.close({ closeCode: 1000, reason: 'failed' });
+      } catch {
+        /* already closed */
+      }
       this.onClosed(e instanceof Error ? e.message : 'failed');
     }
   }

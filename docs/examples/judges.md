@@ -30,8 +30,9 @@ Press **Run it**: it is the same code as `examples/judges`, bundled for the brow
 
 ```ts
 // 1. The draw: each player makes its own ticket, and nobody knows who judges until they are shown
-const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, beaconValue, denId, epoch, rep.weight(n.publicKey)));
-const judges = resolveSortition(tickets, beaconValue, 3, (pk) => rep.weight(pk));
+const draw = { beacon: beaconValue, match: denId, epoch };
+const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, draw, rep.weight(n.publicKey)));
+const judges = resolveSortition(tickets, draw, 3, (pk) => rep.weight(pk));
 
 // 2. Players sign every action
 const env = signInput(player.secretKey, player.publicKey, seq, tick, { player: 1, hit: slimeId });

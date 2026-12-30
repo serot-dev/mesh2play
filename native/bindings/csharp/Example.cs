@@ -19,6 +19,13 @@ class P {
     var bytes = codec.Encode("{\"tick\":7,\"update\":[[3,{\"x\":1.25,\"hp\":90}]]}");
     if (codec.Decode(bytes) != "{\"tick\":7,\"update\":[[3,{\"hp\":90,\"x\":1.25}]]}") return Fail("delta " + codec.Decode(bytes));
     try { codec.Decode(new byte[] { 1, 0xff, 0xff, 0x03 }); return Fail("hostile"); } catch (Mesh2PlayException) { }
+    try { Core.HashState("{not json"); return Fail("the hash of nothing"); } catch (Mesh2PlayException) { }
+    if (Core.HashState("{\"a\":1}") == 0) return Fail("hash");
+    var gone = new Rng(1);
+    gone.Dispose();
+    try { gone.Next(); return Fail("used after Dispose"); } catch (ObjectDisposedException) { }
+    // Never disposed, its last call under way when the garbage collector runs.
+    for (int i = 0; i < 2000; i++) { new Rng((uint)i).Next(); if (i % 100 == 0) { GC.Collect(); GC.WaitForPendingFinalizers(); } }
     using var s = Rng.Sealed(new string('a', 2).Replace("aa", "ab") + string.Concat(System.Linq.Enumerable.Repeat("ab", 31)), "[\"boss\",7]");
     Console.WriteLine($"C# binding OK — core {Core.Version}, sealed roll {s.Int(1, 1000)}, head {c.Head.Substring(0, 12)}…");
     return 0;

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { hexToBytes } from '@noble/hashes/utils.js';
 import { World, defineComponent, type WorldSnapshot } from '../../../examples/game-kit';
-import { BeaconVerifier, BondLedger, CheckpointChain, HashChainBeacon, InputLedger, MerkleTree, ReputationBook, answerAudit, arbitrateStep, evaluateBatch, evaluateReceipt, findDivergence, generateKeyPair, hashValue, judgeAudit, latencyWeight, resolveSortition, runAudit, selectTribunal, shadowMembership, shouldAudit, signCheckpoint, signInput, signReceipt, signValue, snapshotLeaves, snapshotMerkleRoot, sortitionTicket, tallyVotes, verifyMerkleProof, verifyTicket, verifyValue, type AuditTask, type Receipt, type ReplayableSim } from '@mesh2play/proof';
+import { BeaconVerifier, BondLedger, HashChainBeacon, InputLedger, MerkleTree, ReputationBook, answerAudit, arbitrateStep, evaluateBatch, evaluateReceipt, findDivergence, generateKeyPair, hashValue, judgeAudit, latencyWeight, resolveSortition, runAudit, signCheckpoint, signInput, signReceipt, signValue, snapshotLeaves, snapshotMerkleRoot, sortitionTicket, tallyVotes, verifyMerkleProof, verifyTicket, verifyValue, type AuditTask, type Receipt, type ReplayableSim } from '@mesh2play/proof';
 import { vrfProve, vrfVerify } from '../src/vrf';
 
 describe('signatures', () => {
@@ -70,21 +70,13 @@ describe('beacon', () => {
     expect(v.accept(5, b.reveal(5))).toBe(true); // skipped epochs
     expect(v.accept(6, 'f'.repeat(64))).toBe(false);
     expect(v.accept(7, 'not-hex')).toBe(false);
+    // In capitals it is the same bytes, but another seed: whoever passes it on could choose the draw.
+    expect(v.accept(7, b.reveal(7).toUpperCase())).toBe(false);
+    expect(v.accept(7, b.reveal(7))).toBe(true);
   });
 });
 
 describe('checkpoints and Merkle', () => {
-  it('chains and detects tampering with the past', () => {
-    const c = new CheckpointChain(3);
-    c.append(10, { a: 1 }, []);
-    c.append(20, { a: 2 }, [{ x: 1 }]);
-    c.append(30, { a: 3 }, []);
-    expect(CheckpointChain.verify(c.items)).toBe(true);
-    const tampered = structuredClone(c.items);
-    tampered[1]!.state = hashValue({ a: 999 });
-    expect(CheckpointChain.verify(tampered)).toBe(false);
-  });
-
   it('proves single leaves for any tree size', () => {
     for (const n of [1, 2, 3, 5, 8, 13]) {
       const values = Array.from({ length: n }, (_, i) => ({ id: i, hp: i * 3 }));
@@ -114,25 +106,24 @@ describe('tribunals', () => {
   const nodes = Array.from({ length: 8 }, (_, i) => ({ ...generateKeyPair(), account: `acc${i}` }));
   const candidates = nodes.map((n, i) => ({ id: n.publicKey, weight: 10 + i, region: i < 5 ? 'eu' : 'us', account: n.account }));
 
-  it('public sortition is reproducible, regional and respects exclusions', () => {
-    const a = selectTribunal('beacon1', 7, candidates, { region: 'eu', excludeAccounts: ['acc0'] });
-    const b = selectTribunal('beacon1', 7, [...candidates].reverse(), { region: 'eu', excludeAccounts: ['acc0'] });
-    expect(a.map((c) => c.id)).toEqual(b.map((c) => c.id));
-    expect(a).toHaveLength(3);
-    expect(a.every((c) => c.region === 'eu' && c.account !== 'acc0')).toBe(true);
-  });
-
   it('private VRF sortition: verifiable tickets, lowest scores win', () => {
     const weightOf = (id: string) => candidates.find((c) => c.id === id)?.weight ?? 0;
-    const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, 'beacon9', 4, 1, weightOf(n.publicKey)));
-    expect(tickets.every((t) => verifyTicket(t, 'beacon9', weightOf))).toBe(true);
+    const draw = { beacon: 'beacon9', match: 4, epoch: 1 };
+    const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, draw, weightOf(n.publicKey)));
+    expect(tickets.every((t) => verifyTicket(t, draw, weightOf))).toBe(true);
     // A node lying about its weight or score is rejected.
-    expect(verifyTicket({ ...tickets[0]!, weight: 999 }, 'beacon9', weightOf)).toBe(false);
-    expect(verifyTicket({ ...tickets[0]!, score: '1' }, 'beacon9', weightOf)).toBe(false);
-    const winners = resolveSortition([...tickets, { ...tickets[1]!, score: '0' }], 'beacon9', 3, weightOf);
+    expect(verifyTicket({ ...tickets[0]!, weight: 999 }, draw, weightOf)).toBe(false);
+    expect(verifyTicket({ ...tickets[0]!, score: '1' }, draw, weightOf)).toBe(false);
+    const winners = resolveSortition([...tickets, { ...tickets[1]!, score: '0' }], draw, 3, weightOf);
     expect(winners).toHaveLength(3);
     const sorted = tickets.slice().sort((x, y) => (BigInt(x.score) < BigInt(y.score) ? -1 : 1)).slice(0, 3);
     expect(winners.map((w) => w.node)).toEqual(sorted.map((t) => t.node));
+    // A false ticket in the winner's name, sent first, does not take its place.
+    expect(resolveSortition([{ ...sorted[0]!, score: '0' }, ...tickets], draw, 3, weightOf).map((w) => w.node)).toEqual(sorted.map((t) => t.node));
+    // Nor does a valid one of another epoch or match: a node could try a thousand and show its best.
+    const loser = nodes.find((n) => !sorted.some((t) => t.node === n.publicKey))!, w = weightOf(loser.publicKey);
+    const others = Array.from({ length: 5 }, (_, i) => [{ ...draw, epoch: 2 + i }, { ...draw, match: 5 + i }]).flat();
+    for (const d of others) expect(verifyTicket(sortitionTicket(loser.secretKey, loser.publicKey, d, w), draw, weightOf)).toBe(false);
   });
 
   it('majority wins and the cheater is flagged', () => {
@@ -149,14 +140,10 @@ describe('tribunals', () => {
     expect(v.dissenters).toEqual([cheat!.publicKey]);
   });
 
-  it('latency weighting and shadow membership', () => {
+  it('latency weighting', () => {
     expect(latencyWeight(100, 40)).toBe(100);
     expect(latencyWeight(100, 120)).toBe(50);
     expect(latencyWeight(1, 5000)).toBe(1);
-    let n = 0;
-    for (let s = 0; s < 2000; s++) if (shadowMembership('b', s, 1000)) n++;
-    expect(n / 2000).toBeGreaterThan(0.08);
-    expect(n / 2000).toBeLessThan(0.12);
   });
 });
 
@@ -242,14 +229,6 @@ describe('audits and disputes', () => {
     expect(arbitrateStep(new Sim(), { ...start, tick: 999 }, honest.hashes[0]!, [], { a: '', b: '' })).toBe('bad_snapshot');
   });
 
-  it('verifiable sampling', () => {
-    expect(shouldAudit('b', 'chunk1', 500)).toBe(shouldAudit('b', 'chunk1', 500));
-    expect(shouldAudit('b', 'chunk1', 0, 10_000, 1000)).toBe(true);
-    let n = 0;
-    for (let i = 0; i < 4000; i++) if (shouldAudit('b', `c${i}`, 500)) n++;
-    expect(n / 4000).toBeGreaterThan(0.04);
-    expect(n / 4000).toBeLessThan(0.06);
-  });
 });
 
 describe('bonds and reputation', () => {
@@ -264,7 +243,7 @@ describe('bonds and reputation', () => {
     expect(() => b.deposit('n', -5)).toThrow();
     expect(b.history.map((e) => e.kind)).toEqual(['deposit', 'lock', 'slash']);
   });
-  it('punishes caught nodes and bars them from hosting', () => {
+  it('punishes caught nodes and bars them from judging', () => {
     const book = new ReputationBook();
     for (let i = 0; i < 150; i++) book.record('n', 'agree');
     expect(book.canJudge('n')).toBe(true);
@@ -275,7 +254,7 @@ describe('bonds and reputation', () => {
 });
 
 describe('rankByRtt', () => {
-  it('orders host candidates by the RTT others measured, ignoring thin or forged evidence', async () => {
+  it('orders candidates by the RTT others measured, ignoring thin or forged evidence', async () => {
     const { rankByRtt } = await import('@mesh2play/proof');
     expect(rankByRtt({ ana: [30, 42, 28], bob: [90, 110, 95], cai: [45, 50, 39] })).toEqual(['ana', 'cai', 'bob']);
     expect(rankByRtt({ liar: [1, 1], ok: [40, 41, 42] })).toEqual(['ok', 'liar']); // two samples are not enough
@@ -285,19 +264,13 @@ describe('rankByRtt', () => {
 
 describe('measuredRtt', () => {
   it('uses the median of what others measured and refuses thin evidence', async () => {
-    const { measuredRtt, latencyWeight, selectTribunal } = await import('@mesh2play/proof');
+    const { measuredRtt, latencyWeight } = await import('@mesh2play/proof');
     expect(measuredRtt([1, 200, 210])).toBe(200); // one colluder claiming 1 ms changes nothing
     expect(measuredRtt([50, 60])).toBe(Infinity);
     expect(measuredRtt([40, 60, 80, 100])).toBe(70);
     expect(measuredRtt([NaN, -5, 30, 40, 50])).toBe(40);
-    // a node that is really far loses most of its seats even if it would like to look close
-    const cand = (liar: number) => [
-      ...Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, weight: latencyWeight(100, measuredRtt([40 + i * 10, 45 + i * 10, 50 + i * 10])) })),
-      { id: 'far', weight: latencyWeight(100, measuredRtt([1, liar, liar])) },
-    ];
-    let seats = 0;
-    for (let s = 0; s < 500; s++) if (selectTribunal(`b${s}`, 1, cand(300), { size: 3 }).some((c) => c.id === 'far')) seats++;
-    expect(seats / 500).toBeLessThan(0.1);
+    // a node that is really far weighs less even if it says it is near
+    expect(latencyWeight(100, measuredRtt([1, 300, 300]))).toBe(20);
   });
 });
 
@@ -314,18 +287,6 @@ describe('audits that cannot be faked', () => {
     expect(() => judgeAudit(blind, answerAudit(k.secretKey, k.publicKey, 't1', 'x'))).toThrow(/claimed/);
   });
 
-  it('commit-reveal: an answer cannot be copied before the reveal, nor changed after the commit', async () => {
-    const { commitAudit, verifyReveal, generateKeyPair } = await import('@mesh2play/proof');
-    const k = generateKeyPair(), thief = generateKeyPair();
-    const salt = 'ab'.repeat(16);
-    const { commit, reveal } = commitAudit(k.secretKey, k.publicKey, 'task', 'h1', salt);
-    expect(commit).not.toContain('h1');
-    expect(verifyReveal(commit, reveal)).toBe(true);
-    expect(verifyReveal(commit, { ...reveal, computed: 'h2' })).toBe(false); // changed after committing
-    const copy = commitAudit(thief.secretKey, thief.publicKey, 'task', 'h1', salt); // copying needs the answer: only possible after reveal
-    expect(verifyReveal(commit, copy.reveal)).toBe(false); // and someone else's commitment never matches
-    expect(() => commitAudit(k.secretKey, k.publicKey, 'task', 'h1', 'short')).toThrow();
-  });
 });
 
 describe('review: AttemptChain never stores what it cannot hash', () => {
@@ -357,21 +318,6 @@ describe('BondLedger totals', () => {
     b.deposit('n', Number.MAX_SAFE_INTEGER - 1);
     expect(() => b.deposit('n', 5)).toThrow(RangeError);
     expect(b.available('n')).toBe(Number.MAX_SAFE_INTEGER - 1);
-  });
-});
-
-describe('selectTribunal seats', () => {
-  it('gives one seat per node and per account', async () => {
-    const { selectTribunal } = await import('../src/tribunal');
-    const cands = [
-      { id: 'a1', weight: 100, account: 'A' }, { id: 'a2', weight: 100, account: 'A' }, { id: 'a3', weight: 100, account: 'A' },
-      { id: 'b', weight: 1, account: 'B' }, { id: 'b', weight: 1, account: 'B' }, { id: 'c', weight: 1, account: 'C' },
-    ];
-    for (let s = 0; s < 30; s++) {
-      const t = selectTribunal(`beacon-${s}`, s, cands, { size: 3 });
-      expect(new Set(t.map((x) => x.id)).size).toBe(t.length);
-      expect(new Set(t.map((x) => x.account)).size).toBe(t.length);
-    }
   });
 });
 

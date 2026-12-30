@@ -31,7 +31,7 @@ To upgrade, upload the new files over the old ones and keep `config.php`: the fi
 | `audit_above_value`, `required_audits` | `1000`, `1` | Proof-of-Play receipt policy |
 | `session_ttl` | 7 days | Session lifetime (seconds) |
 | `bcrypt_cost` | `12` | Password hashing cost |
-| `edge_only` | `false` | Serve only health + signalling (an edge hub; share `secret` with the anchor hub) |
+| `edge_only` | `false` | Serve only health + signalling (an edge hub; it needs the anchor hub's `secret`, which signs every session: only on a machine as well guarded as that one) |
 | `edge_ticket_ttl` | `900` | Edge ticket lifetime in seconds |
 | `worlds` | `[]` | Worlds for the server picker (`id`, `name`, `region`, `capacity`) |
 | `catalog` | `[]` | Shop entries (`sku`, `kind`, `price` => [`currency`, `amount`], `attrs`, `unique`) |

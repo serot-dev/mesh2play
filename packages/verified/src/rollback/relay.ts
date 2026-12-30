@@ -90,7 +90,8 @@ export class InputRelay<I> {
   /** Confirms the next tick if it is complete or late, without moving the clock. */
   private confirmReady(): ConfirmedFrame<I> | null {
     const row = this.pending.get(this.nextTick) ?? (Object.create(null) as Record<PlayerId, I>);
-    const complete = [...this.players].every((p) => row[p] !== undefined);
+    // (With nobody in it, each tick is confirmed when it is late: all at once, it would never end.)
+    const complete = this.players.size > 0 && [...this.players].every((p) => row[p] !== undefined);
     if (!complete && this.clock - this.nextTick <= this.o.lateTicks) return null;
     const inputs = Object.create(null) as Record<PlayerId, I>; // a player id "__proto__" is just a key
     for (const p of [...this.players].sort()) {

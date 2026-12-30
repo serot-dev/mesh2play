@@ -45,7 +45,7 @@ Los jueces siguen una cosa sin estar cerca: un comité con `auditors` les envía
 | `seedFrom` con el faro del hub | Botín que nadie podía saber antes del tick |
 | `signCheckpoint`, `tallyVotes` | Cada cierto número de ticks cada juez firma la raíz de Merkle del estado; los que difieren destacan |
 | `findDivergence`, `arbitrateStep` | El primer tick en que dos jueces discrepan, buscado por mitades (unas 7 preguntas para 100 ticks), y solo ese tick ejecutado de nuevo |
-| `blindAuditTask`, `commitAudit`, `judgeAudit` | Una segunda revisión de otra persona, a la que no se le dice la respuesta esperada; las tareas de respuesta conocida pillan a los vagos |
+| `blindAuditTask`, `judgeAudit` | Una segunda revisión de otra persona, a la que no se le dice la respuesta esperada; las tareas de respuesta conocida pillan a los vagos |
 | `BondLedger`, `ReputationBook` | Lo que pierde un juez cuando se le pilla |
 
 [Jueces, paso a paso](/es/examples/judges) las ejecuta todas, con uno que miente.

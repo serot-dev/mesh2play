@@ -10,7 +10,7 @@
 // it; they sign only the purse the rules give, and only once (its checkpoint is `starter:<account>`).
 import { HubError, type ItemView, type ListingView, type TradeView } from '@mesh2play/hub';
 import { signReceipt, type Receipt, type ReceiptSignature } from '@mesh2play/proof';
-import { playground, type Player } from '../kit';
+import { isAccount, plain, playground, type Player } from '../kit';
 
 /** The rules: every new player starts with 100 gold and the items of its class. */
 const START: Record<string, string[]> = { Ana: ['weapon.sword', 'armor.shield'], Ben: ['ring.gold'], Cai: ['weapon.bow'] };
@@ -76,8 +76,8 @@ playground(
     let sigs: ReceiptSignature[] = [];
     links.onMessage((from, raw) => {
       const m = raw as { t?: string; id?: unknown; name?: unknown; receipt?: Receipt; sig?: ReceiptSignature | null };
-      if (m?.t === 'account' && typeof m.id === 'string' && typeof m.name === 'string') {
-        nameOf.set(m.id, m.name.slice(0, 20));
+      if (m?.t === 'account' && isAccount(m.id) && typeof m.name === 'string') {
+        nameOf.set(m.id, plain(m.name));
         accountOf.set(from, m.id);
       }
       if (m?.t === 'purse' && m.receipt) {
@@ -107,7 +107,7 @@ playground(
         : `❌ ${p.t('Hub: purse rejected', 'Hub: bolsa rechazada')} (${n} ${p.t('judges signed', 'jueces firmaron')}).`);
     };
     const who = (account: string) => nameOf.get(account) ?? '?';
-    const show = (i: { kind: string }) => ICON[i.kind] ?? i.kind;
+    const show = (i: { kind: string }) => ICON[i.kind] ?? plain(i.kind);
 
     let items: ItemView[] = [];
     let listings: ListingView[] = [];

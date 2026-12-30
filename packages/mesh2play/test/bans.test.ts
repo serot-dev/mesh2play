@@ -19,7 +19,7 @@ function crowd(n: number, o: { offline?: (i: number) => boolean } = {}) {
     const l = sim.add(id);
     const raw: GameLinks = {
       send: (p, m, x) => l.send(p, m, x), broadcast: () => 0, onMessage: (fn) => l.onMessage(fn), onStatus: (fn) => l.onStatus(fn),
-      get peers() { return l.peers; }, route: () => 'direct', enter: async () => {}, contacts: [], connect: () => {}, release: () => {}, close: () => {},
+      full: true, get peers() { return l.peers; }, route: () => 'direct', enter: async () => {}, contacts: [], connect: () => {}, release: () => {}, close: () => {},
     };
     const lawful = new LawfulLinks({
       links: raw, me: id, hubKey: hub.publicKey, now: () => sim.t, onMe: (until) => log.push(`${id} is told ${until}`),
@@ -77,6 +77,7 @@ describe('players the staff banned', () => {
     const near = w.nodes[21]!;
     expect(w.log.filter((x) => x === 'p21: p20 closed').length).toBe(1);
     expect(near.raw.peers).toContain('p20');
+    expect(near.lawful.links.full).toBe(true); // (as the links say)
     expect(near.lawful.links.peers).not.toContain('p20');
     expect(near.lawful.links.send('p20', { hello: 1 })).toBe(false);
     w.nodes[20]!.lawful.links.send('p21', { hello: 1 });

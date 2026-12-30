@@ -13,8 +13,8 @@ const WHO = 'm2p.who';
 const REVOKE = 'm2p.revoke';
 /** Out of the room: a link may stay open (two neighbours of the mesh), so it is said. */
 const OUT = 'm2p.out';
-/** Messages of a match a spectator may not send: states, actions on others, things leaving. */
-const ACTS = new Set(['s', 'a', 'rm']);
+/** Messages of a match a spectator may not send: states, actions on others or on an area, things leaving. */
+const ACTS = new Set(['s', 'a', 'A', 'rm']);
 
 /** A seated player as this screen knows it. */
 export interface Seated {
@@ -42,6 +42,8 @@ export class SeatedLinks {
   private readonly seated = new Map<string, Seated>();
   private readonly revoked = new Map<string, number>();
   private readonly asked = new Map<string, number>();
+  /** Who came with a seat, and as what: kept once it leaves, as what it did last may still be on its way. */
+  private readonly came = new Map<string, Seated['as']>();
   private readonly fns = {
     message: new Set<(from: string, msg: unknown) => void>(),
     join: new Set<(p: string) => void>(),
@@ -66,6 +68,11 @@ export class SeatedLinks {
   get players(): ReadonlyMap<string, Seated> {
     this.expire();
     return this.seated;
+  }
+
+  /** How a player is, or was, in the room: undefined for one that never showed a seat here, or was kicked. */
+  as(player: string): Seated['as'] | undefined {
+    return player === this.o.me ? this.o.seat().as : this.came.get(player);
   }
 
   /** To everyone seated (the match uses it). */
@@ -109,6 +116,7 @@ export class SeatedLinks {
     if (!verifyRevocation(this.o.hubKey, r, this.o.room)) return;
     if ((this.revoked.get(r.player) ?? -Infinity) >= r.before) return;
     this.revoked.set(r.player, r.before);
+    this.came.delete(r.player);
     if (pass) this.o.links.broadcast({ t: REVOKE, r });
     if (r.player === this.o.me) {
       if (this.o.seat().at < r.before) this.emit('out', 'kicked');
@@ -166,6 +174,7 @@ export class SeatedLinks {
       // Someone without a seat here yet (its seat may be on its way): ask, at most every 2 s.
       const t = this.o.now();
       if (t - (this.asked.get(from) ?? -Infinity) > 2000) {
+        if (this.asked.size >= 256) this.asked.clear();
         this.asked.set(from, t);
         this.o.links.send(from, { t: WHO });
       }
@@ -191,6 +200,7 @@ export class SeatedLinks {
       this.drop(p);
     }
     this.seated.set(from, { account: seat.account, as: seat.as, until: seat.until, at: seat.at });
+    this.came.set(from, seat.as);
     if (!known) {
       this.show(from); // it may not know this player's seat yet
       this.emit('join', from);

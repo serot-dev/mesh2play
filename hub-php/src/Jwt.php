@@ -40,7 +40,7 @@ final class Jwt
             return null;
         }
         $h = json_decode(self::b64d($p[0]), true);
-        if (!is_array($h) || ($h['alg'] ?? '') !== 'RS256' || !isset($keys[$h['kid'] ?? ''])) {
+        if (!is_array($h) || ($h['alg'] ?? '') !== 'RS256' || !is_string($h['kid'] ?? null) || !isset($keys[$h['kid']])) {
             return null;
         }
         if (openssl_verify($p[0] . '.' . $p[1], self::b64d($p[2]), $keys[$h['kid']], OPENSSL_ALGO_SHA256) !== 1) {

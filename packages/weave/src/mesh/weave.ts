@@ -762,6 +762,8 @@ export class Weave {
         const about = [...new Set([...this.known.keys(), ...this.held, ...this.sigQueue.keys()])].filter((p) => p !== a && !this.o.isEdge!(p)).slice(0, ASKED).sort();
         const sig = about.join();
         if (sig === (this.askedEdge.get(a) ?? '')) continue;
+        // Of those not asked about any more, what it said no longer holds.
+        for (const said of [this.haves.get(a), this.lacks.get(a)]) for (const p of said ?? []) if (!about.includes(p)) said!.delete(p);
         this.askedEdge.set(a, sig);
         this.o.links.send(a, { t: ASK, p: about });
       }
@@ -781,6 +783,7 @@ export class Weave {
     if (m.h && typeof m.h === 'object')
       for (const [p, ms] of Object.entries(m.h as Record<string, unknown>).slice(0, ASKED)) {
         const news = !have.has(p);
+        if (news && have.size >= 4 * ASKED) continue;
         have.add(p);
         lack.delete(p);
         if (typeof ms === 'number' && ms >= 0 && ms < 10_000) n.rtt.set(p, ms);
@@ -907,8 +910,7 @@ export class Weave {
     delete rest.to;
     delete rest.from;
     const text = JSON.stringify({ s: rest });
-    const prev = this.outbox.get(peer) ?? Promise.resolve();
-    const next = prev.then(async () => {
+    this.inTurn(this.outbox, peer, async () => {
       if (this.certVia.get(peer) !== via) {
         const c = await this.certificate();
         if (c && this.o.links.send(via, { t: KEY, pub: c.pub, at: c.at, s: c.s, to: peer })) this.certVia.set(peer, via);
@@ -919,7 +921,6 @@ export class Weave {
       const env = { t: 'm2p.w' as const, n: sealed.n, c: sealed.c, r: 1 as const, g: 1 as const };
       if (!this.o.links.send(via, { ...env, to: peer })) this.o.signaler.send(msg);
     });
-    this.outbox.set(peer, next.catch(() => {}));
   }
 
   /**
@@ -1036,8 +1037,7 @@ export class Weave {
   private ship(peer: string, text: string, reliable: boolean, o?: SendOptions): void {
     // (Through somebody else, what replaces what is by player too.)
     const opts = o?.key === undefined ? o : { ...o, key: `${peer}|${o.key}` };
-    const prev = this.outbox.get(peer) ?? Promise.resolve();
-    const next = prev.then(async () => {
+    this.inTurn(this.outbox, peer, async () => {
       const s = await this.keys.seal(peer, text);
       if (!s || this.closed) return;
       const env: WeaveEnvelope = { t: 'm2p.w', n: s.n, c: s.c, ...(reliable ? { r: 1 as const } : {}) };
@@ -1049,12 +1049,12 @@ export class Weave {
       if (q.length < 64) q.push(env); // a burst beyond that waits for the next resend
       this.lane.set(peer, q);
     });
-    this.outbox.set(peer, next.catch(() => {}));
   }
 
   private unseal(from: string, env: WeaveEnvelope): void {
-    const prev = this.inbox.get(from) ?? Promise.resolve();
-    const next = prev.then(async () => {
+    // (Nothing of a player whose key is not here can be opened: nothing is kept for one made up.)
+    if (!this.keys.has(from)) return;
+    this.inTurn(this.inbox, from, async () => {
       const text = await this.keys.open(from, env);
       if (text === null || this.closed) return;
       const p = parse(text) as { i?: unknown; b?: unknown; m?: unknown; a?: unknown; s?: unknown } | undefined;
@@ -1074,7 +1074,14 @@ export class Weave {
       ids.push(p.i);
       this.acks.set(from, ids);
     });
-    this.inbox.set(from, next.catch(() => {}));
+  }
+
+  /** Does `job` once those before it for that player are done. */
+  private inTurn(queue: Map<string, Promise<void>>, peer: string, job: () => Promise<void>): void {
+    const done = (queue.get(peer) ?? Promise.resolve()).then(job).catch(() => {}).then(() => {
+      if (queue.get(peer) === done) queue.delete(peer);
+    });
+    queue.set(peer, done);
   }
 
   /**
@@ -1160,7 +1167,7 @@ export class Weave {
       const env = raw as WeaveEnvelope;
       if (typeof m.to === 'string' && m.to !== this.o.me) return this.carry(from, m.to, env);
       if (typeof m.from === 'string') {
-        if (env.g === 1) this.cameVia.set(m.from, { c: from, at: this.now() });
+        if (env.g === 1 && this.keys.has(m.from)) this.cameVia.set(m.from, { c: from, at: this.now() });
         return this.unseal(m.from, env); // a bridge brought it: only its author's key opens it
       }
       return this.unseal(from, env); // sent again directly, once the link opened
@@ -1173,8 +1180,10 @@ export class Weave {
     // A signal to open a link goes on even through a player that carries nothing else (unless it says no).
     const signal = env.g === 1 && this.o.carrySignals !== false;
     if ((this.o.bridge === false && !signal) || !this.o.links.isOpen(to)) return;
+    // Its size is what the budget counts: a nonce is 16 characters, and both are text.
+    if (typeof env.n !== 'string' || env.n.length > 64 || typeof env.c !== 'string') return;
     const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
-    const size = (env.c?.length ?? 0) + 64;
+    const size = env.c.length + 64;
     const budget = this.o.bridgeBytesPerSecond ?? 64_000;
     const used = (this.carried.get(pair) ?? 0) + size;
     const total = (this.carried.get('*') ?? 0) + size;
@@ -1275,7 +1284,10 @@ export class Weave {
       // Tell the receiver not to wait for what was given up, or what came after it would wait for good.
       if (gaveUp) this.ship(peer, JSON.stringify({ b: q.size ? q.keys().next().value! : (this.seqOut.get(peer) ?? 1) }), false, { reliable: false, urgent: true });
     }
-    for (const [p, e] of this.early) if (this.now() - e.at > 3000) this.early.delete(p);
+    for (const [p, e] of this.early) if (t - e.at > 3000) this.early.delete(p);
+    // What no longer counts is forgotten (an open world meets players without end).
+    for (const [p, v] of this.cameVia) if (t - v.at >= 30_000) this.cameVia.delete(p);
+    for (const [m, ms] of [[this.hubSignalled, 10_000], [this.meshFailed, 60_000], [this.suggested, 5000]] as const) for (const [p, at] of m) if (t - at >= ms) m.delete(p);
     this.tellHaves(++this.ticks % 15 === 0);
     if (this.ticks % 3 === 0) void this.checkPaths();
     this.introduce();

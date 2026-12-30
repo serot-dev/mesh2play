@@ -16,7 +16,7 @@ Es la base de todo lo avanzado de Mesh2Play:
 | `Math.random()` | `world.rng` / `Rng` de `@mesh2play/core` |
 | `Date.now()` dentro de la simulación | el número de `tick` |
 | Decimales en reglas (`hp * 1.15`) | enteros y puntos básicos: `applyBp(hp, 11500)` |
-| `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([abajo](#los-mismos-digitos-en-todos-los-navegadores)); en reglas con enteros, tablas (`ExpTable`), `isqrt`, `ipow` |
+| `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([abajo](#los-mismos-digitos-en-todos-los-navegadores)); en reglas con enteros, tablas (`ExpTable`), `isqrt` |
 | Recorrer datos externos sin orden | componentes ECS (orden de inserción estable) o claves ordenadas |
 | Llamadas de red o disco dentro de un sistema | entradas que llegan como acciones |
 | Cambiar el estado que recibe tu `step`, o guardar en él un `Map`, un `Date` o un `NaN` | un estado nuevo de valores simples (`{ ...s, hp: s.hp - 5 }`) |

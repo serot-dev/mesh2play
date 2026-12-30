@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPair, signValue, verifyValue } from '@mesh2play/proof';
 import { Rng } from '@mesh2play/core';
 import { VerifiedWorld, committeeSize, own, presence, type Links } from '../src';
@@ -465,7 +465,7 @@ describe('VerifiedWorld: actions carried by others, and areas', () => {
     affect: (w, a) => ({ ...w, hp: w.hp - (a.name === 'blast' ? 25 : 1) }),
   });
   /** A world signed with its own key (its id is its public key); `out` keeps what it sends. */
-  const signedWorld = (net: Net, keys: { publicKey: string; secretKey: string }, out?: Record<string, unknown>[]) => {
+  const signedWorld = (net: Net, keys: { publicKey: string; secretKey: string }, out?: Record<string, unknown>[], member?: (id: string) => boolean) => {
     const links = net.links(keys.publicKey, true);
     return new VerifiedWorld({
       me: keys.publicKey,
@@ -474,6 +474,7 @@ describe('VerifiedWorld: actions carried by others, and areas', () => {
       now: () => net.t,
       sign: (v) => signValue(keys.secretKey, v),
       verify: (by, v, sig) => verifyValue(by, v, sig),
+      ...(member ? { member } : {}),
     });
   };
   const run = (net: Net, worlds: VerifiedWorld[], from: number, to: number) => {
@@ -502,6 +503,30 @@ describe('VerifiedWorld: actions carried by others, and areas', () => {
     delete unsigned.s;
     net.links(kb.publicKey, true).send!(kc.publicKey, unsigned);
     run(net, [a, b, c], 616, 800);
+    expect(c.mine<Spot>('spot')!.hp).toBe(99);
+  });
+
+  it('an old action cannot be repeated by pushing it out of what is remembered, nor carried for a stranger', () => {
+    const net = new Net({ delay: 20, jitter: 0, loss: 0 });
+    const [ka, kb, kc, stranger] = [generateKeyPair(), generateKeyPair(), generateKeyPair(), generateKeyPair()];
+    const sent: Record<string, unknown>[] = [];
+    const a = signedWorld(net, ka, sent), b = signedWorld(net, kb), c = signedWorld(net, kc, undefined, (id) => id !== stranger.publicKey);
+    run(net, [a, b, c], 0, 400);
+    a.affect(kc.publicKey, 'poke', null);
+    const shot = sent.find((m) => m.o === 'a')!;
+    run(net, [a, b, c], 416, 600);
+    expect(c.mine<Spot>('spot')!.hp).toBe(99);
+    // b fills c's memory with actions of its own that do nothing, then repeats a's.
+    const cheat = net.links(kb.publicKey, true);
+    for (let i = 1; i <= 2100; i++) cheat.send!(kc.publicKey, { t: 'm2p.v', w: 'world', o: 'A', id: `${kb.publicKey}:${i}`, a: 'x', d: null, c: [1e6, 0], r: 0, n: 1 });
+    run(net, [a, b, c], 616, 700);
+    cheat.send!(kc.publicKey, shot);
+    // One signed by a key that plays nowhere.
+    const made: Record<string, unknown> = { ...shot, b: stranger.publicKey, id: `${stranger.publicKey}:1` };
+    delete made.t;
+    delete made.s;
+    cheat.send!(kc.publicKey, { ...made, t: 'm2p.v', s: signValue(stranger.secretKey, made) });
+    run(net, [a, b, c], 716, 900);
     expect(c.mine<Spot>('spot')!.hp).toBe(99);
   });
 
@@ -665,7 +690,9 @@ describe('VerifiedWorld: a player who leaves its screen (a locked phone, a page 
     for (let i = 0; i < 3; i++) a.affect('b', 'push', 100);
     play(net, a, b, 416, 1000);
     expect(b.mine<Runner>('runner')!.x).toBe(300);
-    const again = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t, start: 0 });
+    vi.setSystemTime(Date.now() + 1000);
+    const again = new VerifiedWorld({ me: 'a', links: net.links('a'), things: { runner }, now: () => net.t });
+    vi.useRealTimers();
     play(net, again, b, 1016, 1400);
     again.affect('b', 'push', 100);
     play(net, again, b, 1416, 2000);

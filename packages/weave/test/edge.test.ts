@@ -98,6 +98,23 @@ describe('EdgeDoor and EdgeLink', () => {
     expect(third.why).toEqual(['full']);
   });
 
+  it('an IPv6 /64, what one home gets, is one address', async () => {
+    const { url } = await door({ maxPerAddress: 2, trustProxy: true });
+    const codes: number[] = [];
+    const from = (ip: string) => {
+      const s = new Ws(`${url.replace('http', 'ws')}/link`, { headers: { 'x-forwarded-for': ip } });
+      s.on('close', (c) => codes.push(c));
+      closing.push(() => s.terminate());
+      return s;
+    };
+    const s = ['2001:db8::1', '2001:db8::2', '2001:db8:0:1::1'].map(from);
+    await until(() => s.every((x) => x.readyState === Ws.OPEN));
+    from('2001:db8::3');
+    await until(() => codes.length > 0);
+    expect(codes).toEqual([4013]);
+    expect(s.every((x) => x.readyState === Ws.OPEN)).toBe(true);
+  });
+
   it('a player that floods it is held to its share, then let go; the others do not notice', async () => {
     const { d, link } = await door({ messagesPerSecond: 20 });
     const [calm, eve] = [generateKeyPair(), generateKeyPair()], got = new Map<string, number>();

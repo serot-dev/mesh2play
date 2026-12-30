@@ -87,7 +87,7 @@ const hub = createHub({
   // On 127.0.0.1 only a proxy reaches this hub (the Vite server, or Caddy on a server), and it passes
   // on each player's address: the limits apply per player. Answering other machines directly, the
   // header could be made up, so it is ignored unless TRUST_PROXY says otherwise.
-  trustProxyHeaders: process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : loopback,
+  trustedIpHeaders: (process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : loopback) ? ['x-forwarded-for'] : [],
   // Requests a minute per address: enough for several windows of one computer (a test with a
   // private window) and for a player joining rooms.
   ratePerMinute: 1000,
@@ -99,7 +99,13 @@ const save = () => {
   writeFileSync(`${stateFile}.tmp`, hub.snapshot(), { mode: 0o600 });
   renameSync(`${stateFile}.tmp`, stateFile);
 };
-const timer = setInterval(save, 10_000);
+const timer = setInterval(() => {
+  try {
+    save();
+  } catch (e) {
+    console.error('could not save (it will try again):', e); // a full disk must not stop the hub
+  }
+}, 10_000);
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
     clearInterval(timer);

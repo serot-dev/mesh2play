@@ -146,13 +146,13 @@ export class Edges {
     return new Promise((done) => {
       let left = list.length, more: ReturnType<typeof setTimeout> | undefined;
       const end = setTimeout(done, ANSWER_MS);
-      const one = () => {
-        if (--left > 0) return void (more ??= setTimeout(done, MORE_MS));
+      const one = (answered: boolean) => {
+        if (--left > 0) return void (answered && (more ??= setTimeout(done, MORE_MS)));
         clearTimeout(end);
         clearTimeout(more);
         done();
       };
-      for (const a of list) void time(a.url).then((ms) => void this.ms.set(a.key, ms), () => {}).finally(one);
+      for (const a of list) void time(a.url).then((ms) => (this.ms.set(a.key, ms), one(true)), () => one(false));
     });
   }
 }

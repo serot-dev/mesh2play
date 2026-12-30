@@ -32,7 +32,7 @@ function keysOf(seed: number, ids: readonly string[]) {
  * votes, committees and totals signed and checked. `phones`: keepers that weigh less (known two
  * seconds after the start, as their links tell).
  */
-function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean; detectMs?: number; latency?: { base: number; jitter: number }; predict?: 'always' | 'late'; far?: Record<string, number>; phones?: ReadonlySet<string> } = {}) {
+function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boolean; signed?: boolean; detectMs?: number; latency?: { base: number; jitter: number }; predict?: 'always' | 'late'; far?: Record<string, number>; phones?: ReadonlySet<string>; acts?: (p: string) => boolean } = {}) {
   const sim = new SimNet({ seed, detectMs: o.detectMs ?? 3000, ...(o.latency ? { latency: o.latency } : {}) });
   const ids = [...Array(keepers + fighters).keys()].map((i) => (i < keepers ? `k${i}` : `f${i}`));
   const keys = keysOf(seed, ids);
@@ -45,6 +45,7 @@ function fight(seed: number, keepers = 5, fighters = 6, size = 3, o: { add?: boo
     const c = new Committee<Boss, { damage: number }>({
       me: id, id: 'boss-1', spec, links: l, size, tickMs: 100, leaseMs: 1000, now: () => sim.t,
       ...(o.predict ? { predict: o.predict } : {}),
+      ...(o.acts && id.startsWith('k') ? { acts: o.acts } : {}),
       ...(o.far ? { latency: (m: string) => o.far![m] } : {}),
       ...(o.signed ? { sign: (v: unknown) => signValue(keys.get(id)!.secretKey, v), verify } : {}),
       // Those linked now that may keep it (the keepers), itself too: one whose network went is still
@@ -92,6 +93,17 @@ describe('Committee: a shared thing kept by a few', () => {
     expect(leader.state.hits).toBe(f.sent());
     expect(leader.state.hp).toBe(100_000 - 5 * f.sent());
     expect(leader.confirmed).toBeGreaterThan(leader.at - 5);
+  });
+
+  it('what a player that may not act does or adds (a spectator with a client of its own) counts for nothing', () => {
+    const f = fight(3, 5, 2, 3, { signed: true, acts: (p) => p !== 'f5' });
+    f.run(3000);
+    for (const id of ['f5', 'f6']) {
+      f.all.get(id)!.act({ name: 'hit', data: { damage: 5 } });
+      f.all.get(id)!.add(3);
+    }
+    f.run(3000);
+    expect(f.leaders()[0]!.state).toEqual({ hp: 100_000 - 8, hits: 1, dmg: 3 });
   });
 
   it('its leader crashes, or its network goes without a word, in the middle of the fight: another takes over within two leases, no hit lost or counted twice', () => {
@@ -2411,6 +2423,14 @@ describe('Committee: a shared thing kept by a few', () => {
     v.run(50);
     v.c.receive(y, { t: COMMITTEE_TAG, i: 'boss', k: 'y', term: 1 });
     expect(v.c.isLeader).toBe(true);
+  });
+
+  it('ticks shown by a member that do not prove right leave this one where it was', () => {
+    const [me, x, y] = (lone('k0', { sees: ['k1', 'k2'] }).c as unknown as { choose(all: boolean): string[] }).choose(true) as [string, string, string];
+    const v = lone(me, { sees: [x, y] });
+    v.run(50);
+    v.c.receive(y, { t: COMMITTEE_TAG, i: 'boss', k: 'y', term: 1, z: [{ n: 1e9, w: 1, a: [], p: [], h: 1 }] });
+    expect(v.c.at).toBe(0);
   });
 
   it('one that stood to start a thing and is shown who keeps it already leads nothing, though the votes it asked for come after', () => {

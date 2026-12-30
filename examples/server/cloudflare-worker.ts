@@ -65,7 +65,7 @@ export class HubObject {
         secret: env.HUB_SECRET,
         adminToken: env.ADMIN_TOKEN,
         allowedOrigins: env.ORIGINS?.split(','),
-        trustProxyHeaders: true, // Cloudflare sets cf-connecting-ip: the player's address, for rate limits
+        trustedIpHeaders: ['cf-connecting-ip'], // Cloudflare writes the player's address there: for the limits
         restore,
       });
     });
@@ -88,15 +88,20 @@ export class HubObject {
     const n = Math.ceil(snap.length / PIECE);
     const old = (await this.state.storage.get<number>('snapshot.pieces')) ?? 0;
     // One transaction: a crash never leaves half an old and half a new snapshot. A put takes at most 128 keys.
-    await this.state.storage.transaction(async (txn) => {
-      for (let i = 0; i < n; i += 100) {
-        const entries: Record<string, unknown> = {};
-        for (let j = i; j < Math.min(n, i + 100); j++) entries[`snapshot.${j}`] = snap.slice(j * PIECE, (j + 1) * PIECE);
-        await txn.put(entries);
-      }
-      await txn.put({ 'snapshot.pieces': n });
-      if (old > n) await txn.delete(Array.from({ length: old - n }, (_, i) => `snapshot.${n + i}`));
-    });
+    try {
+      await this.state.storage.transaction(async (txn) => {
+        for (let i = 0; i < n; i += 100) {
+          const entries: Record<string, unknown> = {};
+          for (let j = i; j < Math.min(n, i + 100); j++) entries[`snapshot.${j}`] = snap.slice(j * PIECE, (j + 1) * PIECE);
+          await txn.put(entries);
+        }
+        await txn.put({ 'snapshot.pieces': n });
+        if (old > n) await txn.delete(Array.from({ length: old - n }, (_, i) => `snapshot.${n + i}`));
+      });
+    } catch (e) {
+      this.changed = true; // not saved: Cloudflare runs the alarm again
+      throw e;
+    }
   }
 }
 

@@ -22,12 +22,11 @@ hashValue(snapshot);                              // SHA-256 hex
 Cada juez saca su papeleta con una función aleatoria verificable: ECVRF-EDWARDS25519-SHA512-TAI ([RFC 9381](https://www.rfc-editor.org/rfc/rfc9381)), comprobada con los vectores de prueba oficiales del RFC.
 
 ```ts
-const ticket = sortitionTicket(sk, pk, beaconValue, matchId, epoch, weight);
-verifyTicket(ticket, beaconValue, weightOf);
-const jueces = resolveSortition(tickets, beaconValue, 3, weightOf); // puntuaciones válidas más bajas
+const draw = { beacon: beaconValue, match: matchId, epoch };
+const ticket = sortitionTicket(sk, pk, draw, weight);
+verifyTicket(ticket, draw, weightOf);
+const jueces = resolveSortition(tickets, draw, 3, weightOf); // puntuaciones válidas más bajas
 latencyWeight(pesoBase, measuredRtt(rttsDeJugadores), 60); // favorece nodos cercanos (RTT medido por otros)
-shadowMembership(beaconValue, matchId, 500); // ¿se cuela en secreto un juez tuyo? (5 %)
-selectTribunal(beaconValue, matchId, candidatos, { size: 3, region: 'eu', excludeAccounts }); // variante pública
 ```
 
 ## Entradas firmadas
@@ -50,9 +49,7 @@ v.accept(epoch, beacon.reveal(epoch));                   // verifica sin conocer
 ## Checkpoints y pruebas Merkle
 
 ```ts
-const chain = new CheckpointChain(matchId);
-const cp = chain.append(tick, snapshotMerkleRoot(world.snapshot()), entradasDesdeElAnterior);
-CheckpointChain.verify(chain.items);       // detecta cualquier cambio del pasado
+const cp: Checkpoint = { sector: matchId, tick, state: snapshotMerkleRoot(world.snapshot()), inputs: hashValue(inputsSinceLast), prev: hashValue(cpBefore) };
 
 const leaves = snapshotLeaves(world.snapshot());   // [meta, [idEntidad, {componente: datos}], ...]
 const tree = new MerkleTree(leaves);
@@ -79,10 +76,8 @@ evaluateReceipt(r, miembros.map((m) => signReceipt(m.sk, m.pk, r)), idsMiembros,
 ```ts
 const computed = runAudit(new MiPelea(), task);                  // auditor (Web Worker)
 const ciega = blindAuditTask(task);                                  // lo que recibe el auditor: sin hash declarado
-commitAudit(sk, pk, task.id, computed, salHex);                    // { commit, reveal } para respuestas por gossip; verifyReveal(commit, reveal)
 judgeAudit(task, answerAudit(sk, pk, task.id, computed));         // 'confirmed' | 'disputed' | ...
 judgeAudit(examenTrampa, answer, verdadConocida);                 // 'auditor_failed_canary'
-shouldAudit(beaconValue, chunkId, 500, valor, 1000);
 
 const { tick } = await findDivergence(tickAcordado, tickDisputado, parteA, parteB); // log2(n) rondas
 arbitrateStep(sim, snapshotAnterior, hashAcordado, entradasDelTick, { a, b });      // 'a' | 'b' | 'neither' | 'bad_snapshot'

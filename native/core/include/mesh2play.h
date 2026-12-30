@@ -30,7 +30,7 @@ void m2p_string_free(char *s);
 
 /* Deterministic RNG (SFC32), identical to Rng/seedFrom in @mesh2play/core */
 M2pRng *m2p_rng_new(uint32_t seed);
-uint32_t m2p_seed_from(const char *parts_json);              /* e.g. "[\"boss\", 7]" */
+uint32_t m2p_seed_from(const char *parts_json);              /* e.g. "[\"boss\", 7]"; 0 with m2p_last_error set: not JSON */
 M2pRng *m2p_sealed_rng(const char *seed_hex, const char *labels_json); /* labels may be NULL */
 void m2p_rng_free(M2pRng *rng);
 uint32_t m2p_rng_next(M2pRng *rng);
@@ -42,7 +42,7 @@ void m2p_rng_set_state(M2pRng *rng, const uint32_t state[4]);
 /* Canonical JSON and hashing */
 char *m2p_canonical_json(const char *json);
 char *m2p_hash_value(const char *json);      /* SHA-256 hex */
-uint32_t m2p_hash_state(const char *json);   /* FNV-1a fingerprint */
+uint32_t m2p_hash_state(const char *json);   /* FNV-1a fingerprint; 0 with m2p_last_error set: not JSON */
 
 /* Ed25519 over canonical JSON (strict RFC 8032 verification) */
 char *m2p_generate_key_pair(void);           /* {"publicKey":…,"secretKey":…} */

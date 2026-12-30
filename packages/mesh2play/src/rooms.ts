@@ -182,6 +182,7 @@ export class RoomImpl implements Room {
 
   /** Starts renewing the seat. */
   start(): void {
+    if (this.gone) return;
     this.timer ??= setInterval(() => void this.renew(), RENEW_MS);
     (this.timer as { unref?: () => void }).unref?.();
   }
@@ -332,7 +333,7 @@ export class RoomsImpl implements Rooms {
         throw e;
       }
     };
-    let view = await ask(), waiting = 0, stopped = false;
+    let view = await ask(), waiting = 0, stopped = false, place: Waiting | undefined;
     const fns = new Set<(n: number) => void>();
     const count = () => {
       const n = view.status === 'waiting' ? view.waiting : 0;
@@ -347,9 +348,14 @@ export class RoomsImpl implements Rooms {
         if (stopped) throw given();
         if (view.status === 'matched' && view.room !== this.played) {
           const seat = await hub.matchRoom(this.host.me, o.type);
-          if (stopped) throw given();
+          if (stopped) {
+            await hub.leaveRoom('seat' in seat ? seat.room.id : seat.waiting.room).catch(() => {});
+            throw given();
+          }
           this.played = view.room;
-          return 'seat' in seat ? this.enter(seat) : this.wait(seat, () => hub.matchRoom(this.host.me, o.type)).ready;
+          if ('seat' in seat) return this.enter(seat);
+          place = this.wait(seat, () => hub.matchRoom(this.host.me, o.type));
+          return place.ready;
         }
         await new Promise((r) => setTimeout(r, WAIT_POLL_MS));
         if (stopped) throw given();
@@ -371,6 +377,7 @@ export class RoomsImpl implements Rooms {
       ready,
       cancel: () => {
         stopped = true;
+        place?.cancel();
         void hub.cancelMatch().catch(() => {});
       },
       on: (_e, fn) => (fns.add(fn), () => fns.delete(fn)),
@@ -397,14 +404,19 @@ export class RoomsImpl implements Rooms {
 
   private async enter(entry: RoomEntry): Promise<Room> {
     const room = new RoomImpl(this.host, entry);
-    await this.host.entered(room);
+    try {
+      await this.host.entered(room);
+    } catch (e) {
+      await room.leave(); // its place is not kept for a player that could not come in
+      throw e;
+    }
     room.start();
     return room;
   }
 
   private wait(first: Extract<RoomJoin, { waiting: unknown }>, ask: () => Promise<RoomJoin>): Waiting {
     let position = first.waiting.position;
-    let stopped = false;
+    let stopped = false, got = false;
     const fns = new Set<(p: number) => void>();
     const room = first.waiting.room;
     const ready = new Promise<Room>((resolve, reject) => {
@@ -412,14 +424,21 @@ export class RoomsImpl implements Rooms {
         if (stopped) return reject(new Error('Mesh2Play: stopped waiting'));
         try {
           const r = await ask();
-          if (stopped) return reject(new Error('Mesh2Play: stopped waiting'));
-          if ('seat' in r) return resolve(await this.enter(r));
+          if (stopped) {
+            // (Given a place as it stopped: let go.)
+            await this.host.hub.leaveRoom(room).catch(() => {});
+            return reject(new Error('Mesh2Play: stopped waiting'));
+          }
+          if ('seat' in r) {
+            got = true;
+            return resolve(await this.enter(r));
+          }
           if (r.waiting.position !== position) {
             position = r.waiting.position;
             for (const fn of [...fns]) fn(position);
           }
         } catch (e) {
-          if (e instanceof HubError && e.status < 500 && e.status !== 0 && e.status !== 429) return reject(e);
+          if (got || (e instanceof HubError && e.status < 500 && e.status !== 0 && e.status !== 429)) return reject(e);
         }
         setTimeout(() => void poll(), WAIT_POLL_MS);
       };
@@ -433,6 +452,7 @@ export class RoomsImpl implements Rooms {
       },
       ready,
       cancel: () => {
+        if (stopped || got) return; // in already: `room.leave`
         stopped = true;
         void this.host.hub.leaveRoom(room).catch(() => {});
       },

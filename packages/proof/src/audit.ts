@@ -1,5 +1,4 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { BP, Rng, seedFrom } from '@mesh2play/core';
 import { hashValue, signValue, verifyValue } from './crypto';
 
 /**
@@ -71,20 +70,6 @@ export function answerAudit(secretKey: string, auditor: string, task: string, co
 export const verifyAnswer = (a: AuditAnswer): boolean =>
   verifyValue(a.auditor, { task: a.task, computed: a.computed }, a.sig);
 
-/**
- * Commit-reveal for audits coordinated over the mesh (where answers travel
- * in public gossip): each auditor first publishes `commit`, and only after
- * the deadline its `reveal`. Nobody can copy an answer they have not seen yet.
- */
-export function commitAudit(secretKey: string, auditor: string, task: string, computed: string, salt: string): { commit: string; reveal: AuditAnswer & { salt: string } } {
-  if (!/^[0-9a-f]{32,128}$/.test(salt)) throw new Error('commitAudit: salt must be 16+ random bytes in hex');
-  return { commit: hashValue({ task, computed, auditor, salt }), reveal: { ...answerAudit(secretKey, auditor, task, computed), salt } };
-}
-
-/** Checks a reveal against the commitment published before the deadline. */
-export const verifyReveal = (commit: string, r: AuditAnswer & { salt: string }): boolean =>
-  verifyAnswer(r) && hashValue({ task: r.task, computed: r.computed, auditor: r.auditor, salt: r.salt }) === commit;
-
 /** Outcome of judging an audit. */
 export type AuditOutcome =
   /** They told the truth. */
@@ -104,16 +89,6 @@ export function judgeAudit(task: AuditTask, answer: AuditAnswer, expected?: stri
   if (expected === undefined && task.claimed === undefined) throw new Error('judgeAudit: needs the claimed result (judge with the full task, not the blind one)');
   if (expected !== undefined) return answer.computed === expected ? 'confirmed' : 'auditor_failed_canary';
   return answer.computed === task.claimed ? 'confirmed' : 'disputed';
-}
-
-/**
- * Should this chunk be audited? Verifiable from the beacon: nobody knows in
- * advance what will be checked, anyone can confirm it afterwards.
- * Probability grows with value: base `rateBp`, always if `value >= alwaysAbove`.
- */
-export function shouldAudit(beaconValue: string, chunkId: string, rateBp: number, value = 0, alwaysAbove = Infinity): boolean {
-  if (value >= alwaysAbove) return true;
-  return new Rng(seedFrom(beaconValue, chunkId)).chance(Math.min(BP, rateBp));
 }
 
 // ---------------------------------------------------------------------------

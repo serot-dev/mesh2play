@@ -126,6 +126,11 @@ async function play(): Promise<void> {
 
   const title = () => {
     playing(false);
+    // Signed out: nothing of that player stays connected.
+    if (world && world.account !== account?.game.account?.id) {
+      void world.world.then((w) => w.leave()).catch(() => {});
+      world = null;
+    }
     titleScreen(app, () => (account && !account.signedIn ? choose() : afterSignIn()));
   };
 

@@ -44,7 +44,7 @@ const emailSchema = z.string().trim().toLowerCase().max(254).regex(/^[\x21-\x7e]
 /**
  * Complete, framework-independent authentication service.
  *
- * - Email + password sign-up and login (bcrypt, attempt brake, no account enumeration).
+ * - Email + password sign-up and login (bcrypt, attempt brake; a login never tells whether the email has an account).
  * - Google sign-in (ID token verified against Google).
  * - Signed sessions with global revocation.
  *
@@ -87,11 +87,12 @@ export class AuthService {
     const key = `email:${email.data}`;
     const locked = this.throttle.lockedFor(key);
     if (locked) return { ok: false, error: 'locked', retryAfterMs: locked };
+    // Counted before the slow comparison: many attempts at once would all be let through otherwise.
+    const lock = this.throttle.fail(key);
     const account = await this.o.store.findByEmail(email.data);
     // ALWAYS compare (even if it does not exist) so registered emails do not leak.
     const ok = await verifyPassword(password, account?.passwordHash);
     if (!ok || !account) {
-      const lock = this.throttle.fail(key);
       return lock ? { ok: false, error: 'locked', retryAfterMs: lock } : { ok: false, error: 'invalid_credentials' };
     }
     this.throttle.succeed(key);
@@ -142,9 +143,9 @@ export class AuthService {
     const key = `password:${accountId}`;
     const locked = this.throttle.lockedFor(key);
     if (locked) return { ok: false, error: 'locked', retryAfterMs: locked };
+    const lock = this.throttle.fail(key);
     const a = await this.o.store.findById(accountId);
     if (!a || !(await verifyPassword(current, a.passwordHash))) {
-      const lock = this.throttle.fail(key);
       return lock ? { ok: false, error: 'locked', retryAfterMs: lock } : { ok: false, error: 'invalid_credentials' };
     }
     this.throttle.succeed(key);

@@ -2,6 +2,8 @@
 /**
  * Failed-attempt brake per key (email, IP…).
  * After `maxFailures` failures it locks for a time that doubles on every lock.
+ * Checking a password takes a while: call `fail` before it and `succeed` if it was right, so
+ * attempts made at once count each other.
  * With several servers, keep this state in Redis using the same logic.
  */
 export class LoginThrottle {

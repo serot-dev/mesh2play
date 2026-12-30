@@ -9,6 +9,7 @@
 // since a bot's buttons come from its own state.
 import { own, type OwnKind } from 'mesh2play';
 import { BODIES } from './bodies';
+import { ITEM_IDS } from './items';
 import {
   COMET_DELAY,
   HZ,
@@ -27,8 +28,9 @@ import {
   type RaceState,
   type Runner,
 } from './race';
+import type { Track } from './track';
 
-/** Seconds after the start message before the race's tick 0: everyone has it by then. */
+/** Milliseconds after the start message before the race's tick 0: everyone has it by then. */
 export const START_MARGIN_MS = 1500;
 
 /** The runner a thing is: a player's own runner is the player's key; a bot's, its name (`owner/bot-1` → `bot-1`). */
@@ -37,14 +39,55 @@ const runnerOf = (thing: string): string => thing.slice(thing.indexOf('/') + 1);
 const overlap = (ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) =>
   ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 
-/** Shape check of a runner's race from the network (anything else is ignored). */
-export function isRace(v: unknown): v is RaceState {
-  const s = v as RaceState;
+const number = (v: unknown, max: number): boolean => Number.isFinite(v) && Math.abs(v as number) <= max;
+const text = (v: unknown): boolean => typeof v === 'string' && v.length <= 200;
+
+/** What a runner holds: the most each number can be (true or false for the rest). */
+const RUNNER: Readonly<Record<string, number | 'flag'>> = {
+  x: 1e7, y: 1e7, vx: 500, vy: 500, ground: 'flag', face: 1, gate: 1e3, finish: 1e9, over: 1e6, respawn: 1e4, coyote: 1e3, buffer: 1e3, jumpHeld: 'flag',
+  actionHeld: 'flag', falls: 1e6, coins: 1e6, itemSince: 1e9, stun: 1e4, safe: 1e4, doubleUntil: 1e9, airJumped: 'flag', turboUntil: 1e9, shieldUntil: 1e9,
+  magnetUntil: 1e9, starUntil: 1e9, rocketUntil: 1e9, slowUntil: 1e9, guardUntil: 1e9, launch: 1e3, bounce: 'flag', pipe: 1e3, on: 1e3,
+};
+/** What a race lists of what its runner drops, throws or uses, and the numbers in each. */
+const LISTS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  mines: { x: 1e7, y: 1e7, armed: 1e9, on: 1e3, dx: 1e6, vy: 500 },
+  blasts: { x: 1e7, y: 1e7, at: 1e9 },
+  fireballs: { x: 1e7, y: 1e7, vx: 500, vy: 500, life: 1e4 },
+  seekers: { x: 1e7, y: 1e7, life: 1e4 },
+  comets: { hit: 1e9 },
+  loose: { x: 1e7, y: 1e7, vx: 500, vy: 500, at: 1e9 },
+  puffs: { x: 1e7, y: 1e7, at: 1e9 },
+  casts: { n: 1e9, tick: 1e9 },
+  gave: { n: 1e9, tick: 1e9 },
+  incoming: { at: 1e9 },
+};
+/** The most things in one of those lists. */
+const MOST = 64;
+
+/**
+ * Checks a runner's race from the network, whole: this screen runs it, draws it and reads what is in
+ * it, so nothing in it may be missing, out of the circuit or without end. Anything else is ignored.
+ */
+export function isRace(v: unknown, track?: Track): v is RaceState {
+  const s = v as RaceState & Record<string, unknown>;
   if (!s || typeof s !== 'object' || !Array.isArray(s.order) || s.order.length !== 1 || typeof s.order[0] !== 'string') return false;
-  const r = s.runners?.[s.order[0]];
-  if (!r || typeof r !== 'object' || !Object.hasOwn(BODIES, r.body) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) return false;
-  for (const k of ['broken', 'boxes', 'enemies', 'mines', 'blasts', 'fireballs', 'seekers', 'comets', 'loose', 'puffs'] as const) if (!Array.isArray(s[k])) return false;
-  return Number.isInteger(s.tick) && s.solo === true && (s.phase === 'countdown' || s.phase === 'race' || s.phase === 'done');
+  if (!s.runners || typeof s.runners !== 'object' || !Object.hasOwn(s.runners, s.order[0])) return false;
+  const r = s.runners[s.order[0]] as Runner & Record<string, unknown>;
+  if (!r || typeof r !== 'object' || !Object.hasOwn(BODIES, r.body)) return false;
+  for (const [k, most] of Object.entries(RUNNER)) if (most === 'flag' ? typeof r[k] !== 'boolean' : !number(r[k], most)) return false;
+  const whole = (list: unknown, most: number): list is number[] => Array.isArray(list) && list.length <= most && list.every((n) => Number.isInteger(n) && n >= 0 && n <= 1e9);
+  if (!whole(r.taken, 5000) || !whole(r.pipeTo, 2) || r.pipeTo.length !== 2 || !Array.isArray(r.items) || r.items.length > 2 || !r.items.every((i) => ITEM_IDS.includes(i))) return false;
+  if (!Number.isInteger(r.gate) || r.gate < 0 || !Number.isInteger(r.on) || r.on < -1) return false;
+  if (!whole(s.broken, 5000) || !whole(s.boxes, 1000) || !whole(s.enemies, 1000)) return false;
+  for (const [k, fields] of Object.entries(LISTS)) {
+    const list = s[k];
+    if (!Array.isArray(list) || list.length > MOST) return false;
+    for (const x of list as Record<string, unknown>[]) if (!x || typeof x !== 'object' || !Object.entries(fields).every(([f, most]) => number(x[f], most))) return false;
+  }
+  if (!s.mines.every((m) => Number.isInteger(m.on) && m.on >= -1) || ![...s.seekers, ...s.comets].every((k) => text(k.target)) || !s.gave!.every((g) => text(g.to))) return false;
+  if (track && (r.gate >= track.gates.length || [r.on, ...s.mines.map((m) => m.on)].some((on) => on >= track.movers.length) || s.boxes.length !== track.boxes.length || s.enemies.length !== track.enemies.length)) return false;
+  if (!Number.isInteger(s.tick) || ![s.tick, s.start, s.end, s.bolt, s.next].every((n) => number(n, 1e9))) return false;
+  return s.solo === true && (s.phase === 'countdown' || s.phase === 'race' || s.phase === 'done');
 }
 
 /**
@@ -83,7 +126,7 @@ export function runnerKind(race: () => RaceSetup | null): OwnKind<RaceState, num
     // (No `echo` of its own: a runner whose signal drops brakes and stands where it is on the others'
     // screens, as its player's does if its phone was locked. A bot runs on: its buttons come from its state.)
     isInput,
-    isState: isRace,
+    isState: (v): v is RaceState => isRace(v, race() ? sim().track : undefined),
     smooth: 120,
     // A fall back to a checkpoint, a passage or a swap: drawn at once, not slid across the screen.
     snap: (a, b) => {

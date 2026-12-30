@@ -28,6 +28,8 @@ export const ROOM_RULES = {
   linkDefaultSeconds: 86_400,
   linkMaxSeconds: 30 * 86_400,
   linkMaxUses: 1000,
+  /** Links a room may have at once. */
+  maxLinks: 100,
   /** An expired link is kept a day, so it answers `expired`. */
   linkKeepMs: 86_400_000,
   maxInvited: 1000,
@@ -414,6 +416,8 @@ export class RoomBook {
     const r = this.live(id) ?? fail(404, 'not_found');
     if (!r.members.has(who.id) && !who.staff) fail(403, 'forbidden');
     if (r.visibility !== 'public' && r.visibility !== 'private' && r.owner !== who.id && !who.staff) fail(403, 'forbidden');
+    let links = 0;
+    for (const l of this.links.values()) if (l.room === r.id && l.until >= this.o.now() && ++links >= ROOM_RULES.maxLinks) fail(409, 'limit_reached');
     const until = this.o.now() + (b.expiresIn ?? ROOM_RULES.linkDefaultSeconds) * 1000;
     const uses = b.uses ?? null;
     this.links.set(newId, { room: r.id, uses, until });
@@ -425,6 +429,20 @@ export class RoomBook {
     const r = this.rooms.get(id) ?? this.o.fail(404, 'not_found');
     this.drop(r!);
     return {};
+  }
+
+  /** An account is erased: out of every room, waiting and list, and the kept rooms it owned go to who is in them, or close. */
+  erase(account: string): void {
+    for (const r of [...this.rooms.values()]) {
+      r.waiting = r.waiting.filter((w) => w.account !== account);
+      r.invited.delete(account);
+      r.banned.delete(account);
+      if (r.members.delete(account)) this.changed(r);
+      if (!this.rooms.has(r.id) || r.owner !== account) continue;
+      const next = [...r.members.values()].filter((m) => m.as === 'player').sort(byAge)[0];
+      if (next) r.owner = next.account;
+      else this.drop(r);
+    }
   }
 
   /**

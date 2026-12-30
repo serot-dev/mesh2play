@@ -129,22 +129,11 @@ describe('review: edges that used to misbehave', () => {
 });
 
 describe('integer math edges', () => {
-  it('applyBp is exact past 2^53, also for negative values; isqrt and ipow refuse what they cannot answer', async () => {
-    const { applyBp, isqrt, ipow } = await import('../src/math');
+  it('applyBp is exact past 2^53, also for negative values; isqrt refuses what it cannot answer', async () => {
+    const { applyBp, isqrt } = await import('../src/math');
     const exact = (v: number, bp: number) => Number((BigInt(v) * BigInt(bp) - (((BigInt(v) * BigInt(bp)) % 10000n) + 10000n) % 10000n) / 10000n);
     for (const [v, bp] of [[972_059_534_890, 5_975], [999_999_999_999, 9_999], [-15_000, 5_000], [-999_999_999_999, 9_999], [123, 4567]] as const) expect(applyBp(v, bp)).toBe(exact(v, bp));
     expect(() => isqrt(Number.NaN)).toThrow(RangeError);
     expect(isqrt(2.5)).toBe(1);
-    expect(() => ipow(2, -1)).toThrow(RangeError);
-    // Past 2^53 a power is rounded: it used to come back wrong without a word, and big exponents
-    // took one step each (ipow(1, 1e12) froze).
-    expect(ipow(3, 33)).toBe(5559060566555523);
-    expect(() => ipow(3, 34)).toThrow(RangeError);
-    expect(() => ipow(2, 60)).toThrow(RangeError);
-    expect(ipow(1, 1e12)).toBe(1);
-    expect(ipow(-1, 1e12 + 1)).toBe(-1);
-    expect(ipow(0, 0)).toBe(1);
-    expect(ipow(-2, 3)).toBe(-8);
-    expect(ipow(3, 4)).toBe(81);
   });
 });

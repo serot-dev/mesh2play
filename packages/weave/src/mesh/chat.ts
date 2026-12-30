@@ -2,9 +2,9 @@
 import { TokenBucket } from '../transport/ratelimit';
 import type { SendOptions } from '../transport/transport';
 
-/** Control and direction characters: they can break layouts or fake extra lines. */
+/** Control and direction characters: they can break layouts or fake extra lines. As the hub's: the joiners of emoji and Persian, and the marks of mixed-direction text, stay. */
 // eslint-disable-next-line no-control-regex
-const UNSAFE = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]');
+const UNSAFE = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u200b\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff]');
 
 /** What Chat needs from the connections (PeerLinks fits). */
 export interface ChatLinks {

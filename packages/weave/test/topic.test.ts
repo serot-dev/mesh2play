@@ -363,7 +363,27 @@ describe('Topic: a tree for what many follow', () => {
     for (const c of tree.children) net.trees.get(c)!.receive(liar, { t: 'm2p.t', n: 'news', k: 'd', e: 0, q: 2, d: 'fake', s: 'ab'.repeat(64) });
     net.run(500);
     expect([...got.values()].every((v) => v === 'the real news')).toBe(true);
+    // Nor from a run made up, far ahead: the real news still arrives after it.
+    for (const c of tree.children) net.trees.get(c)!.receive(liar, { t: 'm2p.t', n: 'news', k: 'd', e: 9e15, q: 1, d: 'fake', s: 'ab'.repeat(64) });
+    net.run(500);
+    (net.trees.get(pub('root')) as Topic<string, number>).publish('more real news');
+    net.run(500);
+    expect([...got.values()].every((v) => v === 'more real news')).toBe(true);
   }, 60_000);
+
+  it('a child that floods what goes up, or asks again and again for what it missed, costs little', () => {
+    const net = new Net();
+    const root = net.add('root', { name: 'news', root: 'root', ordered: true, checks: 1, verify: () => false });
+    net.add('kid', { name: 'news', root: 'root', ordered: true });
+    net.run(2000);
+    expect(root.children).toEqual(['kid']);
+    for (let i = 0; i < 100; i++) root.publish(i);
+    net.sent = 0;
+    for (let i = 0; i < 50; i++) root.receive('kid', { t: TOPIC_TAG, n: 'news', k: 'g', e: root.run, q: 1 });
+    expect(net.sent).toBe(100);
+    for (let k = 0; k < 300; k++) root.receive('kid', { t: TOPIC_TAG, n: 'news', k: 'u', c: 1, r: 0, e: [...Array(256).keys()].map((i) => [`m${k}-${i}`, 1]) });
+    expect((root as unknown as { queue: Map<string, unknown> }).queue.size).toBeLessThanOrEqual(65_536);
+  });
 
   it('a computer takes a phone\'s place near the root, and the phone goes under it', () => {
     const net = new Net();

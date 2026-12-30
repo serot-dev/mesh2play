@@ -56,7 +56,6 @@ export class Backdrop {
       looks: this.looks,
       prev: this.prev,
       alpha: 1,
-      settled: null,
       preview: true,
     });
   }

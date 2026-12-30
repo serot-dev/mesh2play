@@ -150,9 +150,10 @@ export class KeyboardDirection {
 
   private onKey = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-    if (e.type === 'keydown') this.pressed.add(e.code);
-    else this.pressed.delete(e.code);
+    // (One that comes up is let go of wherever it is: the chat may have opened meanwhile.)
+    if (e.type === 'keyup') this.pressed.delete(e.code);
+    else if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    else this.pressed.add(e.code);
     this.update();
   };
 

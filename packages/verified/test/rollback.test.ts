@@ -418,3 +418,40 @@ describe('InputRelay catches up after a late tick', () => {
     expect(behind.slice(7)).toEqual(behind.slice(7).map(() => 0)); // then nothing waits
   });
 });
+
+describe('review: rollback, relay and replication', () => {
+  it('a relay with nobody in it confirms a tick at a time (it never ended)', () => {
+    const r = new InputRelay<number>({ emptyInput: 0, lateTicks: 1 });
+    expect([1, 2, 3].map(() => r.confirmDue().length)).toEqual([0, 1, 1]);
+  });
+
+  it('a player that left is taken out from a tick before the last ones got from it here', () => {
+    const run = (last: number) => {
+      const sim = { n: 0, snapshot: () => sim.n, restore: (s: number) => void (sim.n = s), step: (i: Readonly<Record<string, number>>) => void (sim.n = (sim.n * 3 + i.a! + i.b! * 5) % 1_000_003) };
+      const s = new RollbackSession<number, number>(sim, { players: ['a', 'b'], local: 'a', emptyInput: 0 });
+      for (let t = 0; t < 40; t++) {
+        s.addLocalInput(1);
+        if (t <= last) s.addRemoteInput('b', t, 1);
+        s.advance();
+      }
+      s.retire('b', 24);
+      while (s.tick < 45) {
+        s.addLocalInput(1);
+        s.advance();
+      }
+      return sim.n;
+    };
+    expect(run(30)).toBe(run(23)); // this screen had six more of its inputs than the others
+  });
+
+  it('a client back after a long silence gets everything right, what changed and changed back too', () => {
+    const rep = new Replicator({ acks: true }), mirror = new ReplicaStore();
+    const at = (t: number, v: number, w = 0) => rep.build('c', t, [[1, { v, w }]]);
+    mirror.apply(at(1, 0)!);
+    rep.ack('c', 1);
+    mirror.apply(at(2, 1)!); // it got this one, and then nothing for a while: not even its answer arrived
+    for (let t = 3; t < 200; t++) at(t, 0, t);
+    mirror.apply(at(200, 0, 200)!);
+    expect(mirror.entities.get(1)).toEqual({ v: 0, w: 200 });
+  });
+});

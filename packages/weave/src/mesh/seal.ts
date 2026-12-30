@@ -12,7 +12,8 @@ import { toBase64, fromBase64 } from '@mesh2play/core';
 const subtle = (): SubtleCrypto => globalThis.crypto.subtle;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-
+/** Players whose keys are kept. */
+const MAX_KEYS = 4096;
 
 /** A sealed message: a random nonce and the ciphertext, both base64. */
 export interface Sealed {
@@ -53,6 +54,12 @@ export class SealKeys {
       }
     });
     this.shared.set(peer, { pub, key });
+    // Bounded: an open world meets players without end, and anyone can make up more.
+    if (this.shared.size > MAX_KEYS) {
+      const oldest = this.shared.keys().next().value!;
+      this.shared.delete(oldest);
+      this.seen.delete(oldest);
+    }
     this.seen.delete(peer);
   }
 
@@ -73,6 +80,7 @@ export class SealKeys {
     if (seen.has(m.n)) return null;
     try {
       const plain = await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64(m.n), additionalData: enc.encode(`${peer}>${this.me}`) }, key, fromBase64(m.c));
+      if (this.seen.get(peer)?.has(m.n)) return null; // another copy, opened while this one was being opened
       seen.add(m.n);
       if (seen.size > 4096) seen.delete(seen.values().next().value!); // the oldest goes: bounded memory
       this.seen.set(peer, seen);

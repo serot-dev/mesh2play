@@ -9,7 +9,7 @@ npm i @mesh2play/proof
 ```ts
 import { arbitrateStep, findDivergence, resolveSortition, tallyVotes } from '@mesh2play/proof';
 
-const judges = resolveSortition(tickets, beaconValue, 3, weightOf);   // nobody knew in advance
+const judges = resolveSortition(tickets, { beacon, match, epoch }, 3, weightOf);   // nobody knew in advance
 const verdict = tallyVotes(judges.map((t) => t.node), signedCheckpoints);
 const { tick } = await findDivergence(agreed, disputed, honest, suspect); // log2(n) rounds
 ```

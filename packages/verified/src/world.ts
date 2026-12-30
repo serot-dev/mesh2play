@@ -50,6 +50,8 @@ export interface VerifiedWorldOptions {
   sign?(value: unknown): string;
   /** Checks a carried action's signature against its author's key (its player id). */
   verify?(by: string, value: unknown, signature: string): boolean;
+  /** Whether the author of a carried action plays here (default: anyone; a key made up just now signs as well as any). */
+  member?(by: string): boolean;
   /** Ticks one frame may run to catch up (default 8; in the background, where frames are rare, all that are due). */
   maxCatchUp?: number;
   /**
@@ -183,6 +185,9 @@ const AWAY_SILENCE = 2000;
 /** What a device that slept runs of its things to bring them up to date, at most: ticks, and ms. */
 const REPLAY_TICKS = 7200;
 const REPLAY_MS = 100;
+/** Numbers of an author's actions remembered, and authors remembered. */
+const MAX_TAKEN = 256;
+const MAX_AUTHORS = 10_000;
 
 /** A thing of this player's as it was at `tick`: the newest kept at or before it (the latest for a later tick). */
 function pastOf(m: Mine, tick: number): unknown {
@@ -214,7 +219,8 @@ export class VerifiedWorld {
   private readonly owned = new Map<string, Mine>();
   private readonly peers = new Map<string, Peer>();
   private readonly values = new Map<string, { v: unknown; sentAt: number; dirty: boolean }>();
-  private readonly seen = new Set<string>();
+  /** By author, the numbers of its actions taken lately; one at `low` or under is refused (taken, or too old to tell). */
+  private readonly taken = new Map<string, { low: number; ids: Set<number> }>();
   /** Players who said goodbye or were removed, when, and until when what arrives from them (late, out of order) is ignored. */
   private readonly left = new Map<string, { at: number; until: number }>();
   private seq = 0;
@@ -243,7 +249,7 @@ export class VerifiedWorld {
     this.epoch = options.start ?? this.now();
     this.framedAt = this.now();
     // Back in a match after a reload, its actions are not taken for those it sent before.
-    this.seq = Math.max(0, Math.floor(this.framedAt - this.epoch));
+    this.seq = Date.now();
     if (options.spawn !== false) for (const [kind, k] of Object.entries(options.things)) if (k.kind === 'own') this.spawn(kind);
     this.off = options.links.onMessage((from, msg) => this.receive(from, msg));
   }
@@ -348,7 +354,7 @@ export class VerifiedWorld {
   /** Who did an action: its sender, or the author of an action carried by someone else (signature checked). */
   private authorOf(from: string, raw: Msg): string | null {
     if (raw.b === undefined || raw.b === from) return from;
-    if (typeof raw.b !== 'string' || typeof raw.s !== 'string' || !this.o.verify || this.gone(raw.b)) return null;
+    if (typeof raw.b !== 'string' || typeof raw.s !== 'string' || !this.o.verify || this.gone(raw.b) || this.o.member?.(raw.b) === false) return null;
     const rest: Msg = { ...raw };
     delete rest.t;
     delete rest.s;
@@ -641,19 +647,17 @@ export class VerifiedWorld {
       case 'a': {
         const kind = typeof raw.k === 'string' ? raw.k : '';
         const m = this.owned.get(keyOf(kind, typeof raw.x === 'string' ? raw.x : ''));
-        if (!m || typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id)) return;
+        if (!m || typeof raw.id !== 'string' || typeof raw.a !== 'string') return;
         const by = this.authorOf(from, raw);
-        if (by === null || !raw.id.startsWith(`${by}:`)) return;
-        this.saw(raw.id);
+        if (by === null || !this.first(by, raw.id)) return;
         const seen = typeof raw.v === 'number' && Number.isSafeInteger(raw.v) && raw.v >= 0 ? raw.v : undefined;
         m.affects.push({ id: raw.id, by, name: raw.a, data: raw.d, tick: this.ticks, ...(seen !== undefined ? { seen } : {}) });
         return;
       }
       case 'A': {
-        if (typeof raw.id !== 'string' || typeof raw.a !== 'string' || this.seen.has(raw.id)) return;
+        if (typeof raw.id !== 'string' || typeof raw.a !== 'string') return;
         const by = this.authorOf(from, raw);
-        if (by === null || !raw.id.startsWith(`${by}:`)) return;
-        this.saw(raw.id);
+        if (by === null || !this.first(by, raw.id)) return;
         return this.area(by, raw);
       }
       case 's':
@@ -661,10 +665,22 @@ export class VerifiedWorld {
     }
   }
 
-  /** An action already applied (or refused): the same one carried twice is not applied again. */
-  private saw(id: string): void {
-    this.seen.add(id);
-    if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
+  /**
+   * Whether this action of `by` comes for the first time: carried twice, it is applied once. Each
+   * author has its own list, so nobody can push another's old actions out of it to repeat them.
+   */
+  private first(by: string, id: string): boolean {
+    const n = Number(id.slice(by.length + 1));
+    if (!Number.isSafeInteger(n) || id !== `${by}:${n}`) return false;
+    const t = this.taken.get(by) ?? { low: -1, ids: new Set<number>() };
+    if (n <= t.low || t.ids.has(n)) return false;
+    t.ids.add(n);
+    if (t.ids.size > MAX_TAKEN) t.ids.delete((t.low = Math.min(...t.ids)));
+    // (The authors heard least lately go first.)
+    this.taken.delete(by);
+    this.taken.set(by, t);
+    if (this.taken.size > MAX_AUTHORS) this.taken.delete(this.taken.keys().next().value!);
+    return true;
   }
 
   private state(from: string, p: Peer, raw: Msg, now: number): void {

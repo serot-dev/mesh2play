@@ -51,9 +51,9 @@ console.log('1) Randomness');
 const combat = new Rng(seedFrom('match-77', 'tick', 120));
 console.log('   deterministic dice (same on every device):', [1, 2, 3].map(() => combat.int(1, 6)).join(', '));
 const nodes = Array.from({ length: 6 }, () => generateKeyPair());
-const beacon = 'f'.repeat(64);
-const tickets = nodes.map((k) => sortitionTicket(k.secretKey, k.publicKey, beacon, 12, 1, 100));
-console.log('   three judges for match 12, drawn in private:', resolveSortition(tickets, beacon, 3, () => 100).map((t) => t.node.slice(0, 6)).join(', '));
+const draw = { beacon: 'f'.repeat(64), match: 12, epoch: 1 };
+const tickets = nodes.map((k) => sortitionTicket(k.secretKey, k.publicKey, draw, 100));
+console.log('   three judges for match 12, drawn in private:', resolveSortition(tickets, draw, 3, () => 100).map((t) => t.node.slice(0, 6)).join(', '));
 const drand = new DrandVerifier();
 console.log('   drand round 1000 verified:', drand.verify({
   round: 1000,

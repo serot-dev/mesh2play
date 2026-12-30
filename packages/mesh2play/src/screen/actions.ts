@@ -1,4 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { webStorage } from '../session/game';
 
 /**
  * Where each action comes from. `keys` are `KeyboardEvent.code` values (`'KeyA'`, `'Space'`,
@@ -98,7 +99,7 @@ export class ActionInput<A extends string> {
     this.store =
       o.storage !== undefined
         ? o.storage
-        : ((globalThis as { localStorage?: BindingStore }).localStorage ?? null);
+        : (webStorage() ?? null);
     this.key = o.storageKey ?? 'm2p.controls';
     this.load();
     this.target = o.target ?? (globalThis as { window?: EventTarget }).window;
@@ -193,7 +194,11 @@ export class ActionInput<A extends string> {
   /** Back to the game's default bindings (and forgets the saved ones). */
   reset(): void {
     this.current = structuredClone(this.defaults);
-    this.store?.removeItem(this.key);
+    try {
+      this.store?.removeItem(this.key);
+    } catch {
+      /* storage blocked: nothing was saved */
+    }
   }
 
   /**
@@ -264,6 +269,8 @@ export class ActionInput<A extends string> {
 
   private onKey = (e: Event) => {
     const k = e as KeyboardEvent;
+    // Let go of wherever it is: pressed in the game, a key may come up in the chat that opened meanwhile.
+    if (k.type === 'keyup') return void this.keysDown.delete(k.code);
     const el = k.target as Partial<HTMLElement> | null;
     // The page's own controls keep their keys: a text field all of them, a button or a link the
     // ones that press it (taking those would also cancel the press, as a bound key is not passed on).
@@ -279,11 +286,9 @@ export class ActionInput<A extends string> {
     )
       return;
     if (!k.code) return;
-    if (k.type === 'keydown') {
-      this.keysDown.add(k.code);
-      // A bound key must not also scroll the page (Space, arrows).
-      if (this.actions.some((a) => this.current.keys[a].includes(k.code))) k.preventDefault?.();
-    } else this.keysDown.delete(k.code);
+    this.keysDown.add(k.code);
+    // A bound key must not also scroll the page (Space, arrows).
+    if (this.actions.some((a) => this.current.keys[a].includes(k.code))) k.preventDefault?.();
   };
 
   private releaseAll = () => {

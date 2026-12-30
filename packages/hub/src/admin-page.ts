@@ -1,4 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
+import { fromHex, toBase64 } from '@mesh2play/core';
+import { sha256 } from '@mesh2play/proof';
 
 /**
  * The staff page served at `/admin`: signed in with a staff account or the admin token (kept in
@@ -22,7 +24,7 @@ body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: var(--ink); back
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
 header h1 { font-size: 16px; margin: 0; flex: 1; }
 header span { color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav { display: flex; gap: 4px; overflow-x: auto; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
 nav button { white-space: nowrap; border-color: transparent; background: none; color: var(--soft); }
 nav button[aria-current] { background: var(--chip); color: var(--ink); font-weight: 600; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px; }
@@ -557,6 +559,9 @@ tr.group td { background: var(--chip); font-weight: 600; }
 </html>
 `;
 
+/** Only its own script and style run, by their hash: nothing written into the page would. */
+const only = (tag: string) => `'sha256-${toBase64(fromHex(sha256(ADMIN_PAGE.split(`<${tag}>`)[1]!.split(`</${tag}>`)[0]!)))}'`;
+
 /** Its headers: never cached, never framed, and it may only talk to this hub. */
 export const ADMIN_PAGE_HEADERS: Record<string, string> = {
   'content-type': 'text/html; charset=utf-8',
@@ -564,5 +569,5 @@ export const ADMIN_PAGE_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
-  'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'content-security-policy': `default-src 'none'; script-src ${only('script')}; style-src ${only('style')}; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 };

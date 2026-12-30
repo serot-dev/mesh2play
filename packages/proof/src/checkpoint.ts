@@ -19,58 +19,6 @@ export interface Checkpoint {
 /** Id (hash) of a checkpoint. */
 export const checkpointId = (c: Checkpoint): string => hashValue(c);
 
-/**
- * Chain of checkpoints of a sector.
- *
- * @example
- * ```ts
- * const chain = new CheckpointChain(sectorId);
- * chain.append(world.tick, world.snapshot(), inputsSinceLast);
- * CheckpointChain.verify(chain.items); // true
- * ```
- */
-export class CheckpointChain {
-  readonly items: Checkpoint[] = [];
-
-  constructor(readonly sector: number) {}
-
-  /** Last id of the chain ('' if empty). */
-  get head(): string {
-    const last = this.items.at(-1);
-    return last ? checkpointId(last) : '';
-  }
-
-  /**
-   * Appends a checkpoint from a state and actions.
-   * @param state the snapshot (hashed with SHA-256) or an already computed root string.
-   */
-  append(tick: number, state: unknown, inputs: unknown[]): Checkpoint {
-    const last = this.items.at(-1);
-    if (last && tick <= last.tick) throw new Error('Checkpoint ticks must increase');
-    const cp: Checkpoint = {
-      sector: this.sector,
-      tick,
-      state: typeof state === 'string' ? state : hashValue(state),
-      inputs: hashValue(inputs),
-      prev: this.head,
-    };
-    this.items.push(cp);
-    return cp;
-  }
-
-  /** Checks that a list of checkpoints is correctly chained. */
-  static verify(items: readonly Checkpoint[]): boolean {
-    let prev = items[0]?.prev ?? '';
-    let tick = -Infinity;
-    for (const c of items) {
-      if (c.prev !== prev || c.tick <= tick) return false;
-      prev = checkpointId(c);
-      tick = c.tick;
-    }
-    return true;
-  }
-}
-
 /** A checkpoint signed by a node (its vote). */
 export interface SignedCheckpoint {
   checkpoint: Checkpoint;

@@ -8,7 +8,7 @@
 import { Rng, engineMark, fnv1a, hashState } from '@mesh2play/core';
 import { HubClock, HubError, Published, type HubClient, type HubStatusView, type Publications, type Revocation } from '@mesh2play/hub';
 import { Areas, DualTopic, TOPIC_TAG, Topic, canCarry, deviceKind, estimate, type SendOptions, type TopicValue } from '@mesh2play/weave';
-import { Mesh2Play, type LastRoom, type StoreLike } from './session/game';
+import { Mesh2Play, webStorage, type LastRoom, type StoreLike } from './session/game';
 import { hashValue, receiptId, signReceipt, signValue, verifyValue, verifyValueLater, type Receipt } from '@mesh2play/proof';
 import { COMMITTEE_TAG, Committee, VerifiedWorld, committeeSize, type Action, type AnyKind, type CommitteeSpec, type Gift, type Importance, type Fault, type Outcome, type Links, type Mandate, type OwnSpec, type Position, type SharedContext, type StepContext, type ThingView, type Viewer } from '@mesh2play/verified';
 import { RoomsImpl, type LeaveReason, type Room, type RoomHost, type RoomImpl, type RoomOptions, type Rooms } from './rooms';
@@ -878,6 +878,7 @@ class WorldImpl implements World, RoomHost {
     // A link closed: a tree's child gone, or its parent lost; or a witness.
     links.onStatus((peer, st) => {
       if (st !== 'closed') return;
+      for (const x of [this.beacons, this.heardIds, this.tellIds, this.carried]) x.delete(peer);
       for (const t of this.topics.values()) t.gone(peer);
       for (const e of this.sharedThings.values()) {
         e.watched?.w.gone(peer);
@@ -988,6 +989,7 @@ class WorldImpl implements World, RoomHost {
           return false; // not a key
         }
       },
+      member: (by) => this.scene !== 'room' || this.seated?.as(by) === 'player',
     });
     this.verified.setAway(this.hidden); // (a match that starts while the page is in the background)
     this.matchOffs = [
@@ -1373,7 +1375,10 @@ class WorldImpl implements World, RoomHost {
     // it (the crowd): in a packed crowd those that may keep it are seldom among one's nearest few,
     // and a committee that lost a member must find another (it links with them when it takes them).
     // (One that plays another version has its own.)
-    const may = (p: string) => !this.otherVersions.has(p) && (o.keep?.(p) ?? true);
+    // (Spectators watch: they neither keep it nor do anything to it.)
+    const may = (p: string) => !this.otherVersions.has(p) && this.seated?.as(p) !== 'spectator' && (o.keep?.(p) ?? true);
+    // In a room, only its players act on it (in a big one, some never link with this player, which cannot tell).
+    const acts = (p: string) => !this.room || !this.seated || this.seated.as(p) === 'player' || (this.big && this.seated.as(p) === undefined);
     const candidates = () => {
       const weight = (p: string) => ((this.links.carries?.(p) ?? (p !== this.me || canCarry())) ? 1 : PHONE_WEIGHT);
       const out: { id: string; weight: number; far?: boolean }[] = may(this.me) ? [{ id: this.me, weight: weight(this.me) }] : [];
@@ -1412,7 +1417,7 @@ class WorldImpl implements World, RoomHost {
     // How many it asks for whoever is here: with fewer, it is provisional (what it gives of value waits).
     const ideal = () => o.size ?? committeeSize({ importance: o.importance ?? 'normal', cheaters: 0.1, candidates: Infinity });
     const common = {
-      ...this.rulesOf(id, wire, o, sleep), candidates, size, ideal, may,
+      ...this.rulesOf(id, wire, o, sleep), candidates, size, ideal, may, acts,
       // Whoever watches it for what it gives gets each tick too.
       auditors: () => this.sharedThings.get(wire)?.watched?.w.witnesses ?? [],
       // (Places come rounded to `grain`, and are shown a moment late.)
@@ -2238,7 +2243,7 @@ class WorldImpl implements World, RoomHost {
     if (m.k === 'd') {
       let book = this.heardIds.get(from);
       if (!book || m.z === 1) this.heardIds.set(from, (book = new Map()));
-      if (Array.isArray(m.a)) for (const d of m.a.slice(0, 256)) if (Array.isArray(d) && typeof d[0] === 'number' && typeof d[1] === 'string' && d[1].length <= 256) book.set(d[0], d[1]);
+      if (Array.isArray(m.a)) for (const d of m.a.slice(0, 256)) if (Array.isArray(d) && typeof d[0] === 'number' && typeof d[1] === 'string' && d[1].length <= 256 && book.size < 5000) book.set(d[0], d[1]);
       if (!Array.isArray(m.e)) return;
       for (const row of m.e.slice(0, 64)) {
         if (!Array.isArray(row) || row.length < 5) continue;
@@ -2253,13 +2258,17 @@ class WorldImpl implements World, RoomHost {
       return;
     }
     if (m.k === 'f' && typeof m.to === 'string' && isMsg(m.m) && typeof m.m.s === 'string') {
-      // Carried for a neighbour, to a player this one reaches: 30 a second at most for each.
-      const c = this.carried.get(from);
-      const turn = c && now - c.at < 1000 ? c : { at: now, n: 0 };
-      if (++turn.n > 30) return;
-      this.carried.set(from, turn);
-      if (this.links.route(m.to) === 'direct') this.links.send(m.to, m.m, { reliable: true });
+      // Carried for a neighbour, to a player this one reaches.
+      if (this.carries(from) && this.links.route(m.to) === 'direct') this.links.send(m.to, m.m, { reliable: true });
     }
+  }
+
+  /** Whether this player carries one more action for `from`: 30 a second at most. */
+  private carries(from: string): boolean {
+    const now = this.clock(), c = this.carried.get(from);
+    const turn = c && now - c.at < 1000 ? c : { at: now, n: 0 };
+    this.carried.set(from, turn);
+    return ++turn.n <= 30;
   }
 
   /** An action to a player this one cannot reach: carried by the neighbour that sees it (it is signed). */
@@ -2273,7 +2282,7 @@ class WorldImpl implements World, RoomHost {
   private relayArea(from: string, msg: unknown): void {
     if (!isMsg(msg) || msg.t !== 'm2p.v' || msg.o !== 'A' || msg.h !== undefined || msg.b !== from || typeof msg.s !== 'string' || typeof msg.id !== 'string') return;
     const c = msg.c, r = msg.r;
-    if (!Array.isArray(c) || !finite(c[0]) || !finite(c[1]) || !finite(r) || this.relayed.has(msg.id)) return;
+    if (!Array.isArray(c) || !finite(c[0]) || !finite(c[1]) || !finite(r) || this.relayed.has(msg.id) || !this.carries(from)) return;
     this.relayed.add(msg.id);
     if (this.relayed.size > 1000) this.relayed.delete(this.relayed.values().next().value!);
     for (const n of this.areas.neighbours) {
@@ -2598,7 +2607,7 @@ class WorldImpl implements World, RoomHost {
  */
 export async function joinWorld(o: JoinOptions): Promise<World> {
   const session = typeof o.hub === 'string'
-    ? await Mesh2Play.create({ hubUrl: o.hub, store: o.store ?? (globalThis as { localStorage?: StoreLike }).localStorage })
+    ? await Mesh2Play.create({ hubUrl: o.hub, store: o.store ?? webStorage() })
     : o.hub;
   const hub = session.hub;
   if (!hub) throw new Error('Mesh2Play: joinWorld needs a hub');
@@ -2629,13 +2638,17 @@ export async function joinWorld(o: JoinOptions): Promise<World> {
   world.published.take(await Promise.race([published, new Promise<undefined>((r) => (slow = setTimeout(() => r(undefined), PUBLISHED_WAIT_MS)))]));
   clearTimeout(slow);
   world.start(clock);
-  if (o.room) {
-    if ('quick' in o.room) await world.rooms.quick(o.room.quick);
+  try {
+    if (!o.room) await world.roam();
+    else if ('quick' in o.room) await world.rooms.quick(o.room.quick);
     else if ('create' in o.room) await world.rooms.create(o.room.create);
     else {
       const r = await world.rooms.join(o.room.join, o.room.as);
       if ('ready' in r) await r.ready;
     }
-  } else await world.roam();
+  } catch (e) {
+    await world.leave(); // nobody gets this world: its links and timers go
+    throw e;
+  }
   return world;
 }

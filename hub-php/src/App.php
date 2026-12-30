@@ -34,15 +34,8 @@ final class App
     private const ATTACK_SUSPECTS = 5;
     /** Offline branches remembered per checkpoint; more than one is already flagged. */
     private const MAX_BRANCHES = 16;
-    /** The staff page's headers: never cached, never framed, and it may only talk to this hub. */
-    private const ADMIN_PAGE_HEADERS = [
-        'Content-Type' => 'text/html; charset=utf-8',
-        'Cache-Control' => 'no-store',
-        'X-Content-Type-Options' => 'nosniff',
-        'Referrer-Policy' => 'no-referrer',
-        'X-Frame-Options' => 'DENY',
-        'Content-Security-Policy' => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-    ];
+    /** Loot boxes and offline sessions remembered per account (as the Node hub). */
+    private const MAX_MARKS = 10000;
     private const ROOM = '/^[\w.:-]{1,64}$/D';
     /** A player's short note about its device and connections (`describeConnections` in @mesh2play/weave). */
     private const INFO = '/^[\w=;.,-]{0,120}$/D';
@@ -254,7 +247,7 @@ final class App
             // The staff page for `GET /v1/admin/online` (from a sub-folder too): static, it asks for the
             // token and keeps it in memory only.
             if (!$this->cfg['edge_only'] && ($method === 'GET' || $method === 'HEAD') && preg_match('#^(/[^/]+)*/admin$#', $path) && !str_contains($path, '/v1/')) {
-                return [200, self::ADMIN_PAGE_HEADERS, (string) file_get_contents(__DIR__ . '/admin.html')];
+                return self::adminPage();
             }
             $query = self::parseQuery((string) parse_url($uri, PHP_URL_QUERY));
             $path = preg_replace('#^.*?(/v1/)#', '/v1/', $path) ?? $path; // works from a sub-folder too
@@ -684,22 +677,23 @@ final class App
     private function rateLimit(array $buckets): void
     {
         $t = $this->now();
-        $refill = function (array $b, float $cap) use ($t): array {
-            // A clock set back (NTP) used to drain the bucket and block an honest client for as long.
-            return ['tokens' => min($cap, $b['tokens'] + (max(0, $t - $b['at']) / 60000) * $cap), 'at' => max($b['at'], $t)];
-        };
         $caps = [];
         foreach ($buckets as [$key, $times]) {
             $caps[$key] = (float) $this->cfg['rate_per_minute'] * $times;
         }
         if (function_exists('apcu_fetch') && apcu_enabled()) {
-            $now = [];
+            $taken = [];
+            $ok = true;
             foreach ($caps as $key => $cap) {
-                $now[$key] = $refill(apcu_fetch('m2p_rate_' . $key) ?: ['tokens' => $cap, 'at' => $t], $cap);
+                $cost = (int) ceil(60_000_000 / $cap); // of a minute, in µs
+                if (!self::takeCached("m2p_rate:$key", $cost, $t * 1000)) {
+                    $ok = false;
+                    break;
+                }
+                $taken["m2p_rate:$key"] = $cost;
             }
-            $ok = min(array_map(static fn ($b) => $b['tokens'], $now)) >= 1;
-            foreach ($now as $key => $b) {
-                apcu_store('m2p_rate_' . $key, ['tokens' => $b['tokens'] - ($ok ? 1 : 0), 'at' => $b['at']], 120);
+            foreach ($ok ? [] : $taken as $key => $cost) {
+                apcu_dec($key, $cost); // all or none
             }
         } else {
             // One conditional UPDATE per bucket: atomic, so parallel requests from one address cannot
@@ -728,6 +722,29 @@ final class App
         if (!$ok) {
             throw new Fail(429, 'rate_limited');
         }
+    }
+
+    /**
+     * Takes a token from one bucket in APCu, by compare-and-swap: parallel requests cannot take the
+     * same one. What is kept is when the bucket will be full again, at most a minute from now.
+     */
+    private static function takeCached(string $key, int $cost, int $now): bool
+    {
+        for ($i = 0; $i < 100; $i++) {
+            apcu_add($key, $now, 600);
+            $full = apcu_fetch($key);
+            if (!is_int($full)) {
+                continue; // it expired just now
+            }
+            $next = min(max($full, $now), $now + 60_000_000) + $cost; // (a clock set back does not block for longer)
+            if ($next > $now + 60_000_000) {
+                return false;
+            }
+            if (apcu_cas($key, $full, $next)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Takes a token from one bucket in a single statement (see rateLimit). */
@@ -979,6 +996,7 @@ final class App
             return;
         }
         $this->db->upsert('m2p_kv', ['k' => 'guests_swept', 'v' => (string) $this->now()], ['k']);
+        $this->db->run("DELETE FROM m2p_kv WHERE k LIKE 'guestip:%' AND v < ?", ['[' . ($this->now() - 3600000)]); // addresses, kept an hour
         foreach ($this->db->all('SELECT id FROM m2p_accounts WHERE guest = 1 AND seen < ? LIMIT 1000', [$this->now() - $this->guestTtl()]) as $r) {
             $this->dropGuest($r['id']);
         }
@@ -994,18 +1012,21 @@ final class App
         if ($this->status()['maintenance']) {
             throw new Fail(503, 'maintenance');
         }
-        $k = 'guestip:' . self::rateKey($this->ip);
-        $prev = json_decode((string) ($this->db->one('SELECT v FROM m2p_kv WHERE k = ?', [$k])['v'] ?? '[]'), true);
-        $recent = array_values(array_filter(is_array($prev) ? $prev : [], fn ($at) => is_int($at) && $at > $this->now() - 3600000));
-        if (count($recent) >= max(1, (int) ($g['per_ip_per_hour'] ?? 5))) {
-            throw new Fail(429, 'rate_limited');
-        }
         $this->sweepGuests(true);
         if ((int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_accounts WHERE guest = 1')['n'] >= max(1, (int) ($g['max'] ?? 100000))) {
             throw new Fail(503, 'guests_full');
         }
-        $recent[] = $this->now();
-        $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode($recent)], ['k']);
+        // Guests made from this address in the last hour, the latest first (`sweepGuests` forgets old ones by it).
+        $this->db->tx(function () use ($g) {
+            $k = 'guestip:' . self::rateKey($this->ip);
+            $this->db->upsert('m2p_kv', ['k' => $k, 'v' => '[]'], ['k'], []);
+            $made = json_decode((string) $this->db->one('SELECT v FROM m2p_kv WHERE k = ?' . $this->db->forUpdate(), [$k])['v'], true);
+            $recent = array_values(array_filter(is_array($made) ? $made : [], fn ($at) => is_int($at) && $at > $this->now() - 3600000));
+            if (count($recent) >= max(1, (int) ($g['per_ip_per_hour'] ?? 5))) {
+                throw new Fail(429, 'rate_limited');
+            }
+            $this->db->upsert('m2p_kv', ['k' => $k, 'v' => json_encode([$this->now(), ...$recent])], ['k']);
+        });
         $a = ['id' => $this->uuid(), 'email' => null, 'banned' => 0, 'sv' => 0, 'guest' => 1, 'seen' => $this->now()];
         $this->db->run('INSERT INTO m2p_accounts (id, email, banned, sv, created, guest, seen) VALUES (?, NULL, 0, 0, ?, 1, ?)', [$a['id'], $this->now(), $this->now()]);
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
@@ -1260,12 +1281,8 @@ final class App
         $next = self::str($b->newPassword ?? null, 200);
         $row = $this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [$a['id']]);
         $k = 'password:' . $a['id'];
-        $t = $this->db->one('SELECT * FROM m2p_throttle WHERE k = ?', [$k]);
-        if ($t && (int) $t['locked_until'] > $this->now()) {
-            throw new Fail(429, 'locked');
-        }
+        $this->throttle($k);
         if (!$row || $row['hash'] === null || !password_verify($pw, (string) $row['hash'])) {
-            $this->throttleFail($k, $t);
             throw new Fail(401, 'invalid_credentials');
         }
         self::checkPassword($next);
@@ -1301,18 +1318,26 @@ final class App
         return ['token' => $this->issue($a), 'account' => $this->view($a)];
     }
 
-    /** Records a failed password: 5 failures lock for 1 min, doubling on every lock up to 1 h (same as the Node hub). */
-    private function throttleFail(string $k, ?array $t): void
+    /**
+     * One more try at a password: 5 failures lock for 1 min, doubling on every lock up to 1 h (same
+     * as the Node hub). Counted before the slow comparison, or many at once would all be let
+     * through; the right password deletes the row.
+     */
+    private function throttle(string $k): void
     {
-        $failures = ($t ? (int) $t['failures'] : 0) + 1;
-        $locks = $t ? (int) $t['locks'] : 0;
-        $until = $t ? (int) $t['locked_until'] : 0;
-        if ($failures >= 5) {
-            $until = $this->now() + min(3600000, 60000 * (2 ** $locks));
-            $locks++;
-            $failures = 0;
-        }
-        $this->db->upsert('m2p_throttle', ['k' => $k, 'failures' => $failures, 'locked_until' => $until, 'locks' => $locks], ['k']);
+        $this->db->ephemeralTx(function () use ($k) {
+            $this->db->upsert('m2p_throttle', ['k' => $k, 'failures' => 0, 'locked_until' => 0, 'locks' => 0], ['k'], []);
+            ['failures' => $failures, 'locked_until' => $until, 'locks' => $locks] = array_map('intval', $this->db->one('SELECT failures, locked_until, locks FROM m2p_throttle WHERE k = ?' . $this->db->forUpdate(), [$k]));
+            if ($until > $this->now()) {
+                throw new Fail(429, 'locked');
+            }
+            if (++$failures >= 5) {
+                $until = $this->now() + min(3600000, 60000 * (2 ** $locks));
+                $locks++;
+                $failures = 0;
+            }
+            $this->db->run('UPDATE m2p_throttle SET failures = ?, locked_until = ?, locks = ? WHERE k = ?', [$failures, $until, $locks, $k]);
+        });
         if (random_int(0, 99) === 0 && (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_throttle')['n'] > 100000) {
             // Many keys = someone trying random emails. Forget every key that was never locked (at
             // most 4 failures: forgetting them gives an attacker who paid 100,000 requests 4 more
@@ -1328,17 +1353,13 @@ final class App
         $email = strtolower(trim(self::str($b->email ?? null, 254)));
         $pw = self::str($b->password ?? null, 200);
         $k = 'email:' . $email;
-        $t = $this->db->one('SELECT * FROM m2p_throttle WHERE k = ?', [$k]);
-        if ($t && (int) $t['locked_until'] > $this->now()) {
-            throw new Fail(429, 'locked');
-        }
+        $this->throttle($k);
         $a = $this->db->one('SELECT * FROM m2p_accounts WHERE email = ?', [$email]);
         // Always run a bcrypt comparison so timing does not reveal which emails exist.
         // At the configured cost: a fixed 12 told missing emails apart on hubs set to another cost.
         $dummy = sprintf('$2y$%02d$abcdefghijklmnopqrstuuJ3k1PE0lUo0Uq7l2V4Xk8sPS0yYq1C2', min(31, max(4, (int) $this->cfg['bcrypt_cost'])));
         $ok = password_verify($pw, $a['hash'] ?? $dummy);
         if (!$ok || !$a) {
-            $this->throttleFail($k, $t);
             throw new Fail(401, 'invalid_credentials');
         }
         $this->db->run('DELETE FROM m2p_throttle WHERE k = ?', [$k]);
@@ -1425,6 +1446,9 @@ final class App
                     $old = $live[0]['pk'];
                     $this->db->run('UPDATE m2p_keys SET retired = ? WHERE pk = ?', [$this->now(), $old]);
                     $this->db->run('DELETE FROM m2p_presence WHERE peer = ?', [$old]);
+                    foreach ($this->db->all('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NOT NULL ORDER BY retired DESC, added DESC, pk LIMIT 100 OFFSET 100', [$a['id']]) as $r) {
+                        $this->db->run('DELETE FROM m2p_keys WHERE pk = ?', [$r['pk']]);
+                    }
                 }
                 $this->db->upsert('m2p_keys', ['pk' => $pk, 'account' => $a['id'], 'retired' => null, 'added' => $this->now()], ['pk']);
             });
@@ -2374,6 +2398,7 @@ final class App
         $this->db->run('DELETE FROM m2p_party_invites WHERE account = ?', [$id]);
         $this->db->run('DELETE FROM m2p_messages WHERE sender = ? OR to_acc = ?', [$id, $id]);
         $this->db->run('DELETE FROM m2p_seats WHERE account = ?', [$id]);
+        $this->rooms()->erase($id);
         $g = $this->db->one('SELECT guild FROM m2p_guild_members WHERE account = ?', [$id]);
         if ($g) {
             $this->db->run('DELETE FROM m2p_guild_members WHERE account = ?', [$id]);
@@ -2404,14 +2429,11 @@ final class App
             // Re-authenticate, under the same brake as a password change: a stolen session must
             // not be able to guess the password here without limit.
             $k = 'password:' . $a['id'];
-            $t = $this->db->one('SELECT * FROM m2p_throttle WHERE k = ?', [$k]);
-            if ($t && (int) $t['locked_until'] > $this->now()) {
-                throw new Fail(429, 'locked');
-            }
-            if (!password_verify((string) ($b->password ?? ''), $a['hash'])) {
-                $this->throttleFail($k, $t);
+            $this->throttle($k);
+            if (!password_verify(self::str($b->password ?? '', 200), $a['hash'])) {
                 throw new Fail(401, 'invalid_credentials');
             }
+            $this->db->run('DELETE FROM m2p_throttle WHERE k = ?', [$k]);
         }
         $this->economy()->sweep();
         $this->db->tx(fn () => $this->erase($a['id']));
@@ -2764,15 +2786,20 @@ final class App
         }
         if ($kind === 'agree') {
             self::match(self::HEX64, $player);
-            $this->db->tx(function () use ($a, $player, $standing) {
-                $value = $standing ? 1 : 0;
-                $this->db->upsert('m2p_reputation', ['node' => $player, 'score' => 0], ['node'], []);
-                $score = (int) $this->db->one('SELECT score FROM m2p_reputation WHERE node = ?' . $this->db->forUpdate(), [$player])['score'];
-                $prev = (int) ($this->db->one('SELECT value FROM m2p_reports WHERE reporter = ? AND node = ?', [$a['id'], $player])['value'] ?? 0);
-                $this->db->upsert('m2p_reports', ['reporter' => $a['id'], 'node' => $player, 'value' => $value], ['reporter', 'node']);
-                $this->db->run('UPDATE m2p_reputation SET score = ? WHERE node = ?', [min(10000, $score - $prev + $value), $player]);
+            // Only what counts is kept: any account could otherwise write a row for each key it makes up.
+            $counts = $standing && $about !== null;
+            $this->db->tx(function () use ($a, $player, $counts) {
+                $this->db->lockRows('m2p_accounts', 'id', [$a['id']]);
+                $had = $this->db->run('DELETE FROM m2p_reports WHERE reporter = ? AND node = ? AND value > 0', [$a['id'], $player])->rowCount() > 0;
+                if ($counts) {
+                    $this->db->upsert('m2p_reports', ['reporter' => $a['id'], 'node' => $player, 'value' => 1], ['reporter', 'node']);
+                }
+                if ($had !== $counts) {
+                    $this->db->upsert('m2p_reputation', ['node' => $player, 'score' => 0], ['node'], []);
+                    $this->db->run('UPDATE m2p_reputation SET score = CASE WHEN score + ? > 10000 THEN 10000 ELSE score + ? END WHERE node = ?', [$counts ? 1 : -1, $counts ? 1 : -1, $player]);
+                }
             });
-            return ['recorded' => $standing];
+            return ['recorded' => $counts];
         }
         if ($about === null) {
             return ['recorded' => false];
@@ -3208,9 +3235,7 @@ final class App
             }
             $receipt = (object) ['checkpoint' => $r->checkpoint, 'data' => $r->data, 'kind' => $r->kind, 'player' => $r->player, 'sector' => $r->sector, 'tick' => $r->tick, 'value' => $r->value];
             $id = Canonical::sha256($receipt);
-            $existing = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id]);
-            // A rejected receipt is not remembered as such: whoever saw it first cannot block the legit submission.
-            if ($existing && $existing['status'] !== 'rejected') {
+            if ($existing = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])) {
                 $results[] = ['id' => $id, 'status' => $existing['status']];
                 continue;
             }
@@ -3222,14 +3247,9 @@ final class App
                 }
             }
             $witness = $this->witnessOf($receipt, $members, $w);
-            [$status, $vouched] = $this->decide($id, $receipt, count($signers) >= intdiv(count($members), 2) + 1, $members, array_keys($signers), $witness, $witness !== null && isset($this->edges()[$w->node]));
-            $won = $this->storeReceipt($id, $receipt, $status, $members);
-            if (!$won && $status !== 'rejected') {
-                $status = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id])['status']; // a concurrent submission won
-            } elseif ($status === 'final') {
-                $this->finalize($id, $receipt, $vouched);
-            }
-            $results[] = ['id' => $id, 'status' => $status];
+            $quorum = count($signers) >= intdiv(count($members), 2) + 1;
+            $edge = $witness !== null && isset($this->edges()[$w->node]);
+            $results[] = ['id' => $id, 'status' => $this->record($id, $receipt, $members, $this->decide($id, $receipt, $quorum, $members, array_keys($signers), $witness, $edge))];
         }
         return ['results' => $results];
     }
@@ -3284,19 +3304,31 @@ final class App
 
     private const ECONOMY_KINDS = ['grant', 'consume', 'modify', 'transact'];
 
-    /** Inserts a receipt, or replaces a previously rejected copy (never a pending/final one). */
-    private function storeReceipt(string $id, \stdClass $r, string $status, array $members): bool
+    /**
+     * Keeps a receipt that was not rejected, and applies it if it is final. A
+     * rejected one leaves nothing: anybody could fill the hub with them, or block the good submission
+     * of the same one. Returns its status: another submission's, if that one came first.
+     *
+     * @param array{0: string, 1: bool} $decided what `decide` said
+     */
+    private function record(string $id, \stdClass $r, array $members, array $decided): string
     {
-        $this->db->upsert('m2p_receipts', ['id' => $id, 'body' => Canonical::encode($r), 'status' => 'rejected', 'members' => json_encode($members), 'audits' => 0, 'created' => $this->now()], ['id'], []);
+        [$status, $vouched] = $decided;
         if ($status === 'rejected') {
-            return false;
+            return $status;
         }
-        // Conditional: if two submissions race, only one moves it out of 'rejected' (and only that one finalizes).
-        $won = $this->db->run("UPDATE m2p_receipts SET status = ?, members = ?, audits = 0 WHERE id = ? AND status = 'rejected'", [$status, json_encode($members), $id])->rowCount() === 1;
-        if ($won) {
-            $this->db->run('DELETE FROM m2p_audit_votes WHERE receipt = ?', [$id]);
+        $first = $this->db->tx(function () use ($id, $r, $members, $status) {
+            $this->db->upsert('m2p_receipts', ['id' => $id, 'body' => Canonical::encode($r), 'status' => 'new', 'members' => json_encode($members), 'audits' => 0, 'created' => $this->now()], ['id'], []);
+            return $this->db->run("UPDATE m2p_receipts SET status = ? WHERE id = ? AND status = 'new'", [$status, $id])->rowCount() === 1;
+        });
+        if (!$first) {
+            // (A current read: under MariaDB's repeatable read a plain SELECT may not see the row the other one just committed.)
+            return (string) $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?' . $this->db->forUpdate(), [$id])['status'];
         }
-        return $won;
+        if ($status === 'final') {
+            $this->finalize($id, $r, $vouched);
+        }
+        return $status;
     }
 
     private function trusted(string $key): bool
@@ -3573,21 +3605,7 @@ final class App
             foreach ($receipts as $r) {
                 $id = Canonical::sha256($r);
                 $existing = $this->db->one('SELECT status FROM m2p_receipts WHERE id = ?', [$id]);
-                if ($existing && $existing['status'] !== 'rejected') {
-                    $results[] = ['id' => $id, 'status' => $existing['status']];
-                    continue;
-                }
-                [$status, $vouched] = $this->decide($id, $r, $ok, $members, array_keys($signers));
-                $won = $this->storeReceipt($id, $r, $status, $members);
-                if (!$won && $status !== 'rejected') {
-                    // A current read: under MariaDB's repeatable read a plain SELECT would not see the row a
-                    // concurrent submission committed after this transaction's first read (status came back null).
-                    $lock = $this->db->driver === 'sqlite' ? '' : ' FOR UPDATE';
-                    $status = $this->db->one("SELECT status FROM m2p_receipts WHERE id = ?$lock", [$id])['status'] ?? 'pending';
-                } elseif ($status === 'final') {
-                    $this->finalize($id, $r, $vouched);
-                }
-                $results[] = ['id' => $id, 'status' => $status];
+                $results[] = ['id' => $id, 'status' => $existing['status'] ?? $this->record($id, $r, $members, $this->decide($id, $r, $ok, $members, array_keys($signers)))];
             }
             return ['root' => $root, 'results' => $results];
         });
@@ -3745,34 +3763,33 @@ final class App
         return (int) ($this->db->one('SELECT score FROM m2p_reputation WHERE node = ?', [$k])['score'] ?? 0);
     }
 
-    /** Hash-chain beacon (one value per minute, one week per season), cached on disk. */
+    /** Hash-chain beacon (one value per minute; another chain each week, or the week before would tell what comes), cached on disk. */
     private function beacon(): array
     {
         $n = 10080;
-        $file = rtrim((string) $this->cfg['data_dir'], '/') . '/m2p-beacon-' . substr($this->hmac('beacon-file'), 0, 16) . '.bin';
+        $minute = intdiv($this->now(), 60000);
+        [$season, $epoch] = [intdiv($minute, $n), $minute % $n + 1]; // from 1: 0 is the commitment
+        $base = rtrim((string) $this->cfg['data_dir'], '/') . '/m2p-beacon-' . substr($this->hmac('beacon-file'), 0, 16);
+        $file = "$base-$season.bin";
         $chain = is_file($file) ? (string) @file_get_contents($file) : '';
-        if (is_file($file) && (fileperms($file) & 0077)) {
-            @chmod($file, 0600); // written by an older version: readable by others
-        }
         if (strlen($chain) !== ($n + 1) * 32) {
-            $h = hash('sha256', $this->hmac('beacon-seed'), true);
-            $parts = [$n => $h];
-            for ($i = $n - 1; $i >= 0; $i--) {
-                $h = hash('sha256', $h, true);
-                $parts[$i] = $h;
+            $h = hash('sha256', $this->hmac("beacon-seed|$season"), true);
+            $parts = [$h];
+            for ($i = 0; $i < $n; $i++) {
+                $parts[] = $h = hash('sha256', $h, true);
             }
-            ksort($parts);
-            $chain = implode('', $parts);
-            // It holds every future beacon value: owner-only (a data_dir in a shared /tmp would let the
-            // host's other users read them), written whole and then renamed into place.
+            $chain = implode('', array_reverse($parts));
+            array_map(static fn ($old) => @unlink($old), glob("$base*") ?: []); // the seasons before
+            // It holds the values to come of this season: owner-only (a data_dir in a shared /tmp would let
+            // the host's other users read them), written whole and then renamed into place.
             $tmp = $file . '.' . bin2hex(random_bytes(4));
+            $mask = umask(0077);
             if (@file_put_contents($tmp, $chain, LOCK_EX) !== false) {
-                @chmod($tmp, 0600);
                 @rename($tmp, $file) || @unlink($tmp);
             }
+            umask($mask);
         }
-        $epoch = intdiv($this->now(), 60000) % $n;
-        return ['epoch' => $epoch, 'value' => bin2hex(substr($chain, $epoch * 32, 32)), 'commitment' => bin2hex(substr($chain, 0, 32))];
+        return ['season' => $season, 'epoch' => $epoch, 'value' => bin2hex(substr($chain, $epoch * 32, 32)), 'commitment' => bin2hex(substr($chain, 0, 32))];
     }
 
     // -------------------------------------------------------- solo/offline
@@ -3786,6 +3803,15 @@ final class App
         return ['boxId' => $box, 'n' => $n, 'seed' => $this->hmac("loot|{$a['id']}|$box|$n")];
     }
 
+    /** The names of loot boxes and of offline sessions are the player's word, and each takes a place for ever: not without end. */
+    private function roomForMark(string $id): void
+    {
+        $n = $this->db->one('SELECT (SELECT COUNT(*) FROM m2p_loot_counts WHERE account = ?) + (SELECT COUNT(DISTINCT checkpoint) FROM m2p_offline WHERE account = ?) AS n', [$id, $id])['n'];
+        if ((int) $n >= self::MAX_MARKS) {
+            throw new Fail(409, 'limit_reached');
+        }
+    }
+
     private function lootClaim(array $c): array
     {
         $a = $this->member($c);
@@ -3793,6 +3819,12 @@ final class App
         $box = self::str($b->boxId ?? null, 128, 1);
         $n = self::int($b->n ?? null);
         return $this->db->tx(function () use ($a, $box, $n) {
+            if (!$this->db->one('SELECT 1 FROM m2p_loot_counts WHERE account = ? AND box = ?', [$a['id'], $box])) {
+                if ($n !== 0) {
+                    throw new Fail(409, 'conflict');
+                }
+                $this->roomForMark($a['id']);
+            }
             $this->db->upsert('m2p_loot_counts', ['account' => $a['id'], 'box' => $box, 'n' => 0], ['account', 'box'], []);
             if ($this->db->run('UPDATE m2p_loot_counts SET n = n + 1 WHERE account = ? AND box = ? AND n = ?', [$a['id'], $box, $n])->rowCount() !== 1) {
                 throw new Fail(409, 'conflict');
@@ -3822,6 +3854,9 @@ final class App
         $known = fn (string $h) => $this->db->one('SELECT len FROM m2p_offline WHERE account = ? AND checkpoint = ? AND head = ?', [$a['id'], $cp, $h]);
         // Branches before this sync (a longer head replacing its shorter self below is not a new one).
         $before = (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_offline WHERE account = ? AND checkpoint = ?', [$a['id'], $cp])['n'];
+        if (!$before) {
+            $this->roomForMark($a['id']);
+        }
         // The answer to an earlier sync was lost and the player played on: the same session,
         // longer. Proven by hashing the entries since, it replaces the shorter head (as in Node).
         if ($from && is_array($entries) && !$known($head) && ($prev = $known($from->head)) && (int) $prev['len'] === $from->length
@@ -4922,6 +4957,21 @@ final class App
         $this->changeStatus(static fn ($s) => $change + $s);
         $this->staffLog($who, 'status', '', $b);
         return $this->publicStatus();
+    }
+
+    /** The staff page: never cached, never framed, it may only talk to this hub, and only its own script and style run (by their hash). */
+    private static function adminPage(): array
+    {
+        $page = (string) file_get_contents(__DIR__ . '/admin.html');
+        $only = static fn (string $tag): string => preg_match("#<$tag>(.*?)</$tag>#s", $page, $m) ? "'sha256-" . base64_encode(hash('sha256', $m[1], true)) . "'" : "'none'";
+        return [200, [
+            'Content-Type' => 'text/html; charset=utf-8',
+            'Cache-Control' => 'no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Frame-Options' => 'DENY',
+            'Content-Security-Policy' => "default-src 'none'; script-src {$only('script')}; style-src {$only('style')}; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ], $page];
     }
 
     private function adminFlags(array $c): array

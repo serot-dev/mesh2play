@@ -41,11 +41,12 @@ export class Account {
    * without it (several players on one test page) it lives in memory only.
    */
   static async open(hub: HubAccess, remember: boolean): Promise<Account> {
-    const local: LocalStore = remember ? webStore(localStorage) : new MemoryStore();
+    const kept = remember ? storage() : null;
+    const local: LocalStore = kept ? webStore(kept) : new MemoryStore();
     const game = await Mesh2Play.create({
       hubUrl: hub.url,
       ...(hub.fetch ? { fetch: hub.fetch } : {}),
-      store: remember ? localStorage : local,
+      store: kept ?? local,
     });
     const account = new Account(game, local);
     const status = game.hub!.status().then((s) => void (account.google = s.signIn?.google ?? null), () => {});
@@ -182,6 +183,15 @@ export class Account {
     } catch {
       return readProfile(null);
     }
+  }
+}
+
+/** localStorage, or null where the browser refuses even to give it (a page inside another with no permissions). */
+function storage(): Storage | null {
+  try {
+    return localStorage;
+  } catch {
+    return null;
   }
 }
 

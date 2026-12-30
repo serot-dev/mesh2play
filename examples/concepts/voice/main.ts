@@ -96,14 +96,22 @@ playground(async (p: Player) => {
   $('start').onclick = async () => {
     if (voice) return stop();
     audio = new AudioContext(); // after a click: browsers only play sound once the player has interacted
-    stream =
-      $<HTMLSelectElement>('source').value === 'mic'
-        ? // Needs HTTPS and the player's permission. The three filters are on by default in browsers;
-          // they help with speakers and noisy rooms, and can clip a voice (switch them off to compare).
-          await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: checked('ec'), noiseSuppression: checked('ns'), autoGainControl: checked('agc') },
-          })
-        : tone(audio);
+    $<HTMLButtonElement>('start').disabled = true; // until the player answers about the microphone
+    try {
+      stream =
+        $<HTMLSelectElement>('source').value === 'mic'
+          ? // Needs HTTPS and the player's permission. The three filters are on by default in browsers;
+            // they help with speakers and noisy rooms, and can clip a voice (switch them off to compare).
+            await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: checked('ec'), noiseSuppression: checked('ns'), autoGainControl: checked('agc') },
+            })
+          : tone(audio);
+    } catch {
+      p.log(p.t('No microphone: the browser or the player refused it.', 'Sin micrófono: lo ha denegado el navegador o el jugador.'));
+      return stop();
+    } finally {
+      $<HTMLButtonElement>('start').disabled = false;
+    }
     $('start').textContent = `⏹ ${p.t('Stop voice', 'Parar voz')}`;
     voice = new VoiceChat({
       signaler: p.signaler()!, // the game's signaling: voice signals are kept apart

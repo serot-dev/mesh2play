@@ -366,6 +366,8 @@ export interface CommitteeOptions<S, A> {
    * another committee met through others (`met`) is given way to only if its leader may.
    */
   may?(player: string): boolean;
+  /** Whether a player may do things to it (default: anyone): what another does or adds is not taken here. */
+  acts?(player: string): boolean;
   /**
    * At the leader: who audits it from outside (operator nodes, witnesses): each tick goes to them
    * too, and they run it and check its hash, but never confirm, vote or lead.
@@ -1045,6 +1047,7 @@ export class Committee<S, A> {
    * the next tick. With its signature (`proof`), the members that ask for it get it.
    */
   offer(player: string, total: number, proof?: { v: number; s: string }): void {
+    if (!this.acts(player)) return;
     if (proof) this.keepProof(player, proof.v, proof.s);
     if (!idOf(player) || totalOf(total) === null || total <= this.countedOf(player)) return;
     this.stir();
@@ -1060,7 +1063,7 @@ export class Committee<S, A> {
 
   /** Does something to the thing: sent to every member, run once in the next tick of whoever leads. */
   act(action: { name: string; data: A; seen?: number }, also?: (a: Action<A>, signature?: string) => void): string {
-    return this.make(action, false, also).id;
+    return this.acts(this.o.me) ? this.make(action, false, also).id : '';
   }
 
   /**
@@ -1071,9 +1074,13 @@ export class Committee<S, A> {
    * A player outside the committee hears it from the state the leader sends it (`heard`).
    */
   attempt(action: { name: string; data: A; seen?: number }, also?: (a: Action<A>, signature?: string) => void): { id: string; outcome: Promise<Outcome> } {
-    if (this.trying.size >= MAX_TRYING) return { id: '', outcome: Promise.resolve('undone') };
+    if (this.trying.size >= MAX_TRYING || !this.acts(this.o.me)) return { id: '', outcome: Promise.resolve('undone') };
     const a = this.make(action, true, also);
     return { id: a.id, outcome: new Promise<Outcome>((done) => this.trying.set(a.id, { at: a.at!, done })) };
+  }
+
+  private acts(player: string): boolean {
+    return this.o.acts?.(player) !== false;
   }
 
   private make(action: { name: string; data: A; seen?: number }, attempt: boolean, also?: (a: Action<A>, signature?: string) => void): Action<A> {
@@ -1188,7 +1195,7 @@ export class Committee<S, A> {
    */
   relay(raw: unknown, by: string, signature?: string): void {
     const a = isObj(raw) ? this.actionOf(raw) : null;
-    if (!a || a.by !== by || this.tooOld(a)) return;
+    if (!a || a.by !== by || !this.acts(by) || this.tooOld(a)) return;
     this.evidence.sure(a, signature);
     this.evidenceCame(a);
     if (this.pool.has(`${a.by}|${a.id}`) || this.ranAlready(a)) return;
@@ -1286,11 +1293,11 @@ export class Committee<S, A> {
         if (Array.isArray(raw.as)) {
           for (const x of raw.as.slice(0, MAX_TICK_ACTS)) {
             const a = Array.isArray(x) && isObj(x[0]) ? this.actionOf(x[0]) : null;
-            if (a && this.pool.size < MAX_POOL) this.takeChecked(a, sigOf((x as unknown[])[1]), from, true);
+            if (a && this.acts(a.by) && this.pool.size < MAX_POOL) this.takeChecked(a, sigOf((x as unknown[])[1]), from, true);
           }
         } else if (isObj(raw.a)) {
           const a = this.actionOf(raw.a);
-          if (!a) return true;
+          if (!a || !this.acts(a.by)) return true;
           // From its actor (not passed on): to the leader too, or to the committee as this one knows it,
           // in case the actor did not know it.
           const key = `${a.by}|${a.id}`, sig = sigOf(raw.s);
@@ -3201,8 +3208,8 @@ export class Committee<S, A> {
       const n = intOf(x.n);
       if (n === null || n <= this.n) continue;
       const w = intOf(x.w);
-      if (w !== null && w <= this.n + 1) this.n = n - 1;
-      const tick = n === this.n + 1 ? this.tickOf(x, n) : null;
+      // (Those between changed nothing. Its own tick stays where it is until this one proves right.)
+      const tick = n === this.n + 1 || (w !== null && w <= this.n + 1) ? this.tickOf(x, n) : null;
       if (!tick) return took;
       const next = this.run(this.st, tick);
       if (this.hashOf(next) !== tick.h) return took;
@@ -3294,6 +3301,7 @@ export class Committee<S, A> {
 
   /** A player's total, from it or passed on: once its signature is checked, kept to be counted (passed on too if it came from the player). */
   private totalIn(p: string, v: number, s: unknown, from: string, shown = false): void {
+    if (!this.acts(p)) return;
     const open = this.openTot.get(p);
     const fresh = () => v > this.countedOf(p) && v > (this.offered.get(p) ?? 0);
     if (!fresh() && !(open && v >= open.v)) return;

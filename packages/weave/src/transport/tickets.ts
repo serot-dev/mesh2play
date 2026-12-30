@@ -34,7 +34,8 @@ export class TicketIssuer {
   /** Issues a ticket for a subject (account or session id). */
   async issue(subject: string): Promise<string> {
     const nonce = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-    const body = `${encodeURIComponent(subject)}.${this.now() + this.ttlMs}.${nonce}`;
+    // (Dots too: they separate the parts, and an email has one.)
+    const body = `${encodeURIComponent(subject).replaceAll('.', '%2E')}.${this.now() + this.ttlMs}.${nonce}`;
     const sig = await crypto.subtle.sign('HMAC', await this.key, new TextEncoder().encode(body));
     return `${body}.${toBase64Url(sig)}`;
   }

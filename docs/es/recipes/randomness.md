@@ -38,9 +38,10 @@ Usa **ids de caja estables** (`boss:7`, `chest:forest:17`, `daily:2026-11-25`), 
 ## Sortear jueces
 
 ```ts
-const ticket = sortitionTicket(miClaveSecreta, miClavePublica, beaconValue, matchId, epoch, miPeso);
+const draw = { beacon: beaconValue, match: matchId, epoch };
+const ticket = sortitionTicket(miClaveSecreta, miClavePublica, draw, miPeso);
 // cada uno enseña su papeleta; todos los dispositivos calculan los mismos tres:
-const jueces = resolveSortition(tickets, beaconValue, 3, weightOf);
+const jueces = resolveSortition(tickets, draw, 3, weightOf);
 ```
 
 ## Azar público

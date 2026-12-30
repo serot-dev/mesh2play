@@ -1,79 +1,28 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { BP, Rng, seedFrom } from '@mesh2play/core';
 import { checkpointId, verifyCheckpoint, type SignedCheckpoint } from './checkpoint';
 import { vrfProve, vrfVerify } from './vrf';
 
-/** Candidate node for a tribunal. */
-export interface NodeCandidate {
-  /** Node public key. */
-  id: string;
-  /** Lottery weight (reputation, connection quality…). Integer > 0. */
-  weight: number;
-  /** Region / virtual server of the node. */
-  region?: string;
-  /** Owner account (a node never judges sectors where its account plays). */
-  account?: string;
+/** What is being drawn: the judges of one match in one epoch, from the beacon's value for it. */
+export interface Draw {
+  beacon: string;
+  /** The match's number. */
+  match: number;
+  epoch: number;
 }
 
-/** Options for choosing a tribunal. */
-export interface SelectOptions {
-  /** Tribunal size (default 3). */
-  size?: number;
-  /** Only nodes from this region (keeps ping low). */
-  region?: string;
-  /** Excluded accounts (those that play in it, their guild…). */
-  excludeAccounts?: Iterable<string>;
-}
-
-/**
- * PUBLIC sortition: picks the judges of a match (`sector`: its number) with a weighted, verifiable
- * draw from the beacon value. Anyone can repeat it.
- * Prefer {@link sortitionTicket} (private) when nodes could be targeted in advance.
- */
-export function selectTribunal(
-  beaconValue: string,
-  sector: number,
-  candidates: readonly NodeCandidate[],
-  o: SelectOptions = {},
-): NodeCandidate[] {
-  const excluded = new Set(o.excludeAccounts ?? []);
-  // Canonical order by id so the draw does not depend on arrival order.
-  let pool = candidates
-    .filter((c) => c.weight > 0 && (!o.region || c.region === o.region) && !(c.account && excluded.has(c.account)))
-    .slice()
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const rng = new Rng(seedFrom(beaconValue, sector));
-  const out: NodeCandidate[] = [];
-  const size = o.size ?? 3;
-  // Whole weights (a fractional reputation counts down to the unit below); a pool whose total is
-  // past 2^32 draws with a fraction of the total instead of `int` (which allows 2^32 values).
-  pool = pool.map((c) => ({ ...c, weight: Math.floor(c.weight) })).filter((c) => c.weight >= 1);
-  while (out.length < size && pool.length) {
-    const total = pool.reduce((n, c) => n + c.weight, 0);
-    let roll = total <= 4294967296 ? rng.int(1, total) : Math.floor(rng.float() * total) + 1;
-    const idx = pool.findIndex((c) => (roll -= c.weight) <= 0);
-    const won = pool[idx]!;
-    out.push(won);
-    // One seat per node and per account: a node listed twice, or a second key of the same account,
-    // took another seat, and the hub refuses such a tribunal (one account per seat): it never reached quorum.
-    pool = pool.filter((c) => c.id !== won.id && !(won.account && c.account === won.account));
-  }
-  return out;
-}
-
-/** A node's private lottery ticket for a sector and epoch. */
+/** A node's private lottery ticket for a {@link Draw}. */
 export interface SortitionTicket {
   node: string;
-  sector: number;
+  match: number;
   epoch: number;
   weight: number;
   /** VRF proof (hex). */
   proof: string;
-  /** Score: lower wins. Decimal string of an integer (BigInt-safe, JSON-safe). */
+  /** Score: lower wins. A whole number as text (it does not fit in a `number`). */
   score: string;
 }
 
-const sortitionInput = (beaconValue: string, sector: number, epoch: number) => `mesh2play/sortition/${beaconValue}/${sector}/${epoch}`;
+const sortitionInput = (d: Draw) => `mesh2play/sortition/${d.beacon}/${d.match}/${d.epoch}`;
 
 function scoreOf(output: string, weight: number): bigint {
   // First 8 bytes of the VRF output as an unsigned integer, divided by weight:
@@ -89,41 +38,37 @@ function scoreOf(output: string, weight: number): bigint {
  *
  * @example
  * ```ts
- * const t = sortitionTicket(mySecretKey, myPublicKey, beaconValue, matchNumber, epoch, myWeight);
- * if (t.score < announceThreshold) broadcast(t);         // optional pre-filter
- * const judges = resolveSortition(receivedTickets, beaconValue, 3, weightOf);
+ * const draw = { beacon: beaconValue, match: matchNumber, epoch };
+ * broadcast(sortitionTicket(mySecretKey, myPublicKey, draw, myWeight));
+ * const judges = resolveSortition(receivedTickets, draw, 3, weightOf);
  * ```
  */
-export function sortitionTicket(
-  secretKey: string,
-  node: string,
-  beaconValue: string,
-  sector: number,
-  epoch: number,
-  weight: number,
-): SortitionTicket {
-  const { output, proof } = vrfProve(secretKey, sortitionInput(beaconValue, sector, epoch));
-  return { node, sector, epoch, weight, proof, score: scoreOf(output, weight).toString() };
+export function sortitionTicket(secretKey: string, node: string, draw: Draw, weight: number): SortitionTicket {
+  const { output, proof } = vrfProve(secretKey, sortitionInput(draw));
+  return { node, match: draw.match, epoch: draw.epoch, weight, proof, score: scoreOf(output, weight).toString() };
 }
 
-/** Verifies a ticket (proof and score). `weightOf` must return the weight the hub knows for that node. */
-export function verifyTicket(t: SortitionTicket, beaconValue: string, weightOf: (node: string) => number): boolean {
+/** Verifies a ticket for this draw (proof and score). `weightOf` must return the weight the hub knows for that node. */
+export function verifyTicket(t: SortitionTicket, draw: Draw, weightOf: (node: string) => number): boolean {
+  // (A valid ticket of another match or epoch does not count here: a node could try many and show its best.)
+  if (t.match !== draw.match || t.epoch !== draw.epoch) return false;
   const w = weightOf(t.node);
-  if (w <= 0 || w !== t.weight) return false;
-  const out = vrfVerify(t.node, sortitionInput(beaconValue, t.sector, t.epoch), t.proof);
+  if (!(w > 0) || w !== t.weight) return false;
+  const out = vrfVerify(t.node, sortitionInput(draw), t.proof);
   return out !== null && scoreOf(out, w).toString() === t.score;
 }
 
 /** Picks the winners among received tickets: valid ones with the lowest scores (ties by node id). */
 export function resolveSortition(
   tickets: readonly SortitionTicket[],
-  beaconValue: string,
+  draw: Draw,
   size: number,
   weightOf: (node: string) => number,
 ): SortitionTicket[] {
-  const seen = new Set<string>();
-  return tickets
-    .filter((t) => !seen.has(t.node) && seen.add(t.node) && verifyTicket(t, beaconValue, weightOf))
+  // One per node, the first that is valid: a false one sent in its name does not take its place.
+  const valid = new Map<string, SortitionTicket>();
+  for (const t of tickets) if (!valid.has(t.node) && verifyTicket(t, draw, weightOf)) valid.set(t.node, t);
+  return [...valid.values()]
     .sort((a, b) => {
       const d = BigInt(a.score) - BigInt(b.score);
       return d < 0n ? -1 : d > 0n ? 1 : a.node < b.node ? -1 : 1;
@@ -170,14 +115,6 @@ export function measuredRtt(samples: readonly number[], minSamples = 3): number 
 export function rankByRtt(samples: Readonly<Record<string, readonly number[]>>, minSamples = 3): string[] {
   const rtt = new Map(Object.entries(samples).map(([id, s]) => [id, measuredRtt(s, minSamples)]));
   return [...rtt.keys()].sort((a, b) => rtt.get(a)! - rtt.get(b)! || (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/**
- * "Shadow member": should a judge of yours secretly join these as an extra,
- * invisible replica? Verifiable afterwards from the beacon, unpredictable before.
- */
-export function shadowMembership(beaconValue: string, sector: number, rateBp: number): boolean {
-  return new Rng(seedFrom('shadow', beaconValue, sector)).chance(Math.min(BP, rateBp));
 }
 
 /** Result of a tribunal vote. */

@@ -265,4 +265,33 @@ describe('undoing receipts', () => {
     expect(e.assets('ana')).toEqual(was);
     expect(out.lost).toEqual([]);
   });
+
+  it('money kept out of reach in a trade or a bid pays what is owed when it comes back', () => {
+    const w = world(1), e = w.e;
+    const grant = (id: string, player: string, data: Record<string, unknown>) => e.applyReceipt(id, { kind: 'grant', player, data, sector: 0, tick: 0, checkpoint: '', value: 0 } as Receipt);
+    grant('own', 'ana', { add: { gold: 50 } });
+    grant('cheat', 'ana', { add: { gold: 100 } });
+    grant('sale', 'ben', { items: [{ uid: 'bow', kind: 'bow' }] });
+    grant('rich', 'cris', { add: { gold: 500 } });
+    const trade = e.offer('ana', 'ben', { currency: { gold: 90 } }, { currency: { gold: 1 } });
+    const l = e.list('ben', 'bow', { currency: 'gold', amount: 40 }, { auction: { ms: DAY } });
+    e.bid('ana', l.id, 40);
+    w.undo([{ id: 'cheat', account: 'ana' }], false, false);
+    expect(e.assets('ana')).toMatchObject({ balances: {}, owed: { gold: 80 } });
+    e.bid('cris', l.id, 60);
+    expect(e.assets('ana')).toMatchObject({ balances: {}, owed: { gold: 40 } });
+    e.cancelTrade('ana', trade.id);
+    expect(e.balance('ana', 'gold')).toBe(50);
+    expect(e.assets('ana').owed).toBeUndefined();
+  });
+
+  it('a purchase already paid is never refused, and unpaid orders do not pile up', () => {
+    const w = world(1), e = w.e, pack = { id: 'pack', name: 'Pack', price: { amount: 100, currency: 'eur' }, grants: { add: { gems: 1 } }, limit: 1 };
+    expect(e.fulfil(e.createOrder('ana', pack, 'apple', 'iap-1').id, pack)).toBe(true);
+    expect(() => e.createOrder('ana', pack, 'custom')).toThrow('limit_reached');
+    e.fulfil(e.createOrder('ana', pack, 'apple', 'iap-2').id, pack);
+    expect(e.order('iap-2')?.status).toBe('over_limit');
+    for (let i = 0; i < 50; i++) e.createOrder('ben', pack, 'custom');
+    expect(() => e.createOrder('ben', pack, 'custom')).toThrow('limit_reached');
+  });
 });

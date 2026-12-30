@@ -26,6 +26,8 @@ export const ECONOMY_RULES = {
   maxAmount: 1_000_000_000_000,
   /** Largest balance (2^53 − 1): beyond it, operations are refused instead of losing precision. */
   maxBalance: Number.MAX_SAFE_INTEGER,
+  /** Unpaid orders an account may open in a day. */
+  maxPendingOrders: 50,
   /** Longest entitlement in one grant (100 years). */
   maxEntitlementDays: 36_500,
   /** Uid prefixes reserved for the hub (shop, orders, admin grants): receipts cannot use them. */
@@ -356,7 +358,7 @@ export class Economy {
     return this.unhold(account, name, this.held(account, name) - this.balance(account, name));
   }
 
-  /** What an account earns, or is paid by another: what it owes first. */
+  /** What an account earns, is paid by another or gets back from a trade or a bid: what it owes first. */
   private earn(account: string, name: string, amount: number, until = 0): void {
     const m = this.owed.get(account), due = Math.min(amount, m?.get(name) ?? 0);
     if (m && due) {
@@ -868,7 +870,7 @@ export class Economy {
         this.journal?.touch(this.listings, ref);
         this.journal?.toggle(this.openListings, ref);
         this.journal?.toggle(this.openAuctions, ref);
-        if (l.bidder) this.add(l.bidder, l.price.currency, l.bid);
+        if (l.bidder) this.earn(l.bidder, l.price.currency, l.bid);
         l.status = 'cancelled';
         this.openListings.delete(ref);
         this.openAuctions.delete(ref);
@@ -1010,7 +1012,7 @@ export class Economy {
       const it = this.items.get(u);
       if (it?.locked === `trade:${tr.id}`) it.locked = null;
     }
-    for (const [c, n] of Object.entries(tr.give.currency ?? {})) this.add(tr.from, c, n);
+    for (const [c, n] of Object.entries(tr.give.currency ?? {})) this.earn(tr.from, c, n);
   }
 
   private openTrade(id: string): TradeView {
@@ -1210,7 +1212,8 @@ export class Economy {
     if (!this.fits(l.seller, [[c, pay]])) this.o.fail(409, 'conflict');
     if (l.bidder !== account) this.room(account, 1);
     this.ask({ action: 'bid', account, market: l.market ?? 'global', ref: id, kind: l.kind, currency: c, amount: pay, auction: true });
-    if (l.bidder) this.add(l.bidder, c, l.bid); // the last bidder gets their money back
+    if (l.bidder === account) this.add(account, c, l.bid);
+    else if (l.bidder) this.earn(l.bidder, c, l.bid); // the last bidder gets their money back
     this.add(account, c, -pay);
     l.bid = pay;
     l.bidder = account;
@@ -1296,11 +1299,13 @@ export class Economy {
 
   // ---------------------------------------------------------------- store
 
-  /** Creates a pending order for a real-money product (payment happens at the provider). */
+  /** Creates a pending order for a real-money product (payment happens at the provider). `id`: of a purchase already paid (App Store, Google Play), which is never refused here: `fulfil` tells the staff if it is past the limit. */
   createOrder(account: string, product: Product, provider: string, id?: string): OrderView {
-    if (product.limit !== undefined) {
-      const bought = [...this.orders.values()].filter((x) => x.account === account && x.product === product.id && x.status === 'fulfilled').length;
-      if (bought >= product.limit) this.o.fail(409, 'limit_reached');
+    if (id === undefined) {
+      const mine = this.myOrders(account);
+      if (product.limit !== undefined && mine.filter((x) => x.product === product.id && x.status === 'fulfilled').length >= product.limit) this.o.fail(409, 'limit_reached');
+      // (Nobody opens so many to pay them: they would only fill the hub.)
+      if (mine.filter((x) => x.status === 'pending' && x.created > this.o.now() - 86_400_000).length >= ECONOMY_RULES.maxPendingOrders) this.o.fail(409, 'limit_reached');
     }
     const order: OrderView = { id: id ?? this.o.uuid(), account, product: product.id, provider, status: 'pending', amount: product.price.amount, currency: product.price.currency, created: this.o.now() };
     this.orders.set(order.id, order);
@@ -1356,7 +1361,7 @@ export class Economy {
     for (const id of [...this.openListings]) {
       const l = this.listings.get(id)!;
       if (l.seller === account) {
-        if (l.bidder) this.add(l.bidder, l.price.currency, l.bid); // their bid comes back
+        if (l.bidder) this.earn(l.bidder, l.price.currency, l.bid); // their bid comes back
         l.status = 'cancelled';
         this.openListings.delete(id);
         this.openAuctions.delete(id);

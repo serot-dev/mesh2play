@@ -331,7 +331,10 @@ export class RollbackSession<S, I> {
   /** Drops history that can no longer be rolled back. */
   private prune() {
     const keepFrom = Math.min(this.confirmedTick, this.tick - 1) - 1;
-    for (const t of this.snapshots.keys()) if (t < keepFrom) this.snapshots.delete(t);
+    // A little further back than what is confirmed here: a player that left is taken out from the
+    // last tick everybody has of it, which another screen may have got less of (`retire`).
+    const oldest = keepFrom - this.o.inputDelay - this.o.maxPrediction;
+    for (const t of this.snapshots.keys()) if (t < oldest) this.snapshots.delete(t);
     for (const t of this.frames.keys()) if (t < keepFrom - this.o.history) this.frames.delete(t);
   }
 }

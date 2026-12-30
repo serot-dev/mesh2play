@@ -4,6 +4,7 @@
  * signalling: a WebSocket, and each side proves its key by signing what the other made up. It gets
  * through where WebRTC does not (networks that block UDP) and opens in two round trips.
  */
+import { rateKey } from '@mesh2play/core';
 import { verifyValue } from '@mesh2play/proof';
 import { jsonCodec, type Codec } from './codec';
 import { TokenBucket } from './ratelimit';
@@ -177,7 +178,7 @@ export interface EdgeDoorOptions {
   refuse?: (player: string) => boolean;
   /** Most links at once (default 2,000): past them, `full`, and the player tries another edge hub. */
   maxLinks?: number;
-  /** Most links from one address (default 64: a school or an office share one). */
+  /** Most links from one address (default 64: a school or an office share one). An IPv6 /64, what one home gets, counts as one. */
   maxPerAddress?: number;
   /**
    * What one player may send in a second: messages (default 300) and bytes (default 512 KB), with
@@ -256,7 +257,7 @@ export class EdgeDoor {
     const verify = o.verify ?? verifyValue;
     server.on('connection', (socket, req) => {
       const forwarded = o.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() : undefined;
-      const address = forwarded || req.socket?.remoteAddress || '?';
+      const address = rateKey(forwarded || req.socket?.remoteAddress || '?');
       const link = new DoorLink(codec, socket as unknown as Raw, o.messagesPerSecond ?? 300, o.bytesPerSecond ?? 512 * 1024);
       const n = (this.perAddress.get(address) ?? 0) + 1;
       socket.on('error', () => {});

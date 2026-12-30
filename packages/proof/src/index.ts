@@ -9,21 +9,21 @@ export { sha256, hashValue, generateKeyPair, publicKeyOf, signValue, verifyValue
 export type { VrfResult } from './vrf';
 export { signInput, verifyInput, InputLedger, type SignedInput, type InputRejection } from './inputs';
 export { HashChainBeacon, BeaconVerifier } from './beacon';
-export { CheckpointChain, signCheckpoint, verifyCheckpoint, type Checkpoint, type SignedCheckpoint } from './checkpoint';
+export { signCheckpoint, verifyCheckpoint, type Checkpoint, type SignedCheckpoint } from './checkpoint';
 export {
   MerkleTree, verifyMerkleProof, snapshotLeaves, snapshotMerkleRoot,
   type MerkleStep, type SnapshotLike,
 } from './merkle';
 export {
-  selectTribunal, sortitionTicket, verifyTicket, resolveSortition, latencyWeight, measuredRtt, rankByRtt, shadowMembership, tallyVotes,
-  type NodeCandidate, type SelectOptions, type SortitionTicket, type Verdict,
+  sortitionTicket, verifyTicket, resolveSortition, latencyWeight, measuredRtt, rankByRtt, tallyVotes,
+  type Draw, type SortitionTicket, type Verdict,
 } from './tribunal';
 export {
   receiptId, signReceipt, evaluateReceipt, batchHeader, signBatch, evaluateBatch,
   type Receipt, type ReceiptSignature, type ReceiptStatus, type ReceiptPolicy, type ReceiptBatchHeader,
 } from './receipt';
 export {
-  runAudit, answerAudit, verifyAnswer, judgeAudit, blindAuditTask, commitAudit, verifyReveal, shouldAudit, findDivergence, arbitrateStep,
+  runAudit, answerAudit, verifyAnswer, judgeAudit, blindAuditTask, findDivergence, arbitrateStep,
   type ReplayableSim, type AuditTask, type AuditAnswer, type AuditOutcome, type DisputeParty, type ArbitrationResult,
 } from './audit';
 export { BondLedger, type BondEvent } from './bonds';

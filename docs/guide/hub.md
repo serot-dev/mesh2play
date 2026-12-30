@@ -220,7 +220,7 @@ const hub = createHub({
 | `POST /v1/appeals` · `GET /v1/bans` | A player's verdicts, and its appeal, signed with its device key (banned too); who may not play, signed by the hub |
 | `POST /v1/admin/restore` | Gives back undone receipts: `{ receipts: [ids] }`, 100 at most (permission `undo`) |
 | `GET /v1/admin/reports` · `/verdicts` · `POST /v1/admin/verdict` · `/appeal` | What is said of whom, what was decided, and the answers to appeals (permission `judge`) |
-| `GET /v1/beacon` | Hash-chain beacon (use drand for public randomness) |
+| `GET /v1/beacon` | Hash-chain beacon: a value a minute, `epoch` 1 to 10,080, and a new chain with its own `commitment` each week (`season`) (use drand for public randomness) |
 | `POST /v1/loot/reveal` · `POST /v1/loot/claim` | Sealed loot seed (same until claimed) |
 | `POST /v1/offline/sync` | Offline session head (replay detection) |
 | `GET /v1/leaderboards/:id` | Leaderboards (fed by final `score` receipts; each player's highest, or lowest on boards in `lowerIsBetter`, e.g. lap times, or the sum on boards in `sumBoards`, e.g. kills): one row a player, whichever of its devices it played on, with the `name` of its first character; `mine` is the score and place of who asks, on the list or not |
@@ -241,7 +241,7 @@ Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, 
 
 ## Security built in
 
-- Prepared statements only; strict input validation; 256 KB body limit.
+- Prepared statements only; strict input validation; bodies of 64 KiB at most (512 KiB in batches of receipts and payment notices).
 - Tokens are HMAC-signed and revoked instantly on ban (session version bump).
 - Bcrypt passwords, constant-time login (no account enumeration), exponential lockout.
 - Per-IP token bucket (APCu if available, database otherwise). Put Cloudflare (free plan) in front for volumetric DDoS and set `trusted_ip_headers => ['CF-Connecting-IP']`.
@@ -252,7 +252,7 @@ Errors are always `{"error": "<code>"}` with a meaningful status (`400`, `401`, 
 - **Auditors need standing too** and count once each; with `trusted_auditors_only` only operator-run auditors can confirm valuable receipts (recommended: the hub cannot know whether an auditor really replayed the checkpoint).
 - **Reputation** comes from accounts with standing only (`agree`, one opinion for each account and node, conferred from the operator's trusted nodes outward), so a crowd of fresh accounts cannot pump anyone. **Nothing said against a player takes any**: only a [verdict](#reports-verdicts-and-appeals) of the staff does.
 - **Audits are votes**: every dissent must be outvoted (`confirmations − dissents ≥ requiredAudits` → final; the reverse by one more → disputed, for an admin to resolve with `POST /v1/admin/resolve`). One hostile auditor delays a receipt; it cannot kill or pass it.
-- **Rejected receipts are not remembered**: a copy submitted first with bad signatures cannot block the legitimate submission.
+- **Rejected receipts are not remembered** (only those your staff turned down): they leave nothing in the hub, and a copy submitted first with bad signatures cannot block the legitimate submission.
 - **Exact arithmetic**: one operation moves at most 10¹² units, balances stay ≤ 2⁵³−1, fees are computed exactly; anything beyond is refused, never rounded.
 
 ### Undoing what a cheat caused
@@ -355,7 +355,7 @@ The two hubs take the same options under different names. Defaults are the same 
 | `committeeHoldSeconds` (how long what such receipts give is on hold: used at once, but it goes to no other player yet) | `committee_hold_seconds` | `60` (`0`: not at all) |
 | `undoDays` (days what a receipt changed is kept, so it can be undone) | `undo_days` | `30` (`0`: never) |
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
-| `trustProxyHeaders` (`cf-connecting-ip`, then `x-forwarded-for`) · `ipOf` | `trusted_ip_headers` (the list you give) | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
+| `trustedIpHeaders` (the headers your proxy writes the player's address in) · `ipOf` | `trusted_ip_headers` | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
 | `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
 | `signalWaitMaxMs` | `signal_wait_max` (seconds) | 25 s in Node · 0 (off) in PHP, where a waiting poll keeps a worker busy |
@@ -465,6 +465,8 @@ const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
 ```
 
 Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the anchor hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the anchor hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the anchor hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
+
+**An `edgeOnly` hub holds the hub's key.** `secret` signs every session: whoever reads it from that server can come into your hub as any player, staff included. Run one only on a machine as well guarded as the anchor hub's. An [edge hub of `@mesh2play/edge`](/guide/edge-hubs) has a key of its own instead, and losing it gives nobody else's session.
 
 **Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<app>` too. Rooms with seats stay on the anchor hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
 

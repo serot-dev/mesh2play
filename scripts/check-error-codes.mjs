@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 // Every hub option, and every error code a client can get (`HubErrorCode`) is in the error table of both language
 // versions of the hub guide, and every code either hub fails with is a `HubErrorCode`.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +17,8 @@ for (const f of ['docs/guide/hub.md', 'docs/es/guide/hub.md']) {
   const documented = new Set([...table.slice(0, table.indexOf('\n\n')).matchAll(/`([a-z_0-9.]+)`/g)].map((m) => m[1]));
   for (const c of codes) if (!documented.has(c)) problems.push(`${f}: error table lacks \`${c}\``);
 }
-const hubs = ['packages/hub/src/create-hub.ts', 'packages/hub/src/economy.ts', 'hub-php/src/App.php', 'hub-php/src/Economy.php', 'hub-php/public/index.php'].map(read).join('\n');
+const under = (dir, ext) => readdirSync(join(root, dir), { recursive: true }).filter((f) => f.endsWith(ext)).map((f) => `${dir}/${f}`);
+const hubs = [...under('packages/hub/src', '.ts'), ...under('hub-php/src', '.php'), ...under('hub-php/public', '.php')].map(read).join('\n');
 const used = [
   ...hubs.matchAll(/[Ff]ail\(\d{3}, '([a-z_]+)'\)/g), // fail(409, 'conflict')
   ...hubs.matchAll(/error'?:? (?:=> )?'([a-z_0-9.]+)'/g), // { error: 'internal' }, ['error' => 'internal']

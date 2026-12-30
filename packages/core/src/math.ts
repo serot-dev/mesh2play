@@ -2,9 +2,8 @@
 /**
  * Deterministic integer math.
  *
- * Floating point and functions such as `Math.pow` or `Math.sin` may differ
- * between browsers. Game rules that must be verifiable should only use
- * integers; these helpers make that comfortable.
+ * Functions such as `Math.pow` or `Math.sin` may differ between browsers, and decimals are rounded
+ * at every step. Rules that others check are simplest with integers; these helpers make that comfortable.
  */
 
 /** 100% expressed in basis points. `2500` = 25%. */
@@ -39,25 +38,6 @@ export function isqrt(n: number): number {
   while (x * x > n) x--;
   while ((x + 1) * (x + 1) <= n) x++;
   return x;
-}
-
-/**
- * Exact integer power (integer base, exponent >= 0). Throws when the result is not a safe integer:
- * past 2^53 it would be rounded, and machines must agree on every digit.
- */
-export function ipow(base: number, exp: number): number {
-  // A negative or fractional exponent returned 1 (or stopped early) without a word.
-  if (!Number.isSafeInteger(exp) || exp < 0) throw new RangeError(`ipow: the exponent must be a whole number ≥ 0 (${exp})`);
-  // Squaring: a few steps for any exponent (a loop of `exp` steps froze on ipow(1, 1e12)).
-  let r = 1, b = base, e = exp;
-  while (e > 0) {
-    if (e % 2 === 1) r *= b;
-    e = Math.floor(e / 2);
-    if (e > 0) b *= b;
-    if (!Number.isSafeInteger(r) || (e > 0 && !Number.isSafeInteger(b) && Math.abs(base) > 1)) break;
-  }
-  if (!Number.isSafeInteger(r) || e > 0) throw new RangeError(`ipow: ${base}^${exp} is past 2^53 (it would not be exact)`);
-  return r;
 }
 
 /** Throws if `v` is not a safe integer. Handy in debug builds. */

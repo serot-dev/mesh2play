@@ -23,6 +23,8 @@ final class Economy
     public const RESERVED = '/^(shop|order|admin|gift):/';
     /** Largest amount in one operation: keeps every sum exact (same as the TypeScript hub). */
     public const MAX_AMOUNT = 1000000000000;
+    /** Unpaid orders an account may open in a day. */
+    private const MAX_PENDING_ORDERS = 50;
     /** Market ids, auction length and bid step: the same as the Node hub (ECONOMY_RULES). */
     public const MARKET = '/^[a-z0-9][a-z0-9_.:-]{0,31}$/D';
     public const AUCTION_MIN_MS = 1000;
@@ -1007,7 +1009,7 @@ final class Economy
                 throw new Retry('listing closed'); // sold a moment ago
             }
             if ($l['bidder'] !== null) {
-                $this->db->credit($l['bidder'], $l['currency'], (int) $l['bid']);
+                $this->earn($l['bidder'], $l['currency'], (int) $l['bid']);
             }
         } elseif ($where === 'in') {
             $rest = array_values(array_filter($this->placements($ref), static fn ($e) => $e['uid'] !== $it['uid']));
@@ -1292,7 +1294,7 @@ final class Economy
             $this->db->run('UPDATE m2p_items SET locked = NULL WHERE uid = ? AND locked = ?', [$u, 'trade:' . $t['id']]);
         }
         foreach ($give['currency'] ?? [] as $c => $n) {
-            $this->db->credit($t['from_acc'], (string) $c, (int) $n);
+            $this->earn($t['from_acc'], (string) $c, (int) $n);
         }
     }
 
@@ -1571,8 +1573,10 @@ final class Economy
             if ($this->db->run("UPDATE m2p_listings SET bid = ?, bidder = ? WHERE id = ? AND status = 'open' AND bid = ? AND ends > ?", [$pay, $account, $id, $prev, ($this->now)()])->rowCount() !== 1) {
                 self::fail(409, 'too_low');
             }
-            if ($l['bidder'] !== null) {
-                $this->db->credit($l['bidder'], $c, $prev); // the last bidder gets their money back
+            if ($l['bidder'] === $account) {
+                $this->db->credit($account, $c, $prev);
+            } elseif ($l['bidder'] !== null) {
+                $this->earn($l['bidder'], $c, $prev); // the last bidder gets their money back
             }
             if (!$this->db->debitFree($account, $c, $pay, $this->now())) {
                 self::fail(409, 'insufficient');
@@ -1772,13 +1776,16 @@ final class Economy
 
     public function createOrder(string $account, array $product, string $provider, ?string $id = null): array
     {
-        if (isset($product['limit'])) {
-            $n = (int) $this->db->one("SELECT COUNT(*) AS n FROM m2p_orders WHERE account = ? AND product = ? AND status = 'fulfilled'", [$account, $product['id']])['n'];
-            if ($n >= (int) $product['limit']) {
+        if ($id === null) {
+            if (isset($product['limit']) && (int) $this->db->one("SELECT COUNT(*) AS n FROM m2p_orders WHERE account = ? AND product = ? AND status = 'fulfilled'", [$account, $product['id']])['n'] >= (int) $product['limit']) {
                 self::fail(409, 'limit_reached');
             }
+            // (Nobody opens so many to pay them: they would only fill the hub.)
+            if ((int) $this->db->one("SELECT COUNT(*) AS n FROM m2p_orders WHERE account = ? AND status = 'pending' AND created > ?", [$account, $this->now() - 86400000])['n'] >= self::MAX_PENDING_ORDERS) {
+                self::fail(409, 'limit_reached');
+            }
+            $id = ($this->uuid)();
         }
-        $id ??= ($this->uuid)();
         $this->db->run("INSERT INTO m2p_orders (id, account, product, provider, status, amount, currency, created) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)",
             [$id, $account, $product['id'], $provider, (int) $product['price']['amount'], (string) $product['price']['currency'], $this->now()]);
         return self::orderView($this->order($id));
@@ -1846,7 +1853,7 @@ final class Economy
             }
         }
         foreach ($this->db->all("SELECT * FROM m2p_listings WHERE seller = ? AND status = 'open' AND bidder IS NOT NULL", [$account]) as $l) {
-            $this->db->credit($l['bidder'], $l['currency'], (int) $l['bid']); // their bid comes back
+            $this->earn($l['bidder'], $l['currency'], (int) $l['bid']); // their bid comes back
         }
         $this->db->run("UPDATE m2p_listings SET status = 'cancelled' WHERE seller = ? AND status = 'open'", [$account]);
         // The erased bidder's money goes with their account; the auction goes on.

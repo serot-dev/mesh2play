@@ -128,8 +128,8 @@ describe('second pass', () => {
     expect(await hit('x', '5.6.7.8')).toBe(200); // another real address has its own bucket
   });
   it('behind a proxy, a made-up first x-forwarded-for address does not buy a fresh rate limit', async () => {
-    const hub = createHub({ secret: 'b'.repeat(40), ratePerMinute: 5, trustProxyHeaders: true });
-    const hit = (fake: string) => hub.fetch(new Request('http://hub/v1/health', { headers: { 'x-forwarded-for': `${fake}, 9.9.9.9` } })).then((r) => r.status);
+    const hub = createHub({ secret: 'b'.repeat(40), ratePerMinute: 5, trustedIpHeaders: ['x-forwarded-for'] });
+    const hit = (fake: string) => hub.fetch(new Request('http://hub/v1/health', { headers: { 'x-forwarded-for': `${fake}, 9.9.9.9`, 'cf-connecting-ip': fake } })).then((r) => r.status);
     const st = [];
     for (let i = 0; i < 8; i++) st.push(await hit(`10.0.0.${i}`));
     expect(st.filter((s) => s === 429).length).toBeGreaterThan(0);

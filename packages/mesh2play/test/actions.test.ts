@@ -58,6 +58,27 @@ describe('ActionInput', () => {
     expect(input.read()).toBe(0);
   });
 
+  it('a key held as the chat opens and let go in it is let go of', () => {
+    const target = new EventTarget();
+    const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target, storage: null });
+    target.dispatchEvent(key('keydown', 'KeyA'));
+    target.dispatchEvent(key('keyup', 'KeyA', { tagName: 'INPUT' }));
+    expect(input.read()).toBe(0);
+  });
+
+  it('works where the browser refuses its storage (a frame of another site)', () => {
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('SecurityError'); } });
+    try {
+      const input = new ActionInput(ACTIONS, { bindings: DEFAULTS, target: new EventTarget() });
+      input.reset();
+      expect(input.read()).toBe(0);
+    } finally {
+      if (was) Object.defineProperty(globalThis, 'localStorage', was);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
   it('Enter and Space on a focused button (a menu over the game) press the button, not an action', () => {
     const target = new EventTarget();
     const input = new ActionInput(ACTIONS, {

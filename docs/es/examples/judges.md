@@ -30,8 +30,9 @@ Pulsa **Ejecutar**: es el mismo código que `examples/judges`, empaquetado para 
 
 ```ts
 // 1. El sorteo: cada jugador saca su papeleta, y nadie sabe quién juzga hasta que se enseñan
-const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, beaconValue, denId, epoch, rep.weight(n.publicKey)));
-const judges = resolveSortition(tickets, beaconValue, 3, (pk) => rep.weight(pk));
+const draw = { beacon: beaconValue, match: denId, epoch };
+const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, draw, rep.weight(n.publicKey)));
+const judges = resolveSortition(tickets, draw, 3, (pk) => rep.weight(pk));
 
 // 2. Los jugadores firman cada acción
 const env = signInput(player.secretKey, player.publicKey, seq, tick, { player: 1, hit: slimeId });

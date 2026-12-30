@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { needsUpdate } from '../src';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 import { AssetLoader, MemoryStore, Mesh2Play, buildManifest } from 'mesh2play';
@@ -206,6 +206,18 @@ describe('assets', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('a mirror that never answers is left for the next one', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = ((url: string, o: RequestInit) => url.startsWith('https://dead') ? new Promise((_, no) => o.signal!.addEventListener('abort', () => no(new Error('late')))) : Promise.resolve(new Response(files['audio/hit.ogg']))) as unknown as typeof fetch;
+      const got = new AssetLoader({ manifest, bases: ['https://dead.example', 'https://b.example'], fetch: f }).load('audio/hit.ogg');
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect([...(await got)]).toEqual([9, 9]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a cache that throws (full, private window) is skipped: one download, no other mirror tried', async () => {
     const calls: string[] = [];
     const f = (async (url: string) => {
@@ -309,6 +321,19 @@ describe('two tabs of the same game', () => {
     expect(await b.sync()).toBeNull(); // b reads the log again: already synced, nothing stale is sent
     const flags = (await (await f('http://hub/v1/admin/flags', { headers: { 'x-admin-token': 'admin-token-123' } })).json()) as { flags: unknown[] };
     expect(flags.flags).toEqual([]);
+  });
+
+  it('what is recorded while a sync is on its way, or without waiting for the one before, is not lost', async () => {
+    const hub = createHub({ secret: 's'.repeat(40), bcryptCost: 4, ratePerMinute: 100_000 });
+    const f = ((i: RequestInfo | URL, init?: RequestInit) => hub.fetch(new Request(i, init))) as typeof fetch;
+    const g = await Mesh2Play.create({ hubUrl: 'http://hub', fetch: f, store: new MemoryStore() });
+    await g.register('busy@test.dev', 'a-good-password');
+    await Promise.all([1, 2, 3, 4, 5].map((t) => g.record(t, { t })));
+    expect(g.attempts().length).toBe(5);
+    const [r] = await Promise.all([g.sync(), g.record(6, { t: 6 })]);
+    expect(r?.accepted).toBe(true);
+    expect(g.attempts().toJSON().entries.map((e) => e.tick)).toEqual([6]);
+    expect((await g.sync())?.accepted).toBe(true);
   });
 
   it('a closed tab frees the offline log after 15 s', async () => {

@@ -42,9 +42,12 @@ export function toBase64Url(data: Uint8Array | ArrayBuffer | string): string {
 
 /** Base64 or base64url, with or without padding, as bytes. Throws on anything else. */
 export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  const std = text.replace(/-/g, '+').replace(/_/g, '/');
-  if (/[^A-Za-z0-9+/=]/.test(std)) throw new Error('fromBase64: not base64');
-  const bin = atob(std.replace(/=+$/, '') + '='.repeat((4 - (std.replace(/=+$/, '').length % 4)) % 4));
+  // (The padding is counted by hand: `/=+$/` takes seconds on a text from anybody with many `=`.)
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '=') end--;
+  const std = text.slice(0, end).replace(/-/g, '+').replace(/_/g, '/');
+  if (/[^A-Za-z0-9+/]/.test(std)) throw new Error('fromBase64: not base64');
+  const bin = atob(std + '='.repeat((4 - (std.length % 4)) % 4));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;

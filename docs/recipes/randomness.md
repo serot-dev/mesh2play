@@ -38,9 +38,10 @@ Use **stable box ids** (`boss:7`, `chest:forest:17`, `daily:2026-11-25`), never 
 ## Drawing judges
 
 ```ts
-const ticket = sortitionTicket(mySecretKey, myPublicKey, beaconValue, matchId, epoch, myWeight);
+const draw = { beacon: beaconValue, match: matchId, epoch };
+const ticket = sortitionTicket(mySecretKey, myPublicKey, draw, myWeight);
 // everyone shows its ticket; every device works out the same three:
-const judges = resolveSortition(tickets, beaconValue, 3, weightOf);
+const judges = resolveSortition(tickets, draw, 3, weightOf);
 ```
 
 ## Public randomness

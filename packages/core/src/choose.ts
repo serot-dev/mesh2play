@@ -1,15 +1,13 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
- * Choosing who does what without asking anyone: rendezvous hashing (every device gets the same
- * answer, and removing a candidate only moves what it had) and the power of two random choices
- * (the less loaded of two, which keeps the busiest candidate exponentially less busy).
+ * Choosing who does what without asking anyone: rendezvous hashing. Every device gets the same
+ * answer, and removing a candidate only moves what it had.
  */
-import type { Rng } from './rng';
-
 /** A stable 32-bit score of `key` for candidate `id`: FNV-1a over "key|id", then the Murmur3 finaliser. */
 export function rendezvousScore(key: string, id: string): number {
   let h = 0x811c9dc5;
-  for (const ch of `${key}|${id}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  const text = `${key}|${id}`;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   h ^= h >>> 16;
   h = Math.imul(h, 0x85ebca6b) >>> 0;
   h ^= h >>> 13;
@@ -42,15 +40,4 @@ export function rendezvous<T>(
   });
   scored.sort((a, b) => b.s - a.s || a.i - b.i);
   return scored.slice(0, Math.max(0, k)).map((x) => x.c);
-}
-
-/**
- * The power of two choices: two candidates drawn at random, the less loaded of the two (the first
- * on a tie). Undefined for an empty list; the only one for a list of one.
- */
-export function twoChoices<T>(candidates: readonly T[], load: (c: T) => number, rng: Rng): T | undefined {
-  if (!candidates.length) return undefined;
-  const a = candidates[rng.int(0, candidates.length - 1)]!;
-  const b = candidates[rng.int(0, candidates.length - 1)]!;
-  return load(b) < load(a) ? b : a;
 }

@@ -64,8 +64,9 @@ for (const n of nodes) {
 const nameOf = (pk: string) => nodes.find((n) => n.publicKey === pk)!.name;
 
 // ---------- 2. Private sortition (VRF): each node draws its own ticket ----------
-const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, beaconValue, denId, epoch, rep.weight(n.publicKey)));
-const judges = resolveSortition(tickets, beaconValue, 3, (pk) => rep.weight(pk));
+const draw = { beacon: beaconValue, match: denId, epoch };
+const tickets = nodes.map((n) => sortitionTicket(n.secretKey, n.publicKey, draw, rep.weight(n.publicKey)));
+const judges = resolveSortition(tickets, draw, 3, (pk) => rep.weight(pk));
 console.log(`1) Judges (drawn in private): ${judges.map((t) => nameOf(t.node)).join(', ')}`);
 for (const t of judges) bonds.lock(t.node, 300, `den ${denId} epoch ${epoch}`);
 

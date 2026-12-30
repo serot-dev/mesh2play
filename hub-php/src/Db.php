@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 33; // 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 34; // 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -504,7 +504,7 @@ final class Db
             foreach ($this->all('SELECT node, SUM(value) AS n FROM m2p_reports WHERE value < 0 GROUP BY node') as $r) {
                 $this->run('UPDATE m2p_reputation SET score = CASE WHEN score + ? > 10000 THEN 10000 ELSE score + ? END WHERE node = ?', [-(int) $r['n'], -(int) $r['n'], $r['node']]);
             }
-            $this->run('DELETE FROM m2p_reports WHERE value < 0');
+            $this->run('DELETE FROM m2p_reports WHERE value <= 0');
             // And an erased account left an empty row, which still counted as an account.
             $this->run('DELETE FROM m2p_accounts WHERE banned = 1 AND email IS NULL AND hash IS NULL AND google_sub IS NULL AND id NOT IN (SELECT account FROM m2p_keys)');
             // Before schema 33 a score signed for one of a player's devices was that device's, apart from the player's others.
@@ -514,6 +514,8 @@ final class Db
                 $this->run('DELETE FROM m2p_boards WHERE board = ? AND player = ?', [$r['board'], $r['player']]);
                 $this->upsert('m2p_boards', ['board' => $r['board'], 'player' => $r['account'], 'score' => App::listed($lowerIsBetter, $r['board']) ? min($both) : max($both)], ['board', 'player']);
             }
+            // Before schema 34 a rejected receipt was kept, whoever sent it: only those the staff turned down stay.
+            $this->run("DELETE FROM m2p_receipts WHERE status = 'rejected' AND id NOT IN (SELECT target FROM m2p_staff_log WHERE action = 'resolve')");
         });
     }
 }

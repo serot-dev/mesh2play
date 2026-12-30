@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-/* global document, navigator */
+/* global document, navigator, window, innerWidth */
 // The staff page (/admin) in real Chrome, on a phone's screen, against a real hub: a game master
 // judges a player and undoes what it won, gives it all back when it appeals, publishes a gift in two
 // languages and ends it, closes a room and the server; a moderator sees only what it may do.
@@ -44,7 +44,7 @@ const errors = [], steps = {};
 const open = async () => {
   const page = await (await browser.createBrowserContext()).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && !/40[134]/.test(m.text()) && errors.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !/40[134]|window\.theirs|Content Security Policy/.test(m.text()) && errors.push(m.text()));
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
   await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, 'language', { value: 'en-GB' }));
   await page.goto(`${url}/admin`);
@@ -86,6 +86,12 @@ await p.signIn(gm.email, 'not-the-password');
 steps.wrongPassword = await p.says('Wrong email');
 await p.signIn(gm.email, PASSWORD);
 steps.online = await p.shows('hard NAT');
+steps.tabs = await p.page.$$eval('#tabs button', (l) => l.length === 8 && l.every((x) => x.getBoundingClientRect().right <= innerWidth));
+// Whatever somebody managed to write into the page does not run.
+steps.onlyOurs = await p.page.evaluate(async () => {
+  document.body.append(Object.assign(document.createElement('script'), { textContent: 'window.theirs = true' }));
+  return window.theirs === undefined;
+});
 const here = (await admin.call('GET', '/admin/online?limit=1000', undefined, { 'x-admin-token': TOKEN })).players;
 steps.once = await p.page.evaluate((n, room) => {
   const rows = [...document.querySelectorAll('#view tr')], at = rows.findIndex((r) => r.textContent.startsWith(room));

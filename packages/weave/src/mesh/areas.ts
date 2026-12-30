@@ -130,6 +130,8 @@ const CLOSE_ALL = 16;
 const CONNECT_MS = 5000;
 const MAX_KNOWN = 200;
 const MAX_HOPS = 32;
+/** Newcomers welcomed at once: each one is a link opened on another player's word. */
+const MAX_WELCOMES = 64;
 const MAX_LIST = 16;
 
 type Msg = Record<string, unknown>;
@@ -360,7 +362,7 @@ export class Areas {
       case 'j': {
         // A newcomer looks for its place: passed on to the nearest known player to it, until no one is nearer.
         const p = placeOf(raw.p), s = sightOf(raw.s), n = idOf(raw.n);
-        const hops = typeof raw.h === 'number' ? raw.h : MAX_HOPS;
+        const hops = typeof raw.h === 'number' && raw.h >= 0 ? raw.h : MAX_HOPS;
         if (!p || s === null || !n || n === this.o.me) return true;
         let best = this.o.me, bd = dist(here, p);
         for (const [id, o] of this.known) {
@@ -371,7 +373,7 @@ export class Areas {
         if (best !== this.o.me && hops < MAX_HOPS && this.o.links.send(best, { t: AREA_TAG, k: 'j', p: [p.x, p.y], s, n, h: hops + 1 }, { reliable: true })) return true;
         // Its place is in this player's cell: it is welcomed with this player and the others near that place.
         this.learn(n, p, ZERO, s, now);
-        if (!this.welcoming.has(n)) {
+        if (!this.welcoming.has(n) && this.welcoming.size < MAX_WELCOMES) {
           this.welcoming.set(n, now);
           this.o.links.connect(n);
         }

@@ -590,3 +590,14 @@ describe('HubSignaler after a limit', () => {
     sig.stop();
   });
 });
+
+it('a signaller stopped while it was still announcing itself leaves the room, and does not poll', async () => {
+  let arrive = () => {}, left = 0, polls = 0;
+  const hub = { announce: () => new Promise((r) => (arrive = () => r({ peers: [], n: 1 }))), leave: async () => void left++, poll: async () => void polls++ };
+  const s = new HubSignaler({ hub: hub as never, room: 'r', peer: 'a', setTimeout: (fn) => void fn(), clearTimeout: () => {} });
+  const started = s.start();
+  s.stop();
+  arrive();
+  await started;
+  expect([left, polls]).toEqual([1, 0]);
+});

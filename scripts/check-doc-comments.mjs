@@ -10,7 +10,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..') + '/';
 const files = [
   ...readdirSync(join(root, 'packages')).flatMap((p) => {
     try {
-      return readdirSync(join(root, 'packages', p, 'src')).filter((f) => f.endsWith('.ts')).map((f) => join(root, 'packages', p, 'src', f));
+      return readdirSync(join(root, 'packages', p, 'src'), { recursive: true }).filter((f) => f.endsWith('.ts')).map((f) => join(root, 'packages', p, 'src', f));
     } catch {
       return [];
     }

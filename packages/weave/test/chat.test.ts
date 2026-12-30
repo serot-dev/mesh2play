@@ -43,6 +43,13 @@ describe('Chat', () => {
     expect(heard.ben!.filter((l) => l.from === 'cai')).toHaveLength(5); // a burst of 5, then 20 per minute
   });
 
+  it('keeps what emoji and other scripts are made of, as the hub does', () => {
+    const { chats, heard } = trio();
+    const text = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
+    chats.ana.say('say', text);
+    expect(heard.ben!.map((l) => l.text)).toEqual([text]);
+  });
+
   it('respects mutes, blocks and the game\'s filter', () => {
     const { chats, heard } = trio({ blocked: (k) => k === 'cai', filter: (t) => (t.includes('badword') ? null : t.replace(/darn/g, '****')) });
     chats.cai.say('say', 'hi');

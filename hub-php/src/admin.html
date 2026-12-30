@@ -14,7 +14,7 @@ body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: var(--ink); back
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
 header h1 { font-size: 16px; margin: 0; flex: 1; }
 header span { color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav { display: flex; gap: 4px; overflow-x: auto; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
 nav button { white-space: nowrap; border-color: transparent; background: none; color: var(--soft); }
 nav button[aria-current] { background: var(--chip); color: var(--ink); font-weight: 600; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px; }

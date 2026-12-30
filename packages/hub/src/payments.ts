@@ -81,6 +81,7 @@ export async function stripeCheckout(s: StripeOptions, store: StoreOptions, orde
     method: 'POST',
     headers: { authorization: `Bearer ${s.secretKey}`, 'content-type': 'application/x-www-form-urlencoded', 'idempotency-key': order.id },
     body: form.toString(),
+    signal: AbortSignal.timeout(10_000),
   });
   const json = (await res.json().catch(() => ({}))) as { id?: string; url?: string };
   if (!res.ok || !json.url || !json.id) throw new Error(`stripe ${res.status}`);

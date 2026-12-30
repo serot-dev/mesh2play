@@ -42,7 +42,7 @@ const copia = Rng.fromState(estado);     // restaurar
 ## Matemáticas enteras
 
 ```ts
-import { BP, applyBp, clamp, floorDiv, isqrt, ipow } from '@mesh2play/core';
+import { BP, applyBp, clamp, floorDiv, isqrt } from '@mesh2play/core';
 applyBp(200, 1500);   // 30 (15 % de 200)
 isqrt(99);            // 9
 ```
@@ -93,29 +93,15 @@ plain({ hp: 0 / 0 });                                                 // TypeErr
 dmath.sin(0.5);                                                       // lo mismo en todos los dispositivos
 ```
 
-## Elegir sin preguntar: rendezvous y dos opciones
+## Elegir sin preguntar: rendezvous
 
-Todos los aparatos obtienen la misma respuesta con la misma lista, sin preguntar a nadie. `rendezvous(key, candidates, k, id, weight?)` da los `k` mejores candidatos para una clave; quitar uno solo mueve lo que tenía, repartido entre los demás, y un candidato con el doble de `weight` recibe más o menos el doble de claves. `twoChoices(candidates, load, rng)` coge el menos cargado de dos sacados al azar, y así el más ocupado queda mucho menos ocupado que eligiendo uno al azar.
+Todos los aparatos obtienen la misma respuesta con la misma lista, sin preguntar a nadie. `rendezvous(key, candidates, k, id, weight?)` da los `k` mejores candidatos para una clave; quitar uno solo mueve lo que tenía, repartido entre los demás, y un candidato con el doble de `weight` recibe más o menos el doble de claves.
 
 ```ts
-import { Rng, rendezvous, twoChoices } from '@mesh2play/core';
+import { rendezvous } from '@mesh2play/core';
 
 const jugadores = [{ id: 'ana', cap: 3 }, { id: 'ben', cap: 1 }];
 const [dueno] = rendezvous('boss-1', jugadores, 1, (p) => p.id, (p) => p.cap);
-const reenvio = twoChoices(jugadores, (p) => carga(p.id), new Rng(42));
-```
-
-## HybridClock: quién lo hizo primero
-
-Una lectura cercana al reloj de pared que aun así ordena los sucesos por causa, para que dos pantallas coincidan en cuál de dos acciones fue antes aunque sus relojes no coincidan. `now()` lo lee para un suceso propio, `receive(lectura)` recibe la de otro aparato y `HybridClock.compare(a, b)` ordena dos lecturas (el aparato desempata).
-
-```ts
-import { HybridClock } from '@mesh2play/core';
-
-const reloj = new HybridClock(miId);
-const cuando = reloj.now();          // se envía con una acción
-reloj.receive(suya);                 // cuando llega una
-HybridClock.compare(cuando, suya);   // < 0: la mía fue antes
 ```
 
 ## Bytes como texto
@@ -136,6 +122,7 @@ new TextDecoder().decode(fromBase64(token)); // '{"sub":"ana"}'
 |---|---|
 | `fnv1a(text)` | Hash rápido de 32 bits de un texto (no criptográfico): reparto en cubos, claves de caché. |
 | `engineMark()` | Ocho caracteres que dicen cómo redondea el `Math` de este navegador donde los motores difieren: dos dispositivos con la misma marca sacan lo mismo del mismo paso, use lo que use. Los comités la miran antes de dar por malo a un líder. |
+| `rateKey(address)` | Lo que cuenta como una dirección de internet al limitar por dirección: ella misma, o su /64 en IPv6 (lo que recibe una casa, así nadie se salta un límite cambiando de dirección dentro). |
 | `VERSION` | Versión de la librería, por ejemplo para mostrarla en un panel de depuración. |
 
 [Referencia completa (inglés) →](/api/)

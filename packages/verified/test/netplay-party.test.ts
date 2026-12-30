@@ -4,6 +4,7 @@
  * or its connection drops for a moment and comes back.
  */
 import { describe, expect, it } from 'vitest';
+import { hashState } from '@mesh2play/core';
 import { hiccup } from '../../../examples/party/hiccup';
 import { leave } from '../../../examples/party/leave';
 import { PartySim, type In } from '../../../examples/party/party';
@@ -187,17 +188,37 @@ describe('Netplay against a hostile peer', () => {
   };
 
   it('only the peer it asked can hand a drifted screen a state', async () => {
-    const { play, deliver } = await setup();
-    const internal = play as unknown as { fixing: number; fixingFrom: string; session: { resync: (t: number, s: unknown) => boolean } };
+    const { play, sent, deliver } = await setup();
+    const internal = play as unknown as { fixing: number; fixingFrom: string[]; fixingHash: number; session: { resync: (t: number, s: unknown) => boolean } };
     let resyncs = 0;
     internal.session.resync = () => (resyncs++, true);
     internal.fixing = 3;
-    internal.fixingFrom = 'a';
+    internal.fixingFrom = ['a', 'b'];
+    const good = { tick: 3, pos: {}, coin: {}, score: { c: 1 } };
+    internal.fixingHash = hashState(good);
     const bogus = { tick: 3, pos: {}, coin: {}, score: { c: 9999 } };
-    deliver('b', { t: 'm2p.np', m: 'match', fix: 3, of: 'c', state: bogus }); // not the one asked
+    deliver('b', { t: 'm2p.np', m: 'match', fix: 3, of: 'c', state: good }); // not the one asked
     expect(resyncs).toBe(0);
-    deliver('a', { t: 'm2p.np', m: 'match', fix: 3, of: 'c', state: bogus });
+    sent.length = 0;
+    deliver('a', { t: 'm2p.np', m: 'match', fix: 3, of: 'c', state: bogus }); // not what most of them have: the next one is asked
+    expect(resyncs).toBe(0);
+    expect(sent).toEqual([{ t: 'm2p.np', m: 'match', fix: 3, of: 'b' }]);
+    deliver('b', { t: 'm2p.np', m: 'match', fix: 3, of: 'c', state: good });
     expect(resyncs).toBe(1);
+  });
+
+  it('a peer cannot stop the checks between screens by filling them with ticks nobody reaches', async () => {
+    let deliver: (from: string, msg: unknown) => void = () => {};
+    const links = { broadcast: () => 1, onMessage: (fn: (from: string, msg: unknown) => void) => ((deliver = fn), () => {}) };
+    const differ: number[] = [];
+    const play = new Netplay<In>({ links, me: 'a', players: ['a', 'b'], sim: new PartySim(['a', 'b']), emptyInput: { dx: 0, dy: 0 }, onDesync: (t) => differ.push(t) });
+    for (let i = 1; i <= 40; i++) deliver('b', { t: 'm2p.np', m: 'match', sync: 60 * i, h: 1 });
+    for (let i = 0; i < 700; i++) {
+      deliver('b', { t: 'm2p.np', m: 'match', i: [[i, { dx: 0, dy: 0 }]] });
+      play.tick({ dx: 0, dy: 0 });
+      if (i === 640) deliver('b', { t: 'm2p.np', m: 'match', sync: 600, h: 1 });
+    }
+    expect(differ).toContain(600);
   });
 
   it('a peer asking for my inputs again and again gets them once every 10 frames', async () => {

@@ -182,3 +182,37 @@ export async function fast(worlds: World[], clock: { t: number }, ms: number): P
     await wait(0);
   }
 }
+
+export type Walker = { x: number; y: number; hp: number };
+/** A walker in an open world: its input is how far it steps each tick; a hit lands if the shot was within 3 of where it was when the shooter saw it. */
+export const shots: { seen?: number; then?: Walker; now: Walker }[] = [];
+export const walker = own<Walker, { dx: number; dy: number; at?: [number, number] }>({
+  idle: { dx: 0, dy: 0 },
+  spawn: () => ({ x: 0, y: 0, hp: 100 }),
+  step: (w, i) => (i.at ? { ...w, x: i.at[0], y: i.at[1] } : { ...w, x: w.x + i.dx, y: w.y + i.dy }),
+  position: (w) => w,
+  affect: (w, a, ctx) => {
+    const then = a.seen !== undefined ? ctx.at(a.seen) : undefined;
+    shots.push({ ...(a.seen !== undefined ? { seen: a.seen } : {}), ...(then ? { then } : {}), now: w });
+    const aim = a.data as { x: number; y: number };
+    return then && Math.hypot(then.x - aim.x, then.y - aim.y) <= 3 ? { ...w, hp: w.hp - 10 } : w;
+  },
+});
+
+export type Ghost = { x: number; y: number };
+/** In a fog: seen only within 60 (and the viewer's place is rough: `spread` more). */
+export const ghost = own<Ghost, { at?: [number, number] }>({
+  idle: {},
+  spawn: () => ({ x: 0, y: 0 }),
+  step: (g, i) => (i.at ? { x: i.at[0], y: i.at[1] } : g),
+  position: (g) => g,
+  far: () => 'shape',
+  visibleTo: (g, v) => !!v.place && Math.hypot(g.x - v.place.x, g.y - v.place.y) <= 60 + v.spread,
+});
+
+export type Dragon = { hp: number; hits: number };
+export const dragon = {
+  importance: 'high' as const,
+  spawn: (): Dragon => ({ hp: 10_000, hits: 0 }),
+  step: (d: Dragon, acts: readonly { data: { damage: number } }[]): Dragon => ({ hp: d.hp - acts.reduce((n, a) => n + a.data.damage, 0), hits: d.hits + acts.length }),
+};

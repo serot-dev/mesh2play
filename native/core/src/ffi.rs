@@ -21,6 +21,11 @@ fn set_error(msg: impl Into<String>) {
     LAST_ERROR.with(|e| *e.borrow_mut() = CString::new(msg.into().replace('\0', " ")).ok());
 }
 
+/// For the functions whose 0 can be a right answer: after them, an error is theirs.
+fn clear_error() {
+    LAST_ERROR.with(|e| *e.borrow_mut() = None);
+}
+
 fn out(s: String) -> *mut c_char {
     CString::new(s).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
 }
@@ -87,9 +92,11 @@ pub extern "C" fn m2p_rng_new(seed: u32) -> *mut M2pRng {
     Box::into_raw(Box::new(M2pRng(Rng::new(seed))))
 }
 
-/// `seedFrom(...parts)` with parts given as a JSON array, e.g. `["boss", 7]`. Returns 0 and sets an error on bad input.
+/// `seedFrom(...parts)` with parts given as a JSON array, e.g. `["boss", 7]`. On bad input it returns 0
+/// and sets an error; when it goes well there is none (0 can be a seed).
 #[no_mangle]
 pub unsafe extern "C" fn m2p_seed_from(parts_json: *const c_char) -> u32 {
+    clear_error();
     json_arg(parts_json).and_then(|v| seed_parts(&v).map(|p| crate::seed_from(&p))).unwrap_or(0)
 }
 
@@ -179,9 +186,11 @@ pub unsafe extern "C" fn m2p_hash_value(json: *const c_char) -> *mut c_char {
     json_arg(json).and_then(|v| ok(crate::hash_value(&v))).map(out).unwrap_or(std::ptr::null_mut())
 }
 
-/// 32-bit state fingerprint (`hashState`). Returns 0 and sets an error on bad input.
+/// 32-bit state fingerprint (`hashState`). On bad input it returns 0 and sets an error; when it
+/// goes well there is none (0 can be a fingerprint).
 #[no_mangle]
 pub unsafe extern "C" fn m2p_hash_state(json: *const c_char) -> u32 {
+    clear_error();
     json_arg(json).and_then(|v| ok(crate::hash_state(&v))).unwrap_or(0)
 }
 
@@ -282,7 +291,9 @@ pub unsafe extern "C" fn m2p_attempt_append(c: *mut M2pAttemptChain, tick: i64, 
         return std::ptr::null_mut();
     }
     let Some(action) = json_arg(action_json) else { return std::ptr::null_mut() };
-    let state = if state_hash.is_null() { None } else { text(state_hash) };
+    let state = if state_hash.is_null() { None } else {
+        match text(state_hash) { Some(s) => Some(s), None => return std::ptr::null_mut() }
+    };
     ok((*c).0.append(tick, action, state)).map(out).unwrap_or(std::ptr::null_mut())
 }
 
@@ -375,6 +386,30 @@ mod null_and_bounds_tests {
             assert_eq!(m2p_rng_next(std::ptr::null_mut()), 0);
             assert_eq!(m2p_rng_int(std::ptr::null_mut(), 3, 9), 3);
             assert!(m2p_attempt_head(std::ptr::null()).is_null());
+        }
+    }
+
+    #[test]
+    fn a_state_that_is_not_text_is_refused_not_left_out() {
+        unsafe {
+            let c = m2p_attempt_new(b"cp\0".as_ptr().cast());
+            assert!(m2p_attempt_append(c, 1, b"{}\0".as_ptr().cast(), b"\xff\0".as_ptr().cast()).is_null());
+            assert_eq!((*c).0.len(), 0);
+            m2p_attempt_free(c);
+        }
+    }
+
+    #[test]
+    fn a_zero_with_no_error_is_an_answer() {
+        unsafe {
+            assert_eq!(m2p_hash_state(b"{no\0".as_ptr().cast()), 0);
+            assert!(!m2p_last_error().is_null());
+            assert_ne!(m2p_hash_state(b"{}\0".as_ptr().cast()), 0);
+            assert!(m2p_last_error().is_null());
+            assert_eq!(m2p_seed_from(b"{}\0".as_ptr().cast()), 0);
+            assert!(!m2p_last_error().is_null());
+            m2p_seed_from(b"[1]\0".as_ptr().cast());
+            assert!(m2p_last_error().is_null());
         }
     }
 }

@@ -116,6 +116,15 @@ interface InputPacket<I> {
   bye?: 1;
 }
 
+/** Whether a state from the network has this hash. */
+function hashes(state: unknown, h: number): boolean {
+  try {
+    return hashState(state) === h;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Online play that feels like local play. Write your game as a deterministic
  * `step(inputs)` function, call `tick(myInput)` 60 times a second, render
@@ -142,7 +151,8 @@ export class Netplay<I> {
   private readonly rounds = new Map<number, Map<string, number>>(); // tick → player → hash of its settled state
   private readonly states = new Map<number, unknown>(); // my settled states at the last check ticks
   private fixing = -1; // the tick whose state I asked for
-  private fixingFrom = ''; // and who I asked
+  private fixingFrom: string[] = []; // who has it: the one I asked first, then the next ones
+  private fixingHash = 0; // and what it must hash to
   private readonly answered = new Set<string>(); // `${peer}|${tick}` state requests already answered
   private readonly resentAt = new Map<string, number>(); // peer → frame I last resent my inputs for it
   /** Players dropped from this match, with the tick they left at. */
@@ -366,9 +376,11 @@ export class Netplay<I> {
    */
   private compare(player: string, tick: number, h: number): void {
     const every = this.o.checkEvery ?? 60;
-    if (tick < this.nextCheck - every * 4) return; // too old to matter
+    // Around now only, and those left behind (a player that went never said its hash) forgotten:
+    // a peer that filled this with other ticks stopped the checks for good.
+    if (every <= 0 || tick % every !== 0 || Math.abs(tick - this.nextCheck) > every * 4) return;
+    for (const old of this.rounds.keys()) if (old < this.nextCheck - every * 4) this.rounds.delete(old);
     const round = this.rounds.get(tick) ?? new Map<string, number>();
-    if (this.rounds.size >= 16 && !this.rounds.has(tick)) return;
     round.set(player, h);
     this.rounds.set(tick, round);
     const active = this.o.players.filter((p) => !this.dropped.has(p));
@@ -381,9 +393,15 @@ export class Netplay<I> {
     for (const p of active) if (p !== this.o.me && round.get(p) !== mine) this.o.onDesync?.(tick, p);
     if (!best.includes(this.o.me)) {
       this.fixing = tick;
-      this.fixingFrom = best[0]!;
-      this.o.links.broadcast({ t: 'm2p.np', m: this.match, fix: tick, of: best[0]! }, { reliable: true });
+      this.fixingFrom = best;
+      this.fixingHash = round.get(best[0]!)!;
+      this.askState();
     }
+  }
+
+  /** Asks the next of those that have it for the state I need. */
+  private askState(): void {
+    if (this.fixingFrom.length) this.o.links.broadcast({ t: 'm2p.np', m: this.match, fix: this.fixing, of: this.fixingFrom[0]! }, { reliable: true });
   }
 
   /** A drifted peer asked for my state at `tick`; or the state I asked for arrived. */
@@ -399,7 +417,12 @@ export class Netplay<I> {
       return;
     }
     // Only the state I asked for, from the peer I asked: nobody else can hand me a state.
-    if (p.of !== this.o.me || p.state === undefined || p.fix !== this.fixing || from !== this.fixingFrom) return;
+    if (p.of !== this.o.me || p.state === undefined || p.fix !== this.fixing || from !== this.fixingFrom[0]) return;
+    // And only the one the largest group has: one that hands over another is passed by.
+    if (!hashes(p.state, this.fixingHash)) {
+      this.fixingFrom = this.fixingFrom.slice(1);
+      return this.askState();
+    }
     this.fixing = -1;
     if (this.session.resync(p.fix, structuredClone(p.state))) this.o.onResync?.(p.fix);
   }

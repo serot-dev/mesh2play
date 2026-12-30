@@ -341,3 +341,11 @@ describe('Areas in a crowd', () => {
     expect(areas.where('q')).toBeUndefined();
   });
 });
+
+it('newcomers made up open a bounded number of links', () => {
+  const asked = new Set<string>();
+  const areas = new Areas({ me: 'a', contacts: () => [], now: () => 0, links: { send: () => false, connect: (p) => void asked.add(p), release: () => {} } });
+  areas.place({ x: 0, y: 0 }, 100);
+  for (let i = 0; i < 500; i++) areas.receive('liar', { t: AREA_TAG, k: 'j', p: [i, 0], s: 100, n: `made-up-${i}`, h: 0 });
+  expect(asked.size).toBe(64);
+});

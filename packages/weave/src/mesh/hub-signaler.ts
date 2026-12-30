@@ -133,6 +133,11 @@ export class HubSignaler implements Signaler {
   async start(): Promise<string[]> {
     this.stopped = false;
     const { peers, notes, n } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
+    if (this.stopped) {
+      // `stop()` came while this was on its way: it leaves now that it is in.
+      void (this.o.hub as Partial<HubClient>).leave?.(this.o.room, this.o.peer).catch(() => {});
+      return peers;
+    }
     this.inRoom = true;
     this.roomSize = typeof n === 'number' && Number.isFinite(n) && n >= 1 ? n : undefined;
     this.seen.clear();

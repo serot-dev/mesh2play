@@ -20,6 +20,15 @@ export interface WebStorageLike {
 /** Any store the SDK accepts: its own interface or a Web Storage. */
 export type StoreLike = KeyValueStore | WebStorageLike;
 
+/** The browser's `localStorage`; undefined without one, or where reading it throws (a frame with no access to storage). */
+export function webStorage(): WebStorageLike | undefined {
+  try {
+    return (globalThis as { localStorage?: WebStorageLike }).localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 const asStore = (s: StoreLike, failed: () => void): KeyValueStore =>
   'getItem' in s ? {
     // Web Storage throws when it is full, disabled or in some private modes: the game goes on
@@ -550,13 +559,15 @@ export class Mesh2Play {
       }
       return sealedRng((await sealed).seed);
     }
-    await this.takeLog();
-    const chain = this.attempts();
-    // At the last recorded tick: `chain.length` was used, which is behind the game's ticks after a
-    // record(), so an offline chest opened mid-fight threw "ticks must not go back".
-    const head = chain.append(chain.lastTick, { loot: boxId });
-    await this.persist();
-    return sealedRng(head);
+    return this.inTurn(async () => {
+      await this.takeLog();
+      const chain = this.attempts();
+      // At the last recorded tick: `chain.length` was used, which is behind the game's ticks after a
+      // record(), so an offline chest opened mid-fight threw "ticks must not go back".
+      const head = chain.append(chain.lastTick, { loot: boxId });
+      await this.persist();
+      return sealedRng(head);
+    });
   }
 
   /**
@@ -622,11 +633,22 @@ export class Mesh2Play {
   }
 
   /** Records an action while solo/offline. */
-  async record(tick: number, action: unknown, state?: string): Promise<string> {
-    await this.takeLog();
-    const head = this.attempts().append(tick, action, state);
-    await this.persist();
-    return head;
+  record(tick: number, action: unknown, state?: string): Promise<string> {
+    return this.inTurn(async () => {
+      await this.takeLog();
+      const head = this.attempts().append(tick, action, state);
+      await this.persist();
+      return head;
+    });
+  }
+
+  private logTurn: Promise<unknown> = Promise.resolve();
+
+  /** What touches the offline log goes one at a time: what is recorded while a sync is on its way starts the next log. */
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const done = this.logTurn.then(run);
+    this.logTurn = done.catch(() => {});
+    return done;
   }
 
   /** Deletes a stored log and its pieces. */
@@ -666,7 +688,11 @@ export class Mesh2Play {
    * from the same checkpoint is flagged (replay / backup restore).
    * On success the next chain starts from `newCheckpoint`.
    */
-  async sync(newCheckpoint?: string): Promise<OfflineSyncResult | null> {
+  sync(newCheckpoint?: string): Promise<OfflineSyncResult | null> {
+    return this.inTurn(() => this.synced(newCheckpoint));
+  }
+
+  private async synced(newCheckpoint?: string): Promise<OfflineSyncResult | null> {
     if (!this.account) await this.reconnect(); // started offline: the network may be back
     await this.loadChain(this.chainOwner); // what is in the store now: another tab may have synced it
     if (!this.chain || this.chain.length === 0) return null;

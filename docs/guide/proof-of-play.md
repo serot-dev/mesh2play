@@ -45,7 +45,7 @@ Judges follow a thing without being near it: a committee with `auditors` sends t
 | `seedFrom` with the hub's beacon | Drops nobody could know before the tick |
 | `signCheckpoint`, `tallyVotes` | Every so many ticks each judge signs the Merkle root of the state; those that differ stand out |
 | `findDivergence`, `arbitrateStep` | The first tick two judges disagree on, found by halves (about 7 questions for 100 ticks), and only that tick run again |
-| `blindAuditTask`, `commitAudit`, `judgeAudit` | A second look by somebody else, who is not told the answer expected; tasks with a known answer catch the lazy |
+| `blindAuditTask`, `judgeAudit` | A second look by somebody else, who is not told the answer expected; tasks with a known answer catch the lazy |
 | `BondLedger`, `ReputationBook` | What a judge loses when it is caught |
 
 [Judges, step by step](/examples/judges) runs them all, with one that lies.

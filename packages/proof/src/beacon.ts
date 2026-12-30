@@ -5,7 +5,7 @@ import { sha256 } from './crypto';
 /**
  * Sealed randomness beacon (hash chain).
  *
- * the hub secretly builds `s0 ← H(s1) ← H(s2) ← … ← H(sN)` and only publishes
+ * The hub secretly builds `s0 ← H(s1) ← H(s2) ← … ← H(sN)` and only publishes
  * `s0` (the commitment). Every epoch reveals the next value.
  * - Nobody can predict the next epoch's value (it would require inverting SHA-256).
  * - Anyone can verify a revealed value: `H(new) === previous`.
@@ -64,10 +64,11 @@ export class BeaconVerifier {
 
   /**
    * Accepts an epoch's value if it links to the latest known one.
-   * Skipped epochs are fine (the hash is applied as many times as needed), up to `maxGap`.
+   * It comes in lowercase, the only way to write it: `AB` and `ab` are the same bytes but seed other
+   * draws, so whoever passed it on could choose among them. Skipped epochs are fine (the hash is applied as many times as needed), up to `maxGap`.
    */
   accept(epoch: number, value: string): boolean {
-    if (!Number.isSafeInteger(epoch) || epoch < 0 || typeof value !== 'string') return false;
+    if (!Number.isSafeInteger(epoch) || epoch < 0 || typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) return false;
     if (epoch <= this.latest) return this.known.get(epoch) === value;
     if (epoch - this.latest > this.maxGap) return false;
     let h = value;

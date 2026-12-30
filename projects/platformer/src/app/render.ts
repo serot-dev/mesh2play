@@ -172,11 +172,6 @@ export interface Frame {
   prev: Map<string, { x: number; y: number }>;
   /** How far between the previous tick and the current one this frame is (0–1). */
   alpha: number;
-  /**
-   * The state built from real inputs only (the others as they really were, late by the lag), or
-   * null to draw them where they are predicted to be.
-   */
-  settled: RaceState | null;
   /** Before a race: the starting grid only, no clock or countdown. */
   preview?: boolean;
   /** The name of the key (or button) that uses an item, shown on the item slots. */
@@ -238,7 +233,7 @@ export class Painter {
     // instead of jumping when a rollback corrects them.
     const at = new Map<string, { x: number; y: number }>();
     for (const id of s.order) {
-      const now = (id !== f.me && f.settled?.runners[id]) || s.runners[id]!;
+      const now = s.runners[id]!;
       const before = f.prev.get(id) ?? now;
       let x = before.x + (now.x - before.x) * f.alpha;
       let y = before.y + (now.y - before.y) * f.alpha;
@@ -957,7 +952,7 @@ export class Painter {
   private puffs(s: RaceState, cam: number): void {
     const { ctx } = this;
     for (const p of s.puffs) {
-      const f = (s.tick - p.at) / PUFF_TIME;
+      const f = Math.max(0, (s.tick - p.at) / PUFF_TIME); // (another's clock may be a little ahead)
       const x = p.x * PX - cam;
       const y = this.oy + p.y * PX;
       ctx.fillStyle = `rgba(235,235,245,${0.8 * (1 - f)})`;
@@ -974,7 +969,7 @@ export class Painter {
   private blasts(s: RaceState, cam: number): void {
     const { ctx } = this;
     for (const b of s.blasts) {
-      const f = (s.tick - b.at) / BLAST_TIME;
+      const f = Math.max(0, (s.tick - b.at) / BLAST_TIME);
       const x = b.x * PX - cam;
       const y = this.oy + (b.y - 10) * PX;
       const r = MINE_BLAST * PX * (0.3 + 0.7 * f);

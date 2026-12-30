@@ -78,6 +78,11 @@ export class AOIGrid {
       for (let j = cy - radius; j <= cy + radius; j++)
         for (let i = cx - radius; i <= cx + radius; i++) yield this.cellKey(i, j, l);
   }
+  private leave(cell: number, id: number) {
+    const at = this.cells.get(cell);
+    at?.delete(id);
+    if (!at?.size) this.cells.delete(cell); // (or a long walk would leave one behind for every cell crossed)
+  }
   private bump(cell: number, tag: string, n: number) {
     let m = this.tagCount.get(tag);
     if (!m) this.tagCount.set(tag, (m = new Map()));
@@ -95,7 +100,7 @@ export class AOIGrid {
       prev.y = y;
       prev.h = h;
       if (prev.cell === cell && prev.tag === tag) return;
-      this.cells.get(prev.cell)?.delete(id);
+      this.leave(prev.cell, id);
       this.bump(prev.cell, prev.tag, -1);
     }
     let set = this.cells.get(cell);
@@ -109,7 +114,7 @@ export class AOIGrid {
   delete(id: number): void {
     const it = this.items.get(id);
     if (!it) return;
-    this.cells.get(it.cell)?.delete(id);
+    this.leave(it.cell, id);
     this.bump(it.cell, it.tag, -1);
     this.items.delete(id);
   }

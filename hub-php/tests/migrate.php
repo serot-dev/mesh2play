@@ -34,8 +34,19 @@ foreach (['a' => 70, 'b' => 90] as $d => $n) {
         $db->upsert('m2p_boards', ['board' => $board, 'player' => str_repeat($d, 64), 'score' => $n], ['board', 'player']);
     }
 }
+// Before schema 34: receipts nobody took, and one the staff turned down.
+foreach (['migrate-junk', 'migrate-staff'] as $id) {
+    $db->upsert('m2p_receipts', ['id' => $id, 'body' => '{}', 'status' => 'rejected', 'members' => '[]', 'audits' => 0, 'created' => 1], ['id']);
+}
+$db->run("INSERT INTO m2p_staff_log (at, actor, action, target, detail) VALUES (1, 'migrate', 'resolve', 'migrate-staff', 'rejected')");
 $db->migrate(['migrate.time']);
 $db->migrate(['migrate.time']); // idempotent
+if (array_column($db->all("SELECT id FROM m2p_receipts WHERE id LIKE 'migrate-%'"), 'id') !== ['migrate-staff']) {
+    fwrite(STDERR, "migrate: rejected receipts\n");
+    exit(1);
+}
+$db->run("DELETE FROM m2p_receipts WHERE id = 'migrate-staff'");
+$db->run("DELETE FROM m2p_staff_log WHERE target = 'migrate-staff'");
 $boards = array_map(static fn ($r) => "{$r['board']} {$r['player']} {$r['score']}", $db->all("SELECT board, player, score FROM m2p_boards WHERE board LIKE 'migrate.%' ORDER BY board"));
 if ($boards !== ['migrate.most migrate-devices 90', 'migrate.time migrate-devices 70']) {
     fwrite(STDERR, 'migrate: boards ' . implode(', ', $boards) . "\n");

@@ -748,7 +748,8 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
   await check('beacon: verifiable hash chain', async () => {
     const b = await o.client().beacon();
     const v = new BeaconVerifier(b.commitment);
-    assert(v.accept(b.epoch, b.value), 'beacon value links to the commitment');
+    assert(b.epoch >= 1 && v.accept(b.epoch, b.value), 'beacon value links to the commitment');
+    assert(b.season === Math.floor(Date.now() / 604_800_000) || Date.now() % 604_800_000 < 60_000, 'a chain of its own each week');
   });
 
   await check('sealed loot: stable until claimed, never re-rolled', async () => {
@@ -1154,6 +1155,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     const mint: Receipt = { kind: 'grant', player: me.id, data: { add: { gold: 1_000_000 } }, sector: 1, tick: 1, checkpoint: `s-${uniq()}`, value: 1 };
     const sybil = await me.c.submitBatch({ receipts: [mint], members: [alt1, alt2, me].map((x) => x.k.publicKey), signatures: [alt1, alt2, me].map((x) => signBatch(x.k.secretKey, x.k.publicKey, [mint])) });
     assert(sybil.results[0]!.status === 'rejected', 'untrusted Sybil judges rejected');
+    await expectError(me.c.call('GET', `/receipts/${sybil.results[0]!.id}`), 'not_found'); // and leave nothing: anybody could fill the hub with them
     const j = [await judge(), await judge()];
     const self = [me, ...j];
     if (o.adminToken) await o.client().call('POST', '/admin/trust', { key: me.k.publicKey, trusted: true }, { 'x-admin-token': o.adminToken });
@@ -1500,6 +1502,22 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     for (let i = 0; i < 5; i++) await expectError(c.call('DELETE', '/me', { confirm: 'DELETE', password: `wrong-${i}-password` }), 'invalid_credentials');
     await expectError(c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' }), 'locked'); // even the right one, for now
     assert((await c.me()).id.length > 0, 'still there');
+  });
+
+  await check('the password brake counts the attempts made at once', async () => {
+    const email = `brake${uniq()}@test.dev`;
+    await o.client().register(email, 'a-good-password');
+    const said = await Promise.all(Array.from({ length: 12 }, (_, i) => codeOf(o.client().login(email, `wrong-${i}-password`))));
+    assert(said.filter((x) => x === 'invalid_credentials').length === 5 && said.filter((x) => x === 'locked').length === 7, said.join());
+  });
+
+  await check('an erased account leaves its rooms at once', async () => {
+    const a = await user(), b = await user(), type = o.rooms ? 'duel' : 'default';
+    const { room } = await a.c.createRoom(a.k.publicKey, { type, visibility: 'private' });
+    await b.c.joinRoom(b.k.publicKey, { code: room.code });
+    await a.c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password' });
+    const left = (await b.c.room(room.id)).room;
+    assert(left.owner === b.id && left.members.length === 1, JSON.stringify(left));
   });
 
   await check('privacy: export and erase my data', async () => {
@@ -2143,6 +2161,8 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
       seated(await c.c.joinRoom(c.k.publicKey, { code: inv.code }));
       await c.c.leaveRoom(inv.id);
       const link = await a.c.roomLink(inv.id, { uses: 1, expiresIn: 600 });
+      for (let i = 1; i < 100; i++) await a.c.roomLink(inv.id);
+      await expectError(a.c.roomLink(inv.id), 'limit_reached');
       assert(/^[0-9a-f]{24}$/.test(link.link) && link.uses === 1 && link.until > Date.now() - 120_000, `link ${JSON.stringify(link)}`);
       seated(await d.c.joinRoom(d.k.publicKey, { link: link.link }));
       seated(await d.c.joinRoom(d.k.publicKey, { link: link.link })); // a member asking again

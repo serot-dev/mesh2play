@@ -1,6 +1,6 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { describe, expect, it } from 'vitest';
-import { HybridClock, Rng, fromBase64, fromHex, rendezvous, toBase64, toBase64Url, toHex, twoChoices } from '../src';
+import { fromBase64, fromHex, rendezvous, toBase64, toBase64Url, toHex } from '../src';
 import { rendezvousScore } from '../src/choose';
 
 describe('encoding', () => {
@@ -19,6 +19,11 @@ describe('encoding', () => {
     expect(() => fromHex('abc')).toThrow();
     expect(() => fromHex('zz')).toThrow();
     expect(() => fromBase64('a b')).toThrow();
+    expect(() => fromBase64('YQ==YQ==')).toThrow();
+    // A text of 60,000 `=` with a letter behind held the hub for more than two seconds.
+    const t = performance.now();
+    expect(() => fromBase64(`${'='.repeat(1_000_000)}A`)).toThrow();
+    expect(performance.now() - t).toBeLessThan(500);
   });
 });
 
@@ -48,36 +53,6 @@ describe('choosing', () => {
     const ratio = counts.get('a')! / ((7000 - counts.get('a')!) / 4);
     expect(ratio).toBeGreaterThan(2.6);
     expect(ratio).toBeLessThan(3.4);
-    expect(rendezvousScore('room', 'edge')).toBe(rendezvousScore('room', 'edge'));
-  });
-
-  it('two choices: the less loaded of two, and nothing from an empty list', () => {
-    const load = new Map([['a', 5], ['b', 1]]);
-    const rng = new Rng(7);
-    for (let i = 0; i < 50; i++) {
-      const c = twoChoices(['a', 'b'], (x) => load.get(x)!, rng);
-      expect(['a', 'b']).toContain(c);
-    }
-    let low = 0;
-    for (let i = 0; i < 1000; i++) if (twoChoices(['a', 'b'], (x) => load.get(x)!, rng) === 'b') low++;
-    expect(low).toBeGreaterThan(700); // 'b' unless both draws are 'a' (about 75 %)
-    expect(twoChoices([], () => 0, rng)).toBeUndefined();
-  });
-});
-
-describe('HybridClock', () => {
-  it('never goes back, orders by cause across devices, and breaks ties by device', () => {
-    let t = 1000;
-    const a = new HybridClock('a', () => t);
-    const b = new HybridClock('b', () => t - 500); // b's wall clock is half a second late
-    const r1 = a.now();
-    const r2 = a.now(); // same millisecond
-    expect(HybridClock.compare(r1, r2)).toBeLessThan(0);
-    const got = b.receive(r2); // b hears a: its next reading comes after a's, though its clock is late
-    expect(HybridClock.compare(r2, got)).toBeLessThan(0);
-    expect(HybridClock.compare(got, b.now())).toBeLessThan(0);
-    t = 900; // a's clock jumps back
-    expect(HybridClock.compare(r2, a.now())).toBeLessThan(0);
-    expect(HybridClock.compare({ wall: 1, count: 0, node: 'a' }, { wall: 1, count: 0, node: 'b' })).toBeLessThan(0);
+    expect(rendezvousScore('room', '😀')).not.toBe(rendezvousScore('room', '😁')); // (only the first half of each emoji counted: a tie)
   });
 });

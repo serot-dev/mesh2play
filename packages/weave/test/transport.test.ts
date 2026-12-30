@@ -7,7 +7,7 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 /** Node 22 has a global WebSocket; Node 20 needs the one from `ws` (both are tested in CI). */
 const WebSocketImpl = (globalThis.WebSocket ?? WsWebSocket) as unknown as typeof WebSocket;
@@ -76,6 +76,11 @@ describe('TicketIssuer', () => {
     now += 31_000;
     expect(await t.redeem(late)).toBeNull(); // expired
     expect(await t.redeem(42)).toBeNull();
+  });
+
+  it('a subject may have dots (an email)', async () => {
+    const t = new TicketIssuer('s'.repeat(32));
+    expect(await t.redeem(await t.issue('ana.b@example.com'))).toBe('ana.b@example.com');
   });
 });
 
@@ -446,6 +451,26 @@ describe('WebTransport handshake that fails', () => {
   });
 });
 
+describe('WebTransport without a ticket', () => {
+  it('closes the session it had opened', async () => {
+    let closed = 0;
+    class OpenWt {
+      readonly ready = Promise.resolve();
+      readonly closed = new Promise<never>(() => {});
+      readonly datagrams = { readable: new ReadableStream(), writable: new WritableStream() };
+      async createBidirectionalStream() {
+        return { readable: new ReadableStream(), writable: new WritableStream() };
+      }
+      close() {
+        closed++;
+      }
+    }
+    const client = new WebTransportClient('https://127.0.0.1:1/game', { ticket: () => Promise.reject(new Error('signed out')), reconnect: false, WebTransportImpl: OpenWt as never });
+    await new Promise((r) => setTimeout(r, 30));
+    expect([client.status, closed]).toEqual(['closed', 1]);
+  });
+});
+
 describe('WebRTC signals delivered twice', () => {
   it('an offer or an answer received again changes nothing', async () => {
     let remoteSets = 0;
@@ -497,7 +522,16 @@ describe('WebRTC signals delivered twice', () => {
     await tick();
     expect(answers).toBe(1);
     expect(remoteSets).toBe(1);
-    // The same answer goes again (the first may have been lost): made once, sent twice.
+    // The same answer goes again (the first may have been lost): made once, sent again once a second at most.
+    expect(sentAnswers.length).toBe(1);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1500 });
+    try {
+      for (let i = 0; i < 5; i++) b.deliver(offer);
+    } finally {
+      vi.useRealTimers();
+    }
+    await tick();
+    expect(answers).toBe(1);
     expect(sentAnswers.length).toBe(2);
     answerer.close();
     // The side that offers: the answer twice is applied once.

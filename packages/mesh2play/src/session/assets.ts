@@ -41,6 +41,9 @@ export function verifyAsset(entry: AssetEntry, data: Uint8Array): boolean {
   return data.length === entry.size && `sha256-${toBase64(sha256(data))}` === entry.integrity;
 }
 
+/** A mirror that has not begun to answer in this long is left for the next one. */
+const ANSWER_MS = 15_000;
+
 /** Options for `AssetLoader`. */
 export interface AssetLoaderOptions {
   manifest: AssetManifest;
@@ -83,7 +86,8 @@ export class AssetLoader {
     let last: unknown = null;
     for (const base of this.o.bases) {
       try {
-        const res = await this.f(`${base.replace(/\/$/, '')}/${entry.url}`);
+        const late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER_MS);
+        const res = await this.f(`${base.replace(/\/$/, '')}/${entry.url}`, { signal: late.signal }).finally(() => clearTimeout(timer));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = new Uint8Array(await res.arrayBuffer());
         if (!verifyAsset(entry, data)) throw new Error('integrity mismatch');

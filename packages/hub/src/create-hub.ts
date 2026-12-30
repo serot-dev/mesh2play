@@ -1,13 +1,13 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 import { z } from 'zod';
-import { canonicalJson, toHex, fromHex, toBase64, toBase64Url, fromBase64 } from '@mesh2play/core';
+import { canonicalJson, rateKey, toHex, fromHex, toBase64, toBase64Url, fromBase64 } from '@mesh2play/core';
 import { verifyGoogleIdToken, type GoogleIdentity } from './auth/google';
 import { checkPasswordPolicy, hashPassword, verifyPassword } from './auth/passwords';
 import { LoginThrottle } from './auth/throttle';
 import { AttemptChain, MerkleTree, evaluateBatch, evaluateReceipt, publicKeyOf, receiptId, sha256, signValue, verifyValue, type AttemptEntry, type Receipt } from '@mesh2play/proof';
 import { keyProof } from './client';
 import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from './admin-page';
-import type { AccountView, BanList, CatalogEntry, FriendView, Grant, HubErrorCode, LedgerEntry, Publication, Publications, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
+import type { AccountView, BanList, BeaconView, CatalogEntry, FriendView, Grant, HubErrorCode, LedgerEntry, Publication, Publications, ReceiptStatus, RestoreReport, RoomType, UndoReport, VerdictKind, WitnessDraw, WorldConfig } from './types';
 import { mostSeats, ROOM_RULES, RoomBook, WORLD_PLAYERS, type RoomCaller } from './rooms';
 import { EDGE_HELLO_MS, edgeHello, checkEdges, type EdgeInfo } from './edges';
 import { WITNESS_RULES, drawSigned, verifyDraw } from './witness';
@@ -181,8 +181,7 @@ export interface HubOptions {
   sessionTtl?: number;
   /**
    * Reads the client IP. Default: the address the runtime gave (`toNodeHandler`, `withClientIp`);
-   * with `trustProxyHeaders`, `cf-connecting-ip` then `x-forwarded-for` first (behind Cloudflare,
-   * Workers included, or your own proxy).
+   * with `trustedIpHeaders`, what your proxy says first (Cloudflare, Workers included, or your own).
    */
   ipOf?: (req: Request) => string;
   now?: () => number;
@@ -192,6 +191,9 @@ export interface HubOptions {
    * Edge mode: serve only `/health` and signalling, authenticated with edge
    * tickets issued by the anchor hub (same `secret`). Edge hubs need no
    * database, so you can run one per region close to the players.
+   *
+   * `secret` signs every session: whoever reads it from this server is anybody on your hub. Run it
+   * only on a machine as well guarded as the anchor hub's (`@mesh2play/edge` has a key of its own instead).
    */
   edgeOnly?: boolean;
   /** Lifetime of edge tickets in seconds (default 900). */
@@ -269,8 +271,13 @@ export interface HubOptions {
   publicHoldings?: 'none' | 'items' | 'all';
   /** Let any player read any other player's ledger (default false: your own account and keys, and judges/auditors). */
   publicLedger?: boolean;
-  /** Trust `cf-connecting-ip` / `x-forwarded-for` for rate limiting (only behind a proxy that sets them). */
-  trustProxyHeaders?: boolean;
+  /**
+   * Headers your proxy writes the player's address in, for the limits per address: `['cf-connecting-ip']`
+   * behind Cloudflare, `['x-forwarded-for']` behind your own proxy (its last address is used). Name
+   * only what yours writes, and only if the hub is reachable through it alone: any other header is
+   * whatever the player sent.
+   */
+  trustedIpHeaders?: readonly string[];
   /** Extension point: called after a receipt becomes final (custom server-side mechanics). */
   hooks?: {
     /** (Also when one undone by mistake is given back.) */
@@ -463,7 +470,7 @@ const clientIps = new WeakMap<Request, string>();
 /**
  * Tells the hub the client's address for this request, as the runtime knows it: Bun
  * (`server.requestIP(req)?.address`), Deno (`info.remoteAddr.hostname`). `toNodeHandler` does it
- * for you. Without an address (or `ipOf` / `trustProxyHeaders`), every client shares one
+ * for you. Without an address (or `ipOf` / `trustedIpHeaders`), every client shares one
  * rate-limit bucket.
  */
 export function withClientIp(req: Request, ip: string | null | undefined): Request {
@@ -476,42 +483,8 @@ const MAX_FLAGS = 10_000;
 const ATTACK_SUSPECTS = 5;
 /** Offline branches remembered per checkpoint; more than one is already flagged. */
 const MAX_BRANCHES = 16;
-
-/**
- * Rate-limit key for an address. IPv6 is limited per /64, the block one home
- * or server gets: otherwise anyone could rotate addresses inside it and never
- * be limited. IPv4-mapped IPv6 counts as the IPv4 address. Same rule in PHP.
- */
-export function rateKey(addr: string): string {
-  let s = addr.trim().toLowerCase();
-  if (s.startsWith('[')) s = s.slice(1, s.indexOf(']') > 0 ? s.indexOf(']') : undefined);
-  s = s.replace(/%.*$/, '');
-  if (!s.includes(':')) return s;
-  const parts = s.split('::');
-  if (parts.length > 2) return s;
-  const side = (x: string | undefined): string[] | null => {
-    if (!x) return [];
-    const out: string[] = [];
-    const g = x.split(':');
-    for (let i = 0; i < g.length; i++) {
-      const v4 = i === g.length - 1 ? /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(g[i]!) : null;
-      if (v4) {
-        const b = v4.slice(1).map(Number);
-        if (b.some((n) => n > 255)) return null;
-        out.push(((b[0]! << 8) | b[1]!).toString(16), ((b[2]! << 8) | b[3]!).toString(16));
-      } else if (/^[0-9a-f]{1,4}$/.test(g[i]!)) out.push(g[i]!);
-      else return null;
-    }
-    return out;
-  };
-  const head = side(parts[0]), tail = side(parts[1]);
-  if (!head || !tail) return s;
-  const missing = 8 - head.length - tail.length;
-  if (parts.length === 1 ? missing !== 0 : missing < 1) return s;
-  const g = [...head, ...Array<string>(parts.length === 1 ? 0 : missing).fill('0'), ...tail].map((x) => parseInt(x, 16));
-  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return [g[6]! >> 8, g[6]! & 255, g[7]! >> 8, g[7]! & 255].join('.');
-  return `${g.slice(0, 4).map((x) => x.toString(16).padStart(4, '0')).join('')}::/64`;
-}
+/** Loot boxes and offline sessions remembered per account: their names are the player's word, and each takes a place for ever. */
+const MAX_MARKS = 10_000;
 
 const fail = (status: number, code: HubErrorCode, more?: Record<string, unknown>): never => {
   throw new Fail(status, code, more);
@@ -805,11 +778,11 @@ export function createHub(o: HubOptions) {
       // From the last answer that arrived, by the anchor hub's own clock: counting from the last
       // attempt lost every ban made during an outage longer than a minute.
       const homeBase = o.homeUrl.replace(/\/$/, '');
-      const ask = async () => (o.fetch ?? fetch)(`${homeBase}/v1/edge/revocations?since=${Math.max(0, revokedSince - 60_000)}`, { headers: { authorization: await edgeAuth() } });
+      const ask = async () => (o.fetch ?? fetch)(`${homeBase}/v1/edge/revocations?since=${Math.max(0, revokedSince - 60_000)}`, { headers: { authorization: await edgeAuth() }, signal: AbortSignal.timeout(5000) });
       let res = await ask();
       if (res.status === 401) {
         // Perhaps our clock: read the anchor hub's (public /health) and try once more.
-        const h = (await (await (o.fetch ?? fetch)(`${homeBase}/v1/health`)).json()) as { time?: number };
+        const h = (await (await (o.fetch ?? fetch)(`${homeBase}/v1/health`, { signal: AbortSignal.timeout(5000) })).json()) as { time?: number };
         if (typeof h.time === 'number' && Number.isFinite(h.time)) {
           const off = h.time - now();
           if (Math.abs(off) > 30_000 && Math.abs(off - homeOffset) > 30_000) console.warn(`mesh2play edge hub: this machine's clock is ${Math.round(off / 1000)} s off the anchor hub's; using the anchor hub's time (set up NTP)`);
@@ -860,7 +833,7 @@ export function createHub(o: HubOptions) {
   const noClientIp = () => {
     if (!warnedNoIp && !(globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.VITEST) {
       warnedNoIp = true;
-      console.warn('mesh2play hub: no client IP for a request, so every such client shares one rate limit. Use toNodeHandler, withClientIp(req, ip), ipOf or trustProxyHeaders (behind Cloudflare).');
+      console.warn('mesh2play hub: no client IP for a request, so every such client shares one rate limit. Use toNodeHandler, withClientIp(req, ip), ipOf or trustedIpHeaders (behind a proxy).');
     }
     return 'local';
   };
@@ -1223,16 +1196,18 @@ export function createHub(o: HubOptions) {
   /** A board that adds up (`sumBoards`). */
   const summed = (board: string) => listed(o.sumBoards, board);
 
-  let beaconChain: string[] | null = null;
-  async function beacon() {
-    const N = 10_080; // one week of one-minute epochs per season
-    if (!beaconChain) {
-      beaconChain = new Array<string>(N + 1);
-      beaconChain[N] = sha256(await hmac('beacon-seed'));
-      for (let i = N - 1; i >= 0; i--) beaconChain[i] = sha256(fromHex(beaconChain[i + 1]!)); // same rule as BeaconVerifier
+  /** The beacon's chain of this season: another one every week, or the week before would tell what comes. */
+  let beaconChain: { season: number; values: string[] } | undefined;
+  async function beacon(): Promise<BeaconView> {
+    const N = 10_080; // a season: a week of one-minute epochs, from 1 (0 is the commitment)
+    const minute = Math.floor(now() / 60_000), season = Math.floor(minute / N), epoch = (minute % N) + 1;
+    if (beaconChain?.season !== season) {
+      const values = new Array<string>(N + 1);
+      values[N] = sha256(await hmac(`beacon-seed|${season}`));
+      for (let i = N - 1; i >= 0; i--) values[i] = sha256(fromHex(values[i + 1]!)); // same rule as BeaconVerifier
+      beaconChain = { season, values };
     }
-    const epoch = Math.min(N, Math.floor(now() / 60_000) % N);
-    return { epoch, value: beaconChain[epoch]!, commitment: beaconChain[0]! };
+    return { season, epoch, value: beaconChain.values[epoch]!, commitment: beaconChain.values[0]! };
   }
 
   // ----- schemas -----
@@ -1366,11 +1341,9 @@ export function createHub(o: HubOptions) {
     const email = emailKey(raw);
     const lockKey = `email:${email}`;
     if (throttle.lockedFor(lockKey)) fail(429, 'locked');
+    throttle.fail(lockKey); // counted before the slow comparison, or many at once would all be let through
     const a = [...accounts.values()].find((x) => x.email === email);
-    if (!(await verifyPassword(password, a?.hash, o.bcryptCost ?? 12)) || !a) {
-      throttle.fail(lockKey);
-      fail(401, 'invalid_credentials');
-    }
+    if (!(await verifyPassword(password, a?.hash, o.bcryptCost ?? 12)) || !a) fail(401, 'invalid_credentials');
     throttle.succeed(lockKey);
     notBanned(a!);
     gate(a!);
@@ -1495,10 +1468,8 @@ export function createHub(o: HubOptions) {
     const { password, newPassword } = await body(req, z.object({ password: Password, newPassword: Password }));
     const lockKey = `password:${a.id}`;
     if (throttle.lockedFor(lockKey)) fail(429, 'locked');
-    if (!a.hash || !(await verifyPassword(password, a.hash))) {
-      throttle.fail(lockKey);
-      fail(401, 'invalid_credentials');
-    }
+    throttle.fail(lockKey);
+    if (!a.hash || !(await verifyPassword(password, a.hash))) fail(401, 'invalid_credentials');
     throttle.succeed(lockKey);
     newPasswordOk(newPassword);
     a.hash = await hashPassword(newPassword, o.bcryptCost ?? 12);
@@ -1543,9 +1514,11 @@ export function createHub(o: HubOptions) {
     saves.delete(a.id);
     justice.erase(a.id);
     for (const had of claims.values()) had.delete(a.id);
-    for (const m of [offline, offlineLen]) for (const k of [...m.keys()]) if (k.startsWith(`${a.id}|`)) m.delete(k); // as the PHP hub does
+    marks.delete(a.id);
+    for (const m of [loot, offline, offlineLen]) for (const k of [...m.keys()]) if (k.startsWith(`${a.id}|`)) m.delete(k); // as the PHP hub does
     characters.delete(a.id);
     seats.delete(a.id);
+    roomBook.erase(a.id);
     for (const [other] of friends.get(a.id) ?? new Map()) {
       friends.get(other)?.delete(a.id);
       invites.get(other)?.delete(a.id);
@@ -1595,10 +1568,9 @@ export function createHub(o: HubOptions) {
       // able to guess the password here without limit.
       const lockKey = `password:${a.id}`;
       if (throttle.lockedFor(lockKey)) fail(429, 'locked');
-      if (!(await verifyPassword(b.password ?? '', a.hash))) {
-        throttle.fail(lockKey);
-        fail(401, 'invalid_credentials');
-      }
+      throttle.fail(lockKey);
+      if (!(await verifyPassword(b.password ?? '', a.hash))) fail(401, 'invalid_credentials');
+      throttle.succeed(lockKey);
     }
     erase(a);
     return { deleted: true };
@@ -1616,7 +1588,8 @@ export function createHub(o: HubOptions) {
       // is retired; that device registers again when it comes back.
       if (a.keys.length >= 5) {
         const old = a.keys.shift()!;
-        a.retired = [...(a.retired ?? []).filter((k) => k !== old), old].slice(-100);
+        a.retired = [...(a.retired ?? []), old];
+        while (a.retired.length > 100) keyOwner.delete(a.retired.shift()!);
         for (const [room, m] of presence) {
           m.delete(old);
           peerInfo.delete(`${room}|${old}`);
@@ -2034,13 +2007,9 @@ export function createHub(o: HubOptions) {
     let q = pending();
     if (!q.length && wait > 0) {
       // Long-poll: hold the request until a message arrives (in either room) or `wait` passes.
-      const sets = rooms.map((r) => {
-        const k = `${r}|${peer}`;
-        const set = waiters.get(k) ?? new Set();
-        waiters.set(k, set);
-        return [k, set] as const;
-      });
+      const sets = rooms.map((r) => [`${r}|${peer}`, waiters.get(`${r}|${peer}`) ?? new Set<() => void>()] as const);
       if (sets.some(([, set]) => set.size >= 4)) fail(429, 'rate_limited'); // one device, a few tabs at most
+      for (const [k, set] of sets) waiters.set(k, set);
       await new Promise<void>((resolve) => {
         const done = () => {
           clearTimeout(timer);
@@ -2147,6 +2116,16 @@ export function createHub(o: HubOptions) {
 
   const Witness = z.object({ draw: z.object({ thing: z.string().regex(WITNESS_RULES.thing), by: z.array(Peer).max(WITNESS_RULES.each), at: z.number().int().safe(), until: z.number().int().safe(), sig: z.string().max(256) }), node: Peer, sig: z.string().max(256) });
 
+  /**
+   * Keeps a receipt that was not rejected, and applies it if it is final. A rejected one leaves
+   * nothing: anybody could fill the hub with them, or block the good submission of the same one.
+   */
+  const record = (id: string, r: Receipt, members: string[], { status, vouched }: ReturnType<typeof decide>): ReceiptStatus => {
+    if (status !== 'rejected') receipts.set(id, { r, status, members, audits: 0, auditors: new Set() });
+    if (status === 'final') finalize(id, vouched);
+    return status;
+  };
+
   route('POST', '/receipts', async (req) => {
     await authed(req);
     const { receipts: list } = await body(req, z.object({
@@ -2156,13 +2135,9 @@ export function createHub(o: HubOptions) {
     const results = list.map(({ receipt, signatures, members }, i) => {
       const id = receiptId(receipt);
       const existing = known(id);
-      // A rejected receipt is not remembered as such: whoever saw it first cannot block the legit submission.
-      if (existing && existing.status !== 'rejected') return { id, status: existing.status };
+      if (existing) return { id, status: existing.status };
       const ev = evaluateReceipt(receipt, signatures, members, {});
-      const { status, vouched } = decide(receipt, ev.status !== 'rejected', members, ev.signers, witnesses[i]);
-      receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
-      if (status === 'final') finalize(id, vouched);
-      return { id, status };
+      return { id, status: record(id, receipt, members, decide(receipt, ev.status !== 'rejected', members, ev.signers, witnesses[i])) };
     });
     return { results };
   });
@@ -2176,11 +2151,8 @@ export function createHub(o: HubOptions) {
     const results = list.map((receipt, i) => {
       const id = receiptId(receipt);
       const existing = known(id);
-      if (existing && existing.status !== 'rejected') return { id, status: existing.status };
-      const { status, vouched } = decide(receipt, ev.statuses[i] !== 'rejected', members, ev.signers);
-      receipts.set(id, { r: receipt, status, members, audits: 0, auditors: new Set() });
-      if (status === 'final') finalize(id, vouched);
-      return { id, status };
+      if (existing) return { id, status: existing.status };
+      return { id, status: record(id, receipt, members, decide(receipt, ev.statuses[i] !== 'rejected', members, ev.signers)) };
     });
     return { root: ev.root, results };
   });
@@ -2504,10 +2476,13 @@ export function createHub(o: HubOptions) {
     const standing = a.keys.some(eligibleKey);
     if (kind === 'agree') {
       if (!/^[0-9a-f]{64}$/.test(player)) fail(400, 'bad_request');
-      const k = `${a.id}|${player}`, next = standing ? 1 : 0;
-      reputation.set(player, Math.min(10_000, rep(player) - (opinions.get(k) ?? 0) + next));
-      opinions.set(k, next);
-      return { recorded: standing };
+      const k = `${a.id}|${player}`, had = opinions.get(k) ?? 0;
+      // Only what counts is kept: any account could otherwise write a row for each key it makes up.
+      if (standing && about !== undefined) opinions.set(k, 1);
+      else opinions.delete(k);
+      const next = opinions.get(k) ?? 0;
+      if (next !== had) reputation.set(player, Math.min(10_000, rep(player) - had + next));
+      return { recorded: next === 1 };
     }
     if (about === undefined) return { recorded: false };
     justice.report({ by: a.id, account: about, kind, detail: said!, at: now(), standing });
@@ -2587,6 +2562,19 @@ export function createHub(o: HubOptions) {
   route('GET', '/beacon', async () => beacon());
 
   // ----- solo / offline -----
+  const marks = new Map<string, number>(); // account → how many entries of `loot` and `offline` are its
+  const countMarks = () => {
+    for (const m of [loot, offline]) for (const k of m.keys()) {
+      const id = k.slice(0, k.indexOf('|'));
+      marks.set(id, (marks.get(id) ?? 0) + 1);
+    }
+  };
+  const addMark = (id: string) => {
+    const n = marks.get(id) ?? 0;
+    if (n >= MAX_MARKS) fail(409, 'limit_reached');
+    marks.set(id, n + 1);
+  };
+
   route('POST', '/loot/reveal', async (req) => {
     const a = await authed(req);
     const { boxId } = await body(req, z.object({ boxId: z.string().min(1).max(128) }));
@@ -2600,6 +2588,7 @@ export function createHub(o: HubOptions) {
     const { boxId, n } = await body(req, z.object({ boxId: z.string().min(1).max(128), n: z.number().int().min(0) }));
     const k = `${a.id}|${boxId}`;
     if ((loot.get(k) ?? 0) !== n) fail(409, 'conflict');
+    if (n === 0) addMark(a.id);
     loot.set(k, n + 1);
     return { boxId, n: n + 1 };
   });
@@ -2630,6 +2619,7 @@ export function createHub(o: HubOptions) {
       entries: z.array(z.unknown()).max(5000).optional(),
     }), 512 * 1024);
     const k = `${a.id}|${s.checkpoint}`;
+    if (!offline.has(k)) addMark(a.id);
     const heads = offline.get(k) ?? new Set<string>();
     const before = heads.size; // before a longer head replaces its shorter self below
     // The answer to an earlier sync was lost and the player played on: not a second session but
@@ -3524,8 +3514,8 @@ export function createHub(o: HubOptions) {
       new Response(canonicalJson(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...cors } }); // the same headers as the PHP hub
     try {
       const ip = o.ipOf?.(req)
-        // x-forwarded-for: the last address, the one your proxy added (the first ones are whatever the client sent).
-        ?? (o.trustProxyHeaders ? req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined)
+        // (The last address of the list is the one your proxy added: the first ones are whatever the client sent.)
+        ?? (o.trustedIpHeaders?.map((h) => req.headers.get(h)).find(Boolean)?.split(',').at(-1)?.trim() || undefined)
         ?? clientIps.get(req) ?? noClientIp();
       await rateLimitFor(req, ip);
       reqIp.set(req, ip);
@@ -3625,10 +3615,10 @@ export function createHub(o: HubOptions) {
     if (s.said) refill(justice.reports, s.said);
     if (s.verdicts) refill(justice.verdicts, s.verdicts);
     // (Reports used to take reputation with no proof: given back.)
-    for (const [k, n] of opinions) if (n < 0) {
+    for (const [k, n] of opinions) if (n <= 0) {
       const node = k.slice(k.indexOf('|') + 1);
-      reputation.set(node, Math.min(10_000, rep(node) - n));
-      opinions.set(k, 0);
+      if (n < 0) reputation.set(node, Math.min(10_000, rep(node) - n));
+      opinions.delete(k);
     }
     for (const k of Object.keys(status) as (keyof HubStatus)[]) if (s.status?.[k] !== undefined) (status as unknown as Record<string, unknown>)[k] = s.status[k];
     if (s.publications) publications.list = s.publications;
@@ -3639,6 +3629,7 @@ export function createHub(o: HubOptions) {
     ledger.seq = s.ledgerSeq;
     ledger.archivedBefore = s.archivedBefore;
     economy.load(s.economy);
+    countMarks();
   }
 
   return {

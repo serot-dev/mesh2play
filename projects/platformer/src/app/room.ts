@@ -39,7 +39,7 @@ import {
 } from '../rules/room';
 import { TRACKS, trackById } from '../tracks';
 import { SPRINT } from '../tracks/sprint';
-import type { TrackData } from '../rules/track';
+import { Track, type TrackData } from '../rules/track';
 import { OnlineRace, type RaceHolder } from './online-race';
 import { FIGURE, drawFigure, paletteColor, type Look } from './render';
 import { drawMinimap } from './minimap';
@@ -105,6 +105,8 @@ interface Start {
   bots: { id: string; level: BotLevel }[];
 }
 
+/** No race goes on for this long. */
+const LONGEST_MS = 30 * 60_000;
 /** A player who comes back asks for its race during this time in the room. */
 const BACK_MS = 20_000;
 /** Asking the others what it missed is said only if it takes this long. */
@@ -135,7 +137,7 @@ function parse(m: unknown, now: number): Msg | null {
       return { t: 'pf.back' };
     case 'pf.yours': {
       const start = parse(v.start, now);
-      return start?.t === 'pf.start' && isRace(v.state) ? { t: 'pf.yours', start, state: v.state } : null;
+      return start?.t === 'pf.start' && isRace(v.state, new Track(trackById(start.track) ?? SPRINT)) ? { t: 'pf.yours', start, state: v.state } : null;
     }
     case 'pf.ping':
     case 'pf.pong':
@@ -158,6 +160,7 @@ function parse(m: unknown, now: number): Msg | null {
       if (!isId(v.match, 64) || !(isTrackId(v.track) || v.track === SPRINT.id) || !Array.isArray(v.players))
         return null;
       if (v.players.length < 1 || v.players.length > MAX_PLAYERS || !Number.isSafeInteger(v.at)) return null;
+      if ((v.at as number) > now + VOTE_MS || (v.at as number) < now - LONGEST_MS) return null;
       const players = (v.players as { id?: unknown; body?: unknown }[]).filter(
         (p) => isId(p?.id) && BODY_IDS.includes(p.body as BodyId),
       ) as { id: string; body: BodyId }[];
@@ -910,6 +913,7 @@ export class RoomView {
       // to a second more.
       const silent = (): string[] => others.filter((p) => !this.pings.get(p)?.length);
       for (let waited = 0; silent().length && waited < 1000; waited += 100) await new Promise((r) => setTimeout(r, 100));
+      if (this.gone) return; // it left the room meanwhile
       const out = new Set(silent());
       if (out.size) players = players.filter((p) => !out.has(p));
       if (players.length < MIN_PLAYERS) {
@@ -1065,7 +1069,6 @@ export class RoomView {
       looks,
       prev: race.prev,
       alpha: Math.min(1, (now - race.tickAt) / TICK_MS),
-      settled: null,
       actionKey: this.stage.actionKey,
       preview: state.phase === 'done', // over: the picture alone behind the results and the room
     });
@@ -1220,7 +1223,6 @@ export class RoomView {
       looks: this.looks,
       prev: new Map(),
       alpha: 1,
-      settled: null,
       preview: true,
     });
   }

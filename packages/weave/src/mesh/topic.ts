@@ -210,6 +210,8 @@ const CENSUS_MS = 1000;
 const MAX_CELLS = 4096;
 /** Totals in one message up at most (the rest go next time). */
 const MAX_ENTRIES = 256;
+/** Totals waiting to go up (at the root, to be checked) at most. */
+const MAX_WAITING = 65_536;
 /** Totals passed on lately are sent again to a new parent (the old one may have lost them). */
 const SENT_MS = 10_000;
 /** A player sends its total again this often while it changed lately (a copy lost on the way is made good). */
@@ -259,8 +261,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
   private parentId: string | null = null;
   /** Its ancestors, from the root down to its parent (empty at the root; null while it has no place). */
   private path: string[] | null;
-  /** Children: when last heard, their part of the values, how many below them (themselves too), how much room below, how many they take. */
-  private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; sp: number; f: number; m?: Record<string, number> }>();
+  /** Children: when last heard, their part of the values, how many below them (themselves too), how much room below, how many they take, when last given what they missed. */
+  private readonly kids = new Map<string, { heard: number; w?: V; c: number; r: number; sp: number; f: number; m?: Record<string, number>; gave?: number }>();
   private censusAt = -Infinity;
   private censusIn: { cells: Record<string, number>; at: number } | undefined;
   /** The place it asks for: while it has none, or a nearer one while it keeps its own (`move`, with what it must beat). */
@@ -714,7 +716,11 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       case 'g': {
         // Ordered: a child missed some; what is kept from there on, in order (and where the kept ones start).
         const e = seqOf(raw.e), q = seqOf(raw.q);
-        if (!this.o.ordered || !this.kids.has(from) || e !== this.epoch || q === null) return true;
+        const kid = this.kids.get(from);
+        if (!this.o.ordered || !kid || e !== this.epoch || q === null) return true;
+        // Up to `KEPT` messages for a small one: as often as an honest child asks, no more.
+        if (now - (kid.gave ?? -Infinity) < GAP_MS / 2) return true;
+        kid.gave = now;
         const oldest = this.kept.size ? Math.min(...this.kept.keys()) : Infinity;
         // Older than all it keeps, and taken here long ago: gone for good, skipped to what it has.
         if (q < oldest && q <= this.lastSeq) this.send(from, { k: 'z', e, q, to: Math.min(oldest, this.lastSeq + 1) });
@@ -1355,7 +1361,9 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       return;
     }
     if (m.e > this.epoch) {
-      // The root started again: its numbers too.
+      // The root started again: its numbers too. Only if it says so itself: one made up on the way
+      // would leave this player, and all those below it, deaf to the real one for good.
+      if (!this.byRoot(m)) return;
       this.epoch = m.e;
       this.lastSeq = -1;
       this.early.clear();
@@ -1364,7 +1372,7 @@ export class Topic<D = unknown, V extends TopicValue = number> {
     }
     if (m.n <= this.lastSeq || this.early.has(m.n)) return;
     this.down(m);
-    if (this.o.verify && !(typeof m.s === 'string' && this.o.verify(this.rootNow, { t: this.signedAs, e: m.e, n: m.n, d: m.d }, m.s))) {
+    if (!this.byRoot(m)) {
       // Not from the root it knows: maybe from another of the same run (it missed the proof). Asked for, a few times a second at most.
       if (this.o.roots && this.parentId && this.now() - this.wantAt >= 300) {
         this.wantAt = this.now();
@@ -1388,6 +1396,11 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       this.lastSeq = first - 1;
     }
     this.drain();
+  }
+
+  /** Whether the root it follows signed this message. */
+  private byRoot(m: Msg<D>): boolean {
+    return !this.o.verify || (typeof m.s === 'string' && this.o.verify(this.rootNow, { t: this.signedAs, e: m.e, n: m.n, d: m.d }, m.s));
   }
 
   /** Ordered: those waiting that are next now, in order. */
@@ -1435,6 +1448,8 @@ export class Topic<D = unknown, V extends TopicValue = number> {
       }
       this.pend.set(id, e);
     }
+    // A child that makes up players without end only pushes out what waits: nothing grows with it.
+    for (const waiting of [this.pend, this.queue]) while (waiting.size > MAX_WAITING) waiting.delete(waiting.keys().next().value!);
     if (this.isRoot) this.check(now);
   }
 

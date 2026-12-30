@@ -16,7 +16,7 @@ It is the foundation of everything advanced in Mesh2Play:
 | `Math.random()` | `world.rng` / `Rng` from `@mesh2play/core` |
 | `Date.now()` inside the simulation | the `tick` number |
 | Floats in rules (`hp * 1.15`) | integers and basis points: `applyBp(hp, 11500)` |
-| `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([below](#the-same-digits-in-every-browser)); in rules with whole numbers, tables (`ExpTable`), `isqrt`, `ipow` |
+| `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([below](#the-same-digits-in-every-browser)); in rules with whole numbers, tables (`ExpTable`), `isqrt` |
 | Iterating unordered external data | ECS components (stable insertion order) or sorted keys |
 | Network or disk calls inside a system | inputs that arrive as actions |
 | Changing the state your `step` gets, or keeping a `Map`, a `Date`, `NaN` in it | a new state of plain values (`{ ...s, hp: s.hp - 5 }`) |

@@ -26,7 +26,13 @@ const save = () => {
   writeFileSync(`${file}.tmp`, hub.snapshot(), { mode: 0o600 }); // holds password hashes: owner-only
   renameSync(`${file}.tmp`, file);
 };
-const timer = setInterval(save, 10_000);
+const timer = setInterval(() => {
+  try {
+    save();
+  } catch (e) {
+    console.error('could not save (it will try again):', e); // a full disk must not stop the hub
+  }
+}, 10_000);
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
     clearInterval(timer);

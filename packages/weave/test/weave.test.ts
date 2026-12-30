@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Netmap, Weave, describeConnections, type ClientStatus, type SendOptions, type NatInfo, type PeerLinks, type WeaveRoute } from '@mesh2play/weave';
 import { SealKeys } from '../src/mesh/seal';
 
@@ -166,6 +166,14 @@ describe('SealKeys', () => {
     const s2 = (await a.seal('b', 'again'))!;
     const flipped = { n: s2.n, c: s2.c.slice(0, -4) + (s2.c.endsWith('AAAA') ? 'BBBB' : 'AAAA') };
     expect(await b.open('a', flipped)).toBeNull(); // altered: refused
+    const s3 = (await a.seal('b', 'once'))!;
+    expect((await Promise.all([b.open('a', s3), b.open('a', s3)])).filter((x) => x !== null)).toEqual(['once']); // two copies at once: one
+  });
+
+  it('keeps the keys of a bounded number of players', async () => {
+    const a = new SealKeys('a'), pub = await new SealKeys('b').publicKey;
+    for (let i = 0; i < 4100; i++) a.setPeerKey(`p${i}`, pub);
+    expect([a.has('p0'), a.has('p4099')]).toEqual([false, true]);
   });
 });
 
@@ -258,6 +266,20 @@ describe('Weave', () => {
     cLinks.send('b', { t: 'm2p.w', from: 'a', ...forged, r: 1 });
     await settle();
     expect(r.got.get('b') ?? []).toEqual([]);
+  });
+
+  it('a bridge passes on only what a sealed message is, and keeps nothing for players made up', async () => {
+    const r = room(['a', 'b', 'c'], { block: [['a', 'c']] });
+    await r.pump();
+    const [toC, toB] = [vi.spyOn(r.w.links.get('b')!, 'send'), r.w.links.get('a')!];
+    toC.mockClear();
+    toB.send('b', { t: 'm2p.w', to: 'c', n: 'x'.repeat(1e6), c: 'x' });
+    toB.send('b', { t: 'm2p.w', to: 'c', n: 'x', c: { big: 'x'.repeat(1e6) } });
+    for (let i = 0; i < 50; i++) toB.send('b', { t: 'm2p.w', from: `made-up-${i}`, n: 'x', c: 'x', g: 1 });
+    await settle();
+    expect(toC.mock.calls.filter(([, m]) => (m as { t: string }).t === 'm2p.w')).toEqual([]);
+    const inside = r.at('b') as unknown as { inbox: Map<string, unknown>; cameVia: Map<string, unknown> };
+    expect([inside.inbox.size, inside.cameVia.size]).toEqual([0, 0]);
   });
 
   it('a player who does not bridge carries nothing', async () => {
