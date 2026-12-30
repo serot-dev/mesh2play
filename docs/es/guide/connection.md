@@ -1,5 +1,5 @@
 ---
-description: "Weave, la red de Mesh2Play: cómo se enlazan dos personas, directas, llevadas por otro jugador o por TURN, y qué pasa cuando falla un enlace."
+description: "Weave, la red de Mesh2Play: cómo se enlazan dos personas, directas, llevadas por otro jugador, por un edge hub o por TURN, y qué pasa cuando falla un enlace."
 ---
 # Weave: la conexión
 

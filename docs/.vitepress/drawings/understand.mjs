@@ -137,11 +137,11 @@ export const understand = {
   },
 
   connection: {
-    h: 366,
-    title: ['The four ways to link two people, in order', 'Los cuatro caminos para enlazar a dos personas, por orden'],
+    h: 458,
+    title: ['The five ways to link two people, in order', 'Los cinco caminos para enlazar a dos personas, por orden'],
     says: [
-      'First, directly. Second, through another player, sealed. Third, a TURN server, if you have one. Fourth, through the hub, for room messages only.',
-      'Primero, directo. Segundo, a través de otro jugador, cifrado. Tercero, un servidor TURN, si lo tienes. Cuarto, por el hub, solo para los mensajes de la sala.',
+      'First, directly. Second, through another player, sealed. Third, an edge hub, a small server of yours, if you have one. Fourth, a TURN server, if you have one. Fifth, through the hub, for room messages only.',
+      'Primero, directo. Segundo, a través de otro jugador, cifrado. Tercero, un edge hub, un servidor pequeño tuyo, si lo tienes. Cuarto, un servidor TURN, si lo tienes. Quinto, por el hub, solo para los mensajes de la sala.',
     ],
     draw: ({ person, text, line, box }) => {
       const way = (y, n, title, mid, says, o = {}) => person(30, y, '') + person(330, y, '') + line(46, y, 314, y, { k: o.k ?? 'player', dashed: o.dashed })
@@ -151,8 +151,9 @@ export const understand = {
       const row = (y, n, en, es, mid, says, o) => way(y, n, '', mid, says, o).replace(/<text[^>]*>\d\. <\/text>/, '') + text(180, y - 26, t(en, es, n), { k: 'strong', bold: true, size: 13 });
       return row(50, 1, 'Directly', 'Directo', null, ['Nearly always. Free, with STUN', 'Casi siempre. Gratis, con STUN'])
         + row(142, 2, 'Through another player', 'A través de otro jugador', ['Eva', 'Eva'], ['Sealed: Eva cannot read it', 'Cifrado: Eva no puede leerlo'])
-        + row(234, 3, 'Through a TURN server', 'Por un servidor TURN', 'TURN', ['Optional: only if nobody else can', 'Opcional: solo si nadie más puede'], { dashed: true })
-        + row(326, 4, 'Through the hub', 'Por el hub', 'Hub', ['Room messages only, not live play', 'Solo mensajes de la sala, no el vivo'], { k: 'trust' });
+        + row(234, 3, 'Through an edge hub', 'Por un edge hub', 'Edge hub', ['Optional: a small server of yours', 'Opcional: un servidor pequeño tuyo'], { dashed: true })
+        + row(326, 4, 'Through a TURN server', 'Por un servidor TURN', 'TURN', ['Optional: only if nobody else can', 'Opcional: solo si nadie más puede'], { dashed: true })
+        + row(418, 5, 'Through the hub', 'Por el hub', 'Hub', ['Room messages only, not live play', 'Solo mensajes de la sala, no el vivo'], { k: 'trust' });
     },
   },
 
