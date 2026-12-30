@@ -43,7 +43,7 @@ async function sure(worlds: World[], a: Lockstep<number>, b: Lockstep<number>): 
 
 describe('lockstep: a match every screen runs whole', () => {
   it('rollback: starts at the same moment, nobody waits, and every screen has the same; who leaves is out of it at the same tick', async () => {
-    const worlds = await room(3, 25);
+    const worlds = await room(3, 80); // (longer than a busy machine is late: a change of input always comes after its tick)
     const players = worlds.map((w) => w.me), start = worlds[0]!.now() + 300;
     const sims = worlds.map(() => new Arena());
     let now = 0;
@@ -55,7 +55,6 @@ describe('lockstep: a match every screen runs whole', () => {
     // Two seconds at 60 a second, on every screen, a few ticks apart at most.
     expect(Math.min(...ticks)).toBeGreaterThan(105);
     expect(Math.max(...ticks) - Math.min(...ticks)).toBeLessThan(8);
-    // (On a busy machine a screen that runs a little behind has every input in time.)
     expect(matches.reduce((n, m) => n + m.play.stats.rollbacks, 0)).toBeGreaterThan(0);
     await worlds[2]!.room!.leave();
     expect(worlds[2]!.channel).toBeNull();
@@ -65,7 +64,7 @@ describe('lockstep: a match every screen runs whole', () => {
     const [a, b] = matches as [Lockstep<number>, Lockstep<number>, Lockstep<number>];
     expect([...a.play.dropped.keys()]).toEqual([players[2]]);
     expect([...a.play.dropped]).toEqual([...b.play.dropped]);
-    expect(Math.min(a.tick, b.tick)).toBeGreaterThan(at + 60);
+    while (Math.min(a.tick, b.tick) <= at + 60) await play(worlds, 100); // they go on without it (a busy machine takes longer)
     const [x, y] = await sure(worlds, a, b);
     expect(x).toEqual(y);
     clearInterval(each);

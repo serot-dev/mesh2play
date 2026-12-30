@@ -43,6 +43,7 @@ $b = $player();
 $old = sodium_crypto_sign_keypair();
 $check($register($a, $old) === 200, 'a key is registered');
 $check($register($b, $old) === 409, 'it is of one account');
+usleep(2000); // the next key comes in another millisecond: which of two is older is told by when they came
 for ($i = 0; $i < 105; $i++) {
     $check($register($a, $key = sodium_crypto_sign_keypair()) === 200, 'a new device is let in');
 }

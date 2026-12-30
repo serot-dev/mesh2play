@@ -101,8 +101,18 @@ function signaler(w: World, me: string) {
   };
 }
 
+/** Work of WebCrypto that has not come back yet: it runs on other threads, late on a busy machine. */
+let sealing = 0;
+for (const name of ['generateKey', 'exportKey', 'importKey', 'deriveKey', 'deriveBits', 'encrypt', 'decrypt'] as const) {
+  const { subtle } = globalThis.crypto, does = subtle[name].bind(subtle) as (...args: unknown[]) => Promise<unknown>;
+  Object.defineProperty(subtle, name, { configurable: true, value: (...args: unknown[]) => (sealing++, does(...args).finally(() => sealing--)) });
+}
+/** Lets what was sent arrive: some turns, counted only while nothing is being sealed or opened. */
 const settle = async (ms = 30) => {
-  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, ms / 6));
+  for (let i = 0; i < 6; ) {
+    await new Promise((r) => setTimeout(r, ms / 6));
+    if (!sealing) i++;
+  }
 };
 
 /** Players in a world, each with a Weave; the intervals are run by hand (`pump`). */
