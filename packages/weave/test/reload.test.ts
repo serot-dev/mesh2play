@@ -66,7 +66,7 @@ class Pc {
   }
   wrong = 0;
   async addIceCandidate(c: { candidate: string }): Promise<void> {
-    const of = /(\d+)$/.exec(c.candidate)![1], from = /^(?:offer|answer) (\d+)/.exec(this.remoteDescription!.sdp)![1];
+    const of = c.candidate.split(' ').at(-1), from = /^(?:offer|answer) (\d+)/.exec(this.remoteDescription!.sdp)![1];
     if (of !== from) this.wrong++;
   }
   close(): void {

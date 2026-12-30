@@ -1,3 +1,6 @@
+---
+description: "Platform Race, un juego de carreras online gratuito de 1 a 8 jugadores hecho con Mesh2Play: juégalo, descarga su código y ponlo en línea."
+---
 # Carrera de plataformas
 
 Un juego de carreras de plataformas de 1 a 8 jugadores por sala, y el primer proyecto completo hecho con Mesh2Play. Está en el repositorio, en [`projects/platformer/`](https://github.com/serot-dev/mesh2play/tree/main/projects/platformer) (licencia MIT), con su README en [inglés](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.md) y en [español](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.es.md).

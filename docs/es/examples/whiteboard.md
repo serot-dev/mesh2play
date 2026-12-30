@@ -1,3 +1,6 @@
+---
+description: "Una pizarra compartida en TypeScript donde varias personas dibujan a la vez con latencias distintas y acaban con el mismo dibujo."
+---
 # Pizarra colaborativa (no es un juego)
 
 Mesh2Play no es solo para juegos. `examples/whiteboard/run.ts` es una pizarra compartida por varios usuarios con latencias distintas:

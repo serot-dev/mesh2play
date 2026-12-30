@@ -1,3 +1,6 @@
+---
+description: "mesh2play, la única entrada: joinWorld inicia la sesión del jugador, lo enlaza con los demás y mantiene lo que comparten."
+---
 # mesh2play
 
 La única entrada. Un juego declara qué es cada cosa y llama a `joinWorld`: el jugador inicia sesión (o juega como invitado), se conecta con los jugadores del juego, juega en salas con plazas firmadas por el hub o en el mundo abierto con los jugadores cercanos, y se encarga de lo que controla, así que nadie espera a nadie. Quien pierde la señal, bloquea el móvil o cambia de pestaña se queda donde estaba hasta que vuelve, y quien recarga la página vuelve a su sala; quien sale o es expulsado desaparece de todas las pantallas al instante. [Comités y árboles](/es/guide/committees) cuenta lo que pasa por debajo.

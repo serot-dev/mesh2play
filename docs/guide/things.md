@@ -20,11 +20,15 @@ If two people can change the same thing at once, it is **shared**. If only its o
 
 - **Mine at once.** Each player runs its own things with its input, every tick, and sees the result at once: nothing waits for anyone.
 - **The others, exact.** A player sends its input when it changes, and the others run the same `step` with it, so between changes they see it where it is, not a guess. A late change is smoothed in over 120 ms instead of jumping.
-- **A player that goes quiet** moves on as an Echo for half a second (its last input), then stands, and nobody else stops; after 10 s it is gone.
+- **A player that goes quiet** moves on as an [Echo](#echo) for half a second (its last input), then stands, and nobody else stops; after 10 s it is gone.
 - **A player that leaves its screen** (a locked phone, a page in the background) stops at once on every screen, whatever was pressed, and its view says `away`. Back, its thing is where the others saw it. What it runs for everybody (a bot) goes on meanwhile.
 - **A player whose page was closed or reloaded** goes back into its room with `world.rooms.resume()`, linked with the others again in a second or two.
 - **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
 - **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
+
+### Echo
+
+An **Echo** is what a player leaves on the others' screens when its signal drops: its thing goes on for a moment with the last input it sent, so a short cut goes unnoticed. The view says so with `echo`, in case you want to draw it differently. If its owner is back in time, it takes it over and the difference is smoothed; if not, the thing stands still until it is back or gone. An Echo only fills the screen: its owner says what really happened.
 
 Detail: [@mesh2play/verified](/packages/verified), [Hiding latency](/guide/latency).
 

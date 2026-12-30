@@ -18,6 +18,18 @@ Cuántos jugadores pueden jugar juntos depende de **quién ejecuta qué**, no de
 
 El navegador pone un límite más: mantiene unas pocas decenas de conexiones WebRTC como mucho, así que "todos enlazados con todos" deja de funcionar a partir de unos 20–30 jugadores. Por áreas, cada jugador mantiene de 40 a 50 enlaces haya la multitud que haya.
 
+## Que todos lo vean todo
+
+Una incursión, un espectáculo, una batalla que otros vienen a mirar: lo que ve cada uno llega de su dueño, así que es lo que pasó, un momento después.
+
+| Cuántos juntos | Qué hacer | Qué ve cada uno |
+|---|---|---|
+| Hasta 16 | Una sala de hasta 16 plazas; quien solo mira entra con `as: 'spectator'` | A todos, uno a uno |
+| Hasta unos 30 | `crowd: 30` en `joinWorld`, y un `sight` que abarque el sitio | A todos, uno a uno. En la arena simulada, 30 jugadores vieron a los otros 29, con 269 mensajes por jugador y segundo en vez de 209 |
+| Cientos | El jefe, o lo que todos miran, compartido con [`crowd: true`](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo) | Eso, exacto, estén donde estén. De la gente, a los más cercanos uno a uno, unas decenas más con [`world.crowd()`](/es/guide/open-world#ver-toda-la-multitud), y al resto como un mapa de cuántos hay en cada sitio |
+
+A un móvil le va mejor con menos: dale un `crowd` más pequeño. Lo que una persona cambia en una cosa compartida (una puerta, la vida del jefe) cambia para todos los que la siguen, en ese mundo o sala y en ningún otro.
+
 ## El límite del hub por sala
 
 Sea cual sea el modelo, el propio hub limita cada sala de señalización: el mundo abierto y la malla del juego admiten 1.000 jugadores, una sala tantos como el mayor de tus `roomTypes`, y `roomLimits` pone otros números por prefijo del nombre de la sala. Quien llega a una sala llena recibe `409 room_full`; a los que ya están dentro nunca se les rechaza, y en PHP las peticiones en paralelo nunca llenan una sala de más. Pon ahí los tamaños reales de tu juego, para que un cliente modificado no pueda meter más jugadores:

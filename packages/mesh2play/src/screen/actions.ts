@@ -185,9 +185,8 @@ export class ActionInput<A extends string> {
       ),
     ];
     // One key, one action: pressing Space must not both jump and use an item because of a rebind.
-    for (const a of this.actions)
-      if (a !== action) this.current[device][a] = this.current[device][a].filter((c) => !clean.includes(c));
-    this.current[device][action] = clean;
+    const all = device === 'pad' ? this.current.pad : this.current.keys;
+    for (const a of this.actions) all[a] = a === action ? clean : all[a].filter((c) => !clean.includes(c));
     this.save();
   }
 

@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/proof: firmas, recibos, sorteos privados, votos y auditorías para comprobar lo que ejecutó otro."
+---
 # @mesh2play/proof
 
 Las piezas que hacen **verificable** lo que ejecutó otro: firmas, recibos, sorteos privados, votos y auditorías. Para qué sirven juntas: [Proof-of-Play](/es/guide/proof-of-play).

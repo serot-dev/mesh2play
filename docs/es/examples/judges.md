@@ -1,3 +1,6 @@
+---
+description: "Tres jueces sorteados en privado ejecutan la misma pelea y descubren quién cambió el resultado: Proof-of-Play, paso a paso."
+---
 # Jueces, paso a paso
 
 Dos jugadores luchan contra slimes por oro, y tres jueces sorteados en privado ejecutan la misma pelea. Uno de ellos le suma 5.000 de oro a un jugador en el tick 137. `examples/judges/run.ts` enseña cómo se descubre, con las piezas de [`@mesh2play/proof`](/es/packages/proof).

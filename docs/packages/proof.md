@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/proof: signatures, receipts, private draws, votes and audits to check what somebody else ran."
+---
 # @mesh2play/proof
 
 The pieces that make what somebody else ran **verifiable**: signatures, receipts, private draws, votes and audits. What they are for, together: [Proof-of-Play](/guide/proof-of-play).

@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/verified: cada jugador ejecuta lo que controla y lo ve al instante; a los demás se les predice, con Echo para quien se corta."
+---
 # @mesh2play/verified
 
 Verified P2P: cada jugador ejecuta lo que controla y lo ve al instante; nadie espera a nadie. A los demás se les predice exactamente entre sus cambios de entrada, las correcciones se suavizan, quien se corta sigue como un Echo un momento, y quien deja su pantalla se para en todas al instante. [`joinWorld`](/es/packages/mesh2play) lo usa por ti; aquí están sus piezas: cosas de un solo dueño (`own`), valores que solo se muestran (`presence`), cosas que llevan unos pocos (`Committee`), y [rollback](#rollback) para juegos de uno contra uno.

@@ -7,7 +7,7 @@
 export function rateKey(addr: string): string {
   let s = addr.trim().toLowerCase();
   if (s.startsWith('[')) s = s.slice(1, s.indexOf(']') > 0 ? s.indexOf(']') : undefined);
-  s = s.replace(/%.*$/, '');
+  s = s.split('%', 1)[0]!; // (its zone)
   if (!s.includes(':')) return s;
   const parts = s.split('::');
   if (parts.length > 2) return s;

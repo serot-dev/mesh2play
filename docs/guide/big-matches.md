@@ -18,6 +18,18 @@ How many players can play together depends on **who runs what**, not on the hub.
 
 The browser sets one more limit: it keeps a few tens of WebRTC connections at most, so "everyone linked with everyone" stops working past about 20–30 players. By areas, each player keeps 40 to 50 links whatever the crowd.
 
+## Everybody sees everything
+
+A raid, a show, a battle people come to watch: what each one sees comes from who owns it, so it is what happened, a moment later.
+
+| How many together | What to do | What each one sees |
+|---|---|---|
+| Up to 16 | A room of up to 16 seats; those who only watch enter with `as: 'spectator'` | Everybody, one by one |
+| Up to about 30 | `crowd: 30` in `joinWorld`, and a `sight` that covers the place | Everybody, one by one. In the simulated arena, 30 players saw the other 29, for 269 messages per player per second instead of 209 |
+| Hundreds | The boss, or whatever everybody looks at, shared with [`crowd: true`](/guide/open-world#followed-by-a-crowd-a-world-boss) | It, exact, wherever they stand. Of the people, the nearest one by one, a few tens more from [`world.crowd()`](/guide/open-world#seeing-the-whole-crowd), and the rest as a map of how many stand where |
+
+A phone does better with fewer: give it a smaller `crowd`. What one person changes in a shared thing (a door, the boss's health) changes for everybody who follows it, in that world or room and in no other.
+
 ## The hub's limit per room
 
 Whatever the model, the hub itself caps every signalling room: the open world and the game's mesh hold 1,000 players, a room as many as the biggest of your `roomTypes`, and `roomLimits` sets other numbers by room-name prefix. A newcomer to a full room gets `409 room_full`; those inside are never refused, and on PHP parallel requests never overfill a room. Set your game's real sizes there, so a modified client cannot squeeze more players in:

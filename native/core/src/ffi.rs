@@ -393,6 +393,7 @@ mod null_and_bounds_tests {
     fn a_state_that_is_not_text_is_refused_not_left_out() {
         unsafe {
             let c = m2p_attempt_new(b"cp\0".as_ptr().cast());
+            assert!(!c.is_null());
             assert!(m2p_attempt_append(c, 1, b"{}\0".as_ptr().cast(), b"\xff\0".as_ptr().cast()).is_null());
             assert_eq!((*c).0.len(), 0);
             m2p_attempt_free(c);

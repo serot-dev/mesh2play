@@ -1,3 +1,6 @@
+---
+description: "A shared whiteboard in TypeScript where several people draw at once with different latencies, and end up with the same drawing."
+---
 # Collaborative whiteboard (not a game)
 
 Mesh2Play is not only for games. `examples/whiteboard/run.ts` is a shared drawing board for several users with different latencies:

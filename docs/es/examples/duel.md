@@ -1,3 +1,6 @@
+---
+description: "Una pelea jugable para dos con rollback: cómo la predicción esconde la latencia y qué ve el otro jugador, con el retraso que elijas."
+---
 # Duelo con rollback (jugable)
 
 Una arena mínima para 2 jugadores que muestra la red con **predicción/rollback**. Tú eres el azul; el rojo es un bot al otro lado de una red con lag simulado. Muévete con **WASD / flechas** o haz clic en tu pantalla para ir allí (mantén y arrastra para dirigirlo), y ataca con **Espacio** (en el móvil: la mitad izquierda de la pantalla es un joystick, más el botón GOLPE). El azul es un 25% más rápido que el rojo, para que puedas escapar.

@@ -20,11 +20,15 @@ Si dos personas pueden cambiar lo mismo a la vez, es **compartida**. Si solo la 
 
 - **Lo mío, al momento.** Cada jugador ejecuta sus propias cosas con su entrada, en cada tick, y ve el resultado al momento: nada espera a nadie.
 - **Los demás, exactos.** Un jugador envía su entrada cuando cambia, y los demás ejecutan el mismo `step` con ella, así que entre cambios lo ven donde está, no una suposición. Un cambio que llega tarde se suaviza en 120 ms en lugar de saltar.
-- **Un jugador que se queda callado** sigue como Echo medio segundo (su última entrada) y después se para, y nadie más se detiene; a los 10 s se va.
+- **Un jugador que se queda callado** sigue como [Echo](#echo) medio segundo (su última entrada) y después se para, y nadie más se detiene; a los 10 s se va.
 - **Un jugador que deja su pantalla** (el móvil bloqueado, la página en segundo plano) se para al momento en todas las pantallas, tuviera lo que tuviera pulsado, y su vista dice `away`. Al volver, su cosa está donde la veían los demás. Lo que lleva para todos (un bot) sigue mientras tanto.
 - **Un jugador cuya página se cerró o se recargó** vuelve a su sala con `world.rooms.resume()`, conectado otra vez con los demás en uno o dos segundos.
 - **Hacer algo a la cosa de otro** (`affect`: un disparo, una curación) va a su dueño, que lo aplica; un disparo se comprueba contra donde estaba el objetivo cuando el tirador lo vio (250 ms hacia atrás como mucho), así es justo para los dos.
 - **Qué puede ver cada uno** (`visibleTo`): un dueño solo envía su cosa a quien puede verla (paredes, niebla, una mano de cartas).
+
+### Echo
+
+Un **Echo** es lo que deja un jugador en las pantallas de los demás cuando pierde la señal: su cosa sigue un momento con la última entrada que envió, así un corte breve no se nota. La vista lo dice con `echo`, por si quieres dibujarlo distinto. Si su dueño vuelve a tiempo, la retoma y la diferencia se suaviza; si no, la cosa se queda quieta hasta que vuelva o se vaya. Un Echo solo rellena la pantalla: lo que pasó de verdad lo dice su dueño.
 
 Detalle: [@mesh2play/verified](/es/packages/verified), [Esconder la latencia](/es/guide/latency).
 

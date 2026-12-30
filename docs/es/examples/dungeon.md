@@ -1,3 +1,6 @@
+---
+description: "Un trozo de MMO con su propio servidor autoritativo, hecho con los paquetes de Mesh2Play: ejecútalo en el navegador y copia su código."
+---
 # Mazmorra MMO
 
 Un trozo de MMO con servidor autoritativo hecho solo con paquetes de Mesh2Play (`examples/dungeon/server.ts`, ~300 líneas):

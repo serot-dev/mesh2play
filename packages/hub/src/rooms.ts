@@ -568,9 +568,9 @@ export class RoomBook {
   }
 
   private freshCode(): string {
-    const A = ROOM_RULES.codeAlphabet;
+    const A = ROOM_RULES.codeAlphabet; // (32 characters: five bits of a random byte, all equally likely)
     let code: string;
-    do code = [...crypto.getRandomValues(new Uint8Array(ROOM_RULES.codeLength))].map((b) => A[b % A.length]).join('');
+    do code = [...crypto.getRandomValues(new Uint8Array(ROOM_RULES.codeLength))].map((b) => A[b & 31]).join('');
     while (this.codes.has(code));
     return code;
   }

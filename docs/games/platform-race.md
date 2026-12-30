@@ -1,3 +1,6 @@
+---
+description: "Platform Race, a free online racing game for 1 to 8 players made with Mesh2Play: play it, download its code and put it online."
+---
 # Platform Race
 
 A platform racing game for 1 to 8 players per room, and the first complete project built with Mesh2Play. It lives in the repository in [`projects/platformer/`](https://github.com/serot-dev/mesh2play/tree/main/projects/platformer) (MIT License), with its README in [English](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.md) and [Spanish](https://github.com/serot-dev/mesh2play/blob/main/projects/platformer/README.es.md).

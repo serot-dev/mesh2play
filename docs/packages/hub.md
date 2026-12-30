@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/hub: the client a game uses to talk with its hub, the hub for Node and its HTTP contract, shared with the PHP hub."
+---
 # @mesh2play/hub
 
 The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read [Install the hub](/guide/hub) for installation and the full endpoint list.

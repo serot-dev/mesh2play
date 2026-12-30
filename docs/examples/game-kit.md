@@ -1,3 +1,6 @@
+---
+description: "Rules, maps, and entities, components and systems for games in TypeScript: deterministic code to copy into yours and change."
+---
 # Game kit
 
 Rules, maps, and entities, components and systems for games, deterministic and with no network inside, so a game for one player can use them too. It is not a package: it is code to copy into your game and change as you like.

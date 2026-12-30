@@ -149,7 +149,7 @@ export class EdgeLink extends SocketLink {
     const verify = o.verify ?? verifyValue;
     const Impl = o.WebSocketImpl ?? (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
     if (!Impl) throw new Error("EdgeLink: no WebSocket here (Node before 22): pass WebSocketImpl, e.g. `import { WebSocket } from 'ws'`");
-    const ws = new Impl(`${o.url.replace(/^http/, 'ws').replace(/\/+$/, '')}/link`);
+    const ws = new Impl(`${o.url.replace(/^http/, 'ws').replace(/\/$/, '')}/link`);
     ws.binaryType = 'arraybuffer';
     this.raw = ws as Raw;
     const mine = nonce();

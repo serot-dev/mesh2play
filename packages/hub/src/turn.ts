@@ -66,7 +66,7 @@ export function cloudflareTurn(o: CloudflareTurnOptions): TurnProvider {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(o.keyId)) throw new Error('cloudflareTurn: keyId looks wrong');
   if (o.apiToken.length < 16) throw new Error('cloudflareTurn: apiToken looks wrong');
   const ttl = Math.max(600, Math.min(172_800, Math.floor(o.ttl ?? 14_400)));
-  const base = (o.endpoint ?? 'https://rtc.live.cloudflare.com').replace(/\/+$/, '');
+  const base = (o.endpoint ?? 'https://rtc.live.cloudflare.com').replace(/\/$/, '');
   return {
     name: 'cloudflare',
     ttl,

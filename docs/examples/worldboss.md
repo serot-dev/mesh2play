@@ -1,3 +1,6 @@
+---
+description: "Hundreds of players against one world boss with no game server: a committee keeps it, every hit counts once, and it goes on if its leader drops."
+---
 # World boss kept by a crowd
 
 `examples/worldboss` is a raid against one boss in a shared open world, built only with `joinWorld`:

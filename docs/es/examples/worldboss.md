@@ -1,3 +1,6 @@
+---
+description: "Cientos de jugadores contra un jefe de mundo sin servidor de juego: lo lleva un comité, cada golpe cuenta una vez y sigue si se cae su líder."
+---
 # Jefe de mundo llevado por la multitud
 
 `examples/worldboss` es una incursión contra un jefe en un mundo abierto compartido, hecha solo con `joinWorld`:

@@ -1,3 +1,6 @@
+---
+description: "Ejemplos de Mesh2Play para ejecutar en el navegador y copiar: salas, cosas compartidas, voz, intercambios, un jefe de mundo y juegos enteros."
+---
 # Ejemplos
 
 Cortos, con una idea cada uno, y enteros. Todos se ejecutan en cada cambio de la librería, y puedes copiar su código.

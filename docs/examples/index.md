@@ -1,3 +1,6 @@
+---
+description: "Mesh2Play examples you can run in the browser and copy: rooms, shared things, voice, trades, a world boss and whole games."
+---
 # Examples
 
 Short ones, one idea each, and whole ones. All of them run on every change of the library, and you can copy their code.

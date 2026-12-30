@@ -42,6 +42,24 @@ features:
 
 Las personas están enlazadas entre sí: eso es la malla (*mesh*). Un servidor pequeño guarda sus cuentas, partidas y salas: eso es el ancla (*anchor*). Si alguien tiene mala conexión, le lleva otra persona. Si alguien se va, lo que compartían sigue. Si el hub se cae, quienes ya están juntos siguen.
 
+## Las ideas, por su nombre
+
+Cada una tiene su página: qué es, qué hace y cómo funciona.
+
+<div class="ideas">
+
+- [**Anchored Mesh** Cómo está hecha Mesh2Play: personas enlazadas entre sí y un servidor pequeño que guarda lo que debe durar.](/es/guide/anchored-mesh)
+- [**Hub ancla** Ese servidor pequeño. Cuentas, partidas, objetos y salas, en un hosting web normal. Nunca ejecuta el juego.](/es/guide/hub)
+- [**Weave** La red. Enlaza a las personas directamente; si dos no pueden, las lleva otra, sin poder leer nada.](/es/guide/connection)
+- [**Netmap** Un mapa de quién está cerca de quién en internet, para enlazar a cada uno con quien antes le responde.](/es/guide/connection#el-netmap)
+- [**Tipos de cosas** Propia, compartida, ambiental o tema: di de quién es cada cosa y la librería hace el resto.](/es/guide/things)
+- [**Comités y árboles** Unos pocos de los presentes llevan lo que es de todos y lo pasan a cientos. Si uno se va, sigue otro.](/es/guide/committees)
+- [**Echo** Cuando alguien pierde la señal, su personaje sigue un momento, y nadie más se detiene.](/es/guide/things#echo)
+- [**Proof-of-Play** Lo que alguien gana cuenta cuando lo firman quienes lo vieron. Hacer trampas deja de compensar.](/es/guide/proof-of-play)
+- [**Mundo abierto** Un mundo sin salas, para cientos: cada uno ve lo que tiene cerca, y la multitud más allá.](/es/guide/open-world)
+
+</div>
+
 ## Esto es una votación entera
 
 ```ts

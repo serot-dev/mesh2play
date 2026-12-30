@@ -1,7 +1,7 @@
 ---
-description: "How two people get linked with Mesh2Play: straight to each other, carried by another player, or by TURN, and what happens when a link fails."
+description: "Weave, the network of Mesh2Play: how two people get linked: straight to each other, carried by another player, or by TURN, and what happens when a link fails."
 ---
-# Connection
+# Weave: the connection
 
 **Two people link straight to each other. If they cannot, somebody else present carries them, without being able to read what goes by.** `joinWorld` does it all; this page says what goes on. The part of the library that does it is called **Weave**.
 

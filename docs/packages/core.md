@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/core: seeded chance, whole-number maths, fixed steps and hashes that give the same result on every device."
+---
 # @mesh2play/core
 
 Deterministic building blocks used by every other package. No dependencies.

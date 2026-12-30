@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/core: azar con semilla, matemáticas enteras, pasos fijos y hashes que dan el mismo resultado en cualquier dispositivo."
+---
 # @mesh2play/core
 
 Piezas deterministas que usan todos los demás paquetes. Sin dependencias.

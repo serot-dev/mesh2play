@@ -1,3 +1,6 @@
+---
+description: "A playable fight for two with rollback: how prediction hides the latency, and what the other player sees, at the delay you choose."
+---
 # Rollback duel (playable)
 
 A tiny 2-player arena that shows **predict/rollback** netcode. You are blue; red is a bot on the other side of a simulated laggy network. Move with **WASD / arrows** or click on your screen to walk there (hold and drag to steer), attack with **Space** (on a phone: the left half of the screen is a joystick, plus the HIT button). Blue is 25% faster than red, so you can get away.

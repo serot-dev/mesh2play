@@ -159,7 +159,7 @@ export class Edges {
 
 /** The round trip of a small request: the second one, over the connection the first one opened. */
 async function ping(url: string): Promise<number> {
-  const at = `${url.replace(/^ws/, 'http').replace(/\/+$/, '')}/ping`;
+  const at = `${url.replace(/^ws/, 'http').replace(/\/$/, '')}/ping`;
   const ask = async () => {
     const r = await fetch(at, { cache: 'no-store', signal: AbortSignal.timeout(ANSWER_MS) });
     await r.arrayBuffer();

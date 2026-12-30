@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/weave: enlaces entre jugadores por WebRTC, caminos a través de otros, zonas de mundo abierto, árboles, chat y voz."
+---
 # @mesh2play/weave
 
 La red de los jugadores: enlaces directos y caminos a través de otros, quién está cerca en un mundo abierto, árboles que siguen muchos, señalización, chat, voz y una red simulada para las pruebas. Debajo, transportes con un carril fiable y otro no fiable (WebRTC, WebSocket, WebTransport, memoria), que también sirven a un juego con servidor propio.

@@ -1,3 +1,6 @@
+---
+description: "@mesh2play/verified: each player runs what it controls and sees it at once; the others are predicted, with Echo for whoever drops."
+---
 # @mesh2play/verified
 
 Verified P2P: every player runs what it controls and sees it at once; nobody waits for anybody. The others are predicted exactly between their input changes, corrections are smoothed, a player who drops moves on as an Echo for a moment, and one who leaves its screen stops on every screen at once. [`joinWorld`](/packages/mesh2play) uses it for you; here are its pieces: things of one owner (`own`), values that only show (`presence`), things kept by a few (`Committee`), and [rollback](#rollback) for one-on-one games.

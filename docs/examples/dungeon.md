@@ -1,3 +1,6 @@
+---
+description: "A slice of an MMO with its own authoritative server, built with Mesh2Play packages: run it in your browser and copy its code."
+---
 # Dungeon MMO slice
 
 A server-authoritative MMO slice built only with Mesh2Play packages (`examples/dungeon/server.ts`, ~300 lines):

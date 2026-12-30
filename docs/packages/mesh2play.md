@@ -1,3 +1,6 @@
+---
+description: "mesh2play, the one entry point: joinWorld signs the player in, links it with the others and keeps what they share."
+---
 # mesh2play
 
 The one entry point. A game declares what each thing is and calls `joinWorld`: the player signs in (or plays as a guest), links with the game's players, plays in rooms with seats signed by the hub or in the open world with the players near it, and is in charge of what it controls, so nobody waits for anybody. A player who drops, locks its phone or switches tabs stands where it was until it is back, and one who reloads the page goes back into its room; one who leaves or is kicked is gone from every screen at once. [Committees and trees](/guide/committees) tells what happens underneath.

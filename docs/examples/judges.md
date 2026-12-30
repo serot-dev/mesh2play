@@ -1,3 +1,6 @@
+---
+description: "Three judges drawn in private run the same fight and find who changed the result: Proof-of-Play, step by step."
+---
 # Judges, step by step
 
 Two players fight slimes for gold, and three judges drawn in private run the same fight. One of them adds 5,000 gold to a player at tick 137. `examples/judges/run.ts` shows how it is found, with the pieces of [`@mesh2play/proof`](/packages/proof).

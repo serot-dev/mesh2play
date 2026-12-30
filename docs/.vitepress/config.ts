@@ -100,7 +100,7 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
         { text: t('Anchored Mesh', 'Anchored Mesh'), link: `${p}/guide/anchored-mesh` },
         { text: t('Kinds of things', 'Tipos de cosas'), link: `${p}/guide/things` },
         { text: t('Committees and trees', 'Comités y árboles'), link: `${p}/guide/committees` },
-        { text: t('Connection', 'Conexión'), link: `${p}/guide/connection` },
+        { text: t('Weave: the connection', 'Weave: la conexión'), link: `${p}/guide/connection` },
         { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/guide/proof-of-play` },
         { text: t('Determinism and chance', 'Determinismo y azar'), link: `${p}/guide/determinism` },
       ],

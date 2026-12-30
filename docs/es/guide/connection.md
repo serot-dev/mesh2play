@@ -1,7 +1,7 @@
 ---
-description: "Cómo se enlazan dos personas con Mesh2Play: directas, llevadas por otro jugador o por TURN, y qué pasa cuando falla un enlace."
+description: "Weave, la red de Mesh2Play: cómo se enlazan dos personas, directas, llevadas por otro jugador o por TURN, y qué pasa cuando falla un enlace."
 ---
-# Conexión
+# Weave: la conexión
 
 **Dos personas se enlazan directamente entre sí. Si no pueden, las lleva otra de las presentes, sin poder leer lo que pasa.** `joinWorld` lo hace todo; esta página cuenta qué ocurre. La parte de la librería que lo hace se llama **Weave**.
 

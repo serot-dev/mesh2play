@@ -1,3 +1,6 @@
+---
+description: "Reglas, mapas, y entidades, componentes y sistemas para juegos en TypeScript: código determinista para copiar en el tuyo y cambiarlo."
+---
 # Kit de juego
 
 Reglas, mapas, y entidades, componentes y sistemas para juegos, deterministas y sin red dentro, así que también valen para un juego de un jugador. No es un paquete: es código para copiar en tu juego y cambiarlo como quieras.

@@ -13,3 +13,10 @@
   --vp-c-brand-soft: rgba(94, 214, 240, 0.16);
   --vp-home-hero-name-color: #5ed6f0;
 }
+
+/* The front page's cards: the ideas, by name. */
+.ideas ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+.vp-doc .ideas li { margin: 0; }
+.ideas a { display: block; height: 100%; padding: 16px; border: 1px solid var(--vp-c-divider); border-radius: 12px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-2); font-weight: 400; line-height: 1.5; text-decoration: none; }
+.ideas a:hover { border-color: var(--vp-c-brand-1); }
+.ideas a strong { display: block; margin-bottom: 4px; color: var(--vp-c-brand-1); font-size: 17px; }

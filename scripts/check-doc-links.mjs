@@ -28,7 +28,7 @@ const read = (file) => {
   for (const [, title] of text.matchAll(/^#{1,6} (.+)$/gm)) {
     const own = /\{#([\w-]+)\}\s*$/.exec(title)?.[1];
     // (What a heading shows: a link's text, no marks.)
-    const id = own ?? slugify(title.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`|\*\*|<[^>]+>/g, '').trim());
+    const id = own ?? slugify(title.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`|\*\*/g, '').trim());
     const n = seen.get(id) ?? 0;
     seen.set(id, n + 1);
     ids.add(n ? `${id}-${n}` : id);
