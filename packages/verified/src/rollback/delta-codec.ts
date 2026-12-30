@@ -7,7 +7,7 @@ import type { DeltaPacket, EntityState } from './replicator';
  *
  * - `'int'`: integer, zigzag varint (1 byte for -64..63).
  * - `{ step }`: a quantized number (positions, angles): sent as the integer
- *   `round(value / step)`. Use the same step you pass to `quantize()`.
+ *   `round(value / step)`, so what arrives is rounded to the step.
  * - `'f32'` / `'f64'`: raw floats.
  * - `'bool'`, `'str'`.
  *

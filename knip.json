@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "exclude": ["optionalPeerDependencies"],
+  "ignoreExportsUsedInFile": { "interface": true, "type": true },
+  "ignoreFiles": ["scripts/minimatch-for-typedoc/index.js"],
+  "ignoreDependencies": ["@fails-components/webtransport", "i18next", "minimatch", "puppeteer-core"],
+  "ignoreBinaries": ["php", "openssl"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", "scripts/consumer/**/*.ts", "examples/**/*.{ts,mjs}", "projects/platformer/{scripts,test}/**/*.{ts,mjs}", "projects/platformer/{vite.config,src/main}.ts"],
+      "project": ["scripts/**/*.{js,mjs,ts}", "examples/**/*.{ts,mjs}", "projects/platformer/**/*.{ts,mjs}"]
+    },
+    "packages/*": {
+      "entry": ["src/{index,server,cli,i18n,msgpack}.ts!", "test/**/*.{ts,mts,mjs}"],
+      "project": ["src/**/*.ts!", "test/**/*.{ts,mts,mjs}"]
+    }
+  }
+}

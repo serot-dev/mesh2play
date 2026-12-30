@@ -1,0 +1,12 @@
+# Mesh2Play — developed by Serot.Dev — MIT License
+# Static analysis of the PHP hub: `phpstan analyse -c hub-php/tests/phpstan.neon`. In tests/, which the
+# release zip leaves out.
+parameters:
+    level: 6
+    phpVersion: 80300
+    paths: [../src, ../public, ../bin]
+    # A query or a closure gives something else each time it is called.
+    rememberPossiblyImpureFunctionValues: false
+    ignoreErrors:
+        # Rows and JSON bodies are plain arrays, checked where they come in.
+        - identifier: missingType.iterableValue

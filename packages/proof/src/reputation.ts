@@ -16,7 +16,7 @@ export interface ReputationRules {
 }
 
 /** Default reputation rules. */
-export const DEFAULT_REPUTATION: ReputationRules = { agree: 1, caught: -1000, minToJudge: 100, max: 10_000 };
+const DEFAULT_REPUTATION: ReputationRules = { agree: 1, caught: -1000, minToJudge: 100, max: 10_000 };
 
 /** Things that change a node reputation. */
 export type ReputationEvent = 'agree' | 'caught';

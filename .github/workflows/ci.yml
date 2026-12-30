@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Nothing here writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   check:
     name: TypeScript (Node ${{ matrix.node }})
@@ -22,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run unused
       - run: npm run build
       - run: npm run docs:check
       - run: npm test
@@ -33,6 +38,29 @@ jobs:
           CHROME: /usr/bin/google-chrome
       - run: npm run docs:build
 
+  audit:
+    name: Known vulnerabilities (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm audit
+
+  php-static:
+    name: PHP hub, static analysis (PHPStan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.3'
+          extensions: sodium, pdo_sqlite, pdo_mysql, pdo_pgsql, openssl, mbstring, curl
+          coverage: none
+          tools: phpstan:2.4.1
+      - run: phpstan analyse --no-progress -c hub-php/tests/phpstan.neon
+
   native:
     name: Native core (Rust, C, C#)
     runs-on: ubuntu-latest
@@ -42,7 +70,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
@@ -70,7 +100,7 @@ jobs:
         options: --health-cmd=pg_isready --health-interval=5s --health-retries=10
     steps:
       - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
           extensions: sodium, pdo_sqlite, pdo_mysql, pdo_pgsql, openssl, mbstring, curl

@@ -443,7 +443,7 @@ export class RtcPeer implements ClientChannel {
 }
 
 /** The public address in an ICE candidate line, as a STUN server saw it (`srflx`); null for any other. */
-export function publicAddressOf(line: string): string | null {
+function publicAddressOf(line: string): string | null {
   const f = line.replace(/^a=/, '').replace(/^candidate:/, '').trim().split(/\s+/);
   return f.length >= 8 && f[6] === 'typ' && f[7] === 'srflx' && f[4]!.length <= 64 ? f[4]!.toLowerCase() : null;
 }

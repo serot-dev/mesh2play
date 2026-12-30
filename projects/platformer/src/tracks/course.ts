@@ -11,7 +11,7 @@
 import { TrackSketch, type EnemyData, type MoverData, type PipeData, type TrackData } from '../rules/track';
 
 /** Height of every circuit, in tiles. The camera follows the runner up and down. */
-export const HEIGHT = 18;
+const HEIGHT = 18;
 /** Ground row at the start. */
 const START_GROUND = 13;
 /** The ground never goes higher than this row (room above for platforms) or lower than this one. */

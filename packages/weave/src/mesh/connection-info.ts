@@ -40,7 +40,7 @@ export interface DescribeConnectionsOptions {
 }
 
 /** The keys of a note other players see too (`publicNote`): device, network, proven carrier, Netmap place. */
-export const PUBLIC_NOTE_KEYS: readonly string[] = ['d', 'm', 'v', 'g'];
+const PUBLIC_NOTE_KEYS: readonly string[] = ['d', 'm', 'v', 'g'];
 
 /**
  * The part of a presence note that other players see (the hub returns it with the room's presence,

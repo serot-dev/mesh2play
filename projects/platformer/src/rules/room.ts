@@ -9,7 +9,7 @@ import { FREE_PALETTES, PALETTE_COUNT } from './skins';
 import { TRACKS } from '../tracks';
 
 /** Colours per body that a player may send (free, shop and medal ones; see skins.ts). */
-export const PALETTES = PALETTE_COUNT;
+const PALETTES = PALETTE_COUNT;
 /** Longest runner name shown (the hub allows 3–24 characters). */
 export const NAME_MAX = 24;
 /** How long the vote for the next circuit lasts, in ms of the hub's clock. */

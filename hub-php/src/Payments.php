@@ -68,6 +68,6 @@ final class Payments
         ]);
         [$status, $json] = Http::json('POST', rtrim((string) ($s['api_base'] ?? 'https://api.stripe.com'), '/') . '/v1/checkout/sessions',
             ['Authorization: Bearer ' . $s['secret_key'], 'Content-Type: application/x-www-form-urlencoded', 'Idempotency-Key: ' . $order['id']], $form, 15);
-        return $status >= 200 && $status < 300 && is_array($json) && is_string($json['url'] ?? null) ? $json['url'] : null;
+        return $status >= 200 && $status < 300 && is_string($json['url'] ?? null) ? $json['url'] : null;
     }
 }

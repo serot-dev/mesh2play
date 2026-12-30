@@ -32,7 +32,7 @@ import {
 export const START_MARGIN_MS = 1500;
 
 /** The runner a thing is: a player's own runner is the player's key; a bot's, its name (`owner/bot-1` → `bot-1`). */
-export const runnerOf = (thing: string): string => thing.slice(thing.indexOf('/') + 1);
+const runnerOf = (thing: string): string => thing.slice(thing.indexOf('/') + 1);
 
 const overlap = (ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) =>
   ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
@@ -449,6 +449,3 @@ export function readReport(v: unknown, setup: RaceSetup, tick: number): Report |
   }
   return { end: r.end, runners };
 }
-
-/** Ticks per second of the race (the world runs at this rate). */
-export { HZ };

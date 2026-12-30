@@ -41,7 +41,7 @@ export interface WtSessionLike {
 const datagramWriter = (s: WtSessionLike) => (s.datagrams.createWritable?.() ?? s.datagrams.writable!).getWriter();
 
 /** Safe datagram payload size (fits a typical 1200-byte QUIC packet). */
-export const DEFAULT_MAX_DATAGRAM = 1100;
+const DEFAULT_MAX_DATAGRAM = 1100;
 
 async function readFrames(readable: ReadableStream<Uint8Array>, max: number, onFrame: (b: Uint8Array) => void) {
   const reader = readable.getReader();

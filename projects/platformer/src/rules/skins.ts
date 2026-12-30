@@ -38,7 +38,7 @@ export const medalOf = (palette: number): Medal | null =>
 export const medalPalette = (m: Medal): number => FREE_PALETTES + SHOP_PALETTES + MEDALS.indexOf(m);
 
 /** A bought colour's key in the profile. */
-export const skinKey = (body: BodyId, palette: number): string => `${body}:${palette}`;
+const skinKey = (body: BodyId, palette: number): string => `${body}:${palette}`;
 
 /** What the colours depend on: the coins, the colours bought, and the best place per body and circuit. */
 export interface Wardrobe {

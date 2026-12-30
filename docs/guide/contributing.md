@@ -5,7 +5,7 @@
 ```bash
 npm install
 npm run test:watch       # tests in watch mode
-npm run check            # what CI runs: types, lint, tests, build, examples
+npm run check            # what CI runs: types, lint, unused code, tests, build, examples
 ```
 
 ## Code rules
@@ -13,7 +13,7 @@ npm run check            # what CI runs: types, lint, tests, build, examples
 - **Strict TypeScript**, no `any` without a reason.
 - **Short comments in English**: what and why, not how.
 - **TSDoc** on everything exported, with an `@example` when it helps. The API reference is generated from it.
-- **Determinism** in `core`, `game`, `verified` and `proof`: no `Math.random`, no `Date.now`, no floats in rules. Lint enforces `Math.random`.
+- **Determinism** in `core`, `verified` and `proof`: no `Math.random`, no `Date.now`, no floats in rules. Lint enforces `Math.random`.
 - **No side effects on import** (`sideEffects: false`).
 - **Errors**: return codes (`'req_level'`) for gameplay operations; throw only on programming errors.
 - One file, one responsibility. Export everything public from `src/index.ts`.

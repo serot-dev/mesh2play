@@ -31,7 +31,7 @@ export interface ProbeOptions {
 }
 
 /** The probe's messages. */
-export const PROBE_TAG = 'm2p.p';
+const PROBE_TAG = 'm2p.p';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

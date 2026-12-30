@@ -51,7 +51,7 @@ type As = 'player' | 'spectator';
 type FullType = Required<RoomType>;
 
 /** Checks the room types of a hub's options; a mistake fails when the hub starts, not in a match. */
-export function roomTypes(types: Readonly<Record<string, RoomType>> | undefined): Record<string, FullType> {
+function roomTypes(types: Readonly<Record<string, RoomType>> | undefined): Record<string, FullType> {
   const out: Record<string, FullType> = {};
   const bad = (name: string, why: string): never => {
     throw new Error(`Invalid roomTypes.${name}: ${why}`);
@@ -149,7 +149,7 @@ export interface RoomBookOptions {
 }
 
 /** Room settings: a JSON object of at most 4 KiB. */
-export function checkSettings(v: unknown, fail: Fail): Record<string, unknown> {
+function checkSettings(v: unknown, fail: Fail): Record<string, unknown> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) fail(400, 'bad_request');
   if (new TextEncoder().encode(canonicalJson(v)).length > ROOM_RULES.maxSettingsBytes) fail(413, 'too_large');
   return v as Record<string, unknown>;

@@ -7,7 +7,7 @@
  * has the same rules, checked by the conformance suite.
  */
 import { sha256 } from '@mesh2play/proof';
-import type { AppealAnswer, BanList, ReportKind, ReportsAbout, Verdict, VerdictKind } from './types';
+import type { AppealAnswer, BanList, ReportKind, ReportsAbout, Verdict } from './types';
 
 /** Limits shared with the PHP hub. */
 export const JUSTICE_RULES = {
@@ -140,8 +140,6 @@ export class Justice {
 export const verdictView = ({ points, undone, ...v }: StoredVerdict): Verdict => (void points, { ...v, undone: undone.length });
 /** A verdict as the player it is about sees it: not who decided. */
 export const ownVerdict = (v: StoredVerdict): Omit<Verdict, 'by'> & { by: '' } => ({ ...verdictView(v), by: '', ...(v.answer ? { answer: { ...v.answer, by: '' } as AppealAnswer } : {}) });
-/** What `kind` a verdict may be. */
-export const VERDICT_KINDS: readonly VerdictKind[] = ['cheating', 'abuse', 'name', 'other'];
 
 /** How a device key is written in the signed list of who may not play (`GET /v1/bans`). */
 export const banMark = (key: string): string => sha256(`m2p.ban|${key}`).slice(0, 32);

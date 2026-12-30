@@ -2,7 +2,7 @@
 import bcrypt from 'bcryptjs';
 
 /** bcrypt cost. 12 ≈ 250 ms per hash: slow for attackers, fine for a login. */
-export const BCRYPT_COST = 12;
+const BCRYPT_COST = 12;
 
 // Dummy hash: when the email does not exist we still compare, at the same cost as real hashes,
 // so response time does not reveal which accounts exist (a fixed cost of 12 did, on hubs set to

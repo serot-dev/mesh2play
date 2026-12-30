@@ -539,7 +539,7 @@ const PHP_TRIM = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g;
 const emailKey = (raw: string): string => raw.replace(PHP_TRIM, '').replace(/[A-Z]+/g, (c) => c.toLowerCase());
 
 /** Is this a plausible e-mail address (shape and length only; nothing is sent)? */
-export const validEmail = (email: string): boolean => email.length <= 254 && EMAIL.test(email);
+const validEmail = (email: string): boolean => email.length <= 254 && EMAIL.test(email);
 
 /** Deepest nesting of arrays/objects in a JSON text (strings are skipped). */
 function nesting(text: string): number {

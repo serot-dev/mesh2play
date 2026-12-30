@@ -1,0 +1,18 @@
+# Mesh2Play — developed by Serot.Dev — MIT License
+# Opens a pull request when a dependency has a new version or a known vulnerability; CI tells whether it is safe.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      # One pull request for all the small ones; each new major comes on its own.
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ['*'] }
+  - package-ecosystem: cargo
+    directory: /native/core
+    schedule: { interval: monthly }

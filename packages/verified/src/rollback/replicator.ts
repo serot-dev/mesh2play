@@ -423,6 +423,3 @@ export class ReplicaStore {
     return { spawned, updated, despawned };
   }
 }
-
-/** Rounds a value to a step (e.g. positions to 1/100) so tiny changes are not resent. */
-export const quantize = (value: number, step: number): number => Math.round(value / step) * step;

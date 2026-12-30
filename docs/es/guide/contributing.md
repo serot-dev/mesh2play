@@ -5,7 +5,7 @@
 ```bash
 npm install
 npm run test:watch       # tests en modo vigilancia
-npm run check            # lo que ejecuta la integración continua: tipos, lint, tests, build, ejemplos
+npm run check            # lo que ejecuta la integración continua: tipos, lint, código sin usar, tests, build, ejemplos
 ```
 
 ## Normas del código
@@ -13,7 +13,7 @@ npm run check            # lo que ejecuta la integración continua: tipos, lint,
 - **TypeScript estricto**, sin `any` salvo justificación.
 - **Comentarios breves en inglés**: qué y por qué, no cómo.
 - **TSDoc** en todo lo exportado, con un `@example` cuando ayude. La referencia API se genera de ahí.
-- **Determinismo** en `core`, `game`, `verified` y `proof`: nada de `Math.random`, `Date.now` ni decimales en reglas. El lint vigila `Math.random`.
+- **Determinismo** en `core`, `verified` y `proof`: nada de `Math.random`, `Date.now` ni decimales en reglas. El lint vigila `Math.random`.
 - **Sin efectos al importar** (`sideEffects: false`).
 - **Errores**: devuelve códigos (`'req_level'`) en operaciones de juego; lanza solo ante errores de programación.
 - Un archivo, una responsabilidad. Exporta todo lo público desde `src/index.ts`.

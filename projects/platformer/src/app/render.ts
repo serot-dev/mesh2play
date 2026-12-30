@@ -44,8 +44,6 @@ const METALS: Record<string, readonly [string, string, string, string]> = {
   '#c7d0dc': ['#66707d', '#ffffff', '#c7d0dc', '#8a94a1'], // silver
   '#ffcf3a': ['#8a6410', '#fff1a8', '#ffcf3a', '#b98a12'], // gold
 };
-/** Whether a runner colour is a metal (a medal colour). */
-export const isMetal = (color: string): boolean => color in METALS;
 /** A colour as a CSS background: the metal ones as a gradient, like the figure. */
 export const paletteCss = (body: BodyId, palette: number): string => {
   const c = paletteColor(body, palette);

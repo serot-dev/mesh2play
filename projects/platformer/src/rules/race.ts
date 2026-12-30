@@ -61,7 +61,7 @@ const JUMP_CUT = -12;
 const COYOTE = 6;
 const BUFFER = 6;
 /** How strong a jump from mud is, in percent of a normal one (a little over half the height). */
-export const MUD_JUMP = 75;
+const MUD_JUMP = 75;
 /** Ticks frozen at the checkpoint after a fall. */
 const RESPAWN = 45;
 /** Countdown before the start: 3 s. */
@@ -128,7 +128,7 @@ export const COMET_DELAY = 2 * HZ;
 const COMET_STUN = 90;
 const COINS_ITEM = 3;
 /** The magnet: how long it lasts, and how far (from the runner's middle) it pulls coins in. */
-export const MAGNET_TIME = 8 * HZ;
+const MAGNET_TIME = 8 * HZ;
 export const MAGNET_REACH = 4 * TILE;
 const MAGNET_PULL = 14;
 /** The lightning: everyone ahead runs at half speed this long (a shield takes it instead). */
@@ -165,7 +165,7 @@ const THROWN = [10, 24] as const;
 /** The most a push moves a runner in a tick: as much as the two widest bodies overlap. */
 const PUSHED = Math.max(...Object.values(BODIES).map((b) => b.w));
 /** Coins for each place at the finish (1st to 8th), on top of the coins picked up. */
-export const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
+const PLACE_COINS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
 
 /** One runner. Position is the top-left corner of its hitbox, in world units. */
 export interface Runner {

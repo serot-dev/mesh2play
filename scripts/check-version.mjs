@@ -16,7 +16,7 @@ const expect = (where, got) => {
 for (const dir of readdirSync(new URL('packages/', root))) {
   const p = JSON.parse(read(`packages/${dir}/package.json`));
   expect(`packages/${dir}/package.json`, p.version);
-  for (const [name, range] of Object.entries({ ...p.dependencies, ...p.peerDependencies })) {
+  for (const [name, range] of Object.entries({ ...p.dependencies, ...p.devDependencies, ...p.peerDependencies })) {
     if (name.startsWith('@mesh2play/') || name === 'mesh2play') expect(`packages/${dir} → ${name}`, range);
   }
 }

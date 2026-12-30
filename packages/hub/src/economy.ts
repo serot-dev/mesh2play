@@ -148,7 +148,7 @@ export interface EconomyOptions {
  * `weapon.bow.long`, so kinds named `category.type` give the shop and the market categories and
  * subcategories with no extra configuration.
  */
-export const inCategory = (kind: string, category?: string): boolean => !category || kind === category || kind.startsWith(`${category}.`);
+const inCategory = (kind: string, category?: string): boolean => !category || kind === category || kind.startsWith(`${category}.`);
 
 /** A market's rules. Every field is optional. */
 export interface MarketRule {

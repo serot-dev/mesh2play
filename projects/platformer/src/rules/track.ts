@@ -20,7 +20,7 @@ export const TILE = 100;
  * - `o` coin · `?` item box
  * - `S` start · `C` checkpoint · `F` finish line: markers in the air cell where a runner stands.
  */
-export const LEGEND: Record<string, Record<string, boolean>> = {
+const LEGEND: Record<string, Record<string, boolean>> = {
   '.': {},
   '#': { blocking: true },
   h: { blocking: true },

@@ -134,7 +134,7 @@ const RENEW_MS = 20_000;
 const WAIT_POLL_MS = 3000;
 
 /** Reads a code, an invite link or a link's token. */
-export function parseRoomRef(ref: string): { code: string } | { link: string } {
+function parseRoomRef(ref: string): { code: string } | { link: string } {
   let s = ref.trim();
   const fromUrl = /[?&#]join=([0-9a-f]{24})\b/.exec(s);
   if (fromUrl) s = fromUrl[1]!;

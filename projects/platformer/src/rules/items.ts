@@ -72,7 +72,7 @@ const table = (b: Bucket, swap: boolean): DropTable => [
 ];
 
 /** The tables: with the swap, and without it for the first places. */
-export const TABLES: Record<Bucket, DropTable> = {
+const TABLES: Record<Bucket, DropTable> = {
   front: table('front', true),
   middle: table('middle', true),
   back: table('back', true),

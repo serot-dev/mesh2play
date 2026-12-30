@@ -52,7 +52,7 @@ export interface ServerTransport<Meta = Record<string, unknown>> {
 
 let nextConnId = 1;
 /** Generates connection ids (internal use by transports). */
-export const newConnectionId = (): number => nextConnId++;
+const newConnectionId = (): number => nextConnId++;
 
 /**
  * Reusable base: handles listeners and state. Concrete transports only

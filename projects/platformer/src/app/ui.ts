@@ -135,7 +135,7 @@ export function navigable(root: HTMLElement, o: NavOptions = {}): void {
  * Moves a list to its next (`by` 1) or previous (-1) option, as if chosen with the mouse; `wrap` goes
  * from the last one back to the first.
  */
-export function stepSelect(select: HTMLSelectElement, by: number, wrap = false): void {
+function stepSelect(select: HTMLSelectElement, by: number, wrap = false): void {
   const n = select.options.length;
   if (!n) return;
   let i = select.selectedIndex + by;

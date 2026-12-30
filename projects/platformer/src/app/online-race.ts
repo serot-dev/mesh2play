@@ -7,7 +7,7 @@
 // result that is not the race's.
 import type { ThingView, World, WorldShared } from 'mesh2play';
 import { autopilot } from '../rules/autopilot';
-import { compose, contacts, ending, onePerRunner, placeOf, readReport, reportOf, runnerOf, ContactMemo, type Ending, type Report, type Seen } from '../rules/online';
+import { compose, contacts, ending, onePerRunner, placeOf, readReport, reportOf, ContactMemo, type Ending, type Report, type Seen } from '../rules/online';
 import { BUTTONS, HZ, RaceSim, soloStart, standings, withPlace, type RaceSetup, type RaceState } from '../rules/race';
 import { WITNESSES, confirmed, type Claim, type ResultState } from '../rules/result';
 import { isTrackId } from '../rules/room';
@@ -437,5 +437,3 @@ export class OnlineRace {
     }
   }
 }
-
-export { runnerOf };

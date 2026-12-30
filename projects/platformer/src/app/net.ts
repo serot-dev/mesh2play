@@ -80,7 +80,7 @@ export function openWorld(game: Mesh2Play, holder: RaceHolder, o: { bridge?: boo
 }
 
 /** Room codes: six letters and digits that cannot be mistaken for each other (no 0/O, 1/I). */
-export const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const isCode = (s: string): boolean => new RegExp(`^[${CODE_CHARS}]{6}$`).test(s);
 
 /**

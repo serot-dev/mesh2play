@@ -37,7 +37,7 @@ const NAMES: Record<Action, () => string> = {
 };
 
 /** Readable names of keys and of the standard gamepad's controls, in the page language. */
-export function keyName(input: ActionInput<Action>, code: string): string {
+function keyName(input: ActionInput<Action>, code: string): string {
   const keys: Record<string, () => string> = {
     Space: () => t('Space', 'Espacio'),
     Enter: () => t('Enter', 'Intro'),

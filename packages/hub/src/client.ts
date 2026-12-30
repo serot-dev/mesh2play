@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { canonicalJson, toHex, rendezvous } from '@mesh2play/core';
+import { toHex, rendezvous } from '@mesh2play/core';
 import { signValue, verifyValue, type KeyPair } from '@mesh2play/proof';
 import type { MarketRule } from './economy';
 import { edgeHello, type EdgeInfo } from './edges';
@@ -904,9 +904,6 @@ export class HubClient {
     );
   }
 }
-
-/** Canonical JSON used for signatures (same algorithm as the PHP hub). */
-export { canonicalJson };
 
 /** How far apart the hub's clock and a player's may be when checking seats (60 s). */
 const SEAT_SKEW_MS = 60_000;

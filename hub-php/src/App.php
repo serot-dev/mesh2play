@@ -465,12 +465,12 @@ final class App
             ['GET', '/messages', fn ($c) => $this->messageList($c)],
             ['POST', '/match', fn ($c) => $this->matchJoin($c)],
             ['GET', '/match', fn ($c) => $this->matchPoll($c)],
-            ['DELETE', '/match', fn ($c) => [$this->unqueue($this->authed($c)['id']), ['ok' => true]][1]],
+            ['DELETE', '/match', fn ($c) => $this->matchLeave($c)],
             ['POST', '/party', fn ($c) => $this->partyCreate($c)],
             ['GET', '/party', fn ($c) => $this->partyGet($c)],
             ['POST', '/party/invite', fn ($c) => $this->partyInvite($c)],
             ['POST', '/party/join', fn ($c) => $this->partyJoin($c)],
-            ['POST', '/party/leave', fn ($c) => [$this->leaveParty($this->authed($c)['id']), ['ok' => true]][1]],
+            ['POST', '/party/leave', fn ($c) => $this->partyLeave($c)],
             ['POST', '/party/kick', fn ($c) => $this->partyKick($c)],
             ['POST', '/party/lead', fn ($c) => $this->partyLead($c)],
             ['POST', '/invites', fn ($c) => $this->invite($c)],
@@ -1871,11 +1871,18 @@ final class App
             $wait = 0;
         }
         $until = microtime(true) + $wait;
-        do {
+        while (true) {
             $rows = $also === null
                 ? $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room = ? AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $peer, $after, $this->now() - 120000])
                 : $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room IN (?, ?) AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $also, $peer, $after, $this->now() - 120000]);
-        } while (!$rows && microtime(true) < $until && usleep(250000) === null && !connection_aborted());
+            if ($rows || microtime(true) >= $until) {
+                break;
+            }
+            usleep(250000);
+            if (connection_aborted()) {
+                break;
+            }
+        }
         if ($slot !== null) {
             flock($slot, LOCK_UN);
             fclose($slot);
@@ -3536,17 +3543,6 @@ final class App
         return [$this->worth($r) >= (int) $this->cfg['audit_above_value'] && !$edge ? 'pending_audit' : 'final', !$standing && $witness === null];
     }
 
-    private function membersKnown(array $members): bool
-    {
-        foreach ($members as $m) {
-            $row = is_string($m) ? $this->db->one('SELECT a.banned, a.banned_until FROM m2p_keys k JOIN m2p_accounts a ON a.id = k.account WHERE k.pk = ?', [$m]) : null;
-            if (!$row || $this->bannedRow($row)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private function receiptBatch(array $c): array
     {
         $this->authed($c);
@@ -4305,6 +4301,12 @@ final class App
     private const MATCH_KEEP = 120000;
 
     /** Takes an account out of any queue (with its whole party ticket, if it was in one). */
+    private function matchLeave(array $c): array
+    {
+        $this->unqueue($this->authed($c)['id']);
+        return ['ok' => true];
+    }
+
     private function unqueue(string $account): void
     {
         $row = $this->db->one('SELECT ticket FROM m2p_tickets WHERE account = ?', [$account]);
@@ -4451,6 +4453,12 @@ final class App
         }
         $members = array_column($this->db->all('SELECT account FROM m2p_party_members WHERE party = ? ORDER BY pos', [$id]), 'account');
         return ['id' => $p['id'], 'leader' => $p['leader'], 'members' => $members, 'max' => (int) $p['max_size'], 'room' => 'party:' . $p['id']];
+    }
+
+    private function partyLeave(array $c): array
+    {
+        $this->leaveParty($this->authed($c)['id']);
+        return ['ok' => true];
     }
 
     /** Leaves the current party: the next member leads; an empty party is gone. Any change cancels its queue ticket. */

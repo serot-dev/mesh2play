@@ -5,7 +5,7 @@
  */
 
 /** Max accepted frame size (protects memory). Default 64 KiB. */
-export const DEFAULT_MAX_FRAME = 64 * 1024;
+const DEFAULT_MAX_FRAME = 64 * 1024;
 
 /** Wraps a payload into a frame. */
 export function frame(payload: Uint8Array): Uint8Array {

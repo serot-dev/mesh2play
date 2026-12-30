@@ -61,7 +61,7 @@ if ($dsn !== '' && !$errors && $csrfOk) {
             'secret' => bin2hex(random_bytes(32)),
             'admin_token' => bin2hex(random_bytes(24)),
             'google_client_id' => (string) ($in['google'] ?? ''),
-            'allowed_origins' => array_values(array_filter([(string) ($in['origin'] ?? '')])),
+            'allowed_origins' => array_filter([(string) ($in['origin'] ?? '')]),
             'trusted_ip_headers' => [],
             // STUN servers the players use to connect to each other over the internet (GET /v1/ice):
             // free public ones to start with; change them, add your own, or add a TURN under 'turn'.
