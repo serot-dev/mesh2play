@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Rooms with friends](/recipes/rooms) (invites to a room, only from friends) and [Matchmaking](/recipes/matchmaking) (parties that queue together, blocks respected). For a chat between players in the same room, the [chat example](/examples/concepts/chat) goes player to player with a filter.
+Read [Rooms and matchmaking](/guide/rooms) (invites to a room, only from friends) and [Rooms and matchmaking](/guide/rooms) (parties that queue together, blocks respected). For a chat between players in the same room, the [chat example](/examples/concepts/chat) goes player to player with a filter.

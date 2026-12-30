@@ -1,6 +1,11 @@
-# Añadir mecánicas nuevas
+---
+description: "Todos los sitios donde entra tu código en Mesh2Play: reglas, recibos, hooks y rutas del hub, mensajes y transportes."
+---
+# Añadir lo tuyo
 
 Mesh2Play está hecho para que una mecánica nueva sea **tu código más piezas que ya existen**, nunca un fork. Esta página reúne todos los puntos de extensión, de los más habituales a los más avanzados.
+
+<Drawing name="extend" />
 
 ## 0. Cada pieza toma la forma de tu juego
 
@@ -31,7 +36,7 @@ Recipes.load(recetasJson); // { "iron_sword": { "needs": { "iron": 3 }, "gives":
 
 ## 2. Tipos de recibo propios (progreso persistente)
 
-Lo que da una [cosa compartida](/es/guide/how-it-works#lo-que-da) puede ser una nota con tu propio `kind`, firmada por quienes la llevan. El hub la guarda en el libro de cuentas del jugador y reconstruyes el estado a partir de él:
+Lo que da una [cosa compartida](/es/guide/things#lo-que-da) puede ser una nota con tu propio `kind`, firmada por quienes la llevan. El hub la guarda en el libro de cuentas del jugador y reconstruyes el estado a partir de él:
 
 ```ts
 const dragon = shared<Dragon, null>({
@@ -46,7 +51,7 @@ const logros = await game.rebuild(new Set<string>(), (s, r) => (r.kind === 'achi
 
 ## 3. Mecánicas que mueven valor: `transact`
 
-Cuando una mecánica gasta algo para producir algo (crafteo, mejoras de pago, comercio con NPC, reparaciones, re-tiradas), usa **un solo** recibo `transact`, para que no se cree nada si no se paga todo. Le quita algo a un jugador, así que lo firma una máquina tuya marcada como de confianza ([jueces](/es/guide/proof-of-play#jueces)), que comprueba la receta; para comprar con un precio en monedas del juego basta la [tienda](/es/recipes/trading#tienda-vende-el-juego):
+Cuando una mecánica gasta algo para producir algo (crafteo, mejoras de pago, comercio con NPC, reparaciones, re-tiradas), usa **un solo** recibo `transact`, para que no se cree nada si no se paga todo. Le quita algo a un jugador, así que lo firma una máquina tuya marcada como de confianza ([jueces](/es/guide/proof-of-play#jueces)), que comprueba la receta; para comprar con un precio en monedas del juego basta la [tienda](/es/guide/trading#tienda-vende-el-juego):
 
 ```ts
 { kind: 'transact', player, data: {
@@ -59,7 +64,7 @@ Cuando una mecánica gasta algo para producir algo (crafteo, mejoras de pago, co
 
 ## 4. Objetos, atributos y contenedores
 
-`kind` y `attrs` son libres: monturas con aguante, mascotas con humor, cartas con edición. Usa la [composición](/es/recipes/composition) para todo lo que contiene o lleva puestos otros objetos, y recibos `modify` para cambiar atributos.
+`kind` y `attrs` son libres: monturas con aguante, mascotas con humor, cartas con edición. Usa la [composición](/es/guide/shared-world) para todo lo que contiene o lleva puestos otros objetos, y recibos `modify` para cambiar atributos.
 
 ## 5. Hooks del hub (reacciones en el servidor)
 
@@ -111,8 +116,13 @@ links.onMessage((from, msg) => { const e = Emote.safeParse(msg); if (e.success) 
 
 ## 8. Transportes, señalizadores y almacenes propios
 
-`Signaler`, `ClientChannel`, `GameLinks` (`joinWorld({ connect })`), `KeyValueStore` y `RollbackSim` son interfaces pequeñas: conecta un relé de Steam/Epic, un broadcast LAN, un almacenamiento propio u otro motor.
+`Signaler`, `ClientChannel`, `GameLinks` (`joinWorld({ connect })`), `KeyValueStore` y `RollbackSim` son interfaces pequeñas: conecta el relé de una tienda de juegos, un broadcast LAN, un almacenamiento propio u otro motor.
 
 ## Lo que requiere una contribución
 
 Cambiar cómo valida el hub los recibos o añadir operaciones atómicas nuevas al hub (por ejemplo, una subasta inversa o una lotería con bote común) exige cambiar los dos hubs y la suite de conformidad: abre primero una incidencia. Los dos hubs deben ser idénticos: un cambio solo está terminado cuando `runConformance` pasa en ambos.
+
+## Si algo falla, y qué sigue
+
+- `hook_error` en el panel: falló tu hook, y el hub siguió.
+- Sigue con [instalar el hub](/es/guide/hub).

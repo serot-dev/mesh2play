@@ -2,7 +2,7 @@
 
 Dos jugadores luchan contra slimes por oro, y tres jueces sorteados en privado ejecutan la misma pelea. Uno de ellos le suma 5.000 de oro a un jugador en el tick 137. `examples/judges/run.ts` enseña cómo se descubre, con las piezas de [`@mesh2play/proof`](/es/packages/proof).
 
-La mayoría de los juegos nunca necesitan esto: sus [comités](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) ya se comprueban entre sí, y [Proof-of-Play](/es/guide/proof-of-play) dice quién firma qué. Es para un juego que quiera sus propios jueces entre muchos jugadores.
+La mayoría de los juegos nunca necesitan esto: sus [comités](/es/guide/things#cosas-compartidas-de-todos) ya se comprueban entre sí, y [Proof-of-Play](/es/guide/proof-of-play) dice quién firma qué. Es para un juego que quiera sus propios jueces entre muchos jugadores.
 
 ## Pruébalo en tu navegador
 

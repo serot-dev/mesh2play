@@ -86,7 +86,7 @@ Esto es para desarrolladores que quieren publicar el juego ellos mismos y ver de
 
 - **La página:** archivos normales (HTML, JavaScript, música). Los sirve cualquier hosting estático, también los gratuitos (GitHub Pages, por ejemplo). Tiene que ir por **HTTPS**.
 - **El hub:** da de alta a los jugadores, guarda sus cuentas y monedas y presenta a los jugadores entre sí; la carrera en sí va de jugador a jugador. Tiene que estar **siempre encendido**, ir por **HTTPS** y **guardar sus datos** entre reinicios.
-- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. El juego usa [Weave](/es/guide/weave): esos jugadores juegan a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego), y los mensajes de la sala van por el hub cuando no funciona nada más. Para las redes a las que no llega ningún jugador (las que bloquean UDP), y por si nadie puede llevarlos, añade un **TURN** con TLS en el puerto 443 (ver [TURN para la demo](#turn-para-la-demo)).
+- **El STUN ya es gratis:** el hub reparte por defecto servidores STUN públicos y gratuitos, y con ellos la mayoría de jugadores se conecta directamente. Algunas redes no permiten la conexión directa entre dos jugadores: algunas operadoras móviles, oficinas e institutos, y también algunos routers de casa, incluso entre dos aparatos de la misma Wi-Fi. El juego usa [Weave](/es/guide/connection): esos jugadores juegan a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego), y los mensajes de la sala van por el hub cuando no funciona nada más. Para las redes a las que no llega ningún jugador (las que bloquean UDP), y por si nadie puede llevarlos, añade un **TURN** con TLS en el puerto 443 (ver [TURN para la demo](#turn-para-la-demo)).
 
 ### TURN para la demo
 
@@ -106,7 +106,7 @@ El hub reparte el TURN a los jugadores con sesión iniciada junto con los servid
   Es lo más sencillo. Todos los jugadores con sesión iniciada ven ese usuario y esa contraseña, así que alguien podría gastar tu cuota: elige un plan que no pueda cobrarte por sorpresa.
 - **Contraseñas que caducan, generadas por el hub.** Con Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (con `npm run hub` o `npm start`, las variables `CF_TURN_KEY_ID` y `CF_TURN_API_TOKEN`): cada jugador recibe su propia contraseña de vida corta y la clave no sale del hub. Cloudflare pide tarjeta y, en el momento de escribir esto, tiene una cantidad gratuita al mes, cobra por GB a partir de ahí y ofrece avisos de consumo, no un tope de gasto.
 
-Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. No dejes nunca valores de ejemplo (`…`, `TU-TOKEN`) en `config.php`: el hub deja fuera un TURN que parece incorrecto y lo dice en el registro de errores de PHP, así que los jugadores se quedarían sin TURN ([STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
+Los planes gratuitos y los precios cambian; revísalos antes de contar con uno. No dejes nunca valores de ejemplo (`…`, `TU-TOKEN`) en `config.php`: el hub deja fuera un TURN que parece incorrecto y lo dice en el registro de errores de PHP, así que los jugadores se quedarían sin TURN ([STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
 
 ### Opción A: todo en un servidor (lo más sencillo)
 
@@ -121,7 +121,7 @@ Una sola máquina sirve la página y el hub en la misma dirección, así que no 
 ### Opción B: la página en GitHub Pages y el hub en otro sitio
 
 1. **El hub**, en una dirección propia (por ejemplo `https://api.ejemplo.com`):
-   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalar-en-cpanel-en-5-minutos). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y salas de carrera de ocho (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); y para las clasificaciones, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
+   - **PHP** (cualquier hosting con PHP 8.3+): sube `hub-php` y ejecuta su instalador, como explica [El hub](/es/guide/hub#instalarlo-en-un-hosting-php). Cuando pida el origen del juego, da la dirección de la página (`https://tu-usuario.github.io`). Después, en `config.php`: invitados activados (`'guests' => ['ttl_days' => 7]`) y salas de carrera de ocho (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); y para las clasificaciones, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
    - **Node** (cualquier servidor, como en la opción A): `npm run hub` con `HOST=127.0.0.1` detrás de un proxy HTTPS, y `HUB_ORIGINS=https://tu-usuario.github.io` para que la página pueda usarlo.
    - **Uno que ya tienes:** sube el nuevo `hub-php` encima del viejo, conserva tu `config.php` y añádele lo de arriba que le falte. La primera petición actualiza la base de datos.
 2. **Compruébalo:** `https://api.ejemplo.com/v1/health` responde `{"ok":true,…}`.
@@ -344,7 +344,7 @@ Las cuentas y los nombres de corredor (uno por cuenta, únicos), la sesión reco
 | [`@mesh2play/core`](/es/packages/core) | `rollDrops`, `DropTable` | Las tablas de objetos por puesto |
 | [`mesh2play`](/es/packages/mesh2play) | `ActionInput` | Teclado, mando y botones táctiles como cuatro acciones, con teclas configurables |
 
-Para saber más: [Determinismo](/es/guide/determinism), [`mesh2play`](/es/packages/mesh2play), [Verified P2P](/es/packages/verified), [Salas con amigos](/es/recipes/rooms) y [El hub](/es/guide/hub).
+Para saber más: [Determinismo y azar](/es/guide/determinism), [`mesh2play`](/es/packages/mesh2play), [Verified P2P](/es/packages/verified), [Salas y emparejamiento](/es/guide/rooms) y [Instalar el hub](/es/guide/hub).
 
 ## Fases
 
@@ -361,7 +361,7 @@ Seis fases, cada una jugable al terminar.
 
 - Un jugador por pantalla, como cualquier juego online; la página con varios jugadores a la vez (`?test=N`) es solo para pruebas y para el CI.
 - Cada carrera es independiente; el premio son monedas, que se gastan en colores. Los colores de medalla (bronce, plata, oro) nunca se venden: se ganan en todos los circuitos.
-- Las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Se queda así a propósito: solo compran colores, y unas monedas firmadas por otros se perderían en las carreras que más se juegan (solo con bots, o dos amigos), donde nadie más puede firmar. Un juego cuyas monedas valgan algo las da con [`gives`](/es/guide/how-it-works#lo-que-da), como aquí las clasificaciones.
+- Las monedas las suma el propio juego de cada jugador a su guardado en la nube, así que un juego modificado podría darse monedas. Se queda así a propósito: solo compran colores, y unas monedas firmadas por otros se perderían en las carreras que más se juegan (solo con bots, o dos amigos), donde nadie más puede firmar. Un juego cuyas monedas valgan algo las da con [`gives`](/es/guide/things#lo-que-da), como aquí las clasificaciones.
 - Cada pantalla predice hasta siete corredores más en cada tick: la carrera de un corredor es pequeña (un corredor y lo que ha lanzado), y los tests miden cuatro pantallas y un bot con mala red.
 - Los empujones y los golpes los decide la pantalla de quien los recibe, con lo que ve: con mucho lag dos pantallas pueden ver distinto un roce. Las correcciones se suavizan en pantalla, y las monedas solo las da su dueño.
 - La contrarreloj no tiene clasificación porque nadie la comprueba.

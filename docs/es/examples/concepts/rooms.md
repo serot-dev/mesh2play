@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Salas con amigos](/es/recipes/rooms) (enlaces, invitaciones entre amigos) y [Emparejamiento](/es/recipes/matchmaking) (grupos que entran juntos, bloqueos respetados). En la sala, [`lockstep`](/es/recipes/netplay) para juegos de lucha, [`turns`](/es/guide/turns) para ajedrez o cartas.
+Lee [Salas y emparejamiento](/es/guide/rooms) (enlaces, invitaciones entre amigos) y [Salas y emparejamiento](/es/guide/rooms) (grupos que entran juntos, bloqueos respetados). En la sala, [`lockstep`](/es/guide/netplay) para juegos de lucha, [`turns`](/es/guide/turns) para ajedrez o cartas.

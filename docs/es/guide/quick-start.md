@@ -1,23 +1,24 @@
 ---
-description: "Inicio rápido: dos jugadores en una sala, cada uno mueve a su personaje y los dos van a por el mismo cofre, sin servidor de juego, en unos quince minutos."
+description: "Tu primer juego con Mesh2Play: dos jugadores en una sala, cada uno con su personaje, y un cofre que solo uno puede abrir, en unos quince minutos."
 ---
-# Inicio rápido
+# Tu primer juego
 
-Dos jugadores en una sala, cada uno moviendo a su personaje al momento, y un cofre que solo uno puede abrir. Sin servidor de juego. Todo lo de esta página se ejecuta en CI como `examples/quick-start/run.ts`.
+**Tendrás** a dos jugadores en una sala, cada uno moviendo su personaje al momento, y un cofre que solo uno de los dos puede abrir. Se tarda unos quince minutos. Las pruebas siguen esta página al pie de la letra, en dos navegadores.
 
-| Quieres… | Camino |
-|---|---|
-| Un juego o una app online: cuentas, salas o un mundo abierto, sin que nadie espere a nadie | **Esta página** |
-| Dos jugadores y nada tuyo en internet | [Juegos sin servidor](/es/recipes/serverless) |
-| Un servidor tuyo que lo decida todo | [Con un servidor tuyo](/es/guide/first-game) |
+<Drawing name="first" />
 
 ## 1. Instalar
 
 ```bash
+mkdir my-game
+cd my-game
+npm init -y
+npm pkg set type=module
 npm i mesh2play @mesh2play/hub
+npm i -D vite tsx
 ```
 
-Un juego lleva solo lo que importa, y el hub nunca va dentro ([tamaños](/es/guide/installation#que-se-instala)).
+`vite` enseña tu página y `tsx` arranca el hub; los dos son solo para desarrollar. Abajo creas tres archivos en esta carpeta: `hub.ts`, `index.html` y `main.ts`. Un juego lleva solo lo que importa, y el hub nunca va dentro ([tamaños](/es/guide/installation#que-se-instala)).
 
 ## 2. Arrancar un hub
 
@@ -26,7 +27,7 @@ El hub es lo único que alojas: cuentas, salas y lo que se guarda. El juego en s
 **En tu ordenador:**
 
 ```ts
-// hub.ts — ejecútalo con: npx tsx hub.ts
+// hub.ts
 import { createServer } from 'node:http';
 import { createHub, toNodeHandler } from '@mesh2play/hub/server';
 
@@ -39,11 +40,14 @@ const hub = createHub({
 createServer(toNodeHandler(hub.fetch)).listen(8080);
 ```
 
-**De verdad:** sube `hub-php/` a cualquier alojamiento con PHP 8.3 o posterior y abre `install.php` ([en cinco minutos](/es/guide/hub#instalar-en-cpanel-en-5-minutos)), o pon el de Node en un servidor.
+Arráncalo y déjalo en marcha: `npx tsx hub.ts`.
+
+**De verdad:** sube `hub-php/` a cualquier alojamiento con PHP 8.3 o posterior y abre `install.php` ([en cinco minutos](/es/guide/hub#instalarlo-en-un-hosting-php)), o pon el de Node en un servidor.
 
 ## 3. Di qué es cada cosa
 
 ```ts
+// main.ts
 import { joinWorld, own, shared } from 'mesh2play';
 
 type Hero = { x: number; y: number };
@@ -70,52 +74,95 @@ const chest = shared<Chest, null>({
 });
 ```
 
-`step` son las reglas de tu juego, tick a tick. Corre en varias pantallas y tiene que dar lo mismo en todas: nada de fuera (`Math.random`, la fecha), y un estado nuevo en lugar de cambiar el que recibe ([Determinismo](/es/guide/determinism)).
+`step` son las reglas de tu juego, tick a tick. Corre en varias pantallas y tiene que dar lo mismo en todas: nada de fuera (`Math.random`, la fecha), y un estado nuevo en lugar de cambiar el que recibe ([Determinismo y azar](/es/guide/determinism)).
 
 ## 4. Jugar
 
+La página:
+
+```html
+<!-- index.html -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Mi juego</title>
+<canvas width="600" height="300" style="border: 1px solid"></canvas>
+<p><button>Abrir el cofre</button> <output></output></p>
+<script type="module" src="/main.ts"></script>
+```
+
+Y el resto de `main.ts`, debajo de lo que ya tiene:
+
 ```ts
+// main.ts, sigue
+const invited = location.hash.slice(1); // el código de la sala, si vienes con un enlace
 const world = await joinWorld({
   hub: 'http://localhost:8080',
   app: { id: 'my-game', version: '1' },
   things: { hero, chest },
-  room: { create: { type: 'party', visibility: 'private' } }, // o { join: code }
+  room: invited ? { join: invited } : { create: { type: 'party', visibility: 'private' } },
 });
-show(world.room!.code);                                        // seis caracteres para mandar a un amigo
+location.hash = world.room!.code; // ahora la dirección de esta página es la invitación
 
-onkeydown = () => world.move({ dx: 1, dy: 0 });                // el tuyo se mueve al momento
+// El tuyo se mueve al momento.
+const ways: Record<string, { dx: number; dy: number }> = {
+  ArrowLeft: { dx: -5, dy: 0 }, ArrowRight: { dx: 5, dy: 0 }, ArrowUp: { dx: 0, dy: -5 }, ArrowDown: { dx: 0, dy: 5 },
+};
+onkeydown = (e) => { if (ways[e.key]) world.move(ways[e.key]!); };
 onkeyup = () => world.move({ dx: 0, dy: 0 });
 
+// El cofre es de todos: lo pides, y se te dice cómo fue.
 const box = world.shared<Chest, null>('chest');
-button.onclick = async () => {
-  const { outcome } = box.attempt('open', null);
-  if ((await outcome) === 'conflict') toast('Alguien llegó antes');
+document.querySelector('button')!.onclick = async () => {
+  const outcome = await box.attempt('open', null).outcome;
+  document.querySelector('output')!.textContent = outcome === 'conflict' ? 'Alguien llegó antes' : outcome === 'confirmed' ? 'Es tuyo' : 'Prueba otra vez';
 };
 
+const canvas = document.querySelector('canvas')!, pen = canvas.getContext('2d')!;
 requestAnimationFrame(function draw() {
-  for (const h of world.view<Hero>('hero').values()) drawHero(h.state, h.owner === world.me);
-  drawChest(box.state.owner);
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  pen.fillStyle = box.state.owner ? 'silver' : 'goldenrod'; // el cofre, abierto o cerrado
+  pen.fillRect(280, 130, 40, 30);
+  for (const h of world.view<Hero>('hero').values()) {
+    pen.fillStyle = h.owner === world.me ? 'royalblue' : 'tomato';
+    pen.fillRect(h.state.x, h.state.y, 20, 20);
+  }
   requestAnimationFrame(draw);
 });
 ```
 
 Eso es todo. `joinWorld` inicia sesión (aquí, como invitado), toma la hora del hub, enlaza a los jugadores entre sí y mantiene esos enlaces: si dos no pueden enlazarse, otro jugador lleva sus mensajes, y si uno se queda callado nadie se para.
 
-## 5. Qué sigue
+## 5. Pruébalo
+
+```bash
+npx vite
+```
+
+1. Abre `http://localhost:5173`. Tu cuadrado se mueve con las flechas, y la dirección ahora acaba en el código de la sala.
+2. Copia esa dirección entera en una **ventana privada** (o en otro navegador). Dos ventanas del mismo navegador son el mismo jugador; una privada es otro.
+3. Muévete en una y mira la otra. Después pulsa el botón en las dos: a una le dice que el cofre es suyo, y a la otra que alguien llegó antes.
+
+Para ver cómo se siente con mala red, mueve los controles de este, hecho igual:
+
+<Demo src="/demos/concepts/move.html" title="Moverse y verse" code="examples/concepts/move/main.ts" />
+
+## Qué sigue
 
 | Para | Mira |
 |---|---|
 | Un mundo sin salas, donde cada jugador se encuentra con los que tiene cerca | [El mundo abierto](/es/guide/open-world) |
 | Ajedrez, cartas, un concurso, una votación | [Por turnos](/es/guide/turns) |
-| Lucha, deportes, estrategia: una partida que cada pantalla ejecuta entera | [Online tan fácil como en local](/es/recipes/netplay) |
-| Enlaces de invitación, salas públicas, amigos | [Salas con amigos](/es/recipes/rooms) |
-| Cuentas, partidas guardadas, oro y objetos que nadie puede inventarse | [Cuentas y sesiones](/es/guide/sdk), [Economía fiable](/es/recipes/economy) |
-| Qué pasa por debajo | [Cómo funciona](/es/guide/how-it-works) |
-| Qué piezas necesita tu juego | [Qué piezas para cada juego](/es/guide/game-types) |
+| Lucha, deportes, estrategia: una partida que cada pantalla ejecuta entera | [Rollback: online tan fácil como local](/es/guide/netplay) |
+| Enlaces de invitación, salas públicas, amigos | [Salas y emparejamiento](/es/guide/rooms) |
+| Cuentas, partidas guardadas, oro y objetos que nadie puede inventarse | [Cuentas y personajes](/es/guide/accounts), [Una economía de fiar](/es/guide/economy) |
+| Qué pasa por debajo | [Comités y árboles](/es/guide/committees) |
+| Qué piezas necesita tu juego | [Qué piezas uso para lo mío](/es/guide/game-types) |
 
 ## Antes de publicar
 
 - Un `secret` de verdad (64 caracteres hexadecimales al azar), tu página en `allowed_origins` y HTTPS en todo.
 - Cloudflare o similar delante del hub ([DDoS y abusos](/es/guide/security#ddos-y-abusos)).
-- El STUN viene de serie, gratis; añade un TURN o un [edge hub](/es/guide/edge-hubs) si algunos de tus jugadores están en redes que bloquean UDP ([conectar jugadores por internet](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn)).
-- [Buenas prácticas](/es/guide/best-practices).
+- El STUN viene de serie, gratis; añade un TURN o un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) si algunos de tus jugadores están en redes que bloquean UDP ([conectar jugadores por internet](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
+- [Seguridad y buenas prácticas](/es/guide/security).
+
+Si entran pero no se ven, o el navegador muestra un error: [Cuando algo falla](/es/guide/troubleshooting).

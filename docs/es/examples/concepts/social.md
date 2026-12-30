@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Salas con amigos](/es/recipes/rooms) (invitaciones a una sala, solo de amigos) y [Emparejamiento](/es/recipes/matchmaking) (grupos que entran juntos en la cola, bloqueos respetados). Para un chat entre jugadores de la misma sala, el [ejemplo de chat](/es/examples/concepts/chat) va de jugador a jugador con un filtro.
+Lee [Salas y emparejamiento](/es/guide/rooms) (invitaciones a una sala, solo de amigos) y [Salas y emparejamiento](/es/guide/rooms) (grupos que entran juntos en la cola, bloqueos respetados). Para un chat entre jugadores de la misma sala, el [ejemplo de chat](/es/examples/concepts/chat) va de jugador a jugador con un filtro.

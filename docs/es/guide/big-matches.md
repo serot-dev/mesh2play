@@ -1,15 +1,17 @@
 ---
-description: "Cuántos jugadores caben en una sala o un mundo de Mesh2Play, y cómo hacer carreras, arenas y battle royale con decenas o cientos de jugadores: rollback, salas, el mundo abierto, cosas compartidas que llevan comités y límites por sala."
+description: "Cuánta gente cabe en una sala o un mundo de Mesh2Play, y cómo hacer carreras, arenas, battle royales y eventos con decenas o cientos."
 ---
-# Partidas grandes: muchos jugadores en una carrera o una arena
+# Partidas grandes
 
 Cuántos jugadores pueden jugar juntos depende de **quién ejecuta qué**, no del hub. Esta página dice dónde se queda cada modelo y cómo hacer un juego que pase de ahí (una carrera con 64 corredores, un battle royale con 100 jugadores) con piezas que Mesh2Play ya tiene y prueba. No hace falta ningún paquete nuevo: es una forma de combinarlas.
+
+<Drawing name="models" />
 
 ## Cuántos jugadores, con cada modelo
 
 | Modelo | Jugadores en una partida | Por qué se queda ahí |
 |---|---|---|
-| **Rollback** ([`Netplay`](/es/recipes/netplay)): cada pantalla ejecuta toda la partida con las entradas de todos | hasta **~8** | Cada jugador envía sus entradas a todos los demás, y una entrada tardía hace que cada pantalla vuelva a ejecutar a todos. Juegos de lucha, carreras pequeñas, juegos de fiesta |
+| **Rollback** ([`Netplay`](/es/guide/netplay)): cada pantalla ejecuta toda la partida con las entradas de todos | hasta **~8** | Cada jugador envía sus entradas a todos los demás, y una entrada tardía hace que cada pantalla vuelva a ejecutar a todos. Juegos de lucha, carreras pequeñas, juegos de fiesta |
 | **Una sala** ([`joinWorld`](/es/packages/mesh2play) con una sala): cada jugador ejecuta lo que controla y se lo envía a los demás; lo que comparten lo lleva un comité de ellos | **hasta 16** enlazados con todos | Cada jugador envía su estado a todos los demás |
 | **El mundo abierto, o una sala de más de 16** (por áreas): cada jugador se enlaza con los que tiene cerca | **de cientos a miles** en un mundo | Nada crece con la multitud: en una aglomeración cada jugador ve de cerca a sus 16 más cercanos y al resto a través de sus vecinos, y su trabajo es el mismo con 80 o con 1.000 alrededor |
 | **Una cosa compartida que sigue una multitud** (un jefe de mundo, la tormenta de un battle royale) | **1.000 alrededor de una cosa** (medido) | Su estado baja por dos árboles desde el líder de su comité, y los golpes de cada jugador suben por ellos |
@@ -28,7 +30,7 @@ const hub = createHub({
 });
 ```
 
-Ver [Salas de señalización](/es/guide/hub#salas-de-senalizacion).
+Ver [Salas de señalización](/es/guide/rooms#salas-de-senalizacion).
 
 ## Una carrera con 64 corredores
 
@@ -36,7 +38,7 @@ Ver [Salas de señalización](/es/guide/hub#salas-de-senalizacion).
 2. **A los demás se les dibuja un poco en el pasado** con lo que envían sus dueños, suavizado, y predicho exactamente entre sus cambios de entrada.
 3. **Un empujón o un objeto que golpea** va al corredor golpeado (`affect`), con el tick que vio quien empuja; su dueño lo aplica con las reglas del juego, comprobado contra dónde estaba entonces ([disparos justos para los dos](/es/guide/open-world#disparos-justos-para-los-dos)).
 4. **Lo que comparte toda la carrera** (las cajas, un atajo que se abre) es una cosa compartida que lleva un comité de los corredores que tiene cerca (`world.shared`).
-5. **Los resultados** que tienen valor (una clasificación, un premio) van al hub como recibos, comprobados como lo hará Proof-of-Play.
+5. **Los resultados** que tienen valor (una clasificación, un premio) van al hub como recibos, firmados por quienes los vieron ([Proof-of-Play](/es/guide/proof-of-play)).
 
 ```ts
 const runner = own<Runner, Input>({ idle, spawn, step: stepRunner, position: (r) => r, affect: pushed });
@@ -66,6 +68,41 @@ En un MMO el mundo es abierto, y las mazmorras, arenas y partidas son salas ([qu
 
 Lo que paga el hub no crece con los combates: cuentas, partidas guardadas, recibos y señalización (un jugador en reposo consulta cada 25 s más o menos). Un millón de jugadores necesitan unos veinte servidores pequeños y una base de datos, con el juego todavía en las máquinas de los jugadores ([escalado](/es/guide/scaling)). Lo que sí cuesta dinero al crecer: un relay TURN si ocultas las direcciones de los jugadores, y la moderación y la operación.
 
+## Miles en un mismo sitio: un jefe de mundo
+
+[`examples/worldboss`](/es/examples/worldboss) enfrenta a cientos de jugadores con un jefe en un mundo abierto: cada uno es dueño de su héroe, un comité de tres de los jugadores que guardan la guarida lleva al jefe, su estado llega a todos bajando por dos árboles, uno con raíz en el líder del comité y otro en su suplente, y cada golpe y cada cofre recogido suben por ellos. A mitad del combate, el líder se cae.
+
+<Shot src="/examples/worldboss-fight.png" alt="300 jugadores contra el jefe: la verdad a la izquierda, junto a lo que ven tres de ellos">
+
+**Qué ves:** 300 jugadores, a los 12 s de combate: la verdad a la izquierda, junto a lo que ven tres de ellos. Anillos verdes: el comité; dorado: su líder. Puntos grises: los jugadores que una pantalla ve a través de sus vecinos; cuadrados grises: el mapa de toda la multitud.
+
+**Fíjate en:** cada pantalla dibuja a los jugadores que tiene cerca donde están, y al jefe igual en todas.
+
+</Shot>
+
+Con 60 a 300 jugadores, ninguna pantalla esperó al jefe más de 0,20 a 0,23 s tras la caída (mientras tanto cada una lo corría por sí sola, y el suplente enviaba lo que predecía; antes del suplente, todas las pantallas esperaban unos 3 s), y toda la multitud vio el estado del siguiente líder entre 1,3 y 1,5 s después; cada golpe contó una vez (salvo el último que el líder caído aún no había enviado), ningún cofre fue para dos jugadores, y la raíz de los árboles recibió entre 38 y 46 mensajes por segundo. En la arena, 1.000 jugadores apiñados alrededor de un jefe dieron lo mismo: la multitud con el siguiente líder 2,8 s después de la caída, cada golpe contado ([cifras](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
+
+Lo que aún no muestra: jugadores reales en redes reales.
+
+## La latencia en la práctica: una banda hasta el final
+
+`examples/raid` (`npx tsx examples/raid/run.ts`, y un test en CI) enfrenta a un jefe con seis jugadores con conexiones distintas. El combate lo lleva un comité de dos jugadores ([`Committee`](/es/packages/verified#committee-una-cosa-compartida-que-llevan-unos-pocos)): lo dirige el jugador que los demás midieron más cerca (`rankByRtt`, dado como el `rank` de cada candidato), el otro también ejecuta cada tick y lo confirma, y tres jueces del operador lo auditan desde fuera. El combate va a 20 Hz y el estado sale del líder con `Replicator` (acks) y `DeltaCodec` por el canal no fiable.
+
+| Jugador | RTT al líder | Pulsar → verlo (mediana) | Bajada |
+|---|---|---|---|
+| fibra (el líder) | 0 ms | 64 ms (uno o dos ticks) | — |
+| cable (el otro miembro) | 28 ms | 50 ms | 3 kbit/s |
+| Wi-Fi, 1,5 % de pérdida | 36 ms | 78 ms | 8 kbit/s |
+| ADSL | 52 ms | 84 ms | 8 kbit/s |
+| 4G, 5 % de pérdida, corte de 4,5 s | 78 ms | 155 ms | 10 kbit/s |
+| otro continente | 158 ms | 188 ms | 10 kbit/s |
+
+Pulsar → verlo es el viaje de ida y vuelta al líder, más la espera hasta el siguiente tick, más el jitter de la conexión; la librería no añade nada más (el otro miembro confirma aparte, sin retrasar a nadie), y un jugador lento, con pérdidas o tramposo no cambia las cifras de nadie (probado). Las cifras del jugador de cable son de después de caerse el líder: desde entonces dirigió él. Para bajar más:
+
+- **Tus propias acciones:** predícelas en el cliente (`Reconciler`) para que el jugador las vea al instante; la respuesta del líder solo corrige.
+- **La espera del tick:** pon el combate a 30 o 60 Hz (la espera media es medio tick).
+- **El líder:** `rankByRtt` pone primero al jugador más cercano; el otro miembro toma el relevo cuando se cae, y hasta entonces enseña lo que viene, así que una caída no cuesta ni un parón ni una acción ([cómo](/es/guide/committees#cuando-se-va-el-lider); `examples/raid` lo mide).
+
 ## Antes de lanzar: demuéstralo
 
 Pruébalo como se prueba la propia librería, no con una promesa:
@@ -73,3 +110,8 @@ Pruébalo como se prueba la propia librería, no con una promesa:
 - `SimNet` con las cosas de tu juego y más de 100 jugadores, con caídas, jugadores cuya red se va sin decir nada, particiones, jugadores lentos y mentirosos: cada golpe aplicado una vez, nadie esperando a uno lento.
 - Un líder que se va en mitad de un combate, un combate en el último círculo con todos los jugadores dentro, un jugador que miente sobre su propio estado.
 - Después, dispositivos reales: la [prueba de carga](/es/guide/scaling#prueba-de-carga-con-procesos-reales) desde varias máquinas contra tu hub de pruebas.
+
+## Si algo falla, y qué sigue
+
+- A alguien se le rechaza con `room_full`: sube el tipo de sala o `roomLimits`.
+- Sigue con [crecer](/es/guide/scaling) y [el jefe de mundo, en marcha](/es/examples/worldboss).

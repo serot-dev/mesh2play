@@ -1,34 +1,26 @@
-# Instalación
+---
+description: "Instalar Mesh2Play: qué va en tu app, qué alojas y dónde corre cada pieza."
+---
+# Instalar
 
-Requisitos: **Node.js 20+** (22+ recomendado). Los paquetes son ESM e incluyen tipos de TypeScript.
+**Tendrás** la librería en tu app, y sabrás dónde corre cada una de las dos piezas: tu app, en el dispositivo de cada persona, y el hub, que es lo que alojas.
 
-::: tip ¿Empiezas?
-Ve al [Inicio rápido](/es/guide/quick-start): el hub, la librería y dos jugadores conectados en unos 15 minutos.
-:::
+<Drawing name="where" />
 
-Instala solo lo que uses:
+Para desarrollar necesitas **Node.js 20 o posterior** (se recomienda 22 o posterior). Los paquetes son ESM y traen sus tipos de TypeScript.
 
 ```bash
-# Un juego o una app online: mundos, salas, cosas compartidas, cuentas, guardados
-npm i mesh2play
-
-# Su hub en Node o en un entorno edge (en hosting compartido, sube hub-php/)
-npm i @mesh2play/hub
-
-# Un juego con servidor propio
-npm i @mesh2play/weave @mesh2play/verified ws
+npm i mesh2play            # en tu app
+npm i -D @mesh2play/hub    # un hub en tu ordenador, para desarrollar
 ```
 
-`ws` solo hace falta en el servidor: los navegadores ya traen `WebSocket`, `WebTransport` y `RTCPeerConnection`.
+Para publicarla necesitas un hub en internet: [instala el hub](/es/guide/hub) en un hosting PHP normal, o ejecuta el de Node.
 
-### Transportes nativos opcionales en Node
+## Los seis paquetes
 
-| Necesidad | Paquete |
-|---|---|
-| Servidor WebTransport (HTTP/3, UDP) | `@fails-components/webtransport` + `@fails-components/webtransport-transport-http3-quiche` |
-| Pares WebRTC en Node (nodos, bots, tests) | `node-datachannel` (usa `node-datachannel/polyfill`) |
+<Drawing name="packages" />
 
-Los tests de Mesh2Play se ejecutan contra ambos de verdad.
+`mesh2play` trae los demás: no hace falta conocerlos para usarlo.
 
 ## Qué se instala
 
@@ -47,6 +39,42 @@ Cada paquete de npm contiene solo su código compilado, las definiciones de tipo
 
 Dos tercios de lo que ocupan en disco son source maps. Los paquetes son ESM y no tienen efectos secundarios, así que cualquier empaquetador (Vite, esbuild, webpack) deja fuera lo que no se usa.
 
+## El hub: dónde alojarlo
+
+Los dos hubs hablan la misma API y pasan la misma suite de conformidad, así que el juego no cambia si pasas de uno a otro.
+
+| Opción | Para qué es buena | Qué necesitas | Coste |
+|---|---|---|---|
+| [Hub PHP](/es/guide/hub) | La mayoría de juegos: el hosting más barato que hay, sin servidor que mantener | Cualquier hosting web con PHP 8.3+ (cPanel, Plesk, DirectAdmin) y MySQL/MariaDB, PostgreSQL o SQLite | Unos pocos euros al mes |
+| [Hub Node](/es/guide/hub-settings#opciones-en-los-dos-hubs) | Tu propio servidor, desarrollo local, pruebas | Un VPS, una Raspberry Pi o tu ordenador con Node 20+, Bun o Deno | Un VPS pequeño, o nada en casa |
+| [Cloudflare Workers](/es/packages/hub#hub-de-referencia) | Demos y juegos pequeños sin nada que mantener | Una cuenta de Cloudflare; el hub va en un Durable Object (`examples/server/cloudflare-worker.ts`) | Plan gratuito con límites diarios; de pago por encima |
+| [Sin hub](/es/guide/offline) | Juegos sin conexión, o dos jugadores unidos por un enlace | Nada | Gratis |
+
+Elijas el hub que elijas, la partida va de jugador a jugador; para encontrarse entre redes distintas los jugadores usan servidores STUN, que reparte el hub (públicos y gratuitos por defecto, nada que instalar), y si quieres un relé TURN para las pocas redes que no permiten conexión directa: ver [STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo).
+
+Cuando el juego crece: un hub PHP aguanta miles de jugadores conectados, después un VPS y después **edge hubs** por región para la señalización cerca de los jugadores ([despliegue y escalado](/es/guide/scaling)).
+
+## El cliente del juego: con qué puedes hacerlo
+
+| Cliente | Qué funciona | Cómo |
+|---|---|---|
+| **Navegador** (ordenador y móvil; Chrome, Edge, Firefox, Safari) | **Todo**: red P2P, rollback, Proof-of-Play, hub, voz | TypeScript o JavaScript con cualquier motor web: Phaser, PixiJS, Three.js, Babylon.js, PlayCanvas o tu propio canvas |
+| **Apps de móvil y escritorio** | **Todo**, porque es la misma web | PWA (instalada desde el navegador), Capacitor o un WebView (Android Studio, Xcode), Electron |
+| **React Native** | Los paquetes de TypeScript puro; añades un módulo de WebSocket o WebRTC para la red | Mira [apps de móvil](/es/guide/3d#apps-moviles) |
+| **Unity** (C#), **Godot** (.NET), **Unreal** (C++) | **Parcial**: la API del hub y, con el núcleo nativo, las piezas que tienen que coincidir bit a bit con los clientes web (números aleatorios, firmas, recibos, paquetes de replicación) | [3D y motores](/es/guide/3d). La red P2P, el rollback, el ECS y las reglas hoy solo existen en TypeScript: un cliente de motor puede hablar con el hub y con un servidor Mesh2Play, pero aún no puede unirse a la red de jugadores como uno más |
+
+Si tu juego tiene que salir hoy con P2P completo, el camino del navegador (una versión web del juego empaquetada como app) es el que lo tiene todo.
+
+## Entornos
+
+| Entorno | Estado |
+|---|---|
+| Navegadores (Chrome, Edge, Firefox, Safari; escritorio y móvil) | ✅ Todos los paquetes de cliente |
+| Node.js 20+ | ✅ Todo, incluidos servidores WebSocket / WebTransport / WebRTC |
+| Bun, Deno | ✅ Paquetes en TS puro; los transportes dependen de las APIs del entorno |
+| Edge (Cloudflare Workers…) | ✅ `core`, `weave`, `verified`, `proof`, y el hub de Node entero (`@mesh2play/hub/server`) en un Durable Object |
+| Web Workers | ✅ Ideal para auditores y simulación con rollback fuera del hilo principal |
+
 ## TypeScript
 
 ```json
@@ -60,15 +88,7 @@ Dos tercios de lo que ocupan en disco son source maps. Los paquetes son ESM y no
 }
 ```
 
-## Desarrollar la propia librería
+## Si algo falla, y qué sigue
 
-```bash
-git clone <repo> mesh2play && cd mesh2play
-npm install
-npm run check       # tipos + lint + tests + build + ejemplos
-npm run examples    # duelo con rollback, mazmorra, pizarra, modo Mesh, recetas, inicio rápido
-npm run hub:dev     # hub local en :8080 (guarda su estado en hub-state.json)
-npm run native:test # núcleo Rust + C + C# contra los vectores de TypeScript
-npm run bench       # prueba de carga (250 / 1000 / 2000 jugadores)
-npm run docs:dev    # esta web, en local
-```
+- `Cannot find module`, o un error sobre `require`: tu proyecto no es ESM. Pon `"type": "module"` en `package.json` y los ajustes de arriba en `tsconfig.json`.
+- Sigue con [tu primer juego](/es/guide/quick-start), [tu primera experiencia online](/es/guide/virtual-room) o [tu primera app colaborativa](/es/guide/board).

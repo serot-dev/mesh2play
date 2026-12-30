@@ -2,11 +2,21 @@
 
 # Hoja de ruta
 
-Lo que viene después de la 0.5, qué puede fallar en cada parte y lo que se decidió por el camino, para que nada de lo acordado se olvide. Lo que hay hoy está en [Cómo funciona](docs/es/guide/how-it-works.md); lo que cambió en cada versión, en el [CHANGELOG](CHANGELOG.md).
+Lo que viene después de la 0.5, qué puede fallar en cada parte y lo que se decidió por el camino, para que nada de lo acordado se olvide. Lo que hay hoy está en [ARCHITECTURE.es.md](ARCHITECTURE.es.md); lo que cambió en cada versión, en el [CHANGELOG](CHANGELOG.md).
 
-## 0.6: una red de hubs, documentos y partidas asíncronas
+## 0.6: todo lo demás, en cuatro etapas
 
-Funciones nuevas, sin cambiar nada de la 0.5.
+En este orden: primero se ordena lo que se va a mover, y lo que enseña a empezar va al final, cuando ya no cambia nada. Cada etapa se cierra entera, con todas las comprobaciones en verde, y sale en npm como versión previa (`0.6.0-alpha.1`, `-alpha.2`…) con la etiqueta `next`: quien instala `mesh2play` sigue en la 0.5, y los fallos de la 0.5 se arreglan en 0.5.x.
+
+### Etapa 1: ordenar, sin nada nuevo
+
+| Parte | Qué puede fallar, y cómo se evita |
+|---|---|
+| Los dos hubs y su suite de conformidad, partidos en archivos más pequeños, igual en los dos | Hacen lo mismo que antes: la suite que los compara pasa sin cambios |
+| Un solo edge hub, que releva a los jugadores y contesta por el hub | Se mide antes su carga con los dos trabajos a la vez; se prueba con uno que se cae, una clave robada, una sala repartida entre varios y un mundo abierto grande |
+| El panel: búsqueda de cuentas, staff y roles, calendario, estado de los edge hubs | |
+
+### Etapa 2: funciones
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|
@@ -14,12 +24,19 @@ Funciones nuevas, sin cambiar nada de la 0.5.
 | `secret` | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
 | Partidas asíncronas y documentos guardados en el hub (los dos hubs) | Para `turns` y `doc` |
 | Crafteos y mejoras que hace el hub por sí solo, con un catálogo de recetas (`hub.craft`) | Hoy lo que quita objetos a un jugador necesita la firma de una máquina del dueño del juego; todo o nada, una vez, igual en los dos hubs |
-| Telemetría, y su parte del panel | Voluntaria, sin datos personales |
-| Web Push; webhooks de veredictos, baneos y apelaciones | |
 | Correo del staff a un jugador (un buzón en el hub) | Lo lee solo esa cuenta; lo que trae se reclama una vez |
+| Web Push; webhooks de veredictos, baneos y apelaciones | |
+| Telemetría, y su parte del panel | Voluntaria, sin datos personales |
 | Edge hubs cerca de la raíz de los árboles de una multitud, y enlaces con ellos por WebTransport (UDP) | Solo en uno de los dos árboles, para que si uno se va el otro siga entero; un mentiroso no puede ponerlo bajo una raíz falsa |
+| Una multitud que vuelve a comprobar ticks | Los jugadores que siguen una cosa comprueban una muestra de sus ticks, así un líder y su comité juntos no pueden mentir a la multitud |
+| Un jefe por partes que dependen unas de otras | Cada parte su comité (las partes independientes ya pueden serlo); lo que una parte hace a otra lo acuerdan las dos en el mismo tick, así ninguna actúa sobre el estado viejo de la otra |
+| Comités sin líder (opcional) | Cada miembro ordena las acciones igual (por tiempo, dentro del límite de rebobinado), así ningún miembro espera al tick de otro |
 
-La red de hubs:
+Las dos últimas se hacen solo si alguien las necesita.
+
+### Etapa 3: una red de hubs ancla, opcional
+
+Con un solo hub, todo sigue igual de simple. Antes se mide cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto.
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|
@@ -27,9 +44,6 @@ La red de hubs:
 | Latido a través de la malla | |
 | Intercambios entre hubs | Ninguno crea ni pierde valor, aunque un hub caiga a medias |
 | Rankings unidos, panel federado, OpenMetrics | El panel muestra los totales de la red |
-| Un jefe por partes que dependen unas de otras | Cada parte su comité (las partes independientes ya pueden serlo); lo que una parte hace a otra lo acuerdan las dos en el mismo tick, así ninguna actúa sobre el estado viejo de la otra |
-| Una multitud que vuelve a comprobar ticks | Los jugadores que siguen una cosa comprueban una muestra de sus ticks, así un líder y su comité juntos no pueden mentir a la multitud |
-| Comités sin líder (opcional) | Cada miembro ordena las acciones igual (por tiempo, dentro del límite de rebobinado), así ningún miembro espera al tick de otro |
 
 ### Hacia millones
 
@@ -45,9 +59,18 @@ El juego no pasa por el hub, así que llegar a millones depende de repartir los 
 
 Reglas desde ya, para no cerrar la puerta: toda identidad y plaza va firmada con la clave pública del hub; ningún id dice en qué hub vive; la presencia y las revisiones viajan por la malla desde el principio. Un único mercado global con millones comprando el mismo objeto necesita repartirse por objeto o un servicio propio.
 
+### Etapa 4: que sea fácil empezar
+
+| Parte | Qué da |
+|---|---|
+| `npm create mesh2play` | Tres plantillas: un juego, una sala virtual y un tablero |
+| Ejemplos que se abren en un editor online | Probarlo sin instalar nada |
+| Dibujos que se tocan, movidos por la librería de verdad | Echar al líder, cortar un árbol, subir la latencia, quitar la conexión directa |
+| Documentación de lo nuevo | Cada función se documenta al hacerla; aquí se vuelve a leer el conjunto |
+
 ## Más adelante
 
-- Núcleo nativo: build en WebAssembly, GDExtension para Godot, plugin de Unreal y paquete de Unity con binarios precompilados, versiones nativas del ECS, las reglas y el runtime de la red ([plan](native/README.md)).
+- Núcleo nativo: build en WebAssembly, GDExtension para Godot, plugin de Unreal y paquete de Unity con binarios precompilados, versiones nativas del kit de juego y de la red ([plan](native/README.es.md)).
 - Almacenamiento en base de datos para el hub de Node (PostgreSQL, SQLite, Cloudflare D1/Durable Objects); hoy persiste con instantáneas, y los juegos grandes usan el hub PHP.
 - Descarga automática de los reembolsos de Google Play (API de compras anuladas) y comprobación OCSP de Apple.
 - Adaptadores para Phaser y PixiJS.
@@ -70,7 +93,7 @@ Valen para cada papel que puede tener un jugador (raíz, repetidor u hoja de un 
 
 ## Decidido, y por qué
 
-- **Los paquetes se quedan como están.** Un juego instala `mesh2play`, y lo nuevo va dentro del paquete al que pertenece. Solo hay uno nuevo para algo opcional que la mayoría de los juegos no querría llevar, como `game` y `edge`.
+- **Seis paquetes.** Una app instala `mesh2play`, y lo nuevo va dentro del paquete al que pertenece.
 - **El TURN es opcional, nunca necesario**, y también los edge hubs y los testigos: un juego funciona solo con el hub ancla, en cualquier hosting PHP.
 - **Nadie pierde nada porque lo diga alguien**: solo quita algo un veredicto, con una prueba que se puede repetir.
 - **Sin celdas de juego en servidores del borde**: resuelven la conexión, pero piden un servidor aparte del hosting y devuelven el juego a él.

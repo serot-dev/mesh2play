@@ -10,7 +10,7 @@ npm i @mesh2play/core zod
 
 ## Reglas
 
-A partir de datos: atributos, contenido validado, inventario, equipo, combate, botín, habilidades, efectos temporales y experiencia. Hay más en las recetas [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay) y [Botín](/es/recipes/drops).
+A partir de datos: atributos, contenido validado, inventario, equipo, combate, botín, habilidades, efectos temporales y experiencia. Hay más en [Objetos, misiones, eventos y fabricación](/es/guide/gameplay) y [Botín](/es/guide/drops).
 
 ### Atributos
 
@@ -81,7 +81,7 @@ const table: DropTable = [
 rollDrops(table, rng, suerteBp);   // [{ item, qty }]
 ```
 
-`distributeLoot` también deja el botín en el suelo reservado a su dueño (`onGround`; el botín personal es privado), acepta tu propia regla de asignación (`assign: (item, eligible, rng) => id`) y tablas por jugador (`personal: (jugador) => tabla`), y la autoridad comprueba las recogidas con `canSee`, `canPickUp` y `pickUpError`. Mira [Botín](/es/recipes/drops).
+`distributeLoot` también deja el botín en el suelo reservado a su dueño (`onGround`; el botín personal es privado), acepta tu propia regla de asignación (`assign: (item, eligible, rng) => id`) y tablas por jugador (`personal: (jugador) => tabla`), y la autoridad comprueba las recogidas con `canSee`, `canPickUp` y `pickUpError`. Mira [Botín](/es/guide/drops).
 
 ### Habilidades
 
@@ -205,9 +205,9 @@ const contacts = physics.step();   // [[idA, idB], …]
 
 ### VoxelWorld
 
-Mundos de bloques en trozos de 16³: `get`, `set`, `takeDirty()` (lo que ha cambiado), `encode()` / `decode()` (compacto y validado), `chunkKey`, `chunksAround`. Mira [Un mundo compartido persistente](/es/recipes/shared-world).
+Mundos de bloques en trozos de 16³: `get`, `set`, `takeDirty()` (lo que ha cambiado), `encode()` / `decode()` (compacto y validado), `chunkKey`, `chunksAround`. Mira [Guardar y compartir un espacio](/es/guide/shared-world).
 
-`AOIGrid({ layerHeight })` hace la zona de interés 3D: la altura es el último argumento de `set`, `near`, `within`, `anyNear` y `diff`. Mira [Juegos 3D](/es/guide/3d).
+`AOIGrid({ layerHeight })` hace la zona de interés 3D: la altura es el último argumento de `set`, `near`, `within`, `anyNear` y `diff`. Mira [3D y motores](/es/guide/3d).
 
 ## Entidades, componentes y sistemas
 

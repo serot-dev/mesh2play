@@ -33,4 +33,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Chat](/es/recipes/chat) para los demás tipos: grupo, gremio, canales globales y mensajes a amigos desconectados, que guarda el hub.
+Lee [Chat](/es/guide/chat) para los demás tipos: grupo, gremio, canales globales y mensajes a amigos desconectados, que guarda el hub.

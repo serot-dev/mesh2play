@@ -1,50 +1,79 @@
 ---
-description: "Qué es Mesh2Play: una librería modular en TypeScript para desarrollar juegos multijugador y experiencias online en tiempo real."
+description: "Qué es Mesh2Play y para qué sirve: una librería TypeScript para que varias personas compartan algo online en tiempo real, un juego, una experiencia o la app de un equipo, al coste de una web."
 ---
-# Introducción
+# Qué es Mesh2Play
 
-**Mesh2Play** es una librería para desarrollar juegos y experiencias online donde mucha gente interactúa en tiempo real: RPG de acción y MMO, shooters, juegos de carreras y deportes, arenas competitivas y también apps que no son juegos, como pizarras colaborativas o simulaciones en directo. Funciona en el navegador, en móviles, en servidores Node y en entornos edge, y está construida sobre [Anchored Mesh](/es/guide/anchored-mesh): los jugadores juegan mediante P2P verificado, Proof-of-Play hace inútil hacer trampas, [Weave](/es/guide/weave) hace que los jugadores lleven a los que no pueden conectarse directamente y un hub ancla mínimo guarda lo que debe perdurar.
+**Mesh2Play es una librería TypeScript para que varias personas compartan algo online, en tiempo real.** Un juego, una sala virtual, el tablero de un equipo. Lo que pasa en vivo va directo de una persona a otra, y un servidor pequeño, el **hub**, guarda lo que debe durar.
 
-Mesh2Play **no es un motor gráfico**. Se encarga de las partes difíciles e invisibles (simulación, reglas, red, latencia, seguridad, cuentas y verificación) y deja el dibujado a lo que prefieras (Phaser, PixiJS, Three.js, Canvas, una interfaz DOM…). [`mesh2play`](/es/packages/mesh2play#en-la-pantalla) trae los controles y el suavizado que necesita cualquier pantalla, sea cual sea el motor.
+<Drawing name="mesh" />
 
-[Cómo funciona](/es/guide/how-it-works) recorre cada sistema, uno a uno: quién se conecta con quién, las cosas propias y compartidas, los comités con su líder y su suplente, los árboles que llevan a una multitud y lo que hace el hub.
+Eso es [Anchored Mesh](/es/guide/anchored-mesh): una malla de personas (*mesh*) y un ancla (*anchor*) que guarda lo que es suyo.
 
-## Paquetes
+## Qué puedes hacer
 
-**Lo que instalas.** A la mayoría de los juegos les basta con `mesh2play`, el hub, y `game` si quieren sus reglas y objetos.
+| | Por ejemplo | Empieza aquí |
+|---|---|---|
+| **Juegos** | Carreras, tiros, cartas, cooperativos, un mundo abierto con miles | [Tu primer juego](/es/guide/quick-start) |
+| **Experiencias online** | Una sala virtual, un concierto, un museo que se visita en grupo, una clase | [Tu primera experiencia online](/es/guide/virtual-room) |
+| **Apps colaborativas** | Un tablero de tareas, una pizarra, una votación, un editor | [Tu primera app colaborativa](/es/guide/board) |
 
-| Paquete | Qué hace |
-|---|---|
-| [`mesh2play`](/es/packages/mesh2play) | La única puerta de entrada: `joinWorld`, salas y el mundo abierto, cosas que llevan unos pocos, árboles que siguen muchos; la sesión, los guardados y los controles del jugador |
-| [`@mesh2play/hub`](/es/packages/hub) | El servidor mínimo: API HTTP, cliente tipado, hub de referencia y suite de conformidad; cuentas, economía, moderación, la página del staff. En un hosting compartido, sube en su lugar su edición PHP (`hub-php/`) |
-| [`@mesh2play/edge`](/es/packages/edge) | Opcional: un servidor tuyo que siempre está en la malla de los jugadores, para presentarlos antes y hacer de puente entre los que no pueden conectarse |
+Funciona igual para las tres. Estas páginas dicen *jugador* por cualquiera que participe, también en una app.
 
-**Lo que lleva dentro.** `mesh2play` es la librería completa: trae estos cuatro y los pone a trabajar, así que no hace falta conocerlos para usarla. Cada uno se puede usar también por separado, para construir otra cosa con él, y un juego solo lleva lo que importa.
+## Qué te da
 
-| Paquete | Qué hace |
-|---|---|
-| [`@mesh2play/verified`](/es/packages/verified) | Verified P2P: cada jugador ejecuta lo que controla (`own`, `presence`), comités para las cosas compartidas, totales contados una vez; rollback para juegos de uno contra uno |
-| [`@mesh2play/weave`](/es/packages/weave) | La red de los jugadores: enlaces y caminos a través de otros, quién está cerca, árboles, señalización, chat, voz, una red simulada; WebRTC, WebSocket y WebTransport |
-| [`@mesh2play/proof`](/es/packages/proof) | Proof-of-Play: firmas, recibos, sorteos privados, votos, auditorías, pruebas de Merkle, reputación |
-| [`@mesh2play/core`](/es/packages/core) | Azar con semilla, matemáticas deterministas, bucle de paso fijo, eventos tipados, hash de estado |
+- **Nadie espera.** Cada persona ve al momento lo que hace. Si alguien tiene mala conexión, o se va, los demás siguen.
+- **Cuesta lo que una web.** El hub es una carpeta que subes a un hosting PHP normal, o un programa Node. Lo que se mueve en las pantallas nunca pasa por él.
+- **Hacer trampas sale poco a cuenta.** Lo que alguien gana cuenta solo si lo firman quienes lo vieron ([Proof-of-Play](/es/guide/proof-of-play)).
+- **Lo de alrededor ya está hecho.** Cuentas, salas, invitaciones, amistades, chat, voz, partidas guardadas, objetos, intercambios, una tienda, un panel para tu equipo.
 
-## Principios
+## Qué no es
 
-1. **Cada uno manda en lo suyo, y nadie en lo que gana.** Un jugador ejecuta lo que controla y lo ve al instante; lo que vale algo lo deciden varios que se comprueban entre sí, y lo guarda el hub. Con un servidor propio, el cliente envía *intenciones* («quiero ir al norte»), nunca resultados («tengo 1000 de oro»).
-2. **Determinismo.** Mismo estado + mismas entradas = mismo resultado en cualquier máquina. Es lo que hace posibles el rollback, las repeticiones, las auditorías y la simulación por jugadores. Ver [Determinismo](/es/guide/determinism).
-3. **Datos antes que código.** Objetos, monstruos, tablas de botín y habilidades son datos validados: añadir contenido no requiere programar.
-4. **Todo o nada.** Las operaciones que mueven valor nunca se quedan a medias, así que no se pueden duplicar ni perder objetos.
-5. **Piezas pequeñas y sustituibles.** Cada módulo hace una cosa y se comunica mediante interfaces simples.
+- **No dibuja.** Usa lo que quieras: Canvas, Three.js, PixiJS, Phaser o HTML normal.
+- **No es para una web de formularios y listas.** Si no hay nada en vivo, un framework web corriente lo hace mejor.
 
-## Comparación
+## Frente a las dos formas clásicas
 
-Frente a cliente-servidor y otras librerías P2P, con costes y límites: [Por qué Mesh2Play](/es/guide/why).
+| | Cliente-servidor clásico | Librería P2P clásica | Mesh2Play |
+|---|---|---|---|
+| Quién ejecuta el juego | Tus servidores | Un jugador (el anfitrión) | Cada jugador sus propias cosas; unos pocos llevan lo que comparten, comprobándose entre sí |
+| Coste mensual para ~1.500 jugadores conectados | ~100–300 € (dedicado) a más de 1.000 € (nube grande, con tráfico) | Casi 0 € | ~5 € (un hub pequeño) |
+| Latencia | Jugador → servidor → jugador | Directa entre jugadores | Directa entre jugadores de la misma zona |
+| Trampas sobre el valor (oro, objetos, clasificación) | Difícil: decide el servidor | Fácil: decide el anfitrión | Difícil: varios firman cada recibo, hasta un límite; por encima, alguien que sortea el hub |
+| Trampas en tiempo real (puntería, velocidad) | Lo más difícil de engañar | Fácil | Los pares validan entradas y detectan desincronizaciones; más débil que un servidor que decide cada disparo |
+| El anfitrión se va o lo atacan | — (el servidor sigue) | La partida acaba o se congela | No hay anfitrión: el siguiente miembro de una cosa compartida toma el relevo en menos de un segundo, y la cosa no se para mientras en ninguna pantalla (0,2 s como mucho, [medido](/es/guide/committees#cuando-se-va-el-lider)) |
+| Cuentas, amigos, gremios, chat, tienda | Se construyen o se compran aparte | No incluidos | Incluidos (dos hubs, una API) |
+| Mundo persistente | Sí | No | Sí (guardados, datos compartidos, recibos) |
+| IP de los jugadores | Oculta | Visible para todos | Solo la ven los jugadores cercanos; nadie ejecuta el juego para los demás; se rastrea al atacante. Oculta del todo solo con TURN |
+| Miles en un mismo punto | Sí, con servidores grandes | No | Sí: cada jugador ejecuta sus propias cosas, el jefe lo llevan unos pocos y se sigue por árboles; 1.000 alrededor de un jefe medidos en simulación |
+| Sin ningún servidor | No | Sí | Sí (sin conexión, o un código/QR entre dos jugadores) |
+| Mantenimiento | Un equipo, 24/7 | Nada | Un servidor pequeño, o una Raspberry Pi |
 
-- **Photon Quantum** popularizó la predicción/rollback determinista para partidas en Unity. `@mesh2play/verified` lleva el mismo modelo a la web y a TypeScript, y lo combina con un mundo abierto sin salas.
-- **Croquet/Multisynq** replica computación determinista mediante reflectores sin estado. Mesh2Play no necesita ningún reflector en marcha, y añade economía, verificación contra las trampas y reglas de juego.
-- **SpacetimeDB** une base de datos y servidor para MMOs como BitCraft. Mesh2Play es una librería, no una plataforma: los jugadores ejecutan el juego, con tu propio alojamiento y base de datos.
-- **Colyseus / Nakama** son servidores autoritativos clásicos. Mesh2Play cubre ese modelo y añade rollback, transportes UDP y Proof-of-Play.
+## El coste, en una gráfica
 
-## Estado
+<Shot src="/frames/costs-es.png" alt="Coste mensual para 1.500, 5.000 y 10.000 jugadores conectados: clásico en una nube grande, clásico en máquinas dedicadas y Mesh2Play">
 
-La API aún puede cambiar antes de la `1.0`; cada cambio incompatible está en el [registro de cambios](https://github.com/serot-dev/mesh2play/blob/main/CHANGELOG.md) (en inglés).
+**Qué ves:** el coste mensual estimado de mantener un juego online con 1.500, 5.000 y 10.000 jugadores conectados a la vez, de tres formas.
+
+**Leyenda:** rojo, un servidor clásico en una nube grande (AWS, Google Cloud…); naranja, un servidor clásico en máquinas dedicadas alquiladas; verde, Mesh2Play, donde solo pagas el hub. La escala es logarítmica: cada línea es diez veces la de abajo.
+
+**Fíjate en:** las barras verdes quedan una o dos órdenes de magnitud por debajo, porque la simulación y su tráfico van en los dispositivos de los jugadores.
+
+</Shot>
+
+Son estimaciones, no facturas: los supuestos (jugadores por servidor, precios tras las subidas de junio de 2026, tráfico por jugador) están en `examples/compare/costs.ts`, así que puedes cambiarlos y volver a dibujarla. La diferencia sale de dónde se hace el trabajo: un servidor clásico paga la simulación de cada jugador y el tráfico que les envía; aquí las dos cosas se quedan en los jugadores, y el hub guarda cuentas, partidas y economía.
+
+## Dónde sigue ganando el cliente-servidor
+
+- **Puntos únicos muy densos, más allá de unos mil.** Se midieron en simulación 1.000 jugadores apiñados alrededor de un jefe: cada uno enviando entre 200 y 270 mensajes por segundo, y el líder del jefe recibiendo unos 115. Más en un mismo punto aún no se ha medido; un clúster de servidores grandes que oye a todos los jugadores sigue siendo la vía probada.
+- **Que todos los jugadores conecten siempre.** Los jugadores que se conectan entre ellos necesitan un servidor STUN (gratis, lo reparte el hub) y, en las redes que no permiten conexión directa (entre ellas algunos routers de casa y operadoras móviles), un relevo: otros jugadores mediante [Weave](/es/guide/connection) o un TURN (su ancho de banda cuesta dinero). Con un servidor, todos se conectan a él y ya está ([STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
+- **Anticheat competitivo.** En un shooter clasificatorio, un servidor que decide cada disparo es más difícil de engañar que unos pares que se comprueban entre sí.
+- **Un mundo que vive sin nadie conectado.** PNJ o una economía que siguen funcionando sin jugadores necesitan algo siempre encendido.
+- **Demostrado a gran escala.** Los grandes juegos llevan años en producción, con equipos de operaciones y protección DDoS. Las cifras de Mesh2Play más allá de una máquina son estimaciones, y el protocolo aún no ha pasado una auditoría de seguridad independiente ([lo que sigue siendo difícil](/es/guide/scaling#lo-que-sigue-siendo-dificil)).
+
+## Por dónde seguir
+
+- Haz algo en quince minutos: [un juego](/es/guide/quick-start), [una sala virtual](/es/guide/virtual-room) o [un tablero](/es/guide/board).
+- Mira cómo funciona por dentro, con dibujos: [Anchored Mesh](/es/guide/anchored-mesh).
+- Busca lo que necesita tu idea: [Qué piezas uso para lo mío](/es/guide/game-types).
+
+La API aún puede cambiar antes de la `1.0`; todo cambio que rompe algo está en el [changelog](https://github.com/serot-dev/mesh2play/blob/main/CHANGELOG.md).

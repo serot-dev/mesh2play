@@ -1,3 +1,5 @@
+**English** · [Español](README.es.md)
+
 # Mesh2Play native core (Rust)
 
 `mesh2play-core` brings the parts of Mesh2Play that **must be identical on every machine** to native engines — Unity, Unreal, Godot, custom C/C++ engines and servers — so a native game can join the same Proof-of-Play network, hub and mesh as web clients.
@@ -42,7 +44,7 @@ using var rng = Mesh2Play.Rng.Sealed(seedFromHub, "[\"chest\", 17]");   // same 
 var sig = Mesh2Play.Core.SignBatch(secretKey, publicKey, receiptsJson);   // POST /v1/receipts/batch
 ```
 
-Talk to the hub with your engine's HTTP client (`UnityWebRequest`, `FHttpModule`, `HTTPRequest`): the API is plain JSON, documented in the hub guide.
+Talk to the hub with your engine's HTTP client (`UnityWebRequest`, `FHttpModule`, `HTTPRequest`): the API is plain JSON, documented in [the HTTP API of the hub](https://serot-dev.github.io/mesh2play/packages/hub-api).
 
 ## Not in the native core yet (roadmap)
 
@@ -51,8 +53,8 @@ The native core covers determinism and trust. These are planned for future versi
 1. **WebAssembly build** of the same crate, so browsers could share it with native clients (today browsers use the TypeScript packages, which are tested to be identical).
 2. **Godot GDExtension** for GDScript users (Godot .NET can already use the C# bindings).
 3. **Unreal plugin** packaging (`.uplugin` with prebuilt libraries per platform) and a Unity package (UPM) with prebuilt binaries.
-4. **Simulation layer**: ports of the game kit (`examples/game-kit`): its `World`, fixed-point physics and combat formulas, so a native engine can run a tribunal for a web game (or the reverse). Today a native game must implement its simulation with the deterministic primitives above.
-5. **Mesh runtime**: the overlay (gossip, relays, failover) over native WebRTC (e.g. `webrtc-rs`), and the hub client.
+4. **Simulation layer**: ports of the game kit (`examples/game-kit`): its `World`, fixed-point physics and combat formulas, so a native engine can judge what happens in a web game (or the reverse). Today a native game must implement its simulation with the deterministic primitives above.
+5. **Mesh runtime**: the network of the players (links, carriers, trees) over native WebRTC (e.g. `webrtc-rs`), and the hub client.
 6. **VRF and drand verification** in Rust (sortition tickets made by native nodes).
 7. Prebuilt binaries published with each release (GitHub Releases, crates.io, NuGet).
 

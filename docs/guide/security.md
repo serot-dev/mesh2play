@@ -1,9 +1,11 @@
 ---
-description: "Security and anti-cheat in Mesh2Play: what is protected and how, DDoS and abuse, players' IP addresses, and a production checklist."
+description: "Security in Mesh2Play: what is protected and how, what you have to do, good practices, DDoS, IP addresses and the checklist before going live."
 ---
-# Security & anti-cheat
+# Security and good practices
 
 Golden rule: **everything that comes from a client is hostile**.
+
+<Drawing name="security" />
 
 ## What Mesh2Play protects and how
 
@@ -30,7 +32,7 @@ Golden rule: **everything that comes from a client is hostile**.
 | Sybil judges minting value (fresh alt accounts) | Judges need reputation or operator trust, distinct accounts, never the beneficiary | hub `decide` |
 | Declaring a tiny value to skip audits | Value floor computed from what the receipt moves | `economyValues` |
 | Lazy or colluding auditors | Auditors need standing, count once; `trustedAuditorsOnly` for operator-run auditors | hub audits |
-| Reputation farming, or taking somebody's with false reports | One opinion for each account and node, of accounts with standing; what is said against a player takes nothing, only a verdict of the staff, which it may appeal | [`/v1/reports`](/guide/hub#reports-verdicts-and-appeals) |
+| Reputation farming, or taking somebody's with false reports | One opinion for each account and node, of accounts with standing; what is said against a player takes nothing, only a verdict of the staff, which it may appeal | [`/v1/reports`](/guide/operations#reports-verdicts-and-appeals) |
 | Double spending, duplicated items | Atomic conditional updates, escrow, reserved uids | economy |
 | Flooding peers / connection exhaustion | Per-player budgets on what a relay passes on, fair turns at a committee's leader, link caps and filters, bounded input windows | `Topic` (`tell`), `Committee`, `PeerLinks`, `Netplay` |
 | Forged payments | Signed webhooks (Stripe or HMAC), amount check, exactly-once fulfilment | store |
@@ -45,6 +47,79 @@ Golden rule: **everything that comes from a client is hostile**.
 | Eclipse (Sybils take all your links) | A quarter of the slots is kept for links you open; a link not open after 20 s frees its slot | `PeerLinks({ reserveOutbound, openTimeoutMs })` |
 | Faking a low ping to lead | Round trips measured by each player's own WebRTC stack; ranks use the median measured by players | `PeerLinks.stats`, `measuredRtt`, `rankByRtt` |
 | Two committees for one boss, to split it | Committees that started apart meet through the crowd and become one; a leader that gives way signs it | `Committee.met`, `MandateRoots.onRival` |
+
+## What the hub does by itself
+
+- Prepared statements only; strict input validation; bodies of 64 KiB at most (512 KiB in batches of receipts and payment notices).
+- Tokens are HMAC-signed and revoked instantly on ban (session version bump).
+- Bcrypt passwords, constant-time login (no account enumeration), exponential lockout.
+- Per-IP token bucket (APCu if available, database otherwise). Put Cloudflare (free plan) in front for volumetric DDoS and set `trusted_ip_headers => ['CF-Connecting-IP']`.
+- Receipts are only accepted from **registered keys of non-banned accounts**; signatures verified with libsodium.
+- Nobody can audit their own receipts or rate their own nodes.
+- **Who may sign**: judges with reputation (`judge_min_reputation`, default 100) or keys the operator marked trusted (`POST /v1/admin/trust`), and, only if you allow it, players without either, up to `committee_value_per_hour` ([Proof-of-Play](/guide/proof-of-play#who-may-sign-and-how-much)). Each one is a different account and none is the beneficiary: three fresh accounts cannot mint gold.
+- **Value floor**: an economy receipt is worth at least what it moves (currencies, items, entitlements, configurable with `economy_values`); declaring a tiny `value` cannot skip the audit.
+- **Auditors need standing too** and count once each; with `trusted_auditors_only` only operator-run auditors can confirm valuable receipts (recommended: the hub cannot know whether an auditor really replayed the checkpoint).
+- **Reputation** comes from accounts with standing only (`agree`, one opinion for each account and node, conferred from the operator's trusted nodes outward), so a crowd of fresh accounts cannot pump anyone. **Nothing said against a player takes any**: only a [verdict](/guide/operations#reports-verdicts-and-appeals) of the staff does.
+- **Audits are votes**: every dissent must be outvoted (`confirmations − dissents ≥ requiredAudits` → final; the reverse by one more → disputed, for an admin to resolve with `POST /v1/admin/resolve`). One hostile auditor delays a receipt; it cannot kill or pass it.
+- **Rejected receipts are not remembered** (only those your staff turned down): they leave nothing in the hub, and a copy submitted first with bad signatures cannot block the legitimate submission.
+- **Exact arithmetic**: one operation moves at most 10¹² units, balances stay ≤ 2⁵³−1, fees are computed exactly; anything beyond is refused, never rounded.
+
+## Good practices
+
+The habits that keep a Mesh2Play game fast, fair and maintainable. Most are enforced by lint or tests; the rest are design rules.
+
+### Determinism (the one rule you cannot break)
+
+Everything that runs inside the simulation must give the same result on every device.
+
+- **Randomness** only from `Rng` (seeded with `seedFrom`). `Math.random` is a lint error in simulation code.
+- **No `Date.now()` / `performance.now()`** inside rules: use the tick number.
+- **Integers only** for game values: damage, HP, gold, positions (`FixedPhysics` uses 1/256 of a tile). Percentages in basis points (`applyBp`, `chance(2500)` = 25%).
+- **Stable iteration order**: iterate entities by id, never over object keys of unknown origin or `Set`s filled in network order.
+- **Everything in the snapshot**: if it affects the next tick (including `Rng` state), it must be in `world.snapshot()`.
+- Check it: run the same inputs twice and compare `world.hash()`; the [duel example](/examples/duel) does it.
+
+### Trust nothing from a client
+
+- Clients send **intents** ("move north", "cast fireball at 42"), never results ("I have 900 gold").
+- Validate every message with a Zod schema in `MessageRouter`; limit sizes and rates.
+- Value comes from **receipts** and is rebuilt from the **ledger** ([Economy you can trust](/guide/economy)). The cloud save is for settings.
+- Loot uses **sealed seeds** (`game.loot`), offline play uses **attempt chains**.
+
+### Structure your code
+
+```
+src/
+  sim/        deterministic: components, systems, rules (no DOM, no network, no clock)
+  net/        messages + schemas, PeerLinks / transports
+  client/     rendering, input, UI, i18n
+  hub/        only configuration — the hub never contains game logic
+```
+
+- Keep `sim/` importable from Node: edge hubs, bots, tests and replays run the same code.
+- One schema file for all messages; version them (`{ v: 2, t: 'move', … }`).
+- Content (items, monsters, skills) as data validated by `Registry` + Zod, not code.
+
+### Test like the network is hostile
+
+- Unit-test rules with fixed seeds.
+- Run matches through `MemoryTransport` with latency and packet loss.
+- Run your game's things on `SimNet` with hundreds of players, and crash, cut off, slow down and split them.
+- Run the hub conformance suite against your deployed hub after every upgrade.
+
+### Performance
+
+- Simulate at 20–30 Hz, network at 10–20 Hz; render interpolated (`InterpolationBuffer`).
+- Use the fast lane for positions, the reliable lane for events.
+- Cap what each client receives (`AOIGrid`, `Replicator({ maxUpdates })`).
+- Put idle monsters to sleep; in a crowd, let each player see its nearest closely and the rest as a crowd (`world.crowd()`, a tree's `map`) instead of sending everyone to everyone.
+
+### Operations
+
+- Secrets in environment/config files outside the web root; never in the repository.
+- Backups of the hub database (and keep the `secret`: old tokens and loot seeds depend on it).
+- Watch `GET /v1/admin/flags` (disputes, offline replays) and `GET /v1/admin/reports` (whom the players point at), look before you decide, and decide with a [verdict](/guide/operations#reports-verdicts-and-appeals): the player reads why and may appeal.
+- Upgrade PHP and the hub regularly; the hub migrates its schema automatically.
 
 ## DDoS and abuse
 
@@ -121,3 +196,7 @@ For games where that is not enough, `privacy: 'relay'` with a TURN server hides 
 - **Bots** that play through the legitimate client: detect patterns server-side (hours non-stop, identical paths…).
 - **Information leaks**: whatever you send to a client, it can see. Send only what it needs (AOI does most of the work).
 - **Logic bugs** in your game: cover economy rules with tests.
+
+## Next
+
+[The threat model](/guide/threat-model): who attacks, what each attack meets, and what is not covered.

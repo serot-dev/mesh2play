@@ -10,7 +10,7 @@ npm i @mesh2play/core zod
 
 ## Rules
 
-Driven by data: stats, validated content, inventory, equipment, combat, loot, skills, timed effects and experience. More in the recipes [Items, effects, crafting, quests and PvP](/recipes/gameplay) and [Drops and loot](/recipes/drops).
+Driven by data: stats, validated content, inventory, equipment, combat, loot, skills, timed effects and experience. More in [Items, quests, events and crafting](/guide/gameplay) and [Loot](/guide/drops).
 
 ### Stats
 
@@ -81,7 +81,7 @@ const table: DropTable = [
 rollDrops(table, rng, luckBp);   // [{ item, qty }]
 ```
 
-`distributeLoot` also leaves loot on the ground reserved for its owner (`onGround`; personal drops are private), takes your own assignment rule (`assign: (item, eligible, rng) => id`) and per-player tables (`personal: (player) => table`), and the authority checks pick-ups with `canSee`, `canPickUp` and `pickUpError`. See [Drops and loot](/recipes/drops).
+`distributeLoot` also leaves loot on the ground reserved for its owner (`onGround`; personal drops are private), takes your own assignment rule (`assign: (item, eligible, rng) => id`) and per-player tables (`personal: (player) => table`), and the authority checks pick-ups with `canSee`, `canPickUp` and `pickUpError`. See [Loot](/guide/drops).
 
 ### Skills
 
@@ -203,9 +203,9 @@ const contacts = physics.step();   // [[idA, idB], …]
 
 ### VoxelWorld
 
-Block worlds in chunks of 16³: `get`, `set`, `takeDirty()` (what changed), `encode()` / `decode()` (compact, validated), `chunkKey`, `chunksAround`. See [A persistent shared world](/recipes/shared-world).
+Block worlds in chunks of 16³: `get`, `set`, `takeDirty()` (what changed), `encode()` / `decode()` (compact, validated), `chunkKey`, `chunksAround`. See [Keep and share a space](/guide/shared-world).
 
-`AOIGrid({ layerHeight })` makes the area of interest 3D: height is the last argument of `set`, `near`, `within`, `anyNear` and `diff`. See [3D games](/guide/3d).
+`AOIGrid({ layerHeight })` makes the area of interest 3D: height is the last argument of `set`, `near`, `within`, `anyNear` and `diff`. See [3D and engines](/guide/3d).
 
 ## Entities, components and systems
 

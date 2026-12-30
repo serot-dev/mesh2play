@@ -6,10 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [0.5.0] - 2026-12-26
 
-One entry point, `joinWorld`, on top of everything: it signs in, links the game's players with each other, puts them in rooms or in the open world, and keeps what they share, with nobody waiting for anybody and no game server. [How it works](docs/guide/how-it-works.md) goes through every system; [From 0.4 to 0.5](docs/guide/migration.md) says what to change.
+One entry point, `joinWorld`, on top of everything: it signs in, links the game's players with each other, puts them in rooms or in the open world, and keeps what they share, with nobody waiting for anybody and no game server. [ARCHITECTURE.md](ARCHITECTURE.md) goes through every system; [From 0.4 to 0.5](#from-04-to-05) says what to change.
 
 ### Breaking
-- **Fewer packages, and a game carries only what it imports.** `mesh2play` (was `sdk` and `client`), `@mesh2play/weave` (`net` and `mesh`), `@mesh2play/verified` (`sync` and `Netplay`), `@mesh2play/proof` (`trust`), `@mesh2play/hub` for the game and `@mesh2play/hub/server` for whoever runs a hub (with `auth`), `@mesh2play/core`. - **Rules and maps are code to copy, not a package.** What was in `rules`, `world` and `ecs` is the [game kit](docs/examples/game-kit.md) (`examples/game-kit`). `rollDrops` and `DropTable` are in `@mesh2play/core`: a table is plain data, with no `DropTableSchema`, and a chance that is not a whole number of basis points is an error.
+- **Fewer packages, and a game carries only what it imports.** `mesh2play` (was `sdk` and `client`), `@mesh2play/weave` (`net` and `mesh`), `@mesh2play/verified` (`sync` and `Netplay`), `@mesh2play/proof` (`trust`), `@mesh2play/hub` for the game and `@mesh2play/hub/server` for whoever runs a hub (with `auth`), `@mesh2play/core`.
+- **Rules and maps are code to copy, not a package.** What was in `rules`, `world` and `ecs` is the [game kit](docs/examples/game-kit.md) (`examples/game-kit`). `rollDrops` and `DropTable` are in `@mesh2play/core`: a table is plain data, with no `DropTableSchema`, and a chance that is not a whole number of basis points is an error.
 - **Only what is for you is public.** Pieces the packages use inside are no longer exported: password hashes and session tokens (use `AuthService`), the checks of Stripe, Apple and Google payments (the hub does them; `@mesh2play/hub/iap` is gone), limits (`ECONOMY_RULES`…), framing, `Probe`, `SealKeys`, `vrfProve`… `lerpBp`, `evasionProbability` and `HUB_API_VERSION`, which nothing used, are deleted.
 - **The draw of judges says what it draws**: `sortitionTicket(sk, pk, { beacon, match, epoch }, weight)`, and `verifyTicket` and `resolveSortition` take the same draw. Gone, as nothing used them: `selectTribunal` (use `sortitionTicket`), `shadowMembership`, `shouldAudit`, `commitAudit` and `verifyReveal` (use `blindAuditTask`), `CheckpointChain` (`prev: hashValue(theOneBefore)`), `ipow`.
 - **Players on 0.4 and 0.5 do not play together**: `PeerLinks` sends the messages of one turn as one. Update the hub first: it serves both.
@@ -36,7 +37,7 @@ One entry point, `joinWorld`, on top of everything: it signs in, links the game'
 ### Added: the network
 - **Weave**: a pair that cannot link, or links badly, is carried by a player linked to both, sealed end to end; TURN goes last. The nearest neighbours by round trip (the Netmap), links signalled through the players in a few round trips and not through the hub, players that are gone found in about two seconds, links that recover by themselves.
 - **When a player's upload is full**, only the newest of each thing goes, what waited longest first: on a line that takes a third of what is sent, states are 0.1 s old instead of 9 s and growing.
-- **Edge hubs** (`@mesh2play/edge`, optional): a player that is always there, on a small server of yours, for those whose networks block UDP. The hub lists them (`edges`). [When to use one](docs/guide/edge-hubs.md).
+- **Edge hubs** (`@mesh2play/edge`, optional): a player that is always there, on a small server of yours, for those whose networks block UDP. The hub lists them (`edges`). [When to use one](packages/edge/README.md).
 - STUN and TURN from the hub (`GET /v1/ice`): free public STUN by default, a TURN of your own or from a provider with credentials per player.
 - `SimNet`: players on a simulated network, the same run for the same seed, with the faults a real game meets. `examples/storm` runs a whole world on a bad night: leaders that crash, a split, slow screens, cheats.
 
@@ -64,6 +65,89 @@ Bugs of 0.4, each with its number in [AUDIT.md](AUDIT.md):
 - **The client.** Actions recorded during a `sync` were lost (#473); opening the chat left the player walking (#474); a mirror that did not answer left the game loading (#475).
 - **Native.** C# could free an object still in use, and C could not tell a 0 from an error (#476).
 - **Docs.** The recipes linked players with no STUN server, so most could not play over the internet (#393).
+
+### Documentation
+- Written again, in English and Spanish, in one order: start, understand, build, run your hub, security, reference. Each thing is explained in one place, with a drawing (32, that also read on a phone and in the dark), and with uses that are not games beside those that are.
+- New: [When something fails](docs/guide/troubleshooting.md), [Your first online experience](docs/guide/virtual-room.md) (a virtual room, `examples/virtual-room`), [ARCHITECTURE.md](ARCHITECTURE.md), and the Spanish `CONTRIBUTING` and READMEs of the PHP hub and the native core. Old addresses lead to the new pages.
+- [Your first game](docs/guide/quick-start.md), the virtual room and the board are whole now: three files to copy, and it works. A test follows the three pages to the letter in two browsers (`examples/browser/e2e/start.mjs`).
+- The pictures of the installer and of the staff page are taken by their tests (`npm run docs:captures`). The installer fits a phone's screen.
+
+### From 0.4 to 0.5
+
+#### 1. The hub first
+
+Update the hub before the game: a 0.4 game works with a 0.5 hub, but a 0.5 game needs a 0.5 hub (`joinWorld` says `hub_outdated` otherwise).
+
+- **PHP:** upload the new files over the old ones and keep `config.php`. The first request updates the database.
+- **Node:** the hub is imported from `@mesh2play/hub/server` now: `import { createHub, toNodeHandler } from '@mesh2play/hub/server'`.
+- **Edge hubs**, if you have any: the same, after the anchor hub.
+- **Check it:** `https://<your hub>/v1/status` has `signIn` in its answer (a 0.4 hub has none).
+
+What the game's owner should look at, in `createHub` (Node) or `config.php` (PHP):
+
+| | What changes |
+|---|---|
+| `roomLimits` / `room_limits` | A game's mesh (`m:`) and its open world (`w:`) hold 1,000 players and a room with seats as many as the biggest type has; before, 64 each. What you set goes first |
+| `roomTypes` / `room_types` | New. Rooms with seats: how many players, who gets in, how long a seat is kept. `joinWorld` needs them to create rooms |
+| `notice`, `noticeUntil` in the status | Gone: publish a `notice` ([News, events and settings](https://serot-dev.github.io/mesh2play/guide/operations#news-events-and-settings)) |
+| `ratePerMinute` | A signed-in account gets three times as much |
+| `minReputationToHost` / `min_reputation_to_host` | Gone. `judgeMinReputation` / `judge_min_reputation` (100 by default) is what a key needs to sign as a judge: if you had raised the old one, set this one |
+| Reports | What a player says of another is a hint for your staff and takes nothing from anybody; only a verdict does ([Reports, verdicts and appeals](https://serot-dev.github.io/mesh2play/guide/operations#reports-verdicts-and-appeals)) |
+
+#### 2. The packages
+
+| 0.4 | 0.5 |
+|---|---|
+| `@mesh2play/sdk`, `@mesh2play/client` | `mesh2play` (`createI18n` in `mesh2play/i18n`) |
+| `@mesh2play/net` | `@mesh2play/weave` (`msgpackCodec` in `@mesh2play/weave/msgpack`) |
+| `@mesh2play/mesh` | `@mesh2play/weave`; `Netplay` in `@mesh2play/verified`; `ReceiptBatcher` in `@mesh2play/proof` |
+| `@mesh2play/sync` | `@mesh2play/verified` |
+| `@mesh2play/trust` | `@mesh2play/proof` |
+| `@mesh2play/hub` | `@mesh2play/hub` for the game; `@mesh2play/hub/server` for whoever runs a hub |
+| `@mesh2play/auth` | `@mesh2play/hub/server` |
+| `@mesh2play/rules`, `@mesh2play/world`, `@mesh2play/ecs` | the [game kit](https://serot-dev.github.io/mesh2play/examples/game-kit), to copy into your game; `rollDrops` is in `@mesh2play/core` |
+| `@mesh2play/core` | the same |
+
+```bash
+npm uninstall @mesh2play/sdk @mesh2play/client @mesh2play/net @mesh2play/mesh @mesh2play/sync @mesh2play/trust @mesh2play/auth @mesh2play/rules @mesh2play/world @mesh2play/ecs
+npm install mesh2play          # and, if you use them on their own: @mesh2play/weave @mesh2play/verified @mesh2play/proof @mesh2play/core
+```
+
+A game now carries only what it imports: one that used the inventory alone goes from 97 KB to 9.
+
+Players on 0.4 and 0.5 do not play together: `PeerLinks` packs messages in a way 0.4 cannot read. Set `clientVersion` in the hub so that open pages reload.
+
+#### 3. What is gone, and what does its work
+
+| 0.4 | 0.5 |
+|---|---|
+| `TribunalSession`, `FailoverEvent` (a host and its standby) | [`world.shared`](https://serot-dev.github.io/mesh2play/guide/things#shared-things-everybody-s): a committee, with a substitute ready to lead |
+| `ElasticSectors`, `ElasticSector`, `ElasticLayout`, `Area` | [The open world](https://serot-dev.github.io/mesh2play/guide/open-world): each player links with those near it |
+| `CrowdShards`, `CrowdLayout` | Trees: `world.topic`, or `crowd` in a shared thing |
+| `TimeDilation` | Nobody slows down: a slow player stops leading instead |
+| `MeshNode`, `MeshWire`, `MeshTransport`, `MeshStats`, `isMeshWire` | `Weave`, `GameMesh` |
+| `SimNetwork`, `buildSimMesh`, `SimMesh` | [`SimNet`](https://serot-dev.github.io/mesh2play/packages/weave#simnet-a-simulated-network-the-same-every-time) |
+| `ModeController`, `chooseMode`, `MeshMode`, `ModeInput`, `ModePolicy`, `game.observe`, `game.mode` | The game runs the same with any number of players; a shared thing with few of them is `provisional` |
+| `SectorGrid`, `SectorHandoff`, `RemoteActions`, `m2p_sector_*` | `own` for what a player controls, `act` for what many do to one thing |
+| `InputRelay.confirmNext()` | `confirmDue()` |
+| `Replicator.reset(client)` | `welcome()` and `ready()` |
+| `rankHosts()`; `canHost`, `minToHost` in `ReputationBook`; `canHost` in `hub.node()` | `rankByRtt()`; `canJudge`, `minToJudge`; `canJudge` |
+
+#### 4. Then, `joinWorld`
+
+What a game wired by hand in 0.4, and what does it now:
+
+| In 0.4 you wrote | In 0.5 |
+|---|---|
+| `Mesh2Play.create`, `HubSignaler`, `iceServers`, `PeerLinks`, `connectAll` | `joinWorld({ hub, app, things })` |
+| Rooms from a signalling room's presence | `world.rooms`: a code or an invite link, public rooms, quick play, waiting lists |
+| Your own position messages and an `InterpolationBuffer` | An `own` kind: its owner runs it, the others predict it exactly |
+| A host that runs the monster, and what to do when it leaves | `world.shared` |
+| Moves sent over `links` and checked by hand | [`turns`](https://serot-dev.github.io/mesh2play/guide/turns) |
+| `Netplay` over a room's links | [`lockstep`](https://serot-dev.github.io/mesh2play/guide/netplay) |
+| Who is typing, cursors | `presence` |
+
+Start with the [quick start](https://serot-dev.github.io/mesh2play/guide/quick-start), and read [Committees and trees](https://serot-dev.github.io/mesh2play/guide/committees) for what goes on underneath.
 
 ## [0.4.0] - 2026-12-02
 
@@ -207,7 +291,7 @@ Bugs of 0.4, each with its number in [AUDIT.md](AUDIT.md):
 
 ### Added (twenty-fifth pass: characters)
 - Hubs: several characters per account (`maxCharacters` / `max_characters`, default 3, up to 100), each with a hub-wide unique name and its own versioned save: `GET`/`POST /v1/characters`, `POST /v1/characters/:id/rename`, `DELETE /v1/characters/:id`, `GET`/`PUT /v1/characters/:id/save`. In the data export, erased with the account, kept in Node snapshots. PHP schema 16. New error code `name_taken`.
-- `HubClient`: `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter`; type `CharacterView`. Recipe: [Characters](docs/recipes/characters.md).
+- `HubClient`: `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter`; type `CharacterView`. Recipe: [Accounts and characters](docs/guide/accounts.md).
 
 ### Fixed (twenty-fifth pass)
 - PHP hub on MySQL/MariaDB: every table uses `utf8mb4_bin`, so text compares byte by byte as in the other databases (existing tables are converted on upgrade).
@@ -311,7 +395,7 @@ Bugs of 0.4, each with its number in [AUDIT.md](AUDIT.md):
 - Hubs: `POST /v1/auth/logout-all` and `POST /v1/auth/password` (`HubClient.logoutEverywhere()`, `changePassword()`; same in the SDK).
 - `@mesh2play/sync`: `Replicator` `acks` mode for unreliable channels (`rep.ack(client, tick)`).
 - `@mesh2play/mesh`: gossip repair (`ihave`/`iwant`, `repairMs`), `isMeshWire()`, `stats.repaired`.
-- Test suites in CI: concurrency storms, lifecycle, hostile path and query parameters, PHP canonical JSON, packed-package and browser-bundle check. [Questions we test](docs/guide/qa-questions.md).
+- Test suites in CI: concurrency storms, lifecycle, hostile path and query parameters, PHP canonical JSON, packed-package and browser-bundle check.
 
 ### Fixed (sixth pass: questions from seven angles)
 - Browser bundles no longer pull in `node:crypto` (IAP verification on WebCrypto).

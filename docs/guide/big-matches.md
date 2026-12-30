@@ -1,15 +1,17 @@
 ---
-description: "How many players fit in one Mesh2Play room or world, and how to build races, arenas and battle royales with dozens or hundreds of players: rollback, rooms, the open world, shared things kept by committees, and room limits."
+description: "How many people fit in one Mesh2Play room or world, and how to build races, arenas, battle royales and events with dozens or hundreds."
 ---
-# Big matches: many players in one race or arena
+# Big matches
 
 How many players can play together depends on **who runs what**, not on the hub. This page says where each model stops, and how to build a game past those limits (a race with 64 runners, a battle royale with 100 players) with pieces Mesh2Play already has and tests. Nothing here needs a new package: it is a way of putting them together.
+
+<Drawing name="models" />
 
 ## How many players, with each model
 
 | Model | Players in one match | Why it stops there |
 |---|---|---|
-| **Rollback** ([`Netplay`](/recipes/netplay)): every screen runs the whole match from everyone's inputs | up to **~8** | Every player sends inputs to every other one, and a late input makes every screen re-run every player. Fighting games, small races, party games |
+| **Rollback** ([`Netplay`](/guide/netplay)): every screen runs the whole match from everyone's inputs | up to **~8** | Every player sends inputs to every other one, and a late input makes every screen re-run every player. Fighting games, small races, party games |
 | **A room** ([`joinWorld`](/packages/mesh2play) with a room): each player runs what it controls and sends it to the others; what they share is kept by a committee of them | **up to 16** linked with everyone | Every player sends its state to every other one |
 | **The open world, or a room of more than 16** (by areas): each player links with those near it | **hundreds to thousands** in one world | Nothing grows with the crowd: in a crowd each player sees its nearest 16 closely and the rest through its neighbours, and its work is the same with 80 or 1,000 around it |
 | **A shared thing a crowd follows** (a world boss, the storm of a battle royale) | **1,000 round one thing** (measured) | Its state goes down two trees from its committee's leader, and each player's hits go up them |
@@ -28,7 +30,7 @@ const hub = createHub({
 });
 ```
 
-See [Signalling rooms](/guide/hub#signalling-rooms).
+See [Signalling rooms](/guide/rooms#signalling-rooms).
 
 ## A race with 64 runners
 
@@ -36,7 +38,7 @@ See [Signalling rooms](/guide/hub#signalling-rooms).
 2. **The others are drawn a little in the past** from what their owners send, smoothed, and predicted exactly between their input changes.
 3. **A push or an item hit** goes to the runner hit (`affect`), with the tick the pusher saw; its owner applies it with the game's rules, checked against where it was then ([shots fair to both](/guide/open-world#shots-fair-to-both)).
 4. **What the whole race shares** (the boxes, a shortcut that opens) is a shared thing kept by a committee of the runners near it (`world.shared`).
-5. **Results** that have value (a ranking, a reward) go to the hub as receipts, checked as Proof-of-Play will.
+5. **Results** that have value (a ranking, a reward) go to the hub as receipts, signed by those that saw them ([Proof-of-Play](/guide/proof-of-play)).
 
 ```ts
 const runner = own<Runner, Input>({ idle, spawn, step: stepRunner, position: (r) => r, affect: pushed });
@@ -66,6 +68,41 @@ In an MMO the world is open, and dungeons, arenas and matches are rooms ([which 
 
 What the hub pays for does not grow with the fighting: accounts, saves, receipts and signalling (an idle player polls about every 25 s). A million players need about twenty small servers plus a database, with the game still on the players' machines ([scaling](/guide/scaling)). What does cost money as you grow: a TURN relay if you hide players' addresses, and moderation and operations.
 
+## Thousands in one place: a world boss
+
+[`examples/worldboss`](/examples/worldboss) fights one boss in an open world with hundreds of players: each owns its hero, a committee of three of the players guarding the lair keeps the boss, its state reaches everyone down two trees, one rooted at the committee's leader and one at its substitute, and every hit and chest pick-up goes up them. Halfway through, the leader crashes.
+
+<Shot src="/examples/worldboss-fight.png" alt="300 players fighting the boss: the truth on the left, next to what three of them see">
+
+**What you see:** 300 players, 12 s into the fight: the truth on the left, next to what three of them see. Green rings: the committee; gold: its leader. Grey dots: the players a screen sees through its neighbours; grey squares: the whole crowd's map.
+
+**Notice:** each screen draws the players near it where they are, and the boss the same everywhere.
+
+</Shot>
+
+With 60 to 300 players, no screen waited more than 0.20 to 0.23 s for the boss after the crash (each ran it on by itself meanwhile, and the substitute sent what it predicted; before the substitute, every screen waited about 3 s), the whole crowd showed the next leader's state 1.3 to 1.5 s after it; every hit counted once (but the last one the crashed leader had not yet sent), no chest went to two players, and the trees' root received 38 to 46 messages a second. In the arena, 1,000 players packed round a boss gave the same: the crowd on the next leader 2.8 s after the crash, every hit counted ([numbers](/guide/open-world#followed-by-a-crowd-a-world-boss)).
+
+What it does not show yet: real players on real networks.
+
+## Latency in practice: a raid fought to the end
+
+`examples/raid` (`npx tsx examples/raid/run.ts`, and a test in CI) fights a boss with six players on different connections. The fight is kept by a committee of two players ([`Committee`](/packages/verified#committee-a-shared-thing-kept-by-a-few)): it is led by the player the others measured closest (`rankByRtt`, given as each candidate's `rank`), the other runs every tick too and confirms it, and three operator judges audit it from outside. The fight runs at 20 Hz, and the state travels from the leader with `Replicator` (acks) and `DeltaCodec` on the unreliable channel.
+
+| Player | RTT to the leader | Press → seen (median) | Down |
+|---|---|---|---|
+| fibre (the leader) | 0 ms | 64 ms (a tick or two) | — |
+| cable (the other member) | 28 ms | 50 ms | 3 kbit/s |
+| Wi-Fi, 1.5% loss | 36 ms | 78 ms | 8 kbit/s |
+| DSL | 52 ms | 84 ms | 8 kbit/s |
+| 4G, 5% loss, 4.5 s outage | 78 ms | 155 ms | 10 kbit/s |
+| another continent | 158 ms | 188 ms | 10 kbit/s |
+
+Press → seen is the round trip to the leader, plus waiting for the next tick, plus the connection's jitter; the library adds nothing else (the other member confirms apart, without delaying anyone), and a slow, lossy or cheating player does not change anyone else's numbers (tested). The cable player's numbers are after the leader crashed: it led from then on. To go lower:
+
+- **Your own actions:** predict them on the client (`Reconciler`), so the player sees them at once; the leader's answer only corrects.
+- **The tick wait:** run the fight at 30 or 60 Hz (the wait averages half a tick).
+- **The leader:** `rankByRtt` puts the closest player first; the other member takes over when it crashes, and shows what comes next until it does, so a crash costs neither a freeze nor an action ([how](/guide/committees#when-the-leader-goes); `examples/raid` measures it).
+
 ## Before launch: prove it
 
 Test it the way the library tests itself, not with a promise:
@@ -73,3 +110,8 @@ Test it the way the library tests itself, not with a promise:
 - `SimNet` with your game's things and 100+ players, with crashes, players whose network goes without a word, splits, slow players and liars: every hit applied once, nobody waiting for a slow one.
 - A leader leaving in the middle of a fight, a fight in the last circle with every player in it, a player that lies about its own state.
 - Then real devices: the [load test](/guide/scaling#load-test-with-real-processes) from several machines against your staging hub.
+
+## If something fails, and what next
+
+- Somebody is refused with `room_full`: raise the room type or `roomLimits`.
+- Next: [growing](/guide/scaling), [the world boss, run](/examples/worldboss).

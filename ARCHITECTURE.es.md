@@ -1,0 +1,87 @@
+[English](ARCHITECTURE.md) · **Español**
+
+# Arquitectura
+
+Qué partes tiene Mesh2Play, de qué responde cada una y dónde se toca para añadir algo. Cómo funciona cada una, con más detalle: [la guía](https://serot-dev.github.io/mesh2play/es/guide/anchored-mesh). *Jugador* es aquí cualquiera que participe, también en una app.
+
+## Anchored Mesh
+
+Personas enlazadas entre sí (la malla, *mesh*) y un hub pequeño que guarda lo que dura (el ancla, *anchor*).
+
+<img src="docs/public/drawings/mesh-es.svg" alt="Personas enlazadas entre sí, y un hub pequeño que guarda lo que dura" width="420">
+
+| Parte | Pregunta | Respuesta | Paquete |
+|---|---|---|---|
+| **Weave** | ¿Cómo llegan los mensajes? | Directos, o a través de otros; en multitudes, por árboles | `weave` |
+| **P2P verificado** | ¿Quién lleva cada cosa? | Cada uno lo suyo; lo que es de todos, un comité que se vigila | `verified` |
+| **Proof-of-Play** | ¿Por qué creer lo que alguien ganó? | Lo firman quienes lo vieron, no quien lo gana | `proof` |
+| **Hub ancla** | ¿Quién lo guarda? | Comprueba firmas y guarda. Nunca mueve lo que pasa en vivo | `hub`, `hub-php` |
+
+`mesh2play` junta las cuatro en una llamada, `joinWorld`. `core` es la base común: azar con semilla, las mismas cuentas en cada navegador, relojes.
+
+### Los tipos de cosas
+
+<img src="docs/public/drawings/things-es.svg" alt="Quién lleva cada tipo de cosa: su dueño, un comité o nadie" width="420">
+
+| Tipo | Quién la lleva | En un juego | En una app |
+|---|---|---|---|
+| Propia (`own`) | Su dueño; los demás la predicen con las mismas reglas | Un personaje | Un avatar que se mueve |
+| Presencia (`presence`) | Su dueño, sin reglas | Quién está escribiendo | Un cursor |
+| Compartida (`shared`, `turns`) | Un comité de los que están cerca | Un cofre, el balón | Un tablero, una votación |
+| Ambiental (`ambient`) | Nadie: sale del reloj común | El día y la noche | Una cuenta atrás |
+
+### De lo que alguien hace a lo que se guarda
+
+Igual para abrir un cofre que para aprobar una tarea.
+
+1. Alguien actúa, y lo ve al momento.
+2. El comité lo calcula, cada miembro por su cuenta: el líder lo lleva, el sustituto está listo para relevarlo y los miembros comprueban.
+3. Si coinciden, firman un recibo (Proof-of-Play).
+4. El hub comprueba el recibo y lo guarda una sola vez.
+
+<img src="docs/public/drawings/committee-es.svg" alt="Un comité cuando todo va bien, cuando se va su líder y cuando su líder miente" width="420">
+
+- Un comité tiene 2, 3 o 5 miembros, según la importancia. Si el líder se va, otro lo releva en menos de un segundo. Si miente, su resultado no coincide: lo cambian, y se deshace lo que se inventó.
+- Cuánto se acepta por hora depende de quién miraba: el comité solo (nada, hasta que la app diga cuánto), un testigo lejano que sortea el hub (más), o una máquina del dueño de la app (sin límite).
+- Cuando cientos siguen una cosa, se la pasan unos a otros por dos árboles. Cada persona reparte en uno y en el otro solo recibe, así que quien falle está, como mucho, en uno de los dos caminos.
+
+### Los enlaces, por orden
+
+1. **Directo**, con STUN. Es lo normal.
+2. **A través de otro jugador**, sellado. Un edge hub puede ser ese jugador.
+3. **TURN**, si lo hay y nadie más puede.
+4. **El hub**, solo para los mensajes de una sala, nunca para lo que pasa en vivo.
+
+### Servidores opcionales
+
+Una app funciona con un solo hub. Hay dos programas más, para quien los necesite:
+
+- **Un hub en modo `edgeOnly`** atiende las consultas (quién hay, cómo enlazar) y se las quita al hub ancla. Tiene el `secret` del hub.
+- **[`@mesh2play/edge`](packages/edge/README.es.md)** es un jugador que está siempre: lleva a quienes no pueden enlazar, y puede vigilar lo que dan las cosas. Tiene su propia clave. Aún no está en npm.
+
+En la 0.6 serán uno solo ([ROADMAP](ROADMAP.es.md)).
+
+## Dónde se toca para añadir algo
+
+Los paquetes, por orden: `core`, `proof`, `hub`, `weave`, `verified`, `mesh2play`. Cada uno solo puede usar los anteriores.
+
+| Para añadir | Toca | Y además |
+|---|---|---|
+| Un tipo de cosa o actividad nuevo | `packages/mesh2play/src`, **encima de `shared`** (como `turns.ts`) | Un ejemplo que sea un juego y otro que no |
+| Algo que se guarda o se consulta | Los dos hubs: `packages/hub/src` y `hub-php/src` | Un caso en `conformance.ts`, un método en `client.ts` |
+| Algo que solo necesita un producto | Nada en la librería: una ruta propia en el hub ([Añadir lo tuyo](https://serot-dev.github.io/mesh2play/es/guide/extending)) | |
+| Otra forma de conectar | `packages/weave/src/transport` | Una prueba en la red simulada (`SimNet`) |
+| Cómo trabaja un comité | `packages/verified/src/committee.ts` | Pruebas con una caída, un corte y un mentiroso |
+| Una firma o una comprobación | `packages/proof/src` | Lo mismo en `hub-php` |
+| Un paquete nuevo | Casi nunca: solo para algo opcional que la mayoría no querría | |
+
+Si una pieza no cabe en las partes de arriba, háblalo antes en una incidencia.
+
+## Reglas que valen en todas partes
+
+- **Dos hubs, un comportamiento.** Lo que cambia en Node cambia en PHP, y la suite de conformidad pasa en los dos.
+- **Lo que llega de fuera se comprueba**, con límite de tamaño y de frecuencia. Los permisos se comprueban en el hub. Nada secreto en el cliente, los registros ni el repositorio.
+- **Criptografía** solo de libsodium, OpenSSL y `@noble`.
+- **Nadie espera a nadie.** Toda espera tiene un plazo, y todo papel, alguien que lo releva.
+
+Cómo enviar un cambio: [CONTRIBUTING](CONTRIBUTING.es.md).

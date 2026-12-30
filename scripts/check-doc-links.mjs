@@ -22,7 +22,7 @@ for (const p of pages) {
 
 /** A page's text without its code blocks, and the ids of its headings. */
 const read = (file) => {
-  const text = readFileSync(file, 'utf8').replace(/^(\s*)(```|~~~)[\s\S]*?^\1\2\s*$/gm, '');
+  const text = readFileSync(file, 'utf8').replace(/^([ \t]*)(```|~~~)[\s\S]*?^\1\2\s*$/gm, '');
   const seen = new Map();
   const ids = new Set([...text.matchAll(/<[^>]*\bid="([^"]+)"/g)].map((m) => m[1]));
   for (const [, title] of text.matchAll(/^#{1,6} (.+)$/gm)) {

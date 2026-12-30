@@ -2,7 +2,7 @@
 
 The network of the players: direct links and ways through others, who is near in an open world, trees many follow, signalling, chat, voice, and a simulated network for tests. Underneath, transports with a reliable and an unreliable lane (WebRTC, WebSocket, WebTransport, memory), which also serve a game that has a server of its own.
 
-[`joinWorld`](/packages/mesh2play) puts all of it together: use this package directly for a network of your own. The ideas are in [Weave](/guide/weave), [The player mesh](/guide/mesh-network), [The open world](/guide/open-world) and [Networking & UDP](/guide/networking).
+[`joinWorld`](/packages/mesh2play) puts all of it together: use this package directly for a network of your own. The ideas are in [Connection](/guide/connection) and [The open world](/guide/open-world).
 
 ```bash
 npm i @mesh2play/weave ws   # ws only on a server of your own
@@ -21,7 +21,7 @@ npm i @mesh2play/weave ws   # ws only on a server of your own
 
 ## PeerLinks
 
-All direct connections of one player in a room: the lower id starts each handshake, newcomers are accepted, dropped links reconnect. `iceServers` (STUN, and TURN if any) come from the hub: [STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn).
+All direct connections of one player in a room: the lower id starts each handshake, newcomers are accepted, dropped links reconnect. `iceServers` (STUN, and TURN if any) come from the hub: [STUN and TURN](/guide/turn#what-each-one-does-and-how-to-set-it).
 
 ```ts
 const { iceServers } = await hub.iceServers();
@@ -32,13 +32,13 @@ await links.stats(peer); // { path: 'local' | 'public' | 'turn' | 'edge', rtt?: 
 links.sameNetwork(peer); // seen at this player's public address: behind one router
 ```
 
-Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when. Messages to the same player in the same turn go as one (`pack`, default on; a fast one up to about 1 KB, so it is not split on the way); a peer of 0.4 cannot read them. While this player's upload is full (`links.full`), an unreliable message waits and a newer one with the same `key` replaces it: [When a player's upload is full](/guide/weave#when-a-player-s-upload-is-full).
+Through TURN, `relay` says how this player reaches the server: `'tcp'` or `'tls'` (its network blocks UDP) makes every lost packet hold up the rest. A link that fails to open is tried again by `connectAll` after `retryBaseMs` (15 s), twice as long after each failure up to `retryMaxMs` (5 min), and at once on a knock, a network change or `retryNow(peer?)`; `retryAt(peer)` says when. Messages to the same player in the same turn go as one (`pack`, default on; a fast one up to about 1 KB, so it is not split on the way); a peer of 0.4 cannot read them. While this player's upload is full (`links.full`), an unreliable message waits and a newer one with the same `key` replaces it: [When a player's upload is full](/guide/connection#when-a-player-s-upload-is-full).
 
 `probeNat({ iceServers })` finds out this player's network from the STUN servers alone (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, kept 10 minutes, asked again when the network changes; null without WebRTC). `deviceKind()` tells a phone (`'m'`), a tablet (`'t'`) and a computer (`'p'`); `canCarry()` is true on computers (and servers), which carry for others and keep more neighbours. `PeerLinks.has(peer)` says whether a link is open or opening; `drop(peer)` closes one on purpose (not a failure: no wait after it).
 
 ## Weave and the game's mesh
 
-`Weave` wraps the `PeerLinks` with the same surface, so every player of a room reaches every other one: directly, through another player linked to both (of the room, or a neighbour on the game's mesh), and through the hub for room messages. Messages through anyone else are sealed end to end. See [Weave](/guide/weave).
+`Weave` wraps the `PeerLinks` with the same surface, so every player of a room reaches every other one: directly, through another player linked to both (of the room, or a neighbour on the game's mesh), and through the hub for room messages. Messages through anyone else are sealed end to end. See [Weave](/guide/connection).
 
 ```ts
 const signals = new SignalerSet({ fallback: 'mesh' });
@@ -74,7 +74,7 @@ const peers = await signaler.start();
 
 ## Signalling with no server
 
-`ManualSignaler` exchanges the WebRTC handshake as short codes (copy/paste, QR, chat). See [Games without a server](/recipes/serverless).
+`ManualSignaler` exchanges the WebRTC handshake as short codes (copy/paste, QR, chat). See [Offline, and with few people](/guide/offline).
 
 ```ts
 const sig = new ManualSignaler('ana');
@@ -150,7 +150,7 @@ Finds the way SWIM does whether the players this one is linked with are still th
 
 ## Edge hubs
 
-A player with an address of its own, always there: see [Edge hubs](/guide/edge-hubs), and [`@mesh2play/edge`](/packages/edge) to run one. Its links need no signalling: a WebSocket on which each side proves its key.
+A player with an address of its own, always there: see [Edge hubs](https://github.com/serot-dev/mesh2play/tree/main/packages/edge), and [`@mesh2play/edge`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) to run one. Its links need no signalling: a WebSocket on which each side proves its key.
 
 ```ts
 // a player: PeerLinks opens this link in place of a WebRTC one
@@ -165,7 +165,7 @@ door.onLink((player, channel) => edgeLinks.adopt(player, channel));
 
 ## Chat
 
-Text between connected players: channels, whispers, mutes, and every receiver drops lines too long, floods, control characters, blocked senders and what your filter refuses. See [Chat](/recipes/chat).
+Text between connected players: channels, whispers, mutes, and every receiver drops lines too long, floods, control characters, blocked senders and what your filter refuses. See [Chat](/guide/chat).
 
 ```ts
 const chat = new Chat({ links, blocked: (k) => blockedKeys.has(k) });
@@ -173,11 +173,11 @@ chat.onLine((l) => show(l.from, l.channel, l.text));
 chat.say('party', 'ready');
 ```
 
-For messages kept by the hub (friends, guild, party, public channels), `ChatInbox` reads only when there is news: nothing while closed (it follows the `mail` hint of a `HubSignaler` made with `mailHints: true`, see `onMail`), and 3–30 s with backoff while open. See [Keeping chat light](/recipes/chat#keeping-chat-light-chatinbox).
+For messages kept by the hub (friends, guild, party, public channels), `ChatInbox` reads only when there is news: nothing while closed (it follows the `mail` hint of a `HubSignaler` made with `mailHints: true`, see `onMail`), and 3–30 s with backoff while open. See [Keeping chat light](/guide/chat#keeping-chat-light-chatinbox).
 
 ## VoiceChat
 
-Voice player to player over WebRTC audio, with the game's signaling: only players who joined each other talk, `mute()` for push-to-talk, `privacy: 'relay'` to hide addresses, `proximityVolume(distance)` to fade with distance. See [Voice](/recipes/voice).
+Voice player to player over WebRTC audio, with the game's signaling: only players who joined each other talk, `mute()` for push-to-talk, `privacy: 'relay'` to hide addresses, `proximityVolume(distance)` to fade with distance. See [Voice](/guide/voice).
 
 ## SimNet: a simulated network, the same every time
 

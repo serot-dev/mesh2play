@@ -1,0 +1,87 @@
+**English** · [Español](ARCHITECTURE.es.md)
+
+# Architecture
+
+What the parts of Mesh2Play are, what each one answers for, and where to touch to add something. How each one works, with more detail: [the guide](https://serot-dev.github.io/mesh2play/guide/anchored-mesh). *Player* is here anybody who takes part, also in an app.
+
+## Anchored Mesh
+
+People linked with each other (the *mesh*) and a small hub that keeps what lasts (the *anchor*).
+
+<img src="docs/public/drawings/mesh.svg" alt="People linked with each other, and a small hub that keeps what lasts" width="420">
+
+| Part | Question | Answer | Package |
+|---|---|---|---|
+| **Weave** | How do messages arrive? | Straight, or through others; in crowds, by trees | `weave` |
+| **Verified P2P** | Who runs each thing? | Each one theirs; what is everybody's, a committee that checks itself | `verified` |
+| **Proof-of-Play** | Why believe what somebody won? | Those that saw it sign it, not who wins it | `proof` |
+| **Anchor hub** | Who keeps it? | It checks signatures and keeps. It never moves what happens live | `hub`, `hub-php` |
+
+`mesh2play` puts the four together in one call, `joinWorld`. `core` is what all stand on: seeded random, the same maths in every browser, clocks.
+
+### The kinds of things
+
+<img src="docs/public/drawings/things.svg" alt="Who runs each kind of thing: its owner, a committee, or nobody" width="420">
+
+| Kind | Who runs it | In a game | In an app |
+|---|---|---|---|
+| Own (`own`) | Its owner; the others predict it by the same rules | A character | An avatar that walks |
+| Presence (`presence`) | Its owner, with no rules | Who is typing | A cursor |
+| Shared (`shared`, `turns`) | A committee of those near it | A chest, the ball | A board, a vote |
+| Ambient (`ambient`) | Nobody: it comes from the shared clock | Day and night | A countdown |
+
+### From what somebody does to what is kept
+
+The same for opening a chest as for approving a task.
+
+1. Somebody acts, and sees it at once.
+2. The committee works it out, each member by itself: the leader runs it, the substitute is ready to take over, the members check.
+3. If they agree, they sign a receipt (Proof-of-Play).
+4. The hub checks the receipt and keeps it once.
+
+<img src="docs/public/drawings/committee.svg" alt="A committee when all goes well, when its leader goes, and when its leader lies" width="420">
+
+- A committee has 2, 3 or 5 members, by importance. If the leader goes, another takes over within a second. If it lies, its result does not match: it is replaced, and what it made up is undone.
+- How much is taken in an hour depends on who was looking: the committee alone (nothing, until the app says how much), a witness far away that the hub draws (more), or a machine of the app's owner (no limit).
+- When hundreds follow one thing, they pass it on to each other through two trees. Each person passes things on in one and only receives in the other, so whoever fails is on one of the two ways at most.
+
+### Links, in order
+
+1. **Straight**, with STUN. The usual.
+2. **Through another player**, sealed. An edge hub can be that player.
+3. **TURN**, if there is one and nobody else can.
+4. **The hub**, for a room's messages only, never for what happens live.
+
+### Optional servers
+
+An app works with one hub alone. There are two more programs, for those who need them:
+
+- **A hub in `edgeOnly` mode** answers the polls (who is there, how to link) and takes them off the anchor hub. It holds the hub's `secret`.
+- **[`@mesh2play/edge`](packages/edge)** is a player that is always there: it carries for those that cannot link, and can watch what things give. It has a key of its own. It is not on npm yet.
+
+They will be one in 0.6 ([ROADMAP](ROADMAP.md)).
+
+## Where to touch to add something
+
+The packages, in order: `core`, `proof`, `hub`, `weave`, `verified`, `mesh2play`. Each may use only those before it.
+
+| To add | Touch | And also |
+|---|---|---|
+| A new kind of thing or activity | `packages/mesh2play/src`, **on top of `shared`** (as `turns.ts` is) | An example that is a game and one that is not |
+| Something that is kept or asked for | Both hubs: `packages/hub/src` and `hub-php/src` | A case in `conformance.ts`, a method in `client.ts` |
+| Something only one product needs | Nothing in the library: a route of its own in the hub ([Adding your own](https://serot-dev.github.io/mesh2play/guide/extending)) | |
+| Another way to connect | `packages/weave/src/transport` | A test on the simulated network (`SimNet`) |
+| How a committee works | `packages/verified/src/committee.ts` | Tests with a crash, a split and a liar |
+| A signature or a check | `packages/proof/src` | The same in `hub-php` |
+| A new package | Hardly ever: only for something optional that most would not want | |
+
+If a piece does not fit in the parts above, talk about it first, in an issue.
+
+## Rules that hold everywhere
+
+- **Two hubs, one behaviour.** What changes in Node changes in PHP, and the conformance suite passes on both.
+- **What comes from outside is checked**, with a limit of size and of how often. Permissions are checked on the hub. Nothing secret in the client, the logs or the repository.
+- **Cryptography** only from libsodium, OpenSSL and `@noble`.
+- **Nobody waits for anybody.** Every wait has a deadline, and every role somebody who takes over.
+
+How to send a change: [CONTRIBUTING](CONTRIBUTING.md).

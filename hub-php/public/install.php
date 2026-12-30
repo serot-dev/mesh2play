@@ -98,7 +98,7 @@ setcookie('m2p_csrf', $csrf, ['httponly' => true, 'samesite' => 'Strict', 'secur
 ?><!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Mesh2Play hub installer</title>
-<style>body{font:16px system-ui;max-width:640px;margin:2rem auto;padding:0 1rem}input{width:100%;padding:.5rem;margin:.25rem 0 1rem}</style>
+<style>body{font:16px system-ui;max-width:640px;margin:2rem auto;padding:0 1rem}li{overflow-wrap:anywhere}label{display:block;overflow-wrap:anywhere}input,button{box-sizing:border-box;font:inherit;padding:.5rem}input{width:100%;margin:.25rem 0 1rem}</style>
 <h1>Mesh2Play hub</h1>
 <ul><?php foreach ($checks as $k => $ok) echo '<li>' . ($ok ? '✅ ' : '❌ ') . $h($k) . '</li>'; ?></ul>
 <?php foreach ($errors as $e) echo '<p style="color:#b00">' . $h($e) . '</p>'; ?>

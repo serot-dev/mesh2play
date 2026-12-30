@@ -35,7 +35,7 @@ late joiner hash 74bca8fd
 All boards identical: true
 ```
 
-The same pattern fits shared editors, kanban boards, live polls, multiplayer forms or classroom tools. For accounts, links between the people and what is kept, use [`joinWorld`](/packages/mesh2play): the board can be a [shared thing](/guide/open-world#a-thing-kept-by-a-few-a-boss-the-ball-a-door).
+The same pattern fits shared editors, kanban boards, live polls, multiplayer forms or classroom tools. For accounts, links between the people and what is kept, use [`joinWorld`](/packages/mesh2play): the board can be a [shared thing](/guide/things#shared-things-everybody-s).
 
 ## Run it yourself
 

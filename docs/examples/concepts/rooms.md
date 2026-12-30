@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Rooms with friends](/recipes/rooms) (links, invites between friends) and [Matchmaking](/recipes/matchmaking) (parties that go in together, blocks respected). In the room, [`lockstep`](/recipes/netplay) for fighting games, [`turns`](/guide/turns) for chess or cards.
+Read [Rooms and matchmaking](/guide/rooms) (links, invites between friends) and [Rooms and matchmaking](/guide/rooms) (parties that go in together, blocks respected). In the room, [`lockstep`](/guide/netplay) for fighting games, [`turns`](/guide/turns) for chess or cards.

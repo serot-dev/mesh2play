@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-These bags last as long as the room. For items that are the player's for good, the hub keeps them: what a shared thing gives (`gives`) goes to the player's holdings, and a craft that uses them up is a receipt a machine of yours signs. See [crafting](/recipes/gameplay#crafting) and [Economy you can trust](/recipes/economy).
+These bags last as long as the room. For items that are the player's for good, the hub keeps them: what a shared thing gives (`gives`) goes to the player's holdings, and a craft that uses them up is a receipt a machine of yours signs. See [crafting](/guide/gameplay#crafting) and [Economy you can trust](/guide/economy).

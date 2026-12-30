@@ -2,7 +2,7 @@
 
 La red de los jugadores: enlaces directos y caminos a través de otros, quién está cerca en un mundo abierto, árboles que siguen muchos, señalización, chat, voz y una red simulada para las pruebas. Debajo, transportes con un carril fiable y otro no fiable (WebRTC, WebSocket, WebTransport, memoria), que también sirven a un juego con servidor propio.
 
-[`joinWorld`](/es/packages/mesh2play) lo monta todo: usa este paquete directamente para una red a tu medida. Las ideas están en [Weave](/es/guide/weave), [La red de jugadores](/es/guide/mesh-network), [El mundo abierto](/es/guide/open-world) y [Red y UDP](/es/guide/networking).
+[`joinWorld`](/es/packages/mesh2play) lo monta todo: usa este paquete directamente para una red a tu medida. Las ideas están en [Conexión](/es/guide/connection) y [El mundo abierto](/es/guide/open-world).
 
 ```bash
 npm i @mesh2play/weave ws   # ws solo en un servidor propio
@@ -21,7 +21,7 @@ npm i @mesh2play/weave ws   # ws solo en un servidor propio
 
 ## PeerLinks
 
-Todas las conexiones directas de un jugador en una sala: el id menor inicia cada apretón de manos, los recién llegados se aceptan y los enlaces caídos se reconectan. `iceServers` (STUN, y TURN si hay) vienen del hub: [STUN y TURN](/es/guide/hub#conectar-jugadores-por-internet-stun-y-turn).
+Todas las conexiones directas de un jugador en una sala: el id menor inicia cada apretón de manos, los recién llegados se aceptan y los enlaces caídos se reconectan. `iceServers` (STUN, y TURN si hay) vienen del hub: [STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo).
 
 ```ts
 const { iceServers } = await hub.iceServers();
@@ -32,13 +32,13 @@ await links.stats(peer); // { path: 'local' | 'public' | 'turn' | 'edge hub', rt
 links.sameNetwork(peer); // visto en la dirección pública de este jugador: tras un mismo router
 ```
 
-Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo. Los mensajes al mismo jugador en el mismo turno van juntos (`pack`, activado por defecto; uno rápido hasta 1 KB más o menos, para que no se parta por el camino); un par de la 0.4 no los puede leer. Mientras la subida de este jugador está llena (`links.full`), un mensaje no fiable espera y otro más nuevo con la misma `key` lo sustituye: [Cuando la subida de un jugador está llena](/es/guide/weave#cuando-la-subida-de-un-jugador-esta-llena).
+Por TURN, `relay` dice cómo llega este jugador al servidor: `'tcp'` o `'tls'` (su red bloquea UDP) hace que cada paquete perdido retenga a los demás. Una conexión que no llega a abrirse la vuelve a intentar `connectAll` tras `retryBaseMs` (15 s), el doble tras cada fallo hasta `retryMaxMs` (5 min), y al momento si el otro llama, si cambia la red o con `retryNow(peer?)`; `retryAt(peer)` dice cuándo. Los mensajes al mismo jugador en el mismo turno van juntos (`pack`, activado por defecto; uno rápido hasta 1 KB más o menos, para que no se parta por el camino); un par de la 0.4 no los puede leer. Mientras la subida de este jugador está llena (`links.full`), un mensaje no fiable espera y otro más nuevo con la misma `key` lo sustituye: [Cuando la subida de un jugador está llena](/es/guide/connection#cuando-la-subida-de-un-jugador-esta-llena).
 
 `probeNat({ iceServers })` averigua la red de este jugador solo con los servidores STUN (`{ mapping: 'easy' | 'hard' | 'unknown', udp, ipv6 }`, guardado 10 minutos y vuelto a preguntar si cambia la red; null sin WebRTC). `deviceKind()` distingue un móvil (`'m'`), una tablet (`'t'`) y un ordenador (`'p'`); `canCarry()` es verdadero en ordenadores (y servidores), que llevan a otros y mantienen más vecinos. `PeerLinks.has(peer)` dice si hay una conexión abierta o abriéndose; `drop(peer)` cierra una a propósito (no es un fallo: no hay espera después).
 
 ## Weave y la malla del juego
 
-`Weave` envuelve los `PeerLinks` con la misma interfaz, para que cada jugador de una sala llegue a todos los demás: directamente, a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo. Ver [Weave](/es/guide/weave).
+`Weave` envuelve los `PeerLinks` con la misma interfaz, para que cada jugador de una sala llegue a todos los demás: directamente, a través de otro jugador conectado a ambos (de la sala, o un vecino de la malla del juego) y a través del hub para los mensajes de la sala. Los mensajes que pasan por otro van sellados de extremo a extremo. Ver [Weave](/es/guide/connection).
 
 ```ts
 const signals = new SignalerSet({ fallback: 'mesh' });
@@ -74,7 +74,7 @@ const peers = await signaler.start();
 
 ## Señalización sin servidor
 
-`ManualSignaler` intercambia el apretón de manos WebRTC como códigos cortos (copiar y pegar, QR, chat). Mira [Juegos sin servidor](/es/recipes/serverless).
+`ManualSignaler` intercambia el apretón de manos WebRTC como códigos cortos (copiar y pegar, QR, chat). Mira [Sin conexión y con poca gente](/es/guide/offline).
 
 ```ts
 const sig = new ManualSignaler('ana');
@@ -150,7 +150,7 @@ Averigua como SWIM si los jugadores con los que está conectado este siguen ahí
 
 ## Edge hubs
 
-Un jugador con dirección propia que siempre está: mira [Edge hubs](/es/guide/edge-hubs), y [`@mesh2play/edge`](/es/packages/edge) para poner uno en marcha. Sus enlaces no necesitan señalización: un WebSocket en el que cada lado demuestra su clave.
+Un jugador con dirección propia que siempre está: mira [Edge hubs](https://github.com/serot-dev/mesh2play/tree/main/packages/edge), y [`@mesh2play/edge`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) para poner uno en marcha. Sus enlaces no necesitan señalización: un WebSocket en el que cada lado demuestra su clave.
 
 ```ts
 // un jugador: PeerLinks abre este enlace en lugar de uno WebRTC
@@ -165,7 +165,7 @@ door.onLink((player, channel) => edgeLinks.adopt(player, channel));
 
 ## Chat
 
-Texto entre jugadores conectados: canales, susurros, silenciar, y cada receptor descarta las líneas demasiado largas, las inundaciones, los caracteres de control, los remitentes bloqueados y lo que rechace tu filtro. Mira [Chat](/es/recipes/chat).
+Texto entre jugadores conectados: canales, susurros, silenciar, y cada receptor descarta las líneas demasiado largas, las inundaciones, los caracteres de control, los remitentes bloqueados y lo que rechace tu filtro. Mira [Chat](/es/guide/chat).
 
 ```ts
 const chat = new Chat({ links, blocked: (k) => clavesBloqueadas.has(k) });
@@ -173,11 +173,11 @@ chat.onLine((l) => mostrar(l.from, l.channel, l.text));
 chat.say('party', 'listo');
 ```
 
-Para los mensajes que guarda el hub (amigos, gremio, grupo, canales públicos), `ChatInbox` lee solo cuando hay novedades: nada mientras está cerrado (sigue el aviso `mail` de un `HubSignaler` creado con `mailHints: true`, mira `onMail`), y 3–30 s con espera creciente mientras está abierto. Mira [Un chat ligero](/es/recipes/chat#un-chat-ligero-chatinbox).
+Para los mensajes que guarda el hub (amigos, gremio, grupo, canales públicos), `ChatInbox` lee solo cuando hay novedades: nada mientras está cerrado (sigue el aviso `mail` de un `HubSignaler` creado con `mailHints: true`, mira `onMail`), y 3–30 s con espera creciente mientras está abierto. Mira [Un chat ligero](/es/guide/chat#un-chat-ligero-chatinbox).
 
 ## VoiceChat
 
-Voz de jugador a jugador con audio WebRTC y la señalización del juego: solo hablan los jugadores que se han unido entre sí, `mute()` para pulsar y hablar, `privacy: 'relay'` para ocultar direcciones, `proximityVolume(distancia)` para bajar el volumen con la distancia. Mira [Voz](/es/recipes/voice).
+Voz de jugador a jugador con audio WebRTC y la señalización del juego: solo hablan los jugadores que se han unido entre sí, `mute()` para pulsar y hablar, `privacy: 'relay'` para ocultar direcciones, `proximityVolume(distancia)` para bajar el volumen con la distancia. Mira [Voz](/es/guide/voice).
 
 ## SimNet: una red simulada, igual cada vez
 

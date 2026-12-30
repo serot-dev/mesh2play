@@ -1,4 +1,7 @@
-# Ocultar la latencia
+---
+description: "Cómo esconde Mesh2Play la latencia: lo tuyo al momento, lo de los demás a partir de lo que pasó de verdad y los disparos comprobados con lo que vio quien disparó."
+---
+# Esconder la latencia
 
 La luz tarda en viajar y los jugadores están lejos unos de otros. La regla que hay detrás de todo esto: **lo que haces tú nunca espera** (lo ves al momento, y se corrige si hace falta), y **los demás se muestran con lo que pasó de verdad**, o se adivinan solo mientras sea probable acertar.
 
@@ -12,45 +15,18 @@ Con [`joinWorld`](/es/guide/quick-start) todo esto ya funciona solo:
 | **Un disparo** (`affect`) | Un acierto en pantalla es un acierto | Su objetivo lo comprueba contra dónde estaba cuando lo vio quien disparó, 250 ms atrás como mucho |
 | **Una partida de unos pocos** (`lockstep`) | Controles de juego de lucha | Rollback: todos ejecutan la partida con las entradas de todos |
 
-### Qué hacen los mejores juegos, y la pieza para cada uno
+<Drawing name="latency" />
+
+## Qué hacen los mejores juegos, y la pieza para cada uno
 
 | Tipo de juego | Tu personaje | Los demás jugadores | Pieza |
 |---|---|---|---|
-| Lucha, plataformas, arena pequeña (hasta unos 8) | Al momento | Predichos, corregidos con rollback | [`lockstep`](/es/recipes/netplay) |
+| Lucha, plataformas, arena pequeña (hasta unos 8) | Al momento | Predichos, corregidos con rollback | [`lockstep`](/es/guide/netplay) |
 | Shooter, carreras, acción, MMO | Al momento | Con su propia entrada, los que tienes a la vista | `own`, con [disparos justos para los dos](/es/guide/open-world#disparos-justos-para-los-dos) |
-| Algo por lo que pelean todos | Tu acción, al momento | La cosa sigue se vaya quien se vaya | [`shared`](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) |
-| [Con un servidor tuyo](/es/guide/first-game) | Predicho, corregido por el servidor | Entre dos posiciones reales, unos 100 ms por detrás | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
+| Algo por lo que pelean todos | Tu acción, al momento | La cosa sigue se vaya quien se vaya | [`shared`](/es/guide/things#cosas-compartidas-de-todos) |
+| [@mesh2play/verified](/es/packages/verified) | Predicho, corregido por el servidor | Entre dos posiciones reales, unos 100 ms por detrás | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
 
 El resto de la página son esas piezas una a una, para un juego que las monta por su cuenta. Están en [`@mesh2play/verified`](/es/packages/verified) y [`mesh2play`](/es/packages/mesh2play).
-
-## Predicción / rollback (estilo GGPO / Photon Quantum)
-
-```ts
-const session = new RollbackSession(sim, { players: ['a', 'b'], local: 'a', emptyInput: 0 });
-
-// cada tick
-const sent = session.addLocalInput(readButtons());   // se aplica YA en tu pantalla
-net.send({ t: 'input', ...sent }, { reliable: false });
-session.advance();
-
-// cuando la autoridad confirma un tick
-session.addConfirmedFrame(frame.tick, frame.inputs);  // rebobina y re-simula si una predicción falló
-```
-
-Cómo funciona:
-
-1. Tu entrada se aplica al momento (sin retraso).
-2. Las entradas remotas se **predicen** (por defecto: «sigue haciendo lo mismo»).
-3. Cuando llega la entrada real y es distinta, la sesión restaura el último snapshot correcto y re-simula hasta ahora, en un solo frame, sin que el jugador lo vea.
-4. Si la predicción se adelanta demasiado (`maxPrediction`), la sesión se para un instante en lugar de divergir.
-
-La simulación debe ser [determinista](/es/guide/determinism) e implementar `snapshot()`, `restore()` y `step(inputs)`; un `World` del [kit de juego](/es/examples/game-kit) hace las tres cosas.
-
-### El relay
-
-`InputRelay` es la pieza mínima de servidor: confirma un tick a ritmo fijo y sustituye una entrada que falte por una de respaldo, así **un jugador con mala conexión no congela a los demás**. Nunca ejecuta lógica de juego, así que apenas cuesta nada. Llama a `confirmDue()` una vez por tick del servidor: tras esperar un tick que llega tarde, confirma de golpe los pendientes, así el relay nunca se queda atrás.
-
-Pruébalo: el [duelo jugable con rollback](/es/examples/duel) te deja comparar el rollback, el rollback con un retardo pequeño (lo que hacen los juegos de lucha) y la red clásica con retardo a la misma latencia.
 
 ## Reconciliación (MMOs con servidor autoritativo)
 
@@ -108,5 +84,15 @@ El cliente envía `seenTick` = el tick que estaba dibujando (su búfer de interp
 ## Otras palancas
 
 - **Regiones**: un mundo para cada una (`joinWorld({ world })`), así cada jugador se encuentra con los que tiene cerca.
-- **Carriles UDP**: posiciones por datagramas de WebTransport o el canal rápido de WebRTC ([Red](/es/guide/networking)).
+- **Carriles UDP**: posiciones por datagramas de WebTransport o el canal rápido de WebRTC ([Conexión](/es/guide/connection)).
 - **Predecir solo lo cercano**: predice lo que está cerca del jugador local y deja que el resto llegue confirmado.
+
+## Pruébalo
+
+<Demo src="/demos/concepts/rollback.html" title="Rollback con mala red" code="examples/concepts/rollback/main.ts" />
+
+## Si algo falla, y qué sigue
+
+- Tu personaje espera: es una cosa `shared` y debería ser `own`.
+- Los demás dan saltos: mira `world.net()` y [Cuando algo falla](/es/guide/troubleshooting).
+- Sigue con [rollback](/es/guide/netplay).

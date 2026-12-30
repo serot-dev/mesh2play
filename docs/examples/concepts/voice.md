@@ -36,4 +36,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Voice](/recipes/voice): IP privacy through a TURN relay (`privacy: 'relay'`), why to join the nearest few players, not a crowd (each voice you send is a stream you upload), sound in 3D in your engine, and what to do if the voice cuts out.
+Read [Voice](/guide/voice): IP privacy through a TURN relay (`privacy: 'relay'`), why to join the nearest few players, not a crowd (each voice you send is a stream you upload), sound in 3D in your engine, and what to do if the voice cuts out.

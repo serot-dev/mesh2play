@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Botín y drops](/es/recipes/drops) (botín de grupo: personal, compartido o los dos) y [Aleatoriedad](/es/recipes/randomness). En un juego el botín se convierte en un objeto propio con un recibo `grant`, así que no se puede dar dos veces.
+Lee [Botín](/es/guide/drops) (botín de grupo: personal, compartido o los dos) y [Aleatoriedad](/es/guide/determinism). En un juego el botín se convierte en un objeto propio con un recibo `grant`, así que no se puede dar dos veces.

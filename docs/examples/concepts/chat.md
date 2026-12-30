@@ -33,4 +33,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Chat](/recipes/chat) for the other kinds: party, guild, global channels and messages to friends who are offline, kept by the hub.
+Read [Chat](/guide/chat) for the other kinds: party, guild, global channels and messages to friends who are offline, kept by the hub.

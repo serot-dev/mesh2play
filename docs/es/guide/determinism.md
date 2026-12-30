@@ -1,4 +1,7 @@
-# Determinismo
+---
+description: "Escribe reglas que den lo mismo en todos los dispositivos: determinismo, las mismas cuentas en cada navegador, números enteros y dados que nadie puede trucar."
+---
+# Determinismo y azar
 
 Una simulación es **determinista** cuando, partiendo del mismo estado y con las mismas entradas, produce exactamente el mismo resultado en cualquier máquina.
 
@@ -9,6 +12,8 @@ Es la base de todo lo avanzado de Mesh2Play:
 - **Comités y jueces**: varios jugadores ejecutan la misma cosa compartida y comparan una huella de 32 bytes.
 - **Repeticiones y depuración**: con el estado inicial y las entradas, cualquier bug se reproduce siempre.
 
+<Drawing name="determinism" />
+
 ## Las reglas
 
 | ❌ No uses | ✅ Usa |
@@ -17,7 +22,7 @@ Es la base de todo lo avanzado de Mesh2Play:
 | `Date.now()` dentro de la simulación | el número de `tick` |
 | Decimales en reglas (`hp * 1.15`) | enteros y puntos básicos: `applyBp(hp, 11500)` |
 | `Math.pow`, `Math.sin`, `Math.atan2`… | `dmath` ([abajo](#los-mismos-digitos-en-todos-los-navegadores)); en reglas con enteros, tablas (`ExpTable`), `isqrt` |
-| Recorrer datos externos sin orden | componentes ECS (orden de inserción estable) o claves ordenadas |
+| Recorrer datos externos sin orden | un `Map` que se llena en el mismo orden en todas partes, o claves ordenadas |
 | Llamadas de red o disco dentro de un sistema | entradas que llegan como acciones |
 | Cambiar el estado que recibe tu `step`, o guardar en él un `Map`, un `Date` o un `NaN` | un estado nuevo de valores simples (`{ ...s, hp: s.hp - 5 }`) |
 
@@ -50,17 +55,59 @@ applyBp(250, 1500);   // 15 % de 250 = 37 (redondeo hacia abajo)
 rng.chance(250);      // 2,5 % de probabilidad
 ```
 
-## Azar con semilla y azar sellado
+## El azar
+
+Elige la fuente adecuada para cada cosa:
+
+| Necesidad | Usa | Por qué |
+|---|---|---|
+| Tiradas de combate, IA, mapas procedurales | `Rng` + `seedFrom` | La misma secuencia en todos los dispositivos, así que todos coinciden |
+| Botín que no se puede volver a tirar | `game.loot(idCaja)` / `sealedRng` | Semilla sellada por el hub para cada cuenta y caja |
+| Quién juzga, sorteado en privado | `sortitionTicket` / `resolveSortition` (VRF) | Nadie sabe quién hasta que enseñan su papeleta |
+| Azar público que nadie controla | `DrandVerifier` | Faro de la League of Entropy, verificado sin conexión |
+| Claves criptográficas | `generateKeyPair` | Azar del sistema operativo, nunca `Rng` |
+
+### Dados deterministas
+
+Dentro de las reglas de una cosa, `ctx.random()` ya es eso: los mismos números para esa cosa y ese tick en todas las pantallas. Para lo tuyo:
 
 ```ts
 import { Rng, seedFrom } from '@mesh2play/core';
 
-const rng = new Rng(1234);
-rng.int(1, 6);                                                   // entero sin sesgo
-const lootRng = new Rng(seedFrom(beaconValue, monsterId, tick)); // azar «sellado»
+const rng = new Rng(seedFrom(matchId, 'tick', tick));   // misma semilla → mismas tiradas en todas partes
+const damage = rng.int(10, 20);
+if (rng.chance(1500)) crit();                            // 15 % (puntos básicos)
+const enemy = rng.pick(enemies);
 ```
 
-Si una de las partes es un valor del [faro](/es/packages/proof#faro-de-azar-sellado) que aún no se ha publicado, nadie puede prever el resultado.
+El lint prohíbe `Math.random` en los paquetes de simulación: una sola llamada haría que dos dispositivos no coincidieran. Guarda el estado del `Rng` en tu snapshot (`rng.getState()`) para que el rollback repita los mismos números.
+
+### Botín sin repetir tiradas
+
+```ts
+const rng = await game.loot(`boss:${bossId}`);   // la misma tirada en cada intento hasta reclamarla
+const drop = rng.pick(dropTable);
+await game.claimLoot(`boss:${bossId}`);           // reclamada: la próxima vez que caiga este jefe se vuelve a tirar
+```
+
+Usa **ids de caja estables** (`boss:7`, `chest:forest:17`, `daily:2026-11-25`), nunca algo que controle el cliente como un tick o una hora: el hub sella una tirada por caja y solo avanza tras `claimLoot`, así que renombrar, recargar o rechazar una mala tirada no sirve de nada. Sin conexión, la tirada se encadena en el registro de intentos; repetir el combate desde una copia se detecta al sincronizar ([detalles](/es/guide/offline)).
+
+### Sortear jueces
+
+```ts
+const draw = { beacon: beaconValue, match: matchId, epoch };
+const ticket = sortitionTicket(miClaveSecreta, miClavePublica, draw, miPeso);
+// cada uno enseña su papeleta; todos los dispositivos calculan los mismos tres:
+const jueces = resolveSortition(tickets, draw, 3, weightOf);
+```
+
+### Azar público
+
+```ts
+const drand = new DrandVerifier();                 // quicknet: un valor cada 3 s
+const res = await fetch(`https://api.drand.sh/${DRAND_QUICKNET.hash}/public/${drand.roundAt(Date.now())}`);
+const randomness = drand.verify(await res.json()); // null si alguien lo ha manipulado
+```
 
 ## Compruébalo
 
@@ -73,3 +120,7 @@ expect(a.hash()).toBe(b.hash());
 Añade un test así a tu juego. Si alguna vez falla, se ha colado algo no determinista.
 
 En una partida en vivo, `Netplay` lo comprueba por ti: cada 60 ticks los pares comparan un hash del estado asentado, y `onDesync(tick, jugador)` salta si una pantalla se ha separado. Después, la pantalla separada toma el estado del grupo más grande de pantallas iguales y sigue desde ahí (`onResync`), así que la partida continúa; aun así, regístralo y arregla la causa, porque volverá a pasar.
+
+## Sigue
+
+Ya sabes cómo funciona. [Salas y emparejamiento](/es/guide/rooms) es la primera pieza para construir.

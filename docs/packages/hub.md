@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read [The hub](/guide/hub) for installation and the full endpoint list.
+The minimal, optional server: HTTP contract (`/v1`), typed client, reference implementation and conformance suite. A game imports the client from `@mesh2play/hub`; whoever runs a hub, the hub itself and its tools from `@mesh2play/hub/server` (so no player downloads it). The PHP edition for shared hosting lives in `hub-php/`. Read [Install the hub](/guide/hub) for installation and the full endpoint list.
 
 ```bash
 npm i @mesh2play/hub
@@ -63,7 +63,7 @@ Bun and Deno are tested like Node: the conformance suite, the hostile-input suit
 
 **Cloudflare Workers:** not `export default { fetch: hub.fetch }`. Cloudflare runs a Worker in many isolates at once and stops them when it likes, and the hub keeps its state in memory: each isolate would have its own accounts and rooms, and forget them. Put the hub in one Durable Object, which saves a snapshot to its storage: `examples/server/cloudflare-worker.ts` does it (with `trustedIpHeaders: ['cf-connecting-ip']`, since Cloudflare sets `cf-connecting-ip`, and the `wrangler.toml` to use). Tested in workerd (Miniflare): the conformance suite passes, and an account made before a restart can still log in after it. One Durable Object serves every request from one region: fine for small games.
 
-State is in memory and survives restarts through `hub.snapshot()` / `createHub({ restore })` (see [Keeping data](/guide/hub#keeping-data-node-persistence-and-ledger-archiving)). Use it for development, tests and small deployments; large games use the PHP hub with a database.
+State is in memory and survives restarts through `hub.snapshot()` / `createHub({ restore })` (see [Keeping data](/guide/hub-settings#keeping-data-node-persistence-and-ledger-archiving)). Use it for development, tests and small deployments; large games use the PHP hub with a database.
 
 ## Conformance suite
 
@@ -106,21 +106,21 @@ await hub.adminGrant(adminToken, accountId, { add, items, entitle });
 createHub({ secret, catalog: [...], marketFeeBp: 500, tradeTtlMs: 600_000, store: { products, stripe, webhookSecret } });
 ```
 
-Final `grant` / `consume` / `modify` receipts update balances, items, attributes and entitlements automatically. See the recipes Trading and market, Building, housing and upgrades, and Real-money store.
+Final `grant` / `consume` / `modify` receipts update balances, items, attributes and entitlements automatically. See [Trading](/guide/trading), [Keep and share a space](/guide/shared-world) and [Real-money store](/guide/store).
 
 ## Social and world services
 
-| Need | `HubClient` | Recipe |
+| Need | `HubClient` | Guide |
 |---|---|---|
-| Characters | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Characters](/recipes/characters) |
-| Matchmaking | `findMatch`, `matchStatus`, `matchRoom`, `cancelMatch` | [Matchmaking](/recipes/matchmaking) |
-| Parties | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Matchmaking](/recipes/matchmaking#parties) |
-| Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms with friends](/recipes/rooms) |
-| Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/recipes/chat) |
-| A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [A persistent shared world](/recipes/shared-world) |
-| Operator | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [The hub](/guide/hub) |
+| Characters | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Accounts and characters](/guide/accounts) |
+| Matchmaking | `findMatch`, `matchStatus`, `matchRoom`, `cancelMatch` | [Rooms and matchmaking](/guide/rooms) |
+| Parties | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Matchmaking](/guide/rooms#parties) |
+| Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms and matchmaking](/guide/rooms) |
+| Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/guide/chat) |
+| A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [Keep and share a space](/guide/shared-world) |
+| Operator | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [Install the hub](/guide/hub) |
 | News, events and settings | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Running the game](/guide/operations#news-events-and-settings) |
-| Reports, verdicts and appeals | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [The hub](/guide/hub#reports-verdicts-and-appeals) |
+| Reports, verdicts and appeals | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [The hub](/guide/operations#reports-verdicts-and-appeals) |
 
 ## Accounts on a server of your own
 
@@ -203,7 +203,7 @@ CREATE TABLE accounts (
 | `DEFAULT_STAFF_ROLES` | Default staff roles (`admin`, `gm`, `moderator`) and what each may do; pass your own as `staffRoles`. |
 | `verifyBans(hubKey, list)`, `banMark(key)` | Whether a list of who may not play (`hub.bans()`) was signed by the hub, whoever brought it; and how a key is written there. `World` does all of it. |
 | `Published` | What the staff published, on a screen: takes the hub's document (from the hub or from another player), checks it, and gives the news, notices, events and settings for this player, each at its time. `World` keeps one (`world.published`). |
-| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Whether the hub drew these [witnesses](/guide/how-it-works#who-watches-the-committee) for that thing (`hub.drawWitnesses(room, thing)`), and their limits, shared with the PHP hub. `World` does all of it. |
+| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Whether the hub drew these [witnesses](/guide/proof-of-play#who-watches-the-committee) for that thing (`hub.drawWitnesses(room, thing)`), and their limits, shared with the PHP hub. `World` does all of it. |
 | `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuration and result of in-app purchase checks (App Store, Google Play). |
 
 [Full API →](/api/)

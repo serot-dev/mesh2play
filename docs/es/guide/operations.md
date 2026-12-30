@@ -1,21 +1,48 @@
-# Gestionar el juego: actualizaciones, staff y mantenimiento
+---
+description: "Lleva una app de Mesh2Play en el día a día: versiones nuevas, mantenimiento, noticias y eventos, equipo, moderación, denuncias y deshacer lo que ganó una trampa."
+---
+# El panel y el día a día
 
-Cómo es el trabajo del día a día una vez publicado el juego, y las herramientas que te da el hub para ello.
+**Tendrás** un panel en tu hub, también para el móvil, para ver quién está, publicar noticias y resolver denuncias.
 
-## Menos que mantener que un cliente-servidor
+<Drawing name="operate" />
 
-| Tarea | Cliente-servidor clásico | Mesh2Play |
+## La página del staff
+
+Abre `/admin` en tu hub (`https://tu-hub/admin`, también desde una subcarpeta; pensada también para el móvil) y entra con una cuenta de staff, para que el registro diga quién hizo qué, o con el token de administrador. La página no guarda nada en el navegador: al cerrarla, sales. Cada uno ve solo lo que permiten sus roles:
+
+| Pestaña | Qué hace | Permiso |
 |---|---|---|
-| Servidores que mantener vivos | servidores de juego por región, más el backend | un hub pequeño (PHP en cualquier hosting, o Node); el juego corre entre los jugadores |
-| Publicar una actualización en navegador | subir el cliente, reiniciar y desplegar cada servidor de juego, a menudo con parada | subir los archivos nuevos; los jugadores los reciben al volver a cargar |
-| Actualizar el hub (PHP) | — | subir los archivos; no hay nada que reiniciar, PHP los lee en la siguiente petición; la base de datos se migra sola una vez |
-| Actualizar el hub (Node) | — | reiniciar el proceso; recarga su instantánea; las sesiones siguen valiendo |
-| Un servidor se cae | sus jugadores se desconectan | las partidas en marcha siguen entre los jugadores; a quien llevaba una cosa compartida y se cae se le sustituye en unos 0,5 s |
-| Moderación y soporte | tus propias herramientas | roles, silenciar, expulsar, baneos temporales, concesiones y un registro del staff en los dos hubs |
+| Conectados | Cada sala, sus jugadores y cómo está conectado cada uno | `flags` |
+| Avisos | Qué dicen jugadores y comités de quién, primero los que tienen más de cuentas con reputación | `judge` |
+| Apelaciones | Quién apeló y por qué: estaba bien, o estaba mal y se le devuelve todo | `judge` |
+| Jugador | Por cuenta, clave de dispositivo o correo: su estado, sus avisos y veredictos; decidir (con un baneo, y deshaciendo lo que ganó, que ves antes de hacerlo), silenciar, expulsar, dar, roles | el de cada cosa |
+| Publicado | Noticias, avisos, eventos, configuración y regalos: publicar, cambiar, terminar | `announce`, `config` |
+| Salas | Todas las salas; cerrar una | `rooms` |
+| Servidor | El mantenimiento y la versión más nueva del juego | `maintenance` |
+| Actividad | Lo que notó el hub solo, y lo que hizo el staff | `flags` |
+
+Lo que no tiene vuelta atrás pregunta una vez más. Todo lo que hace está en la [API](/es/packages/hub-api#api-v1): `adminMe(t)` dice qué puede hacer alguien, y `adminAccount(t, q)` encuentra a un jugador.
+
+### Quién está conectado
+
+En código, `adminOnline(t)` (`flags`), de página en página.
+
+| Columna | Qué muestra |
+|---|---|
+| Jugador | Cuenta (invitado o no) |
+| Dispositivo | Móvil, tablet o PC, y su red: NAT fácil o difícil, UDP bloqueado, IPv6 |
+| Papel | Lo que dice el juego (`player`, `spectator`) |
+| Conexiones | A cuántos jugadores de su sala llega en directo (red local, internet, TURN), por otro jugador, por el hub, aún conectando o sin ninguna vía |
+| Lleva a otros | Parejas que lleva para otros, sus vecinos en la malla del juego, y si llega sin TURN a jugadores con NAT difícil |
+
+Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con edge hubs, el hub ancla solo lista a los jugadores que señalizan a través de él.
+
+![El panel del hub: quién está conectado](/captures/panel-es.png)
 
 ## Publicar una actualización
 
-**Un juego de navegador.** Nadie descarga ni instala nada: sube la nueva versión a tu hosting o CDN. Nombra los archivos por su contenido (`buildManifest` y `AssetLoader` del [SDK](/es/guide/sdk) lo hacen) para que un jugador nunca mezcle archivos viejos y nuevos. Quien abre el juego recibe la versión nueva; a quien ya está jugando, dile al hub cuál es la versión más nueva y deja que el juego ofrezca recargar:
+**Un juego de navegador.** Nadie descarga ni instala nada: sube la nueva versión a tu hosting o CDN. Nombra los archivos por su contenido (`buildManifest` y `AssetLoader` del [SDK](/es/guide/accounts) lo hacen) para que un jugador nunca mezcle archivos viejos y nuevos. Quien abre el juego recibe la versión nueva; a quien ya está jugando, dile al hub cuál es la versión más nueva y deja que el juego ofrezca recargar:
 
 ```ts
 import { HubClient } from '@mesh2play/hub';
@@ -132,7 +159,7 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // una ho
 | `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | cualquier otro (`tester`, `creator`, `vip`…) | ninguno en el hub; útil para el acceso en mantenimiento y para tu juego |
 
-Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/hub#deshacer-lo-que-causo-una-trampa)), `judge` ([avisos, veredictos y apelaciones](/es/guide/hub#avisos-veredictos-y-apelaciones)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (publicar noticias, avisos y eventos; con regalo, también `grant`), `config` (publicar configuración), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
+Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/operations#deshacer-lo-que-causo-una-trampa)), `judge` ([avisos, veredictos y apelaciones](/es/guide/operations#avisos-veredictos-y-apelaciones)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (publicar noticias, avisos y eventos; con regalo, también `grant`), `config` (publicar configuración), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
 
 Reglas que mantienen honrado al staff:
 
@@ -157,36 +184,90 @@ Reglas que mantienen honrado al staff:
 
 `t` es el token de administrador, o `undefined` para usar la cuenta de staff con la sesión iniciada. Un baneo temporal acaba solo. Las marcas y los avisos son para que los mire una persona, nunca un baneo por sí mismos. Un veredicto es mejor que un baneo a secas: el jugador lee por qué y puede apelar.
 
-## La página del staff
+## Avisos, veredictos y apelaciones
 
-Abre `/admin` en tu hub (`https://tu-hub/admin`, también desde una subcarpeta; pensada también para el móvil) y entra con una cuenta de staff, para que el registro diga quién hizo qué, o con el token de administrador. La página no guarda nada en el navegador: al cerrarla, sales. Cada uno ve solo lo que permiten sus roles:
+**Nadie pierde nada por lo que alguien diga.** Un móvil lento, una mala red o dos versiones de una página pueden parecer una trampa por un momento, y un jugador puede acusar a otro por despecho. Por eso el hub distingue lo que se *dice*, lo que se *decide* y lo que se *retira*:
 
-| Pestaña | Qué hace | Permiso |
+| | Qué es | Qué le hace al jugador |
 |---|---|---|
-| Conectados | Cada sala, sus jugadores y cómo está conectado cada uno | `flags` |
-| Avisos | Qué dicen jugadores y comités de quién, primero los que tienen más de cuentas con reputación | `judge` |
-| Apelaciones | Quién apeló y por qué: estaba bien, o estaba mal y se le devuelve todo | `judge` |
-| Jugador | Por cuenta, clave de dispositivo o correo: su estado, sus avisos y veredictos; decidir (con un baneo, y deshaciendo lo que ganó, que ves antes de hacerlo), silenciar, expulsar, dar, roles | el de cada cosa |
-| Publicado | Noticias, avisos, eventos, configuración y regalos: publicar, cambiar, terminar | `announce`, `config` |
-| Salas | Todas las salas; cerrar una | `rooms` |
-| Servidor | El mantenimiento y la versión más nueva del juego | `maintenance` |
-| Actividad | Lo que notó el hub solo, y lo que hizo el staff | `flags` |
+| **Aviso** (`POST /v1/reports`) | Lo que un jugador, o un comité que ha cambiado de líder, dice de otro: `fault`, `cheating`, `abuse`, `name`, `other` | Nada. Es una pista para el staff, una por cada quien avisa, jugador y tipo; van primero los de cuentas con reputación |
+| **Veredicto** (`POST /v1/admin/verdict`) | Lo que una persona del staff decidió después de mirarlo, con un motivo que el jugador lee | Lo que diga, todo opcional: un baneo (`until`, o `0`: hasta que se quite), deshacer lo que ganó (`undo`) y, si es `cheating`, la reputación de sus claves |
+| **Apelación** (`POST /v1/appeals`) | El jugador pide que se vuelva a mirar: una vez, con sus palabras, también si está baneado | Nada hasta que se responda |
+| **Respuesta** (`POST /v1/admin/appeal`) | Se mantiene, o no | Si no se mantiene: se quita el baneo, vuelve su reputación y se le devuelve lo deshecho, también el dinero de lo que vendió |
 
-Lo que no tiene vuelta atrás pregunta una vez más. Todo lo que hace está en la [API](/es/guide/hub#api-v1): `adminMe(t)` dice qué puede hacer alguien, y `adminAccount(t, q)` encuentra a un jugador.
+```ts
+// Un jugador, desde el menú del juego (o `World` por un comité: `fault`).
+await hub.report(playerId, 'cheating', 'Atravesó la pared a las 12:40');
 
-### Quién está conectado
+// El staff (permiso `judge`; con `ban` y `undo` para hacer también eso).
+const { accounts } = await hub.adminReports(adminToken);         // quién, cuántos, lo último que se dijo
+await hub.adminVerdict(adminToken, { account: id, kind: 'clean' });   // no hay nada: sus avisos se van
+const { verdict, undo } = await hub.adminVerdict(adminToken, {
+  account: id, kind: 'cheating', reason: 'Velocidad alterada en tres carreras el 12 de mayo',
+  until: 0, undo: { since: Date.now() - 7 * 86_400_000 },
+});
+// (100 recibos cada vez: mientras diga `undo.more`, sigue con el mismo veredicto.)
+if (undo?.more) await hub.adminUndo(adminToken, { account: id, since: Date.now() - 7 * 86_400_000, verdict: verdict!.id });
 
-En código, `adminOnline(t)` (`flags`), de página en página.
+// El jugador, en un dispositivo en el que ha jugado, con la sesión iniciada o baneado.
+const mine = await session.verdicts();                           // por qué
+await session.verdicts({ verdict: mine[0]!.id, text: 'Era mi hermano' });
 
-| Columna | Qué muestra |
+// Quien la responde: mejor otra persona que quien decidió.
+const { verdicts } = await hub.adminVerdicts(adminToken, { appealed: true });
+await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'Tenías razón, perdona');   // (`more`: llámalo otra vez)
+```
+
+- **Lo que se quitó por error siempre se puede devolver**: `POST /v1/admin/restore` lo hace con cualquier recibo deshecho, también sin veredicto. Vuelve a dar lo que el recibo dio, y lo dice en el libro (`kind` `restore`). Lo que no se puede dejar como estaba se queda como está y sale en `skipped` (`unavailable`: algo fabricado cuyos materiales, devueltos al deshacerlo, ya se gastaron).
+- **A un jugador baneado se le dice**: iniciar sesión, y cualquier llamada con su sesión anterior, responden `403 banned` con su `account`, y `session.verdicts()` dice por qué.
+- **Un baneo llega al juego en segundos.** `GET /v1/bans` es una lista firmada por el hub. `World` la pide de vez en cuando (cada diez minutos, cada jugador en otro momento) y la pasa: el primero que se entera se lo dice a los demás, así que nadie escucha ya al jugador baneado, esté donde esté. La lista lleva una marca de cada clave, no la clave: no dice nada a quien no conozca ya al jugador. Un baneo levantado se extiende igual.
+- El jugador ve sus veredictos y lo que él dijo de otros en su exportación de datos; no quién decidió ni quién avisó de él.
+
+## Deshacer lo que causó una trampa
+
+Una trampa que se descubre hoy pudo ganar cosas hace días, y pasarlas a otros. `POST /v1/admin/undo` deshace recibos con todo lo que causaron, y dice exactamente lo que hizo. Pídelo antes con `preview: true`: la misma respuesta, sin que cambie nada.
+
+```ts
+const seen = await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000, preview: true });
+// { undone, items, refunds, kept, money, boards, lost, skipped, more }
+await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000 });
+await hub.adminUndo(adminToken, { receipts: [receiptId] });   // o solo algunos recibos
+```
+
+| Lo que hizo el recibo | Al deshacerlo |
 |---|---|
-| Jugador | Cuenta (invitado o no) |
-| Dispositivo | Móvil, tablet o PC, y su red: NAT fácil o difícil, UDP bloqueado, IPv6 |
-| Papel | Lo que dice el juego (`player`, `spectator`) |
-| Conexiones | A cuántos jugadores de su sala llega en directo (red local, internet, TURN), por otro jugador, por el hub, aún conectando o sin ninguna vía |
-| Lleva a otros | Parejas que lleva para otros, sus vecinos en la malla del juego, y si llega sin TURN a jugadores con NAT difícil |
+| Dio un objeto, regalado después a un amigo, o soltado y recogido por otro | Se quita a quien lo tenga, de donde esté (un intercambio, el mercado, una casa) |
+| Dio un objeto que después se **vendió**, una vez o muchas | Se deshace cada venta, empezando por la última: cada comprador recupera todo su dinero (también la comisión del mercado), y el objeto desaparece |
+| Lo mismo, pero uno de los vendedores ya no tiene el dinero | El último comprador se queda el objeto, así ningún inocente pierde las dos cosas; el primer vendedor pierde lo que cobró. Con `take: true` el objeto se quita igual, y los compradores recuperan lo que haya |
+| Dio un objeto que se gastó para hacer otro | También se deshace lo que se hizo con él, y vuelven los demás ingredientes |
+| Dio dinero | Se quita. Lo que ya se gastó, la cuenta lo **debe** (`owed` en `GET /v1/assets`), y lo paga con lo siguiente que gane |
+| Quitó dinero u objetos, cambió un objeto | Vuelven, y como era (solo lo que nadie cambió otra vez después) |
+| Suscripciones, puntuaciones | Sus días menos; la clasificación como si esa puntuación no hubiera existido |
 
-Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con edge hubs, el hub ancla solo lista a los jugadores que señalizan a través de él.
+Mira `kept` en la vista previa: un objeto vendido a un amigo por casi nada, por alguien que luego se lo gastó, es de los que quitar con `take`. Un objeto que suelta un jugador y recoge otro se sigue si conserva su `uid` (el recibo que lo gasta, y después el que lo vuelve a dar).
+
+**Nunca se crea nada de la nada.** El hub nunca paga una devolución que no le quite a alguien: si no, un tramposo podría vender a un amigo, pasar el dinero a otro y, al deshacerse, los dos saldrían ganando. El libro de cuentas conserva cada línea, y añade una que dice que se deshizo (`kind` `undo`, `data.receipt`), que solo puede escribir el hub. Si fue un error, `POST /v1/admin/restore` [lo devuelve todo](#avisos-veredictos-y-apelaciones).
+
+**En espera.** Lo que se dan entre sí jugadores sin reputación (el botín de una cosa compartida, `committeeValuePerHour`) se usa al momento, pero no puede pasar a otro jugador en un minuto (`committeeHoldSeconds`): ni se intercambia, ni se vende, ni tampoco lo que se compre o se haga con ello (`until` en el objeto, `held` en los saldos; `409 on_hold`). Lo que firman jueces con reputación no espera.
+
+Es opcional, y lo decide cada juego:
+
+| `committeeHoldSeconds` | A favor | En contra |
+|---|---|---|
+| `0` | El botín se puede vender o regalar en cuanto se coge | A una trampa que se descubre unos segundos después hay que seguirla por quien lo tenga ya |
+| `60` (por defecto) | Algo más de lo que tarda el juego en descubrir él solo una trampa, así se deshace antes de que llegue a nadie; los jugadores apenas lo notan | Un minuto antes de un intercambio |
+| Horas o días | Tiempo para que tu equipo mire lo que se denunció | También esperan los jugadores honrados: compensa para pocas cosas de mucho valor |
+
+## Menos que mantener que un cliente-servidor
+
+| Tarea | Cliente-servidor clásico | Mesh2Play |
+|---|---|---|
+| Servidores que mantener vivos | servidores de juego por región, más el backend | un hub pequeño (PHP en cualquier hosting, o Node); el juego corre entre los jugadores |
+| Publicar una actualización en navegador | subir el cliente, reiniciar y desplegar cada servidor de juego, a menudo con parada | subir los archivos nuevos; los jugadores los reciben al volver a cargar |
+| Actualizar el hub (PHP) | — | subir los archivos; no hay nada que reiniciar, PHP los lee en la siguiente petición; la base de datos se migra sola una vez |
+| Actualizar el hub (Node) | — | reiniciar el proceso; recarga su instantánea; las sesiones siguen valiendo |
+| Un servidor se cae | sus jugadores se desconectan | las partidas en marcha siguen entre los jugadores; a quien llevaba una cosa compartida y se cae se le sustituye en unos 0,5 s |
+| Moderación y soporte | tus propias herramientas | roles, silenciar, expulsar, baneos temporales, concesiones y un registro del staff en los dos hubs |
 
 ## Antes del lanzamiento
 
@@ -195,4 +276,9 @@ Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`)
 - Pon `clientVersion` en cada versión, y la versión en los nombres de sala cuando cambien las reglas.
 - Haz copia de la base de datos (PHP) o de la instantánea (Node) antes de cada actualización del hub.
 
-Mira también [Despliegue y escalado](/es/recipes/deployment).
+Mira también [Crecer](/es/guide/scaling).
+
+## Si algo falla, y qué sigue
+
+- `forbidden`: esa cuenta no tiene el rol, o le ha cambiado y tiene que volver a entrar.
+- Sigue con [crecer](/es/guide/scaling).

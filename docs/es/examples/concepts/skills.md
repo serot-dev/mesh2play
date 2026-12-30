@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Las mismas reglas sirven en un combate contra un jefe que llevan unos pocos de sus jugadores, o en una partida con rollback. Mira [Objetos, efectos, crafteo, misiones y PvP](/es/recipes/gameplay#habilidades-activas-y-pasivas) y [Monturas, mascotas y habilidades](/es/recipes/companions#habilidades).
+Las mismas reglas sirven en un combate contra un jefe que llevan unos pocos de sus jugadores, o en una partida con rollback. Mira [Objetos, efectos, crafteo, misiones y PvP](/es/guide/gameplay#habilidades-activas-y-pasivas) y [Monturas, mascotas y habilidades](/es/guide/gameplay#habilidades).

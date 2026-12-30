@@ -32,7 +32,7 @@ Cómo se mueve el otro cuadrado mientras su entrada aún está en camino. Medido
 
 ## El código
 
-`Game` es el juego entero. `p.join()` enlaza a los jugadores; con `joinWorld` lo hace una sala, y [`lockstep`](/es/recipes/netplay) es todo esto en una llamada: aquí `Netplay`, que va por debajo, enseña cómo funciona. Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control; `predict` y `settled` son el selector, `draw(…, shown)` el suavizado.
+`Game` es el juego entero. `p.join()` enlaza a los jugadores; con `joinWorld` lo hace una sala, y [`lockstep`](/es/guide/netplay) es todo esto en una llamada: aquí `Netplay`, que va por debajo, enseña cómo funciona. Los dos jugadores empiezan con la misma lista ordenada de jugadores, y cada 1/60 s cada uno llama a `play.tick(input)` y dibuja. El objeto `slow` solo añade la latencia del control; `predict` y `settled` son el selector, `draw(…, shown)` el suavizado.
 
 <<< @/../examples/concepts/rollback/main.ts
 
@@ -46,4 +46,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Tu clase de juego solo necesita `snapshot`, `restore` y `step`. Lee [Online como en local](/es/recipes/netplay) para las opciones (`inputDelay`, `dropAfter`, `onDesync`…) y qué pasa cuando un jugador se va.
+Tu clase de juego solo necesita `snapshot`, `restore` y `step`. Lee [Online como en local](/es/guide/netplay) para las opciones (`inputDelay`, `dropAfter`, `onDesync`…) y qué pasa cuando un jugador se va.

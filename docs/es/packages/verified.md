@@ -71,7 +71,7 @@ for (const r of mundo.view<Corredor>('corredor').values()) dibujar(r.state, r.ec
 
 Una cosa compartida (un boss, la pelota, una puerta, un tablero) que lleva un comité pequeño en lugar de un solo dueño. Un miembro dirige: reúne las acciones enviadas a la cosa, ejecuta un tick con ellas y envía el tick (sus acciones, y el hash del estado después) a los demás, que también lo ejecutan y contestan si les salió lo mismo. Un tick que tiene la mayoría del comité queda confirmado: quien dirija después también lo tiene.
 
-`world.shared` usa uno para cada cosa. [Cómo funciona](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) cuenta, con diagramas, qué hace cada miembro y qué pasa cuando el líder se va, miente o se queda aislado; esto es la referencia, para un comité tuyo.
+`world.shared` usa uno para cada cosa. [Cómo funciona](/es/guide/things#cosas-compartidas-de-todos) cuenta, con diagramas, qué hace cada miembro y qué pasa cuando el líder se va, miente o se queda aislado; esto es la referencia, para un comité tuyo.
 
 ```ts
 const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
@@ -140,13 +140,13 @@ Un jugador que no conoce ninguno toma el primero que firmó la mayoría de un co
 
 ### Lo que da, y dormir
 
-- `gives(before, after, tick)`: lo que da un tick, contado por `onGift(fn)` en cada miembro cuando se confirma y se sabe que sus acciones son de verdad. `World` hace que el comité lo firme para el hub ([lo que da](/es/guide/how-it-works#lo-que-da)).
-- `slept()` y `wake(kept, sleptMs)`: cómo estaba cuando dejó de llevarla nadie, leído por cada miembro del comité que la empieza, y lo que le hizo el tiempo desde entonces. Los jugadores esperan 1,5 s como mucho; después sigue como recién creada (`awake` false), sin dar nada, hasta que se lee. `counts(bytes)`: lo que hay que guardar con el estado para que nada cuente dos veces ([dormir y despertar](/es/guide/how-it-works#dormir-y-despertar)).
+- `gives(before, after, tick)`: lo que da un tick, contado por `onGift(fn)` en cada miembro cuando se confirma y se sabe que sus acciones son de verdad. `World` hace que el comité lo firme para el hub ([lo que da](/es/guide/things#lo-que-da)).
+- `slept()` y `wake(kept, sleptMs)`: cómo estaba cuando dejó de llevarla nadie, leído por cada miembro del comité que la empieza, y lo que le hizo el tiempo desde entonces. Los jugadores esperan 1,5 s como mucho; después sigue como recién creada (`awake` false), sin dar nada, hasta que se lee. `counts(bytes)`: lo que hay que guardar con el estado para que nada cuente dos veces ([dormir y despertar](/es/guide/committees#dormir-y-despertar)).
 
 ### Límites
 
 - De tres, si dos se caen en el mismo momento, se queda 10 s sin líder.
-- A dos de tres que mienten juntos no se les descubre: para eso está un testigo de fuera ([quién vigila al comité](/es/guide/how-it-works#quien-vigila-al-comite)).
+- A dos de tres que mienten juntos no se les descubre: para eso está un testigo de fuera ([quién vigila al comité](/es/guide/proof-of-play#quien-vigila-al-comite)).
 - Tras tres ticks que no cambian nada, el líder envía uno solo cada medio arriendo; la primera acción lo despierta.
 - Los términos por encima de 2^40 se rechazan.
 
@@ -163,11 +163,11 @@ committeeSize({ importance: 'high', cheaters: 0.1, candidates: 12 }); // 3
 
 ## Rollback
 
-Para un juego en el que cada pantalla lo simula todo y una entrada que llega tarde no puede esperar (lucha, carreras de uno contra uno, deportes): cada pantalla supone las entradas de los demás y, si se equivocó, vuelve atrás y repite esos ticks. [Ocultar la latencia](/es/guide/latency) dice cuándo encaja cada pieza.
+Para un juego en el que cada pantalla lo simula todo y una entrada que llega tarde no puede esperar (lucha, carreras de uno contra uno, deportes): cada pantalla supone las entradas de los demás y, si se equivocó, vuelve atrás y repite esos ticks. [Esconder la latencia](/es/guide/latency) dice cuándo encaja cada pieza.
 
 ### Netplay
 
-Netcode con rollback sobre `PeerLinks`: un online que se siente local. En una sala de `joinWorld` lo lleva `lockstep`. Ver [Online tan fácil como en local](/es/recipes/netplay).
+Netcode con rollback sobre `PeerLinks`: un online que se siente local. En una sala de `joinWorld` lo lleva `lockstep`. Ver [Rollback: online tan fácil como local](/es/guide/netplay).
 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, inputDelay: 2 });
@@ -201,7 +201,7 @@ session.advance();                                    // rollback si hace falta 
 session.confirmedTick; session.stats;                 // { rollbacks, resimulatedTicks, stalls }
 ```
 
-`RollbackSession` además saca a un jugador desde un tick (`retire`), dice hasta dónde se conocen las entradas de cada jugador (`knownUntil`), da el estado asentado para comprobar desincronizaciones (`settledState`) y sigue desde el estado de otra pantalla (`resync`, guardando `history` ticks de entradas). `Netplay` los usa; mira [Online tan fácil como en local](/es/recipes/netplay).
+`RollbackSession` además saca a un jugador desde un tick (`retire`), dice hasta dónde se conocen las entradas de cada jugador (`knownUntil`), da el estado asentado para comprobar desincronizaciones (`settledState`) y sigue desde el estado de otra pantalla (`resync`, guardando `history` ticks de entradas). `Netplay` los usa; mira [Rollback: online tan fácil como local](/es/guide/netplay).
 
 ### InputRelay
 
@@ -216,7 +216,7 @@ for (const frame of relay.confirmDue()) broadcast(frame); // cada tick del servi
 
 ## Con un servidor propio
 
-Para un juego cuyo servidor lo decide todo: el cliente se corrige con lo que dice el servidor, y el servidor envía a cada cliente solo lo que ha cambiado.
+Para un juego o una app en los que un servidor lo decide todo: el cliente se corrige con lo que dice el servidor, y el servidor envía a cada cliente solo lo que ha cambiado. Uno entero, paso a paso: [examples/server](https://github.com/serot-dev/mesh2play/blob/main/examples/server/README.es.md).
 
 ### Reconciler
 

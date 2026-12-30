@@ -1,0 +1,121 @@
+---
+description: "The four kinds of things in Mesh2Play, own, shared, ambient and topic: who runs each one, how to declare it and what its options do."
+---
+# Kinds of things
+
+**Everything in your app is one of four kinds, and what tells them apart is whose it is.** Decide that and the library does the rest: who runs it, who it is sent to, and what happens when somebody leaves.
+
+<Drawing name="things" />
+
+| Kind | Who runs it | In a game | In an app |
+|---|---|---|---|
+| **Own** (`own`, `presence`) | Its owner, on their device, at once | A character, a car | A cursor, an avatar, who has a hand up |
+| **Shared** (`shared`, `turns`) | A few of those present, one of whom leads | A boss, a chest, a door, a card table | A board, a vote, who presents |
+| **Ambient** (`world.ambient`) | Nobody: each screen works it out from the shared clock | Day and night, a patrol's route | A countdown, a timetable |
+| **Topic** (`world.topic`) | One person publishes, everybody passes it on | A scoreboard for thousands | The slides of a talk, a live document |
+
+If two people can change the same thing at once, it is **shared**. If only its owner changes it, it is **own**.
+
+## Own things: one owner
+
+- **Mine at once.** Each player runs its own things with its input, every tick, and sees the result at once: nothing waits for anyone.
+- **The others, exact.** A player sends its input when it changes, and the others run the same `step` with it, so between changes they see it where it is, not a guess. A late change is smoothed in over 120 ms instead of jumping.
+- **A player that goes quiet** moves on as an Echo for half a second (its last input), then stands, and nobody else stops; after 10 s it is gone.
+- **A player that leaves its screen** (a locked phone, a page in the background) stops at once on every screen, whatever was pressed, and its view says `away`. Back, its thing is where the others saw it. What it runs for everybody (a bot) goes on meanwhile.
+- **A player whose page was closed or reloaded** goes back into its room with `world.rooms.resume()`, linked with the others again in a second or two.
+- **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
+- **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
+
+Detail: [@mesh2play/verified](/packages/verified), [Hiding latency](/guide/latency).
+
+## Shared things: everybody's
+
+`step` is the rules: it gets the state and what people did since the last tick, and returns the new state. It must be [deterministic](/guide/determinism), because several devices run it.
+
+```ts
+type Chest = { owner: string | null };
+const chest: WorldShared<Chest, null> = world.shared('chest-3', {
+  spawn: () => ({ owner: null }),
+  step: (c: Chest, picks: readonly Action<null>[], _near, ctx) => {
+    for (const p of picks) {
+      if (c.owner) ctx.refuse(p); // another got there first
+      else c = { owner: p.by };
+    }
+    return c;
+  },
+});
+const { outcome } = chest.attempt('pick', null);
+if ((await outcome) === 'conflict') toast('Somebody took it first');
+chest.onState((c, _tick, confirmed) => draw(c, confirmed)); // give nothing of value until confirmed
+```
+
+Nobody waits for the network to draw it: each screen goes on by itself while the next state is late. Who keeps it, and what happens when they leave, is in [Committees and trees](/guide/committees).
+
+### What players do to it
+
+| | For | What it guarantees |
+|---|---|---|
+| `act(name, data)` | Most things: open, use, talk | Runs once, in the next tick of whoever leads |
+| `attempt(name, data)` | What may not work: picking a chest two players reach | Shown at once; `outcome` says `confirmed`, `conflict` (the step refused it with `ctx.refuse`: another got there first) or `undone` (it never ran: it runs within 3 s of being made or never, so `undone` is final) |
+| `add(amount)` | Points that must be exact: damage, score | This player's running total, signed by it: counted once whoever leads, however many times it arrives |
+
+Within a tick actions go in the order they were made, not the order they arrived (`fair` makes every action wait that long, so a player far from the leader that acted first goes first: for contested picks, not for fights).
+
+### What it gives
+
+`gives(before, after, tick)` says what a tick gives: loot (`items`, currencies) or a note in the player's ledger (a quest step). Once the tick is confirmed, every member but the one that gets it signs a receipt, and the leader sends it to the hub, which keeps it once, its leader leaving right after too. The hub takes it from judges with standing, or with `committeeValuePerHour` from two players at least, up to what a player may be given with them an hour; players without standing only give and note, never take or move; and they put a score only on the leaderboards you name (`committeeBoards`: a race's times, signed by those who ran it).
+
+### Its options
+
+| Option | What it does | Use it for |
+|---|---|---|
+| `importance` | How many keep it: `normal` two, `high` three, `critical` five | More, the more it would hurt to lose it |
+| `tickMs` | How often it ticks (100 by default) | [Below](#how-often-it-ticks) |
+| `keep` | Who may keep it: near it, alive | A boss with a lair |
+| `lead` | The person the state says leads it, so what they do waits for nobody | The ball, who holds the pen |
+| `fair` | Actions wait this many ms, and run in the order they were made | Contested picks, races to a goal. Not for a fight |
+| `sleep` | The hub keeps it while nobody is near; `wake` says what time did to it | A boss killed, a chest opened, in the open world |
+| `crowd` | It reaches everybody through trees | More than about thirty following it |
+| `gives` | What a tick gives: loot, a quest's step | What the hub must keep |
+| `fresh` | Whether it is as new, so a witness may start watching it | With `witnessedValuePerHour` |
+| `predict: 'late'` | Those that keep it show the newest tick, not the one due by the clock | Things where a guess taken back would be ugly |
+
+### How often it ticks
+
+`tickMs` (default 100) is how long an action waits for the next tick (half of it on average) and how many messages it costs: each tick goes from the leader to each member and back, and to each player following it (down the trees, with `crowd`). With continuous prediction no screen waits for the ticks themselves, so a tick only needs to be as short as the thing changes.
+
+| Kind of thing | `tickMs` | |
+|---|---|---|
+| A fight where each hit must show at once (a duel, a small boss) | 50 | An action waits 25 ms on average; twice the messages of the default |
+| A boss, a world boss | 100 | The default: the world boss example with 300 players, 46 messages a second at the trees' root |
+| A door, a chest, a lift, a capture point | 250 to 500 | It changes a few times a minute: a fifth of the messages, or less |
+
+## Ambient things: nobody's
+
+What depends only on the time needs no committee: day and night, the weather, a patrol's route, a market's prices. `world.ambient` works it out on every screen from the hub's time, the same everywhere, with no message.
+
+```ts
+type Weather = { sky: 'clear' | 'rain'; wind: number };
+const weather: WorldAmbient<Weather> = world.ambient('weather', {
+  tickMs: 60_000, // a new state each minute
+  at: (minute, ctx) => ({ sky: Math.floor(minute / 30) % 2 ? 'rain' : 'clear', wind: Math.round(ctx.random() * 40) }),
+});
+weather.onState((w) => drawSky(w));
+```
+
+`at(tick, ctx)` gets the tick (0 is the hub clock's 0) and random numbers that are the same on every screen for the same tick. What players change (a door they open, a resource they gather) is a shared thing instead; its schedule (a boss every two hours) is an `EventCalendar` on the same clock.
+
+## Topics: from one to many
+
+One person publishes and thousands follow, each passing it on to a few: a talk's slides, a live document, a scoreboard. What followers `add` goes back up and counts once. The code is in [The open world](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document); the trees, in [Committees and trees](/guide/committees#crowds-two-trees).
+
+## Try it
+
+Two people reach for the same chest at once:
+
+<Demo src="/demos/concepts/loot.html" title="Two reach for one chest" code="examples/concepts/loot/main.ts" />
+
+## If something fails, and what next
+
+- `state.boss.hp is NaN`, or the console says that a state cannot be changed: [Determinism](/guide/determinism#the-state-is-plain-and-nobody-changes-it).
+- Next: [Committees and trees](/guide/committees), or straight to [building](/guide/rooms).

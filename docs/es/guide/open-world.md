@@ -1,4 +1,11 @@
+---
+description: "Un mundo para todos con Mesh2Play, sin salas: cada persona se enlaza con quien tiene cerca. Multitudes, disparos justos para los dos, qué puede ver cada cual y algo que siguen miles."
+---
 # El mundo abierto
+
+**Tendrás** un solo mundo donde coincide todo el mundo, sin salas: un juego de tiros, un MMO, una ciudad que se visita, una feria con puestos.
+
+<Drawing name="world" />
 
 Un mundo para todo el juego, sin salas ni sectores: cada jugador ve lo que tiene cerca, y el trabajo de su aparato depende de lo que ve, no de cuántos juegan. Un shooter, un MMO, un espacio social.
 
@@ -22,7 +29,7 @@ Un jugador que no está en una sala está en el mundo abierto cuando su tipo `ow
 - **Presentaciones.** Un vecino que ve acercarse a alguien lo presenta, primero a los más cercanos a ti. Basta con conocer a los vecinos de tu celda para enterarte de quién entra en tu zona.
 - **Cómo entrar.** La sala `w:<app>` del hub dice quién está en el mundo abierto (no dónde). Un recién llegado pregunta a uno de ellos, el más cercano en el Netmap; la pregunta pasa a quien esté más cerca del sitio del recién llegado hasta que nadie lo está más, y ese jugador lo recibe con los jugadores de alrededor.
 - **Sitios con velocidad.** El sitio de cada jugador llega a sus vecinos con su velocidad; ellos calculan dónde está con ambos, y se envía uno nuevo cuando el cálculo se desvía una vigésima parte del alcance. Andar en línea recta cuesta un mensaje por segundo.
-- **Conexiones por la malla.** Una conexión nueva se señaliza a través de un jugador ya conectado a los dos, sellada: unas pocas idas y vueltas, no las consultas del hub ([Weave](/es/guide/weave#conexiones-abiertas-por-la-malla)). En la arena, el 87 % de las conexiones se abren así, el 98 % en una aglomeración.
+- **Conexiones por la malla.** Una conexión nueva se señaliza a través de un jugador ya conectado a los dos, sellada: unas pocas idas y vueltas, no las consultas del hub ([Weave](/es/guide/connection#conexiones-abiertas-por-la-malla)). En la arena, el 87 % de las conexiones se abren así, el 98 % en una aglomeración.
 
 El [ejemplo de arena](https://github.com/serot-dev/mesh2play/blob/main/examples/arena/run.ts) mueve jugadores por una red simulada (60 ± 20 ms, 2 % perdido), con el mapa igual de lleno sea cual sea su número:
 
@@ -151,73 +158,12 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la f
 - **Totales, exactos.** `add` hace crecer el total acumulado de este jugador, firmado por él. Cada jugador pasa el más nuevo que recibió de cada uno y la raíz se queda con el más alto de cada uno, así que un total que llega dos veces, por los dos árboles, tarde u otra vez después de que un jugador se moviera cuenta una vez, y uno perdido con un jugador que se fue lo vuelven a enviar los de debajo (y su dueño cada 4 s mientras cambia). Para daño, puntos, votos emitidos. Nunca para dinero u objetos: para eso están los recibos firmados del hub.
 - **Valores, baratos.** `set` da el valor de este jugador ahora (dónde está, un voto que puede cambiar), combinado por el camino (`reduce`: sumado, el mayor o el menor; un número o números por clave) y visto en la raíz con `onValue`. Vuelve a estar bien un momento después de que los jugadores se muevan; mientras tanto no es exacto.
 - **Lo más nuevo, o cada mensaje.** Por defecto solo importa el mensaje más nuevo (un estado: los anteriores se saltan). Con `ordered`, cada mensaje llega a cada jugador una vez y en orden (un chat, las ediciones de un documento): cada jugador guarda los 256 últimos y uno que falta se pide a su padre; `onGap(from, to)` avisa de que algunos eran demasiado viejos para pedirlos (consigue el estado de otra forma). Un recién llegado empieza con el primer mensaje que recibe.
-- **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Cada total se comprueba en la raíz con la clave de su jugador antes de contar (como mucho 1000 por segundo en un ordenador y 200 en un móvil, `checks`; el resto espera su turno): uno falsificado por el camino nunca cuenta, se avisa al hijo del que vino y desde entonces comprueba cada total que pasa, y al jugador que vuelve a falsificar se le suelta y se le rechaza diez minutos. Lo que una firma no puede decir es si los golpes eran posibles: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más de los que puede dar un jugador), como hará Proof-of-Play.
+- **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Cada total se comprueba en la raíz con la clave de su jugador antes de contar (como mucho 1000 por segundo en un ordenador y 200 en un móvil, `checks`; el resto espera su turno): uno falsificado por el camino nunca cuenta, se avisa al hijo del que vino y desde entonces comprueba cada total que pasa, y al jugador que vuelve a falsificar se le suelta y se le rechaza diez minutos. Lo que una firma no puede decir es si los golpes eran posibles: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más de los que puede dar un jugador).
 - **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
 
 Aquí la raíz de un árbol es fija: los árboles se paran si se va. Algo que siguen muchos y que tiene que sobrevivir a quien lo lleva (un boss de mundo) es una [cosa compartida que sigue una multitud](#la-sigue-una-multitud-un-boss-de-mundo): su raíz es el líder de su comité, y otro toma los árboles.
 
-## Una cosa que llevan unos pocos: un boss, la pelota, una puerta
-
-Una cosa que corre para todos se pararía cuando se va su dueño. `world.shared` se la da en su lugar a un comité pequeño de los jugadores de aquí (los de la sala, o los que ve este): uno dirige, reúne las acciones enviadas a la cosa y ejecuta cada tick; los demás también ejecutan cada tick y dicen si les salió lo mismo.
-
-```ts
-type Dragon = { hp: number };
-type Hit = { damage: number };
-const boss: WorldShared<Dragon, Hit> = world.shared('dragon', {
-  importance: 'high', // tres miembros (ver committeeSize)
-  spawn: () => ({ hp: 10_000 }),
-  step: (d: Dragon, hits: readonly Action<Hit>[]) => ({ hp: d.hp - hits.reduce((n, h) => n + h.data.damage, 0) }),
-});
-boss.act('hit', { damage: 7 }); // ejecutada una vez, en el siguiente tick de quien dirige
-boss.onState((d, tick, confirmed) => draw(d)); // todas las pantallas; el botín, solo confirmado
-```
-
-- **Nadie espera a sus ticks.** Un miembro muestra el tick que toca por el reloj (`boss.tick`), predicho con las acciones que tiene, y nada de lo que mostró va hacia atrás. Una pantalla de fuera del comité muestra el estado más nuevo que recibió, y mientras el siguiente llega tarde (dos ticks después de cuando llegó) lo corre por sí sola, sin acciones, sin posiciones y sin nada sumado (lo que la cosa hace por sí sola: temporizadores, ataques que caen, movimiento), así que nunca se para; no decide nada por los jugadores (a quién atacar después), que espera al estado del líder. El estado del líder sustituye a una predicción cuando llega (`boss.predicted`, `boss.newest`: el tick más nuevo del líder que tiene esta pantalla). `predict: 'late'`: un miembro muestra el tick más nuevo del líder, predicho solo mientras sus ticks llegan tarde.
-- **Una cosa que nadie toca está quieta.** Mientras sus ticks no cambian nada (una puerta que nadie abre, un cofre que nadie coge), su líder envía a sus miembros un tick solo de vez en cuando y los demás reciben su estado una vez por segundo; el primer uso la despierta en el acto. En una sala de seis, una puerta que nadie usaba costó de 10 a 12 mensajes por segundo en vez de 39.
-- **Que se vaya su líder no detiene a nadie.** Su suplente (el miembro que va después, un ordenador antes que un móvil) toma el relevo en menos de un segundo, desde lo que predijo; mientras los ticks del líder llegan tarde, el suplente envía a los demás lo que predice. Cada acción se envía a cada miembro, así que ninguna se pierde ni se ejecuta dos veces. Con cinco jugadores en una sala y su líder yéndose en mitad del combate, los 32 golpes contaron una vez en cada pantalla; un líder cuya pestaña pasa a segundo plano pasa antes el mando a su suplente.
-- **Un líder lento no ralentiza a nadie**: uno cuyos ticks se quedan atrás se sustituye igual, y a un miembro lento sencillamente no se le espera.
-- **Lo que se guarda va por `confirmed`**: el último tick que tiene la mayoría del comité, nunca una predicción. El daño se ve al momento; el botín, una puntuación o una victoria lo esperan.
-- **Botín que guarda el hub** (`gives`): di lo que da de valor cada tick (`gives: (before, after) => (!before.owner && after.owner ? [{ id: 'fight-12/chest-3', player: after.owner, items: [{ kind: 'loot.chest' }] }] : [])`). Cuando el tick está confirmado, sus miembros firman un recibo `grant` por cada regalo (nunca el que lo recibe) y su líder lo envía al hub, que lo guarda una vez, también si el líder se va justo después. El hub lo acepta de jueces con reputación o, con `committeeValuePerHour`, de dos jugadores como mínimo, hasta ese valor por hora para cada jugador que lo recibe: unos pocos amigos solos con una cosa pueden darse eso y no más, y un comité de dos cuyo otro miembro recibe el botín no da nada. Los jugadores sin reputación solo dan: nunca quitan, mueven ni cambian lo que tiene un jugador, ni ponen una puntuación en una clasificación. En una sala de cinco, un cofre cogido estaba en las posesiones de quien lo cogió unos segundos después, una vez. Lo que da es de su jugador al momento, y no puede pasar a otro en un minuto (`committeeHoldSeconds`; `0`: al momento), así una trampa se [deshace](/es/guide/hub#deshacer-lo-que-causo-una-trampa) antes de llegar a nadie.
-- **Se guarda mientras no hay nadie cerca** (`sleep: { space, version, wake }`): en el mundo abierto, un boss muerto sigue muerto y un cofre abierto sigue abierto cuando todos se van (las cosas de una sala acaban con ella). Después de que los jugadores le hagan algo, cuando paran 2 s (cada 30 s si siguen), su comité firma su estado y cuándo, cada miembro comprobando la hora con su propio reloj, y su líder lo guarda en el hub (un espacio que el hub tiene en `committeeSpaces`, `'sleep'` por defecto; firman dos cuentas, la misma confianza que su botín). Lo que el tiempo solo le hace nunca se guarda: `wake` lo vuelve a dar. El siguiente comité que empieza desde `spawn` lo lee antes de tomar lo que hacen los jugadores (1,5 s como mucho; si el hub tarda más, la cosa sigue como recién creada mientras tanto, `provisional` y sin dar nada, y cuando el hub contesta es lo que se guardó, con todo lo que hicieron los jugadores desde entonces encima: un boss muerto nunca vuelve porque el hub fuera lento). **Lo que el tiempo le hizo es cosa del juego**: `wake(state, sleptMs)` da lo que es la cosa tras ese tiempo sin nadie cerca (un boss curado, movido por su ruta, el botín desaparecido), o undefined si ya no es válida (empieza como recién creada). Escríbelo como lo que `step` habría dado sin nadie cerca, calculado de una vez, para que los dos coincidan tanto si los jugadores se quedaron como si se fueron; da a los regalos ids sacados del estado (`fight-12`), así un boss que despierta muerto nunca vuelve a dar nada. Un estado guardado por otra `version` del juego no se despierta, y el que guardó una versión más nueva nunca se pisa. El hub suelta lo que nadie escribe en 90 días (`committeeKeepDays`); una cosa a la que alguien vuelve tras una semana se guarda otra vez. Cada miembro lee el hub y la despierta él mismo, y comprueba con ello el tick del líder: un líder que la despierta de otra forma es sustituido, como en cualquier tick. Dos comités que la despiertan a la vez se encuentran y uno cede; el hub guarda cada versión una vez. Un comité de uno no guarda nada: no hay dos cuentas que firmen. En los tests un boss que mataron cuatro jugadores seguía muerto para los tres que llegaron después; uno herido se había curado tanto como si se hubieran quedado, su botín había desaparecido, y una versión más nueva del juego lo empezó como recién creado.
-- **Misiones** (también `gives`): un regalo con un `kind` del juego y sus `data`, en lugar de botín, es una nota que el hub guarda en el libro de cuentas del jugador, firmada por el comité a partir de un tick confirmado, nunca de lo que dice una pantalla: `{ id: 'fight-12/wolves', player, kind: 'quest', data: { quest: 'wolves', step: 2 } }`. El juego reconstruye el avance de una misión desde el libro de cuentas (`game.rebuild`, [Economía](/es/recipes/economy#_3-estado-propio-desde-el-libro-de-cuentas)); la recompensa es un regalo aparte cuando se confirma el último paso.
-- **Intentos: se ven al momento, se guardan al confirmarse** (`attempt`): para lo que puede no salir (dos jugadores abren el mismo cofre), `const { outcome } = chest.attempt('pick', null)` actúa como `act`, y `outcome` dice cómo fue cuando se confirma el tick en que corrió: `confirmed`, `conflict` (el paso lo rechazó con `ctx.refuse(action)`: otro llegó antes) o `undone` (nunca corrió: se perdió por el camino o llegó tarde; corre en los 3 s siguientes a hacerse o nunca, así `undone` es definitivo). Muéstralo al momento y deshazlo en pantalla si no se confirma. Un jugador de fuera del comité lo sabe con el estado que le envía el líder; con `crowd`, por los árboles con los 64 intentos más recientes. En los tests, a dos jugadores que cogían un cofre a la vez se les dijo `confirmed` y `conflict` según lo que decía el cofre en todas las pantallas, y a uno cuyo mensaje se perdió se le dijo `undone` y no corrió cuando llegó más tarde.
-- **Orden justo** (`fair`, ms): dentro de un tick las acciones van en el orden en que se hicieron (el tiempo de cada una, con 250 ms hacia atrás como mucho desde que llegó; si llegó directamente de su jugador, la mitad de la ida y vuelta de ese jugador y 30 ms como mucho, así un jugador cercano no puede decir que actuó antes que uno lejano). Con `fair: 200`, una acción corre solo cuando han pasado 200 ms desde que se hizo, así un jugador más lejos del líder que cogió antes se lleva el cofre: estar cerca del líder no da ventaja, y cada acción espera eso más. Para cofres disputados y carreras a una meta; déjalo en 0 para un combate.
-- **La pelota sigue a quien la toca** (`lead`): di quién debería dirigirla según su estado (`lead: (ball) => ball.holder`), y la dirección pasa a ese jugador uno o dos ticks después de tocarla, así su regate no espera a nadie; los demás ven la pelota por sus ticks. Nunca dos líderes, ninguna patada perdida; mientras alguien la tiene, la dirección se queda con ese jugador, por lejos que esté.
-- **No todos en un mismo Wi-Fi**: los demás miembros son jugadores de otras redes que la del líder mientras haya suficientes (dos hermanos en un mismo Wi-Fi no son líder y suplente), así que si se va esa red solo cae el líder.
-- **En una red partida** sigue el lado que tiene la mayoría del comité, y a los 10 s el otro también, por su cuenta; al volver a juntarse sigue el lado mayor, con todo lo que se hizo en cualquiera de los dos, una vez, y el hub da cada regalo una vez, a un solo jugador.
-- **Cada sitio tiene la suya**: el boss de una sala no es el del mundo abierto, aunque el juego pida los dos con el mismo id. Entrar en una sala empieza (o sigue) el de la sala; al volver al mundo, está como lo dejaron los que se quedaron.
-- **Quién.** Se elige con hashing de encuentro, igual en todas las pantallas, siguiendo a quien está cerca; un móvil cuenta menos que un ordenador. `importance` fija el tamaño: `normal` dos, `high` tres, `critical` cinco. Su líder es el miembro más cercano a los demás en el Netmap: uno lejos de ellos (en otro continente, por ejemplo) pasa el mando a un miembro más cercano a los pocos segundos, sin que nadie espere, también un móvil a un ordenador, y uno que dice estar más cerca de lo que dicen sus idas y vueltas nunca se toma por cercano. En el mundo abierto, cerca incluye también a la multitud que ven sus vecinos, así que en una multitud apiñada, donde los que pueden llevarla rara vez están entre los pocos más cercanos de uno, sigue teniendo todos sus miembros.
-- **En un sitio lleno de gente,** un líder solo ve a los jugadores más cercanos a él, y uno al que no ve puede estar justo al lado de la cosa. Ese jugador pide sus estados, y está enlazado con su líder y su suplente mientras la sigue. Cada jugador dice además a los que ve, de uno en uno, quién lleva cada cosa (cada 250 ms mientras es noticia, luego cada 2 s): dos comités que empezaron por separado, sin verse, se hacen uno, y un recién llegado encuentra el que hay. El líder envía a cada seguidor uno a uno, a 64 por tick como mucho: con más, cada uno recibe uno de cada dos, de cada tres… y entre uno y otro su pantalla sigue ejecutando la cosa. Para más de unos treinta, declara la cosa con [`crowd`](#la-sigue-una-multitud-un-boss-de-mundo) (la consola lo dice cuando pasa): la pasan entre todos, y a su líder le cuesta lo mismo con cien que con diez mil.
-- **Un miembro que se va sin decir nada** (se fue su red y aún no se ve cerrado su enlace) sale tras dos arriendos en silencio y se sustituye, así que el siguiente que se vaya no deja al comité sin su mayoría. Al que sale se le avisa, y nunca se presenta solo.
-- **Los puntos que tienen que ser exactos** van con `add`: `boss.add(25)` aumenta el total de este jugador para ella, firmado, y el paso ve lo que sumó cada jugador desde el tick anterior en `ctx.added`, cada golpe una vez dirija quien dirija.
-- **Todavía no.** De tres, si se van el líder y otro miembro en el mismo momento, la cosa espera hasta que vuelva uno. Sus miembros sustituyen a un líder que miente (el hash de un tick, un total que nadie firmó), pero no a dos de tres que mienten juntos: eso lo cierra la auditoría de fuera de Proof-of-Play. Un jugador de fuera del comité solo sigue a un líder que muestran sus mandatos (con `crowd` o sin él); uno que no conoce ninguno toma el primero correcto que le enseñan.
-
-#### Cada cuánto hace tick
-
-`tickMs` (100 por defecto) es lo que espera una acción al tick siguiente (la mitad de media) y cuántos mensajes cuesta: cada tick va del líder a cada miembro y vuelve, y a cada jugador que la sigue (por los árboles, con `crowd`). Con la predicción continua ninguna pantalla espera a los ticks, así que un tick solo tiene que ser tan corto como cambia la cosa.
-
-| Tipo de cosa | `tickMs` | |
-|---|---|---|
-| Un combate donde cada golpe debe verse al momento (un duelo, un boss pequeño) | 50 | Una acción espera 25 ms de media; el doble de mensajes que por defecto |
-| Un boss, un boss de mundo | 100 | Por defecto: el ejemplo del boss de mundo con 300 jugadores, 46 mensajes por segundo en la raíz de los árboles |
-| Una puerta, un cofre, un ascensor, un punto de captura | 250 a 500 | Cambia unas pocas veces por minuto: una quinta parte de los mensajes, o menos |
-
-#### Cosas que no lleva nadie: `ambient`
-
-Lo que solo depende de la hora no necesita comité: el día y la noche, el tiempo, la ruta de una patrulla, los precios de un mercado. `world.ambient` lo calcula en cada pantalla a partir de la hora del hub, igual en todas, sin mensajes.
-
-```ts
-type Weather = { sky: 'clear' | 'rain'; wind: number };
-const weather: WorldAmbient<Weather> = world.ambient('weather', {
-  tickMs: 60_000, // un estado nuevo cada minuto
-  at: (minute, ctx) => ({ sky: Math.floor(minute / 30) % 2 ? 'rain' : 'clear', wind: Math.round(ctx.random() * 40) }),
-});
-weather.onState((w) => drawSky(w));
-```
-
-`at(tick, ctx)` recibe el tick (el 0 es el 0 del reloj del hub) y números aleatorios iguales en todas las pantallas para el mismo tick. Lo que cambian los jugadores (una puerta que abren, un recurso que recogen) es en cambio una cosa compartida; su calendario (un boss cada dos horas) es un `EventCalendar` con el mismo reloj.
-
-### La sigue una multitud: un boss de mundo
+## La sigue una multitud: un boss de mundo
 
 Con `crowd`, el líder del comité es también la raíz de dos árboles ([Algo que siguen muchos](#algo-que-siguen-muchos-un-boss-un-marcador-un-documento)): su estado baja por ellos a todos los que la siguen, por lejos que estén, y lo que suma cada jugador sube por ellos, comprobado en la raíz y contado por el comité.
 
@@ -253,6 +199,15 @@ Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca 
 
 ## Límites
 
-- El hub deja entrar a 1.000 jugadores a la vez en un mundo abierto. Uno más no ve a nadie hasta que alguien sale (se vuelve a preguntar cada 15 s, y se dice en la consola): sube `w:` y `m:` en el `roomLimits` del hub, o abre más [mundos](/es/recipes/worlds). En [Cuántos jugadores](/es/guide/scaling#cuantos-jugadores) están todos los límites.
+- El hub deja entrar a 1.000 jugadores a la vez en un mundo abierto. Uno más no ve a nadie hasta que alguien sale (se vuelve a preguntar cada 15 s, y se dice en la consola): sube `w:` y `m:` en el `roomLimits` del hub, o abre más [mundos](/es/guide/rooms). En [Cuántos jugadores](/es/guide/scaling#cuantos-jugadores) están todos los límites.
 - Cada jugador dice dónde está. Un tramposo puede decir que está en otro sitio para ver allí; los testigos de Proof-of-Play son los que pillan los movimientos imposibles.
 - Las demás cosas de un jugador (un bot) las ve quien ve al jugador, salvo que su tipo tenga `visibleTo`.
+
+## Pruébalo
+
+<Demo src="/demos/concepts/move.html" title="Moverse y verse" code="examples/concepts/move/main.ts" />
+
+## Si algo falla, y qué sigue
+
+- No aparece nadie: la cosa `own` necesita `position` y `joinWorld` necesita `sight`, en las mismas unidades.
+- Sigue con [partidas grandes](/es/guide/big-matches), [esconder la latencia](/es/guide/latency) y [3D y motores](/es/guide/3d).

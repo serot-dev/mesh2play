@@ -86,7 +86,7 @@ This is for developers who want to publish the game themselves and see for real 
 
 - **The page:** plain files (HTML, JavaScript, music). Any static hosting serves them, free ones included (GitHub Pages, for example). It must be **HTTPS**.
 - **The hub:** it signs players in, keeps their accounts and coins, and introduces players to each other; the race itself goes player to player. It must be **always on**, on **HTTPS**, and **keep its data** between restarts.
-- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. The game uses [Weave](/guide/weave): those players play through another player linked to both (of the room, or a neighbour on the game's mesh), and the room's messages go through the hub when nothing else works. For the networks no player can reach (those that block UDP), and in case nobody can carry them, add a **TURN** over TLS on port 443 (see [TURN for the demo](#turn-for-the-demo)).
+- **STUN is already free:** the hub hands out free public STUN servers by default, and most players connect directly with them. Some networks allow no direct connection between two players: some mobile operators, offices and schools, and also some home routers, even between two devices on the same Wi-Fi. The game uses [Weave](/guide/connection): those players play through another player linked to both (of the room, or a neighbour on the game's mesh), and the room's messages go through the hub when nothing else works. For the networks no player can reach (those that block UDP), and in case nobody can carry them, add a **TURN** over TLS on port 443 (see [TURN for the demo](#turn-for-the-demo)).
 
 ### TURN for the demo
 
@@ -106,7 +106,7 @@ The hub hands the TURN to signed-in players with the STUN servers; players do no
   The simplest. Every signed-in player sees that username and password, so someone could use your quota: pick a plan that cannot charge you by surprise.
 - **Passwords that expire, made by the hub.** With Cloudflare Realtime TURN, `'turn_provider' => ['provider' => 'cloudflare', 'key_id' => '…', 'api_token' => '…']` (with `npm run hub` or `npm start`, the variables `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`): each player gets its own short-lived password and the key never leaves the hub. Cloudflare asks for a card, and at the time of writing it has a free monthly allowance, charges per GB beyond it and offers usage alerts, not a spending cap.
 
-Free plans and prices change; check them before you rely on one. Never leave example values (`…`, `YOUR-TOKEN`) in `config.php`: the hub leaves out a TURN that looks wrong and says so in the PHP error log, so players would get no TURN ([STUN and TURN](/guide/hub#connecting-players-over-the-internet-stun-and-turn)).
+Free plans and prices change; check them before you rely on one. Never leave example values (`…`, `YOUR-TOKEN`) in `config.php`: the hub leaves out a TURN that looks wrong and says so in the PHP error log, so players would get no TURN ([STUN and TURN](/guide/turn#what-each-one-does-and-how-to-set-it)).
 
 ### Option A: everything on one server (the simplest)
 
@@ -121,7 +121,7 @@ One machine serves the page and the hub on the same address, so there is nothing
 ### Option B: the page on GitHub Pages, the hub somewhere else
 
 1. **The hub**, on an address of its own (for example `https://api.example.com`):
-   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-on-cpanel-in-5-minutes) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and race rooms of eight (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); and for the rankings, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
+   - **PHP** (any hosting with PHP 8.3+): upload `hub-php` and run its installer, as [The hub](/guide/hub#install-it-on-php-hosting) explains. When it asks for the game's origin, give the page's address (`https://you.github.io`). Then in `config.php`: guests on (`'guests' => ['ttl_days' => 7]`) and race rooms of eight (`'room_types' => ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 30]]`); and for the rankings, `'committee_boards' => ['race.*'], 'lower_is_better' => ['race.time.*'], 'sum_boards' => ['race.wins']`.
    - **Node** (any server, as in option A): `npm run hub` with `HOST=127.0.0.1` behind an HTTPS proxy, and `HUB_ORIGINS=https://you.github.io` so the page may use it.
    - **One you already have:** upload the new `hub-php` over the old one, keep your `config.php`, and add to it whatever of the above it lacks. The first request updates the database.
 2. **Check it:** `https://api.example.com/v1/health` answers `{"ok":true,…}`.
@@ -344,7 +344,7 @@ Accounts and runner names (one per account, unique), the remembered session, the
 | [`@mesh2play/core`](/packages/core) | `rollDrops`, `DropTable` | The item tables by place |
 | [`mesh2play`](/packages/mesh2play) | `ActionInput` | Keyboard, gamepad and touch buttons as four actions, with rebinding |
 
-Further reading: [Determinism](/guide/determinism), [`mesh2play`](/packages/mesh2play), [Verified P2P](/packages/verified), [Rooms with friends](/recipes/rooms) and [The hub](/guide/hub).
+Further reading: [Determinism and chance](/guide/determinism), [`mesh2play`](/packages/mesh2play), [Verified P2P](/packages/verified), [Rooms and matchmaking](/guide/rooms) and [Install the hub](/guide/hub).
 
 ## Phases
 
@@ -361,7 +361,7 @@ Six phases, each one playable when it ends.
 
 - One player per screen, like any online game; the page with several players side by side (`?test=N`) is only for tests and CI.
 - Each race is independent; the prize is coins, spent on colours. The medal colours (bronze, silver, gold) are never sold: they are won on every circuit.
-- The coins are added by each player's own game to its cloud save, so a modified game could give itself coins. It stays so on purpose: they only buy colours, and coins signed by others would be lost in the races most people play (alone with bots, or two friends), where nobody else can sign. A game whose coins are worth something gives them with [`gives`](/guide/how-it-works#what-it-gives), as the rankings here.
+- The coins are added by each player's own game to its cloud save, so a modified game could give itself coins. It stays so on purpose: they only buy colours, and coins signed by others would be lost in the races most people play (alone with bots, or two friends), where nobody else can sign. A game whose coins are worth something gives them with [`gives`](/guide/things#what-it-gives), as the rankings here.
 - Each screen predicts up to seven other runners every tick: a runner's race is small (one runner and what it threw), and the tests measure four screens and a bot over a bad network.
 - Pushes and hits are decided by the screen of whoever is pushed or hit, from what it sees: with a lot of lag two screens can see a near miss differently. Corrections are smoothed on screen, and coins are only given by their owner.
 - The time trial has no ranking because nobody checks it.

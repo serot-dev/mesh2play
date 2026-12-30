@@ -1,6 +1,6 @@
 # @mesh2play/hub
 
-El servidor mínimo y opcional: contrato HTTP (`/v1`), cliente tipado, implementación de referencia y suite de conformidad. Un juego importa el cliente de `@mesh2play/hub`; quien monta un hub, el propio hub y sus herramientas de `@mesh2play/hub/server` (así ningún jugador lo descarga). La edición PHP para hosting compartido está en `hub-php/`. Lee [El hub](/es/guide/hub) para la instalación y la lista completa de endpoints.
+El servidor mínimo y opcional: contrato HTTP (`/v1`), cliente tipado, implementación de referencia y suite de conformidad. Un juego importa el cliente de `@mesh2play/hub`; quien monta un hub, el propio hub y sus herramientas de `@mesh2play/hub/server` (así ningún jugador lo descarga). La edición PHP para hosting compartido está en `hub-php/`. Lee [Instalar el hub](/es/guide/hub) para la instalación y la lista completa de endpoints.
 
 ```bash
 npm i @mesh2play/hub
@@ -63,7 +63,7 @@ Bun y Deno se prueban como Node: la suite de conformidad, las suites de entradas
 
 **Cloudflare Workers:** no con `export default { fetch: hub.fetch }`. Cloudflare ejecuta un Worker en muchos aislados a la vez y los para cuando quiere, y el hub guarda su estado en memoria: cada aislado tendría sus propias cuentas y salas, y las olvidaría. Pon el hub en un único Durable Object, que guarda una instantánea en su almacenamiento: `examples/server/cloudflare-worker.ts` lo hace (con `trustedIpHeaders: ['cf-connecting-ip']`, porque Cloudflare pone `cf-connecting-ip`, y el `wrangler.toml` que hay que usar). Probado en workerd (Miniflare): la suite de conformidad pasa, y una cuenta creada antes de un reinicio puede iniciar sesión después. Un Durable Object atiende todas las peticiones desde una región: vale para juegos pequeños.
 
-Guarda el estado en memoria y sobrevive a los reinicios con `hub.snapshot()` / `createHub({ restore })` (consulta [Conservar los datos](/es/guide/hub#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)). Úsalo para desarrollo, tests y despliegues pequeños; los juegos grandes usan el hub PHP con base de datos.
+Guarda el estado en memoria y sobrevive a los reinicios con `hub.snapshot()` / `createHub({ restore })` (consulta [Conservar los datos](/es/guide/hub-settings#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)). Úsalo para desarrollo, tests y despliegues pequeños; los juegos grandes usan el hub PHP con base de datos.
 
 ## Suite de conformidad
 
@@ -106,21 +106,21 @@ await hub.adminGrant(adminToken, accountId, { add, items, entitle });
 createHub({ secret, catalog: [...], marketFeeBp: 500, tradeTtlMs: 600_000, store: { products, stripe, webhookSecret } });
 ```
 
-Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, atributos y derechos automáticamente. Mira las recetas Comercio y mercado, Construcción, casas y mejoras, y Tienda con dinero real.
+Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, atributos y derechos automáticamente. Mira [Comercio](/es/guide/trading), [Guardar y compartir un espacio](/es/guide/shared-world) y [Tienda con dinero real](/es/guide/store).
 
 ## Servicios sociales y del mundo
 
-| Necesidad | `HubClient` | Receta |
+| Necesidad | `HubClient` | Guía |
 |---|---|---|
-| Personajes | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Personajes](/es/recipes/characters) |
-| Emparejamiento | `findMatch`, `matchStatus`, `matchRoom`, `cancelMatch` | [Emparejamiento](/es/recipes/matchmaking) |
-| Grupos | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Emparejamiento](/es/recipes/matchmaking#grupos) |
-| Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas con amigos](/es/recipes/rooms) |
-| Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/recipes/chat) |
-| Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Un mundo compartido persistente](/es/recipes/shared-world) |
-| Operador | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [El hub](/es/guide/hub) |
+| Personajes | `characters`, `createCharacter`, `renameCharacter`, `deleteCharacter`, `loadCharacter`, `saveCharacter` | [Cuentas y personajes](/es/guide/accounts) |
+| Emparejamiento | `findMatch`, `matchStatus`, `matchRoom`, `cancelMatch` | [Salas y emparejamiento](/es/guide/rooms) |
+| Grupos | `createParty`, `party`, `inviteToParty`, `joinParty`, `leaveParty`, `kickFromParty`, `promoteInParty` | [Emparejamiento](/es/guide/rooms#grupos) |
+| Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas y emparejamiento](/es/guide/rooms) |
+| Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/guide/chat) |
+| Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Guardar y compartir un espacio](/es/guide/shared-world) |
+| Operador | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [Instalar el hub](/es/guide/hub) |
 | Noticias, eventos y configuración | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Llevar el juego](/es/guide/operations#noticias-eventos-y-configuracion) |
-| Avisos, veredictos y apelaciones | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [El hub](/es/guide/hub#avisos-veredictos-y-apelaciones) |
+| Avisos, veredictos y apelaciones | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [El hub](/es/guide/operations#avisos-veredictos-y-apelaciones) |
 
 ## Cuentas en un servidor propio
 
@@ -203,7 +203,7 @@ CREATE TABLE accounts (
 | `DEFAULT_STAFF_ROLES` | Roles de staff por defecto (`admin`, `gm`, `moderator`) y lo que puede hacer cada uno; pasa los tuyos en `staffRoles`. |
 | `verifyBans(hubKey, list)`, `banMark(key)` | Si una lista de quién no puede jugar (`hub.bans()`) la firmó el hub, la traiga quien la traiga; y cómo se escribe una clave ahí. `World` hace todo esto. |
 | `Published` | Lo que publicó el staff, en una pantalla: toma el documento del hub (del hub o de otro jugador), lo comprueba y da las noticias, avisos, eventos y configuración para este jugador, cada uno a su hora. `World` lleva uno (`world.published`). |
-| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Si el hub sorteó estos [testigos](/es/guide/how-it-works#quien-vigila-al-comite) para esa cosa (`hub.drawWitnesses(room, thing)`), y sus límites, los mismos en el hub PHP. `World` hace todo esto. |
+| `verifyDraw(hubKey, draw, thing, now)`, `WITNESS_RULES` | Si el hub sorteó estos [testigos](/es/guide/proof-of-play#quien-vigila-al-comite) para esa cosa (`hub.drawWitnesses(room, thing)`), y sus límites, los mismos en el hub PHP. `World` hace todo esto. |
 | `IapOptions`, `AppleIapOptions`, `GoogleIapOptions`, `VerifiedPurchase` | Configuración y resultado de la verificación de compras in-app (App Store, Google Play). |
 
 [API completa (en inglés) →](/api/)

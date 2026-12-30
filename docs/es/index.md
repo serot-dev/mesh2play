@@ -1,6 +1,7 @@
 ---
-title: "Mesh2Play: librería para desarrollar juegos multijugador online"
+title: "Mesh2Play: juegos online, experiencias online y apps colaborativas"
 titleTemplate: false
+description: "Librería TypeScript para que varias personas compartan algo online en tiempo real: un juego, una sala virtual, un tablero. Al coste de una web."
 layout: home
 hero:
   name: Mesh2Play
@@ -8,40 +9,61 @@ hero:
     light: /logo.png
     dark: /logo-dark.png
     alt: Mesh2Play
-  text: Juegos online y apps en tiempo real, bien hechos
-  tagline: Librería modular en TypeScript para desarrollar juegos multijugador y experiencias online en tiempo real, construida sobre Anchored Mesh. Los jugadores juegan juntos mediante P2P verificado, Proof-of-Play hace inútil hacer trampas, Weave hace que los jugadores lleven a los que no consiguen una buena conexión y un hub ancla mínimo guarda lo que debe perdurar. El bajo coste y la velocidad del P2P, sin sus problemas clásicos.
+  text: Compartir algo online, en tiempo real
+  tagline: Una librería TypeScript para juegos, experiencias online y apps colaborativas. Lo que pasa en vivo va directo de una persona a otra; un hub pequeño, en un hosting web normal, guarda lo que debe durar.
   actions:
     - theme: brand
       text: Empezar
-      link: /es/guide/quick-start
+      link: /es/guide/introduction
     - theme: alt
-      text: Cómo funciona Anchored Mesh
+      text: Cómo funciona
       link: /es/guide/anchored-mesh
     - theme: alt
-      text: Jugar el juego de demostración
-      link: /es/games/platform-race
-    - theme: alt
-      text: Jugar la demo de rollback
-      link: /es/examples/duel
-    - theme: alt
-      text: Referencia API (inglés)
-      link: /api/
+      text: Verlo en marcha
+      link: /es/examples/
 features:
-  - title: Anchored Mesh y Proof-of-Play
-    details: Los jugadores alojan el juego mediante P2P verificado; Proof-of-Play hace inútil hacer trampas (tribunales aleatorios, recibos firmados, checkpoints Merkle, auditorías); un hub ancla mínimo guarda cuentas y economía, en cualquier hosting web de bajo coste.
-    link: /es/guide/anchored-mesh
-  - title: Weave
-    details: Cada jugador mantiene unos pocos vecinos, los más cercanos en el Netmap; a los que no consiguen una buena conexión los lleva otro jugador, y el hub solo los presenta. El TURN va el último.
-    link: /es/guide/weave
-  - title: Crea cualquier juego online
-    details: RPG de acción y MMO, shooters y battle royale, carreras, deportes y lucha, supervivencia y crafteo, juegos de cartas, de mesa y de preguntas, aventuras cooperativas y apps colaborativas.
-    link: /es/guide/game-types
-  - title: Sensación de cero lag
-    details: Sesiones de predicción y rollback, relay de entradas, reconciliación de cliente y replicación por deltas con presupuesto de ancho de banda.
-  - title: Segura por diseño
-    details: El cliente solo envía intenciones. Validación con Zod, límites de ritmo, inventario «todo o nada», sesiones HttpOnly, login con Google y tickets de un solo uso.
-  - title: Núcleo determinista
-    details: Azar con semilla, matemáticas enteras, bucle de paso fijo y un ECS con snapshots. Mismas entradas, mismo resultado, en cualquier dispositivo.
-  - title: UDP en el navegador
-    details: WebTransport (HTTP/3) y canales de datos WebRTC con carriles fiable y no fiable, y respaldo automático por WebSocket.
+  - title: Juegos
+    details: Carreras, tiros, cartas, cooperativos, un mundo abierto con miles. Tu personaje se mueve al momento y nadie espera a nadie.
+    link: /es/guide/quick-start
+    linkText: Tu primer juego
+  - title: Experiencias online
+    details: Una sala virtual, un concierto, una clase, un museo que se visita en grupo. Avatares, voz según la distancia y lo que ven todos a la vez.
+    link: /es/guide/virtual-room
+    linkText: Tu primera sala virtual
+  - title: Apps colaborativas
+    details: Un tablero de tareas, una pizarra, una votación. Los cursores de todos, cambios que no se pisan, y sigue se vaya quien se vaya.
+    link: /es/guide/board
+    linkText: Tu primer tablero
 ---
+
+## Cómo funciona
+
+<Drawing name="mesh" />
+
+Las personas están enlazadas entre sí: eso es la malla (*mesh*). Un servidor pequeño guarda sus cuentas, partidas y salas: eso es el ancla (*anchor*). Si alguien tiene mala conexión, le lleva otra persona. Si alguien se va, lo que compartían sigue. Si el hub se cae, quienes ya están juntos siguen.
+
+## Esto es una votación entera
+
+```ts
+import { joinWorld, presence, shared } from 'mesh2play';
+
+const world = await joinWorld({
+  hub: 'https://my-hub.example',
+  app: { id: 'my-app', version: '1' },
+  things: {
+    cursor: presence<{ x: number; y: number }>(), // cada cual tiene el suyo
+    votes: shared<number, 'up'>({ spawn: () => 0, step: (n, ups) => n + ups.length }), // de todos
+  },
+});
+```
+
+## Qué te llevas
+
+| | |
+|---|---|
+| **Cuesta lo que una web** | El hub es una carpeta en un hosting PHP, o un programa Node. Lo que se mueve en las pantallas nunca pasa por él ([comparado](/es/guide/introduction)) |
+| **Hacer trampas sale poco a cuenta** | Lo que alguien gana cuenta solo si lo firman quienes lo vieron ([Proof-of-Play](/es/guide/proof-of-play)) |
+| **Lo de alrededor ya está hecho** | Cuentas, invitaciones, amistades, chat, voz, objetos, intercambios, una tienda y un panel para tu equipo ([qué piezas](/es/guide/game-types)) |
+| **Es tuya** | MIT, en tu hosting. Nadie puede apagarla |
+
+Para ver un juego entero hecho con ella, [juega a Platform Race](/es/games/platform-race): carreras de hasta 8, con su código.

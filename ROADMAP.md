@@ -2,11 +2,21 @@
 
 # Roadmap
 
-What comes after 0.5, what could go wrong in each part, and what was decided on the way, so nothing agreed is forgotten. What there is today is in [How it works](docs/guide/how-it-works.md); what each version changed, in the [CHANGELOG](CHANGELOG.md).
+What comes after 0.5, what could go wrong in each part, and what was decided on the way, so nothing agreed is forgotten. What there is today is in [ARCHITECTURE.md](ARCHITECTURE.md); what each version changed, in the [CHANGELOG](CHANGELOG.md).
 
-## 0.6: a network of hubs, documents and asynchronous games
+## 0.6: everything else, in four stages
 
-New features, added without changing anything of 0.5.
+In this order: what will be moved is tidied first, and what teaches how to start comes last, when nothing moves any more. Each stage ends whole, with every check passing, and goes to npm as a preview (`0.6.0-alpha.1`, `-alpha.2`…) under the tag `next`: who installs `mesh2play` stays on 0.5, and faults of 0.5 are fixed in 0.5.x.
+
+### Stage 1: tidy, with nothing new
+
+| Part | What could go wrong, and how it is guarded |
+|---|---|
+| Both hubs and their conformance suite split into smaller files, the same way in each | They do the same as before: the suite that compares them passes unchanged |
+| One edge hub, that carries players and answers for the hub | Its load measured first with both jobs at once; tried with one that goes, a stolen key, a room spread over several and a big open world |
+| The staff page: search accounts, staff and roles, a calendar, the state of the edge hubs | |
+
+### Stage 2: features
 
 | Part | What could go wrong, and how it is guarded |
 |---|---|
@@ -14,12 +24,19 @@ New features, added without changing anything of 0.5.
 | `secret` | Commit, then reveal; nobody reads or changes it before its time |
 | Asynchronous games and documents kept on the hub (both hubs) | For `turns` and `doc` |
 | Crafts and upgrades the hub does by itself, from a catalogue of recipes (`hub.craft`) | Today what takes a player's items needs a machine of the game's owner to sign it; all or nothing, once, the same in both hubs |
-| Telemetry, and its part of the panel | Opt-in, without personal data |
-| Web Push; webhooks for verdicts, bans and appeals | |
 | Mail from the staff to one player (an inbox on the hub) | Read by that account only; what it brings, claimed once |
+| Web Push; webhooks for verdicts, bans and appeals | |
+| Telemetry, and its part of the panel | Opt-in, without personal data |
 | Edge hubs near the root of a crowd's trees, and links with them over WebTransport (UDP) | In one of the two trees only, so one that goes leaves the other whole; a liar cannot put it under a false root |
+| A crowd that re-checks ticks | Players following a thing check a sample of its ticks, so a leader and its committee together cannot lie to the crowd |
+| A boss in parts that depend on each other | Each part its own committee (parts that do not depend on each other already are); what one part does to another agreed by both in the same tick, so neither acts on the other's old state |
+| Committees without a leader (optional) | Every member orders the actions the same way (by time, within the rewind limit), so no member waits for another's tick |
 
-The network of hubs:
+The last two are done only if somebody needs them.
+
+### Stage 3: a network of anchor hubs, optional
+
+With one hub, everything stays as simple as it is. What one hub holds is measured first, and 2,000 to 3,000 players in one place.
 
 | Part | What could go wrong, and how it is guarded |
 |---|---|
@@ -27,9 +44,6 @@ The network of hubs:
 | Heartbeat through the mesh | |
 | Trades across hubs | None creates or loses value, even if a hub falls halfway |
 | Merged rankings, federated panel, OpenMetrics | The panel shows the network's totals |
-| A boss in parts that depend on each other | Each part its own committee (parts that do not depend on each other already are); what one part does to another agreed by both in the same tick, so neither acts on the other's old state |
-| A crowd that re-checks ticks | Players following a thing check a sample of its ticks, so a leader and its committee together cannot lie to the crowd |
-| Committees without a leader (optional) | Every member orders the actions the same way (by time, within the rewind limit), so no member waits for another's tick |
 
 ### Towards millions
 
@@ -45,9 +59,18 @@ Games do not go through the hub, so reaching millions depends on spreading the d
 
 Rules from now on, so the door stays open: every identity and seat is signed with the hub's public key; no id says which hub it lives on; presence and revisions travel through the mesh from the start. A single global market with millions buying the same item needs to be split by item or a service of its own.
 
+### Stage 4: easy to start
+
+| Part | What it gives |
+|---|---|
+| `npm create mesh2play` | Three templates: a game, a virtual room and a board |
+| Examples that open in an online editor | Try it with nothing installed |
+| Drawings you can touch, moved by the real library | Send the leader away, cut a tree, raise the latency, take the direct link away |
+| Documentation of what is new | Each feature is documented when it is made; here the whole is read again |
+
 ## Later
 
-- Native core: WebAssembly build, Godot GDExtension, Unreal plugin and Unity package with prebuilt binaries, native ports of the ECS, rules and mesh runtime ([plan](native/README.md)).
+- Native core: WebAssembly build, Godot GDExtension, Unreal plugin and Unity package with prebuilt binaries, native ports of the game kit and of the network ([plan](native/README.md)).
 - Database storage for the Node hub (PostgreSQL, SQLite, Cloudflare D1/Durable Objects); today it persists with snapshots, and large games use the PHP hub.
 - Google Play refunds pulled automatically (voided purchases API), and Apple OCSP checks.
 - Engine adapters for Phaser and PixiJS.
@@ -70,7 +93,7 @@ These hold for every role a player can have (tree root, relay or leaf; committee
 
 ## Decided, and why
 
-- **The packages stay as they are.** A game installs `mesh2play`, and what is new goes inside the package it belongs to. There is a new one only for something optional that most games would not want to carry, as `game` and `edge` are.
+- **Six packages.** An app installs `mesh2play`, and what is new goes inside the package it belongs to.
 - **TURN is optional, never needed**, and so are edge hubs and witnesses: a game works with the anchor hub alone, on any PHP hosting.
 - **Nobody loses anything because somebody says so**: only a verdict takes, with a proof that can be run again.
 - **No game cells on edge servers**: they solve connectivity, but need a server apart from the hosting and bring play back to it.

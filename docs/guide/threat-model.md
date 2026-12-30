@@ -1,3 +1,6 @@
+---
+description: "Who may attack a Mesh2Play app, what each attack meets and with which test it is proved, and what is not covered."
+---
 # Threat model
 
 This page lists what Mesh2Play protects, who it protects it from, and where the remaining risks are. It is the starting point for a security review. `AUDIT.md` in the repository lists every finding so far and how it was fixed.

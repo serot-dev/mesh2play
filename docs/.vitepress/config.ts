@@ -21,130 +21,145 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const apiSidebarFile = new URL('../api/typedoc-sidebar.json', import.meta.url);
 const apiSidebar = fs.existsSync(apiSidebarFile) ? JSON.parse(fs.readFileSync(apiSidebarFile, 'utf8')) : [];
 
-const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core', 'edge'];
+const packages = ['mesh2play', 'verified', 'weave', 'proof', 'hub', 'core'];
 /** Pages before 0.5, which npm and old links still point to: each sends to where it is now. */
 const moved = {
   ...Object.fromEntries(Object.entries({ net: 'weave', mesh: 'weave', sync: 'verified', trust: 'proof', auth: 'hub', sdk: 'mesh2play', client: 'mesh2play' }).map(([old, now]) => [`packages/${old}`, `packages/${now}`])),
+  'examples/benchmark': 'examples/index',
+  'examples/server': 'packages/verified',
+  'guide/architecture': 'packages/verified',
+  'guide/best-practices': 'guide/security',
+  'guide/contributing': 'guide/introduction',
+  'guide/edge-hubs': 'guide/scaling',
+  'guide/first-game': 'packages/verified',
+  'guide/how-it-works': 'guide/committees',
   'guide/mesh-mode': 'guide/proof-of-play',
+  'guide/mesh-network': 'guide/connection',
+  'guide/migration': 'guide/introduction',
+  'guide/networking': 'guide/connection',
+  'guide/platforms': 'guide/installation',
+  'guide/qa-questions': 'guide/security',
+  'guide/sdk': 'guide/accounts',
+  'guide/weave': 'guide/connection',
+  'guide/why': 'guide/introduction',
+  'packages/edge': 'guide/scaling',
+  'recipes/board': 'guide/board',
+  'recipes/characters': 'guide/accounts',
+  'recipes/chat': 'guide/chat',
+  'recipes/companions': 'guide/gameplay',
+  'recipes/composition': 'guide/shared-world',
+  'recipes/deployment': 'guide/scaling',
+  'recipes/drops': 'guide/drops',
+  'recipes/economy': 'guide/economy',
+  'recipes/engines': 'guide/3d',
+  'recipes/gameplay': 'guide/gameplay',
+  'recipes/index': 'guide/game-types',
+  'recipes/matchmaking': 'guide/rooms',
+  'recipes/netplay': 'guide/netplay',
+  'recipes/randomness': 'guide/determinism',
+  'recipes/rooms': 'guide/rooms',
+  'recipes/serverless': 'guide/offline',
+  'recipes/shared-world': 'guide/shared-world',
+  'recipes/store': 'guide/store',
+  'recipes/trading': 'guide/trading',
+  'recipes/voice': 'guide/voice',
+  'recipes/worlds': 'guide/rooms',
   'examples/mesh': 'examples/judges',
   'packages/rules': 'examples/game-kit',
   'packages/world': 'examples/game-kit',
   'packages/ecs': 'examples/game-kit',
 };
 
+const reference = (lang: 'en' | 'es'): DefaultTheme.SidebarItem[] => {
+  const p = lang === 'en' ? '' : '/es';
+  return [
+    ...packages.map((n) => ({ text: n === 'mesh2play' ? n : `@mesh2play/${n}`, link: `${p}/packages/${n}` })),
+    { text: lang === 'en' ? 'HTTP API of the hub' : 'API HTTP del hub', link: `${p}/packages/hub-api` },
+  ];
+};
+
 function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
   const p = lang === 'en' ? '' : '/es';
   const t = (en: string, es: string) => (lang === 'en' ? en : es);
-  // Grouped by what the reader wants at that moment: start, understand, keep it safe, put it online,
-  // then the recipes by topic. Long groups start collapsed so the menu fits on one screen.
+  // In the order somebody meets it: start, understand, build, run it, keep it safe.
   const guide: DefaultTheme.SidebarItem[] = [
     {
-      text: t('Getting started', 'Empezar'),
+      text: t('Start', 'Empezar'),
       items: [
-        { text: t('Introduction', 'Introducción'), link: `${p}/guide/introduction` },
-        { text: t('Why Mesh2Play', 'Por qué Mesh2Play'), link: `${p}/guide/why` },
-        { text: 'Anchored Mesh', link: `${p}/guide/anchored-mesh` },
-        { text: t('Where each piece runs', 'Dónde se ejecuta cada pieza'), link: `${p}/guide/platforms` },
-        { text: t('Installation', 'Instalación'), link: `${p}/guide/installation` },
-        { text: t('Quick start', 'Inicio rápido'), link: `${p}/guide/quick-start` },
-        { text: t('Accounts and sessions', 'Cuentas y sesiones'), link: `${p}/guide/sdk` },
-        { text: t('Which pieces for which game', 'Qué piezas para cada juego'), link: `${p}/guide/game-types` },
+        { text: t('What Mesh2Play is', 'Qué es Mesh2Play'), link: `${p}/guide/introduction` },
+        { text: t('Install', 'Instalar'), link: `${p}/guide/installation` },
+        { text: t('Your first game', 'Tu primer juego'), link: `${p}/guide/quick-start` },
+        { text: t('Your first online experience', 'Tu primera experiencia online'), link: `${p}/guide/virtual-room` },
+        { text: t('Your first collaborative app', 'Tu primera app colaborativa'), link: `${p}/guide/board` },
+        { text: t('Which pieces for what you make', 'Qué piezas uso para lo mío'), link: `${p}/guide/game-types` },
       ],
     },
     {
-      text: t('Concepts', 'Conceptos'),
-      collapsed: false,
+      text: t('Understand', 'Entender'),
       items: [
-        { text: t('How it works', 'Cómo funciona'), link: `${p}/guide/how-it-works` },
-        { text: t('Determinism', 'Determinismo'), link: `${p}/guide/determinism` },
-        { text: t('With a server of your own', 'Con servidor propio'), link: `${p}/guide/architecture` },
-        { text: t('Networking & UDP', 'Red y UDP'), link: `${p}/guide/networking` },
-        { text: t('Weave', 'Weave'), link: `${p}/guide/weave` },
-        { text: t('The open world', 'El mundo abierto'), link: `${p}/guide/open-world` },
-        { text: t('In turns', 'Por turnos'), link: `${p}/guide/turns` },
-        { text: t('Hiding latency', 'Ocultar la latencia'), link: `${p}/guide/latency` },
+        { text: t('Anchored Mesh', 'Anchored Mesh'), link: `${p}/guide/anchored-mesh` },
+        { text: t('Kinds of things', 'Tipos de cosas'), link: `${p}/guide/things` },
+        { text: t('Committees and trees', 'Comités y árboles'), link: `${p}/guide/committees` },
+        { text: t('Connection', 'Conexión'), link: `${p}/guide/connection` },
         { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/guide/proof-of-play` },
-        { text: t('The player mesh', 'La red de jugadores'), link: `${p}/guide/mesh-network` },
+        { text: t('Determinism and chance', 'Determinismo y azar'), link: `${p}/guide/determinism` },
+      ],
+    },
+    {
+      text: t('Build: live', 'Construir: en vivo'),
+      items: [
+        { text: t('Rooms and matchmaking', 'Salas y emparejamiento'), link: `${p}/guide/rooms` },
+        { text: t('In turns', 'Por turnos'), link: `${p}/guide/turns` },
+        { text: t('The open world', 'El mundo abierto'), link: `${p}/guide/open-world` },
         { text: t('Big matches', 'Partidas grandes'), link: `${p}/guide/big-matches` },
-        { text: t('3D games', 'Juegos 3D'), link: `${p}/guide/3d` },
-        { text: t('Few players, solo & offline', 'Pocos jugadores, solo y offline'), link: `${p}/guide/offline` },
-        { text: t('With a server of your own', 'Con un servidor tuyo'), link: `${p}/guide/first-game` },
+        { text: t('Rollback', 'Rollback'), link: `${p}/guide/netplay` },
+        { text: t('Hiding latency', 'Esconder la latencia'), link: `${p}/guide/latency` },
+      ],
+    },
+    {
+      text: t('Build: people', 'Construir: personas'),
+      items: [
+        { text: t('Accounts and characters', 'Cuentas y personajes'), link: `${p}/guide/accounts` },
+        { text: t('Keep and share a space', 'Guardar y compartir un espacio'), link: `${p}/guide/shared-world` },
+        { text: t('Offline', 'Sin conexión'), link: `${p}/guide/offline` },
+        { text: t('Chat', 'Chat'), link: `${p}/guide/chat` },
+        { text: t('Voice', 'Voz'), link: `${p}/guide/voice` },
+      ],
+    },
+    {
+      text: t('Build: what has value', 'Construir: lo que tiene valor'),
+      items: [
+        { text: t('Loot', 'Botín'), link: `${p}/guide/drops` },
+        { text: t('Economy', 'Economía'), link: `${p}/guide/economy` },
+        { text: t('Trading', 'Comercio'), link: `${p}/guide/trading` },
+        { text: t('Real-money store', 'Tienda con dinero real'), link: `${p}/guide/store` },
+        { text: t('Quests, events and crafting', 'Misiones, eventos y fabricación'), link: `${p}/guide/gameplay` },
+        { text: t('3D and engines', '3D y motores'), link: `${p}/guide/3d` },
+        { text: t('Adding your own', 'Añadir lo tuyo'), link: `${p}/guide/extending` },
+      ],
+    },
+    {
+      text: t('Run it', 'Poner en marcha'),
+      items: [
+        { text: t('Install the hub', 'Instalar el hub'), link: `${p}/guide/hub` },
+        { text: t('Configure it', 'Configurarlo'), link: `${p}/guide/hub-settings` },
+        { text: t('STUN and TURN', 'STUN y TURN'), link: `${p}/guide/turn` },
+        { text: t('The panel and day to day', 'El panel y el día a día'), link: `${p}/guide/operations` },
+        { text: t('Growing', 'Crecer'), link: `${p}/guide/scaling` },
+        { text: t('When something fails', 'Cuando algo falla'), link: `${p}/guide/troubleshooting` },
       ],
     },
     {
       text: t('Security', 'Seguridad'),
-      collapsed: false,
       items: [
-        { text: t('Security & anti-cheat', 'Seguridad y anti-trampas'), link: `${p}/guide/security` },
+        { text: t('Security and good practices', 'Seguridad y buenas prácticas'), link: `${p}/guide/security` },
         { text: t('Threat model', 'Modelo de amenazas'), link: `${p}/guide/threat-model` },
-        { text: t('Questions we test', 'Preguntas que probamos'), link: `${p}/guide/qa-questions` },
       ],
     },
     {
-      text: t('Going online', 'Poner el juego en marcha'),
-      collapsed: false,
-      items: [
-        { text: t('The hub (PHP / cPanel)', 'El hub (PHP / cPanel)'), link: `${p}/guide/hub` },
-        { text: t('Running the game', 'Gestionar el juego'), link: `${p}/guide/operations` },
-        { text: t('From 0.4 to 0.5', 'De la 0.4 a la 0.5'), link: `${p}/guide/migration` },
-        { text: t('Edge hubs (optional)', 'Edge hubs (opcionales)'), link: `${p}/guide/edge-hubs` },
-        { text: t('Deployment and scaling', 'Despliegue y escalado'), link: `${p}/recipes/deployment` },
-        { text: t('Scaling to millions', 'Escalar a millones'), link: `${p}/guide/scaling` },
-        { text: t('Native engines', 'Motores nativos'), link: `${p}/recipes/engines` },
-      ],
+      text: t('Reference', 'Referencia'),
+      items: [...reference(lang), ...(lang === 'en' ? [{ text: 'Generated API', link: '/api/' }] : [{ text: 'API generada (en inglés)', link: '/api/' }])],
     },
-    {
-      text: t('Building with Mesh2Play', 'Desarrollar con Mesh2Play'),
-      collapsed: false,
-      items: [
-        { text: t('Good practices', 'Buenas prácticas'), link: `${p}/guide/best-practices` },
-        { text: t('Adding new mechanics', 'Añadir mecánicas nuevas'), link: `${p}/guide/extending` },
-      ],
-    },
-    {
-      text: t('Recipes: basics', 'Recetas: lo básico'),
-      collapsed: true,
-      items: [
-        { text: t('Overview', 'Resumen'), link: `${p}/recipes/` },
-        { text: t('Online as easy as local', 'Online como en local'), link: `${p}/recipes/netplay` },
-        { text: t('Games without a server', 'Juegos sin servidor'), link: `${p}/recipes/serverless` },
-        { text: t('A board a team shares', 'Un tablero que comparte un equipo'), link: `${p}/recipes/board` },
-        { text: t('Randomness', 'Azar'), link: `${p}/recipes/randomness` },
-      ],
-    },
-    {
-      text: t('Recipes: players', 'Recetas: jugadores'),
-      collapsed: true,
-      items: [
-        { text: t('Characters', 'Personajes'), link: `${p}/recipes/characters` },
-        { text: t('Worlds and server picker', 'Mundos y selector'), link: `${p}/recipes/worlds` },
-        { text: t('Rooms with friends', 'Salas con amigos'), link: `${p}/recipes/rooms` },
-        { text: t('Matchmaking', 'Emparejamiento'), link: `${p}/recipes/matchmaking` },
-        { text: t('Chat', 'Chat'), link: `${p}/recipes/chat` },
-        { text: t('Voice', 'Voz'), link: `${p}/recipes/voice` },
-      ],
-    },
-    {
-      text: t('Recipes: gameplay', 'Recetas: jugabilidad'),
-      collapsed: true,
-      items: [
-        { text: t('Items, effects, crafting, quests and PvP', 'Objetos, efectos, crafteo, misiones y PvP'), link: `${p}/recipes/gameplay` },
-        { text: t('Mounts, pets and skills', 'Monturas, mascotas y habilidades'), link: `${p}/recipes/companions` },
-        { text: t('Drops and loot', 'Botín y drops'), link: `${p}/recipes/drops` },
-        { text: t('Building, housing, upgrades', 'Construcción, casas, mejoras'), link: `${p}/recipes/composition` },
-        { text: t('A persistent shared world', 'Un mundo compartido persistente'), link: `${p}/recipes/shared-world` },
-      ],
-    },
-    {
-      text: t('Recipes: economy', 'Recetas: economía'),
-      collapsed: true,
-      items: [
-        { text: t('Economy you can trust', 'Economía fiable'), link: `${p}/recipes/economy` },
-        { text: t('Trading and market', 'Comercio y mercado'), link: `${p}/recipes/trading` },
-        { text: t('Real-money store', 'Tienda con dinero real'), link: `${p}/recipes/store` },
-      ],
-    },
-    { text: t('Project', 'Proyecto'), items: [{ text: t('Contributing', 'Contribuir'), link: `${p}/guide/contributing` }] },
   ];
   // Complete games built with the library: their design, how to run them, their architecture.
   const games: DefaultTheme.SidebarItem = {
@@ -155,47 +170,52 @@ function sidebar(lang: 'en' | 'es'): DefaultTheme.Sidebar {
     { text: t('Examples', 'Ejemplos'), items: [{ text: t('Overview', 'Resumen'), link: `${p}/examples/` }] },
     games,
     {
-      text: t('By concept', 'Por concepto'),
+      text: t('Whole', 'Enteros'),
       items: [
-        { text: t('Move and see each other', 'Moverse y verse'), link: `${p}/examples/concepts/move` },
-        { text: t('Rollback', 'Rollback'), link: `${p}/examples/concepts/rollback` },
-        { text: t('Chat', 'Chat'), link: `${p}/examples/concepts/chat` },
-        { text: t('Cloud saves', 'Partidas en la nube'), link: `${p}/examples/concepts/save` },
-        { text: t('Crafting', 'Crafteo'), link: `${p}/examples/concepts/craft` },
-        { text: t('Skills and effects', 'Habilidades y efectos'), link: `${p}/examples/concepts/skills` },
-        { text: t('Rooms and matchmaking', 'Salas y emparejamiento'), link: `${p}/examples/concepts/rooms` },
-        { text: t('Friends, parties and guilds', 'Amigos, grupos y gremios'), link: `${p}/examples/concepts/social` },
-        { text: t('World events', 'Eventos de mundo'), link: `${p}/examples/concepts/events` },
-        { text: t('Your own space', 'Tu propio espacio'), link: `${p}/examples/concepts/space` },
-        { text: t('Fair loot', 'Botín justo'), link: `${p}/examples/concepts/loot` },
-        { text: t('Playing offline', 'Jugar sin conexión'), link: `${p}/examples/concepts/offline` },
-        { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/examples/concepts/proof` },
-        { text: t('Trading between players', 'Comercio entre jugadores'), link: `${p}/examples/concepts/trade` },
-        { text: t('Proximity voice', 'Voz por proximidad'), link: `${p}/examples/concepts/voice` },
+        { text: t('Rollback duel', 'Duelo con rollback'), link: `${p}/examples/duel` },
+        { text: t('Whiteboard', 'Pizarra'), link: `${p}/examples/whiteboard` },
+        { text: t('Dungeon', 'Mazmorra'), link: `${p}/examples/dungeon` },
+        { text: t('Judges, step by step', 'Jueces, paso a paso'), link: `${p}/examples/judges` },
+        { text: t('World boss', 'Jefe de mundo'), link: `${p}/examples/worldboss` },
+        { text: t('Game kit, to copy', 'Kit de juego, para copiar'), link: `${p}/examples/game-kit` },
       ],
     },
     {
-      text: t('Technical demos', 'Demostraciones técnicas'),
+      text: t('Play together', 'Estar juntos'),
       items: [
-        { text: t('Game kit: rules and maps to copy', 'Kit de juego: reglas y mapas para copiar'), link: `${p}/examples/game-kit` },
-        { text: t('Rollback duel (playable)', 'Duelo con rollback (jugable)'), link: `${p}/examples/duel` },
-        { text: t('Dungeon MMO slice', 'Mazmorra MMO'), link: `${p}/examples/dungeon` },
-        { text: t('Collaborative whiteboard', 'Pizarra colaborativa'), link: `${p}/examples/whiteboard` },
-        { text: t('Judges, step by step', 'Jueces, paso a paso'), link: `${p}/examples/judges` },
-        { text: t('World boss', 'Jefe de mundo'), link: `${p}/examples/worldboss` },
-        { text: t('Minimal real server', 'Servidor real mínimo'), link: `${p}/examples/server` },
-        { text: t('Load benchmark', 'Prueba de carga'), link: `${p}/examples/benchmark` },
+        { text: t('Move and see each other', 'Moverse y verse'), link: `${p}/examples/concepts/move` },
+        { text: t('Rollback', 'Rollback'), link: `${p}/examples/concepts/rollback` },
+        { text: t('Rooms and matchmaking', 'Salas y emparejamiento'), link: `${p}/examples/concepts/rooms` },
+        { text: t('Events on one clock', 'Eventos con un mismo reloj'), link: `${p}/examples/concepts/events` },
+        { text: t('Offline and back', 'Sin conexión, y de vuelta'), link: `${p}/examples/concepts/offline` },
+      ],
+    },
+    {
+      text: t('Talk', 'Hablar'),
+      items: [
+        { text: t('Chat', 'Chat'), link: `${p}/examples/concepts/chat` },
+        { text: t('Voice by distance', 'Voz según la distancia'), link: `${p}/examples/concepts/voice` },
+        { text: t('Friends, parties and guilds', 'Amistades, grupos y gremios'), link: `${p}/examples/concepts/social` },
+      ],
+    },
+    {
+      text: t('Keep and earn', 'Guardar y ganar'),
+      items: [
+        { text: t('Cloud saves', 'Partidas en la nube'), link: `${p}/examples/concepts/save` },
+        { text: t('Your own space', 'Tu propio espacio'), link: `${p}/examples/concepts/space` },
+        { text: t('Fair loot', 'Botín justo'), link: `${p}/examples/concepts/loot` },
+        { text: t('Crafting', 'Fabricar'), link: `${p}/examples/concepts/craft` },
+        { text: t('Skills and effects', 'Habilidades y efectos'), link: `${p}/examples/concepts/skills` },
+        { text: t('Trading', 'Comercio'), link: `${p}/examples/concepts/trade` },
+        { text: t('Proof-of-Play', 'Proof-of-Play'), link: `${p}/examples/concepts/proof` },
       ],
     },
   ];
   return {
     [`${p}/guide/`]: guide,
-    [`${p}/recipes/`]: guide,
     [`${p}/examples/`]: examples,
     [`${p}/games/`]: examples,
-    [`${p}/packages/`]: [
-      { text: t('Packages', 'Paquetes'), items: packages.map((n) => ({ text: n === 'mesh2play' ? n : `@mesh2play/${n}`, link: `${p}/packages/${n}` })) },
-    ],
+    [`${p}/packages/`]: guide,
     ...(lang === 'en' ? { '/api/': [{ text: 'API reference', items: apiSidebar }] } : {}),
   };
 }
@@ -204,17 +224,15 @@ const nav = (lang: 'en' | 'es'): DefaultTheme.NavItem[] => {
   const p = lang === 'en' ? '' : '/es';
   return [
     { text: lang === 'en' ? 'Guide' : 'Guía', link: `${p}/guide/introduction` },
-    { text: lang === 'en' ? 'Recipes' : 'Recetas', link: `${p}/recipes/` },
-    { text: lang === 'en' ? 'Packages' : 'Paquetes', link: `${p}/packages/core` },
     { text: lang === 'en' ? 'Examples' : 'Ejemplos', link: `${p}/examples/` },
-    { text: lang === 'en' ? 'Games' : 'Juegos', link: `${p}/games/platform-race` },
-    { text: 'API', link: '/api/' },
+    { text: lang === 'en' ? 'Demo game' : 'Juego de demostración', link: `${p}/games/platform-race` },
+    { text: lang === 'en' ? 'Reference' : 'Referencia', link: `${p}/packages/mesh2play` },
   ];
 };
 
 export default defineConfig({
   title: 'Mesh2Play',
-  description: 'TypeScript library for online multiplayer games: verified P2P netcode, Proof-of-Play anti-cheat, accounts and economy on any low-cost web hosting.',
+  description: 'TypeScript library for online games, online experiences and collaborative apps: people linked with each other in real time, and a small hub on ordinary web hosting.',
   titleTemplate: ':title · Mesh2Play',
   base,
   ...(siteUrl ? { sitemap: { hostname: `${siteUrl}/` } } : {}),
@@ -225,14 +243,14 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/png', href: `${base}favicon.png` }],
     ['link', { rel: 'apple-touch-icon', href: `${base}apple-touch-icon.png` }],
     ['meta', { name: 'author', content: 'Serot.Dev' }],
-    ['meta', { name: 'keywords', content: 'multiplayer game library, online game development, netcode, P2P, WebRTC, rollback netcode, anti-cheat, Proof-of-Play, Anchored Mesh, MMO, ARPG, TypeScript, game server, PHP hub, librería multijugador, desarrollo de juegos online' }],
+    ['meta', { name: 'keywords', content: 'multiplayer game library, online experiences, collaborative apps, real-time, netcode, P2P, WebRTC, rollback, anti-cheat, Proof-of-Play, Anchored Mesh, TypeScript, PHP hub, librería multijugador, apps colaborativas, experiencias online' }],
     ['meta', { name: 'theme-color', content: '#135e96' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Mesh2Play' }],
     ['meta', { property: 'og:image', content: `${siteUrl}/banner.jpg` }],
     ['meta', { property: 'og:image:width', content: '1408' }],
     ['meta', { property: 'og:image:height', content: '768' }],
-    ['meta', { property: 'og:image:alt', content: 'Mesh2Play: online game development library, by Serot.Dev' }],
+    ['meta', { property: 'og:image:alt', content: 'Mesh2Play, by Serot.Dev' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ['meta', { name: 'twitter:image', content: `${siteUrl}/banner.jpg` }],
     [
@@ -243,14 +261,14 @@ export default defineConfig({
         '@type': 'SoftwareSourceCode',
         name: 'Mesh2Play',
         alternateName: 'M2P',
-        description: 'Modular TypeScript library for developing online multiplayer games and real-time experiences, built on Anchored Mesh: Verified P2P, Proof-of-Play anti-cheat and a minimal anchor hub.',
+        description: 'TypeScript library for online games, online experiences and collaborative apps, built on Anchored Mesh: Verified P2P, Proof-of-Play and a minimal anchor hub.',
         author: { '@type': 'Organization', name: 'Serot.Dev' },
         license: 'https://opensource.org/licenses/MIT',
         codeRepository: repo,
         programmingLanguage: ['TypeScript', 'PHP', 'Rust'],
         runtimePlatform: ['Browser', 'Node.js', 'Bun', 'Deno', 'Cloudflare Workers', 'PHP'],
         version,
-        keywords: 'multiplayer, online games, netcode, P2P, anti-cheat, Proof-of-Play, Anchored Mesh, MMO, ARPG',
+        keywords: 'multiplayer, online games, online experiences, collaborative apps, real-time, P2P, Proof-of-Play, Anchored Mesh',
       }),
     ],
   ],
@@ -275,7 +293,8 @@ export default defineConfig({
   buildEnd({ outDir }) {
     for (const p of ['', 'es/']) {
       for (const [old, now] of Object.entries(moved)) {
-        const to = `${base}${p}${now}`;
+        const to = `${base}${p}${now.replace(/index$/, '')}`;
+        fs.mkdirSync(`${outDir}/${p}${old}`.replace(/\/[^/]*$/, ''), { recursive: true });
         fs.writeFileSync(`${outDir}/${p}${old}.html`, `<!doctype html><meta charset="utf-8"><title>${now}</title><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url=${to}"><a href="${to}">${now}</a>\n`);
       }
     }
@@ -291,7 +310,7 @@ export default defineConfig({
     es: {
       label: 'Español',
       lang: 'es-ES',
-      description: 'Librería TypeScript para juegos multijugador online: netcode P2P verificado, anti-trampas Proof-of-Play, cuentas y economía en cualquier hosting web económico.',
+      description: 'Librería TypeScript para juegos online, experiencias online y apps colaborativas: personas enlazadas entre sí en tiempo real y un hub pequeño en un hosting web normal.',
       themeConfig: {
         nav: nav('es'),
         sidebar: sidebar('es'),

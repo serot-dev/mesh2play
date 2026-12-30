@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { edgeKey, createEdge } from './index';
 
-const USAGE = `An edge hub for a Mesh2Play app: https://serot-dev.github.io/mesh2play/guide/edge-hubs
+const USAGE = `An edge hub for a Mesh2Play app: https://github.com/serot-dev/mesh2play/tree/main/packages/edge
 
   npx @mesh2play/edge key
       The key to list in the hub's "edges". Its secret is EDGE_SECRET; without one, a new one is made.

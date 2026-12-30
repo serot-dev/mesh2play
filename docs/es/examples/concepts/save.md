@@ -31,4 +31,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Guarda en la partida lo que un jugador podría guardar en local: ajustes, aspecto, marcas de misiones. Lo que tiene valor (oro, objetos, clasificación) debe salir de resultados firmados, nunca de la partida guardada: mira [Economía fiable](/es/recipes/economy).
+Guarda en la partida lo que un jugador podría guardar en local: ajustes, aspecto, marcas de misiones. Lo que tiene valor (oro, objetos, clasificación) debe salir de resultados firmados, nunca de la partida guardada: mira [Una economía de fiar](/es/guide/economy).

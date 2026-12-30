@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Economy you can trust](/recipes/economy): receipts, holdings, markets per zone with their own currency and fee, and why players read their holdings from the hub instead of keeping them.
+Read [Economy you can trust](/guide/economy): receipts, holdings, markets per zone with their own currency and fee, and why players read their holdings from the hub instead of keeping them.

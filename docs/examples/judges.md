@@ -2,7 +2,7 @@
 
 Two players fight slimes for gold, and three judges drawn in private run the same fight. One of them adds 5,000 gold to a player at tick 137. `examples/judges/run.ts` shows how it is found, with the pieces of [`@mesh2play/proof`](/packages/proof).
 
-Most games never need this: their [committees](/guide/how-it-works#_4-shared-things-a-committee) already check each other, and [Proof-of-Play](/guide/proof-of-play) says who signs what. It is for a game that wants its own judges among many players.
+Most games never need this: their [committees](/guide/things#shared-things-everybody-s) already check each other, and [Proof-of-Play](/guide/proof-of-play) says who signs what. It is for a game that wants its own judges among many players.
 
 ## Try it in your browser
 

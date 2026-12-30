@@ -1,7 +1,7 @@
 {
   "$schema": "https://typedoc.org/schema.json",
   "entryPointStrategy": "packages",
-  "entryPoints": ["packages/*"],
+  "entryPoints": ["packages/mesh2play", "packages/core", "packages/proof", "packages/weave", "packages/verified", "packages/hub"],
   "packageOptions": { "entryPoints": ["src/index.ts"] },
   "out": "docs/api",
   "docsRoot": "./docs",

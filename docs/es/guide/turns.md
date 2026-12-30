@@ -1,9 +1,9 @@
 ---
-description: "Cosas por turnos o jugada a jugada: ajedrez, cartas, un concurso, una votación, un turno de palabra. Reglas comprobadas en cada pantalla, tu jugada al momento y un tiempo por turno."
+description: "Lo que va por turnos o de jugada en jugada: ajedrez, cartas, preguntas, una votación, una ronda de palabra. Reglas comprobadas en cada pantalla, tu jugada al momento y tiempo por turno."
 ---
 # Por turnos
 
-Ajedrez, cartas, un concurso, una votación, a quién le toca hablar en una reunión: hay cosas que cambian jugada a jugada, cada una sobre lo que dejó la anterior. `turns` es una [cosa compartida](/es/guide/how-it-works#_4-cosas-compartidas-un-comite) hecha para eso. Tú escribes las reglas; la llevan las pantallas de los jugadores, sin ningún servidor tuyo de por medio.
+Ajedrez, cartas, un concurso, una votación, a quién le toca hablar en una reunión: hay cosas que cambian jugada a jugada, cada una sobre lo que dejó la anterior. `turns` es una [cosa compartida](/es/guide/things#cosas-compartidas-de-todos) hecha para eso. Tú escribes las reglas; la llevan las pantallas de los jugadores, sin ningún servidor tuyo de por medio.
 
 ```ts
 import { joinWorld, turns } from 'mesh2play';
@@ -32,6 +32,8 @@ game.onMove(({ by, move }) => animate(by, move));
 const { outcome } = game.play({ card: 7 }); // ya se ve en esta pantalla
 if ((await outcome) !== 'confirmed') toast('Alguien jugó antes');
 ```
+
+<Drawing name="turns" />
 
 ## Qué pasa con una jugada
 
@@ -68,9 +70,18 @@ const ballot = turns<Ballot, { in: true } | { vote: 'yes' | 'no' } >({
 
 ## Conviene saber
 
-- **Las reglas corren en cada pantalla** y tienen que dar lo mismo en todas: nada de fuera (`Math.random`, la fecha), como en cualquier `step` ([Determinismo](/es/guide/determinism)). `apply` da un estado nuevo; el que recibe está congelado.
+- **Las reglas corren en cada pantalla** y tienen que dar lo mismo en todas: nada de fuera (`Math.random`, la fecha), como en cualquier `step` ([Determinismo y azar](/es/guide/determinism)). `apply` da un estado nuevo; el que recibe está congelado.
 - **Comprueba la jugada en `valid`,** también su forma: un tramposo puede enviar cualquier cosa. Una jugada con la que fallan las reglas se rechaza, y las demás siguen.
-- **Dados:** `ctx.random()` en `apply` da lo mismo en todas las pantallas, y lo que un jugador ve al momento es lo que sale. Con un cliente modificado puede calcular su próximo número justo antes de jugar (nadie sabe más allá). Si eso importa, usa [azar que nadie puede saber](/es/recipes/randomness).
-- **Cartas ocultas:** la mesa la ven todos los que juegan. Lleva la mano en una [cosa propia](/es/guide/how-it-works#_3-cosas-propias-un-dueno) con `visibleTo`, y pon en la mesa solo lo que se juega.
+- **Dados:** `ctx.random()` en `apply` da lo mismo en todas las pantallas, y lo que un jugador ve al momento es lo que sale. Con un cliente modificado puede calcular su próximo número justo antes de jugar (nadie sabe más allá). Si eso importa, usa [azar que nadie puede saber](/es/guide/determinism).
+- **Cartas ocultas:** la mesa la ven todos los que juegan. Lleva la mano en una [cosa propia](/es/guide/things#cosas-propias-un-dueno) con `visibleTo`, y pon en la mesa solo lo que se juega.
 - **Se mantiene mientras haya alguien.** En el mundo abierto, `sleep` la guarda en el hub cuando se van todos. Las partidas de varios días, con una jugada de vez en cuando, son para la 0.6.
 - **Vale todo lo de una cosa compartida:** `gives` (lo que gana quien gana), `importance`, `fair` (quién pulsó antes), `crowd` (miles mirando). `game.thing` es la cosa de debajo: su líder, sus miembros, si es `provisional`.
+
+## Pruébalo
+
+La votación del [tablero de tareas](/es/guide/board) es un `turns` entero. Ejecútalo: `npx tsx examples/board/run.ts`.
+
+## Si algo falla, y qué sigue
+
+- Todo contesta `conflict`: `turn` o `valid` dicen que no. Pruébalo con `game.may(move)`.
+- Sigue con [salas y emparejamiento](/es/guide/rooms) y [lo que perdura](/es/guide/shared-world).

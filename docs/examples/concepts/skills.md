@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-The same rules work in a boss fight kept by a few of its players, or in a match with rollback. See [Items, effects, crafting, quests and PvP](/recipes/gameplay#active-and-passive-skills) and [Mounts, pets and skills](/recipes/companions#skills).
+The same rules work in a boss fight kept by a few of its players, or in a match with rollback. See [Items, effects, crafting, quests and PvP](/guide/gameplay#active-and-passive-skills) and [Mounts, pets and skills](/guide/gameplay#skills).

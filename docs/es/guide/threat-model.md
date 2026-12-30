@@ -1,3 +1,6 @@
+---
+description: "Quién puede atacar una app de Mesh2Play, con qué se encuentra cada ataque y con qué prueba se demuestra, y qué queda sin cubrir."
+---
 # Modelo de amenazas
 
 Esta página recoge qué protege Mesh2Play, de quién lo protege y dónde quedan riesgos. Es el punto de partida de una revisión de seguridad. `AUDIT.es.md` en el repositorio recoge todos los fallos encontrados hasta ahora y cómo se corrigieron.

@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Estas mochilas duran lo que la sala. Los objetos que son del jugador para siempre los guarda el hub: lo que da una cosa compartida (`gives`) va a las posesiones del jugador, y un crafteo que los gasta es un recibo que firma una máquina tuya. Mira [crafteo](/es/recipes/gameplay#crafteo) y [Economía fiable](/es/recipes/economy).
+Estas mochilas duran lo que la sala. Los objetos que son del jugador para siempre los guarda el hub: lo que da una cosa compartida (`gives`) va a las posesiones del jugador, y un crafteo que los gasta es un recibo que firma una máquina tuya. Mira [crafteo](/es/guide/gameplay#crafteo) y [Una economía de fiar](/es/guide/economy).

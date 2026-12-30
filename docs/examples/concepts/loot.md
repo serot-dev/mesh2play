@@ -32,4 +32,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Read [Drops and loot](/recipes/drops) (group loot: personal, shared or both) and [Randomness](/recipes/randomness). In a game the drop becomes an owned item with a `grant` receipt, so it cannot be granted twice.
+Read [Loot](/guide/drops) (group loot: personal, shared or both) and [Determinism and chance](/guide/determinism). In a game the drop becomes an owned item with a `grant` receipt, so it cannot be granted twice.

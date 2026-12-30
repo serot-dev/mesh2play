@@ -3,7 +3,7 @@ description: "Things done in turns or one move at a time: chess, cards, a quiz, 
 ---
 # In turns
 
-Chess, cards, a quiz, a vote, whose turn it is to speak in a meeting: some things change one move at a time, each one on what the one before left. `turns` is a [shared thing](/guide/how-it-works#_4-shared-things-a-committee) made for that. You write the rules; the players' screens keep it, with no server of yours in it.
+Chess, cards, a quiz, a vote, whose turn it is to speak in a meeting: some things change one move at a time, each one on what the one before left. `turns` is a [shared thing](/guide/things#shared-things-everybody-s) made for that. You write the rules; the players' screens keep it, with no server of yours in it.
 
 ```ts
 import { joinWorld, turns } from 'mesh2play';
@@ -32,6 +32,8 @@ game.onMove(({ by, move }) => animate(by, move));
 const { outcome } = game.play({ card: 7 }); // on this screen already
 if ((await outcome) !== 'confirmed') toast('Someone moved first');
 ```
+
+<Drawing name="turns" />
 
 ## What happens to a move
 
@@ -68,9 +70,18 @@ const ballot = turns<Ballot, { in: true } | { vote: 'yes' | 'no' } >({
 
 ## Good to know
 
-- **The rules run on every screen** and must give the same everywhere: nothing from outside them (`Math.random`, the date), as in any `step` ([Determinism](/guide/determinism)). `apply` gives a new state; the one it gets is frozen.
+- **The rules run on every screen** and must give the same everywhere: nothing from outside them (`Math.random`, the date), as in any `step` ([Determinism and chance](/guide/determinism)). `apply` gives a new state; the one it gets is frozen.
 - **Check the move in `valid`,** its shape too: a cheat can send anything. A move the rules break with is refused, and the rest go on.
-- **Dice:** `ctx.random()` in `apply` gives the same on every screen, and what a player sees at once is what comes out. A player with a modified client can work out its next number just before it moves (nobody's further ahead). When that matters, use [randomness nobody can know](/recipes/randomness).
-- **Hidden cards:** the table is seen by all who play. Keep a hand in an [own thing](/guide/how-it-works#_3-own-things-one-owner) with `visibleTo`, and put on the table only what is played.
+- **Dice:** `ctx.random()` in `apply` gives the same on every screen, and what a player sees at once is what comes out. A player with a modified client can work out its next number just before it moves (nobody's further ahead). When that matters, use [randomness nobody can know](/guide/determinism).
+- **Hidden cards:** the table is seen by all who play. Keep a hand in an [own thing](/guide/things#own-things-one-owner) with `visibleTo`, and put on the table only what is played.
 - **It is kept while somebody is there.** In the open world, `sleep` keeps it on the hub when everybody goes. Games played over days, a move now and then, are for 0.6.
 - **Everything of a shared thing works:** `gives` (what the winner gets), `importance`, `fair` (who pressed first), `crowd` (thousands watching). `game.thing` is the thing underneath: its leader, its members, whether it is `provisional`.
+
+## Try it
+
+`examples/judges` and `examples/board` use turns; the vote of [the task board](/guide/board#the-vote) is one, whole. Run it: `npx tsx examples/board/run.ts`.
+
+## If something fails, and what next
+
+- Everything answers `conflict`: `turn` or `valid` says no. Try it with `game.may(move)`.
+- Next: [rooms and matchmaking](/guide/rooms), [what lasts](/guide/shared-world).

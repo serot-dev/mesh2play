@@ -52,7 +52,7 @@ Bram: level 2 · gold 60 · sees 27 entities · 565 delta packets · 15 skills c
 Cora: level 3 · gold 139 · sees 18 entities · 560 delta packets · 15 skills cast
 ```
 
-El mismo servidor se usa en la [prueba de carga](/es/examples/benchmark).
+El mismo servidor se usa en la [prueba de carga](https://github.com/serot-dev/mesh2play/blob/main/examples/bench/README.es.md).
 
 ## Ejecútalo en tu ordenador
 

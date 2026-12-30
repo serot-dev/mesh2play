@@ -31,4 +31,4 @@ The panels, the accounts and the in-page hub come from `examples/concepts/kit.ts
 
 ## In your game
 
-Keep in the save what a player could keep in local storage: settings, cosmetics, quest flags. Anything with value (gold, items, ranking) must come from signed results, never from the save: see [Economy you can trust](/recipes/economy).
+Keep in the save what a player could keep in local storage: settings, cosmetics, quest flags. Anything with value (gold, items, ranking) must come from signed results, never from the save: see [Economy you can trust](/guide/economy).

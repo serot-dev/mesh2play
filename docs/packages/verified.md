@@ -71,7 +71,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 
 A shared thing (a boss, the ball, a door, a board) kept by a small committee instead of one owner. One member leads: it gathers the actions sent to the thing, runs one tick with them and sends the tick (its actions, and the hash of the state after it) to the others, who run it too and answer whether they got the same. A tick most of the committee has is confirmed: whoever leads next has it too.
 
-`world.shared` uses one for each thing. [How it works](/guide/how-it-works#_4-shared-things-a-committee) tells, with diagrams, what each member does and what happens when the leader goes, lies or is cut off; this is the reference, for a committee of your own.
+`world.shared` uses one for each thing. [How it works](/guide/things#shared-things-everybody-s) tells, with diagrams, what each member does and what happens when the leader goes, lies or is cut off; this is the reference, for a committee of your own.
 
 ```ts
 const boss = new Committee({ me, id: 'boss-1', spec: { spawn, step }, links, candidates: () => near, size: 3 });
@@ -140,13 +140,13 @@ A player that knows none takes the first one that most of a committee it knows s
 
 ### What it gives, and sleep
 
-- `gives(before, after, tick)`: what a tick gives, told by `onGift(fn)` on each member once confirmed, and once its actions are known to be real. `World` has the committee sign it for the hub ([what it gives](/guide/how-it-works#what-it-gives)).
-- `slept()` and `wake(kept, sleptMs)`: what it was when nobody kept it any more, read by each member of a committee that starts it, and what time did to it since. Players wait 1.5 s at most; then it goes on as spawned (`awake` false), giving nothing, until it is read. `counts(bytes)`: what to keep with the state so that nothing counts twice ([sleep and wake](/guide/how-it-works#sleep-and-wake)).
+- `gives(before, after, tick)`: what a tick gives, told by `onGift(fn)` on each member once confirmed, and once its actions are known to be real. `World` has the committee sign it for the hub ([what it gives](/guide/things#what-it-gives)).
+- `slept()` and `wake(kept, sleptMs)`: what it was when nobody kept it any more, read by each member of a committee that starts it, and what time did to it since. Players wait 1.5 s at most; then it goes on as spawned (`awake` false), giving nothing, until it is read. `counts(bytes)`: what to keep with the state so that nothing counts twice ([sleep and wake](/guide/committees#sleep-and-wake)).
 
 ### Limits
 
 - Of three, two crashing at the same moment leave it 10 s without a leader.
-- Two of three lying together are not caught: that is what a witness from outside is for ([who watches the committee](/guide/how-it-works#who-watches-the-committee)).
+- Two of three lying together are not caught: that is what a witness from outside is for ([who watches the committee](/guide/proof-of-play#who-watches-the-committee)).
 - After three ticks that change nothing the leader sends one only every half a lease; the first action wakes it.
 - Terms past 2^40 are refused.
 
@@ -165,7 +165,7 @@ For a game where every screen simulates everything and one input late cannot wai
 
 ### Netplay
 
-Rollback netcode over `PeerLinks`: online play that feels local. In a room of `joinWorld`, `lockstep` runs it. See [Online as easy as local](/recipes/netplay).
+Rollback netcode over `PeerLinks`: online play that feels local. In a room of `joinWorld`, `lockstep` runs it. See [Rollback: online as easy as local](/guide/netplay).
 
 ```ts
 const play = new Netplay({ links, me, players, sim, emptyInput, inputDelay: 2 });
@@ -199,7 +199,7 @@ session.advance();                                    // rollback if needed + si
 session.confirmedTick; session.stats;                 // { rollbacks, resimulatedTicks, stalls }
 ```
 
-`RollbackSession` also takes a player out from a tick on (`retire`), tells how far each player's inputs are known (`knownUntil`), gives the settled state for desync checks (`settledState`) and rolls forward from another screen's state (`resync`, with `history` ticks of inputs kept). `Netplay` uses them; see [Online as easy as local](/recipes/netplay).
+`RollbackSession` also takes a player out from a tick on (`retire`), tells how far each player's inputs are known (`knownUntil`), gives the settled state for desync checks (`settledState`) and rolls forward from another screen's state (`resync`, with `history` ticks of inputs kept). `Netplay` uses them; see [Rollback: online as easy as local](/guide/netplay).
 
 ### InputRelay
 
@@ -214,7 +214,7 @@ for (const frame of relay.confirmDue()) broadcast(frame); // each server tick: e
 
 ## With a server of your own
 
-For a game whose server decides everything: the client corrects itself to what the server says, and the server sends each client only what changed.
+For a game or app where one server decides everything: the client corrects itself to what the server says, and the server sends each client only what changed. A whole one, step by step: [examples/server](https://github.com/serot-dev/mesh2play/tree/main/examples/server).
 
 ### Reconciler
 

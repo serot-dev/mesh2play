@@ -36,4 +36,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Voz](/es/recipes/voice): privacidad de la IP con un relay TURN (`privacy: 'relay'`), por qué unirse a los pocos jugadores más cercanos y no a una multitud (cada voz que envías es un flujo que subes), el sonido en 3D en tu motor, y qué hacer si la voz se corta.
+Lee [Voz](/es/guide/voice): privacidad de la IP con un relay TURN (`privacy: 'relay'`), por qué unirse a los pocos jugadores más cercanos y no a una multitud (cada voz que envías es un flujo que subes), el sonido en 3D en tu motor, y qué hacer si la voz se corta.

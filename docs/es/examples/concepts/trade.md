@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lee [Economía fiable](/es/recipes/economy): recibos, lo que tiene cada jugador, mercados por zona con su propia moneda y comisión, y por qué los jugadores leen lo que tienen del hub en vez de guardarlo ellos.
+Lee [Una economía de fiar](/es/guide/economy): recibos, lo que tiene cada jugador, mercados por zona con su propia moneda y comisión, y por qué los jugadores leen lo que tienen del hub en vez de guardarlo ellos.

@@ -32,4 +32,4 @@ Los paneles, las cuentas y el hub dentro de la página salen de `examples/concep
 
 ## En tu juego
 
-Lo que ganan juntos los jugadores no necesita nada de esto escrito a mano: una [cosa compartida](/es/guide/how-it-works#lo-que-da) dice qué da, y lo firman quienes la llevan. Los jueces son para lo que va a una clasificación o vale mucho: tus propias máquinas, o jugadores que se ganaron la reputación (esta demo deja juzgar a cuentas nuevas con `judgeMinReputation: 0`; por defecto se piden 100). Lee [Proof-of-Play](/es/guide/proof-of-play) y [Economía fiable](/es/recipes/economy).
+Lo que ganan juntos los jugadores no necesita nada de esto escrito a mano: una [cosa compartida](/es/guide/things#lo-que-da) dice qué da, y lo firman quienes la llevan. Los jueces son para lo que va a una clasificación o vale mucho: tus propias máquinas, o jugadores que se ganaron la reputación (esta demo deja juzgar a cuentas nuevas con `judgeMinReputation: 0`; por defecto se piden 100). Lee [Proof-of-Play](/es/guide/proof-of-play) y [Una economía de fiar](/es/guide/economy).

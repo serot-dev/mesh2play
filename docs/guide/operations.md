@@ -1,21 +1,48 @@
-# Running the game: updates, staff and maintenance
+---
+description: "Run a Mesh2Play app day to day: updates, maintenance, news and events, staff, moderation, reports and undoing what a cheat won."
+---
+# The panel and day to day
 
-What day-to-day work looks like once the game is out, and the tools the hub gives you for it.
+**You will have** a panel on your hub, for a phone too, to see who is there, publish news and decide on reports.
 
-## Less to run than client-server
+<Drawing name="operate" />
 
-| Task | Classic client-server | Mesh2Play |
+## The staff page
+
+Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder; made for a phone too) and sign in with a staff account, so the log says who did what, or with the admin token. The page keeps nothing in the browser: closing it signs you out. Each one sees only what its roles allow:
+
+| Tab | What it does | Permission |
 |---|---|---|
-| Servers to keep alive | game servers per region, plus the backend | one small hub (PHP on any hosting, or Node); the game runs between players |
-| Shipping a browser update | upload the client, restart and redeploy every game server, often with downtime | upload the new files; players get them on their next load |
-| Updating the hub (PHP) | — | upload the files; nothing to restart, PHP reads them on the next request; the database migrates itself once |
-| Updating the hub (Node) | — | restart the process; it reloads its snapshot; sessions stay valid |
-| A server crashes | its players drop | running matches go on between players; whoever kept a shared thing and falls is replaced in about 0.5 s |
-| Moderation and support | your own tools | roles, mute, kick, temporary bans, grants and a staff log in both hubs |
+| Online | Each room, its players and how each one is connected | `flags` |
+| Reports | What players and committees say of whom, those with most by accounts with standing first | `judge` |
+| Appeals | Who appealed and why: it was right, or it was wrong and everything is given back | `judge` |
+| Player | By account, device key or email: its state, reports and verdicts; decide (with a ban, and undoing what it won, seen before you do it), mute, throw out, give, roles | the one for each thing |
+| Published | News, notices, events, settings and gifts: publish, change, end | `announce`, `config` |
+| Rooms | Every room; close one | `rooms` |
+| Server | Maintenance and the newest version of the game | `maintenance` |
+| Activity | What the hub noticed by itself, and what the staff did | `flags` |
+
+What cannot be taken back asks once more. Everything it does is in the [API](/packages/hub-api#api-v1): `adminMe(t)` says what somebody may do, and `adminAccount(t, q)` finds a player.
+
+### Who is online
+
+In code, `adminOnline(t)` (`flags`), a page at a time.
+
+| Column | What it shows |
+|---|---|
+| Player | Account (guest or not) |
+| Device | Phone, tablet or PC, and its network: easy or hard NAT, UDP blocked, IPv6 |
+| Role | What the game says (`player`, `spectator`) |
+| Connections | How many players of its room it reaches directly (local network, internet, TURN), through another player, through the hub, still connecting, or with no way |
+| Carrying | Pairs it carries for others, its neighbours on the game's mesh, and whether it reaches players on hard NATs without TURN |
+
+Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the anchor hub lists only the players who signal through it.
+
+![The panel of the hub: who is online](/captures/panel.png)
 
 ## Shipping an update
 
-**A browser game.** Nobody downloads or installs anything: upload the new build to your hosting or CDN. Name files by content (`buildManifest` and `AssetLoader` in the [SDK](/guide/sdk) do it) so a player never mixes old and new files. Players who open the game get the new version; for those already playing, tell the hub the newest version and let the game offer a reload:
+**A browser game.** Nobody downloads or installs anything: upload the new build to your hosting or CDN. Name files by content (`buildManifest` and `AssetLoader` in the [Accounts and characters](/guide/accounts) do it) so a player never mixes old and new files. Players who open the game get the new version; for those already playing, tell the hub the newest version and let the game offer a reload:
 
 ```ts
 import { HubClient } from '@mesh2play/hub';
@@ -132,7 +159,7 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/hub#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/hub#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (publish news, notices and events; with a gift, `grant` too), `config` (publish settings), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/operations#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/operations#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (publish news, notices and events; with a gift, `grant` too), `config` (publish settings), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
 
 Rules that keep staff honest:
 
@@ -157,36 +184,90 @@ Rules that keep staff honest:
 
 `t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags and reports are for a person to look at, never a ban on their own. A verdict is better than a bare ban: the player reads why, and may appeal.
 
-## The staff page
+## Reports, verdicts and appeals
 
-Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder; made for a phone too) and sign in with a staff account, so the log says who did what, or with the admin token. The page keeps nothing in the browser: closing it signs you out. Each one sees only what its roles allow:
+**Nobody loses anything because of what somebody says.** A slow phone, a bad network or two versions of a page can all look like a cheat for a moment, and a player may accuse another out of spite. So the hub tells apart what is *said*, what is *decided* and what is *taken back*:
 
-| Tab | What it does | Permission |
+| | What it is | What it does to the player |
 |---|---|---|
-| Online | Each room, its players and how each one is connected | `flags` |
-| Reports | What players and committees say of whom, those with most by accounts with standing first | `judge` |
-| Appeals | Who appealed and why: it was right, or it was wrong and everything is given back | `judge` |
-| Player | By account, device key or email: its state, reports and verdicts; decide (with a ban, and undoing what it won, seen before you do it), mute, throw out, give, roles | the one for each thing |
-| Published | News, notices, events, settings and gifts: publish, change, end | `announce`, `config` |
-| Rooms | Every room; close one | `rooms` |
-| Server | Maintenance and the newest version of the game | `maintenance` |
-| Activity | What the hub noticed by itself, and what the staff did | `flags` |
+| **Report** (`POST /v1/reports`) | What a player, or a committee that replaced its leader, says of another: `fault`, `cheating`, `abuse`, `name`, `other` | Nothing. It is a hint for the staff, one for each reporter, player and kind; those of accounts with standing come first |
+| **Verdict** (`POST /v1/admin/verdict`) | What a person of the staff decided after looking, with a reason the player reads | What it says, all optional: a ban (`until`, or `0`: until lifted), what it won undone (`undo`), and, for `cheating`, the reputation of its keys |
+| **Appeal** (`POST /v1/appeals`) | The player asks for the verdict to be looked at again: once, in its own words, banned too | Nothing until it is answered |
+| **Answer** (`POST /v1/admin/appeal`) | Upheld, or not | Not upheld: the ban is lifted, its reputation is back, and what was undone is given back, sold items' money too |
 
-What cannot be taken back asks once more. Everything it does is in the [API](/guide/hub#api-v1): `adminMe(t)` says what somebody may do, and `adminAccount(t, q)` finds a player.
+```ts
+// A player, from the game's menu (or `World` for a committee: `fault`).
+await hub.report(playerId, 'cheating', 'Went through the wall at 12:40');
 
-### Who is online
+// The staff (permission `judge`; with `ban` and `undo` to do those too).
+const { accounts } = await hub.adminReports(adminToken);         // who, how many, what was said last
+await hub.adminVerdict(adminToken, { account: id, kind: 'clean' });   // nothing there: its reports go
+const { verdict, undo } = await hub.adminVerdict(adminToken, {
+  account: id, kind: 'cheating', reason: 'Speed hack in three races on 12 May',
+  until: 0, undo: { since: Date.now() - 7 * 86_400_000 },
+});
+// (100 receipts at a time: while `undo.more`, go on with the same verdict.)
+if (undo?.more) await hub.adminUndo(adminToken, { account: id, since: Date.now() - 7 * 86_400_000, verdict: verdict!.id });
 
-In code, `adminOnline(t)` (`flags`), a page at a time.
+// The player, on a device it has played on, signed in or banned.
+const mine = await session.verdicts();                           // why
+await session.verdicts({ verdict: mine[0]!.id, text: 'It was my brother' });
 
-| Column | What it shows |
+// Whoever answers it: better somebody else than who decided.
+const { verdicts } = await hub.adminVerdicts(adminToken, { appealed: true });
+await hub.adminAppeal(adminToken, verdicts[0]!.id, false, 'You were right, sorry');   // (`more`: call it again)
+```
+
+- **What was taken by mistake can always be given back**: `POST /v1/admin/restore` does it for any undone receipt, without a verdict too. It gives again what the receipt gave, and says so in the ledger (`kind` `restore`). What cannot be done as it was is left as it is and said in `skipped` (`unavailable`: a craft whose materials, given back when it was undone, were spent since).
+- **A banned player is told so**: signing in, and any call with its old session, answer `403 banned` with its `account`, and `session.verdicts()` says why.
+- **A ban reaches the game in seconds.** `GET /v1/bans` is a list signed by the hub. `World` asks for it now and then (every ten minutes, each player at another moment) and passes it on: the first player to know tells the others, so nobody listens to the banned player any more, wherever it was. The list has a mark of each key, not the key: it tells nothing to whoever does not know the player already. A ban lifted goes round the same way.
+- The player sees its verdicts and what it said of others in its data export; not who decided, nor who reported it.
+
+## Undoing what a cheat caused
+
+A cheat found today may have earned things days ago, and passed them on. `POST /v1/admin/undo` undoes receipts with all they caused, and says exactly what it did. Ask for it first with `preview: true`: the same answer, and nothing changes.
+
+```ts
+const seen = await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000, preview: true });
+// { undone, items, refunds, kept, money, boards, lost, skipped, more }
+await hub.adminUndo(adminToken, { account: cheatId, since: Date.now() - 2 * 86_400_000 });
+await hub.adminUndo(adminToken, { receipts: [receiptId] });   // or only some receipts
+```
+
+| What the receipt did | Undone |
 |---|---|
-| Player | Account (guest or not) |
-| Device | Phone, tablet or PC, and its network: easy or hard NAT, UDP blocked, IPv6 |
-| Role | What the game says (`player`, `spectator`) |
-| Connections | How many players of its room it reaches directly (local network, internet, TURN), through another player, through the hub, still connecting, or with no way |
-| Carrying | Pairs it carries for others, its neighbours on the game's mesh, and whether it reaches players on hard NATs without TURN |
+| Gave an item, given since to a friend, or dropped and picked up by another | Taken from whoever has it, out of whatever holds it (a trade, the market, a house) |
+| Gave an item **sold** since, once or many times | Every sale is undone, the last first: each buyer has all its money back (the market's fee too), and the item goes |
+| The same, but one of the sellers no longer has the money | The last buyer keeps the item, so nobody innocent loses both; the first seller loses what it was paid. With `take: true` the item goes all the same, and the buyers get back what there is |
+| Gave an item used up to make another | What was made with it is undone too, and the other ingredients come back |
+| Gave money | Taken. What was already spent the account **owes** (`owed` in `GET /v1/assets`), paid from the next it earns |
+| Took money or items, changed an item | Given back, and as it was (only what nobody changed again since) |
+| Memberships, scores | Its days less; the leaderboard as if that score had never been |
 
-Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the anchor hub lists only the players who signal through it.
+Look at `kept` in the preview: an item sold to a friend for almost nothing, by somebody who then spent it, is one to `take`. An item dropped by one player and picked up by another is followed if it keeps its `uid` (the receipt that uses it up, then the one that gives it again).
+
+**Nothing is ever made from nothing.** The hub never pays a refund it does not take from somebody: otherwise a cheat could sell to a friend, pass the money to another and, once undone, both would be richer. The ledger keeps every line, and adds one that says it was undone (`kind` `undo`, `data.receipt`), which only the hub can write. If it was a mistake, `POST /v1/admin/restore` [gives it all back](#reports-verdicts-and-appeals).
+
+**On hold.** What players without standing give each other (a shared thing's loot, `committeeValuePerHour`) is used at once, but cannot go to another player for a minute (`committeeHoldSeconds`): not traded, not sold, nor what is bought or made with it (`until` on the item, `held` in the balances; `409 on_hold`). What judges with standing sign has no such wait.
+
+It is optional, and each game's choice:
+
+| `committeeHoldSeconds` | For | Against |
+|---|---|---|
+| `0` | Loot can be sold or given the moment it is picked up | A cheat found a few seconds later has to be followed through whoever has it by then |
+| `60` (default) | A little more than it takes the game to find a cheat by itself, so it is undone before it reached anybody; players hardly notice | A minute before a trade |
+| Hours or days | Time for your staff to look at what was reported | Honest players wait too: worth it for few things of much value |
+
+## Less to run than client-server
+
+| Task | Classic client-server | Mesh2Play |
+|---|---|---|
+| Servers to keep alive | game servers per region, plus the backend | one small hub (PHP on any hosting, or Node); the game runs between players |
+| Shipping a browser update | upload the client, restart and redeploy every game server, often with downtime | upload the new files; players get them on their next load |
+| Updating the hub (PHP) | — | upload the files; nothing to restart, PHP reads them on the next request; the database migrates itself once |
+| Updating the hub (Node) | — | restart the process; it reloads its snapshot; sessions stay valid |
+| A server crashes | its players drop | running matches go on between players; whoever kept a shared thing and falls is replaced in about 0.5 s |
+| Moderation and support | your own tools | roles, mute, kick, temporary bans, grants and a staff log in both hubs |
 
 ## Before a launch
 
@@ -195,4 +276,9 @@ Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`
 - Set `clientVersion` with every release, and put the version in room names when rules change.
 - Back up the database (PHP) or the snapshot (Node) before every hub update.
 
-See also [Deployment and scaling](/recipes/deployment).
+See also [Growing](/guide/scaling).
+
+## If something fails, and what next
+
+- `forbidden`: that account has no role for it, or its role changed and it has to sign in again.
+- Next: [growing](/guide/scaling).

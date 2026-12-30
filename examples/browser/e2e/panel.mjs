@@ -5,6 +5,7 @@
 // languages and ends it, closes a room and the server; a moderator sees only what it may do.
 //   node examples/browser/e2e/panel.mjs [url]   a hub that runs already (a PHP one too), with rooms of type `duel`; M2P_PHP_ADMIN, its admin token
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed). SHOTS=folder: a picture of each step.
+// With --captures (npm run docs:captures), takes the pictures the documentation shows, in English and Spanish.
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ const { HubClient } = await import(path.join(root, 'packages/hub/dist/index.js')
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
 const { generateKeyPair, signReceipt } = await import(path.join(root, 'packages/proof/dist/index.js'));
 const TOKEN = process.env.M2P_PHP_ADMIN ?? 'an-admin-token', run = Date.now().toString(36);
-let url = process.argv[2], srv;
+let url = process.argv.slice(2).find((a) => !a.startsWith('--')), srv;
 if (!url) {
   srv = createServer(toNodeHandler(createHub({ secret: 'p'.repeat(40), adminToken: TOKEN, bcryptCost: 4, ratePerMinute: 1e6, roomTypes: { duel: { max: 8, visibility: ['public', 'private'] } } }).fetch));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -41,12 +42,12 @@ const gold = async () => (await admin.adminAccount(TOKEN, ben.id)).balances.gold
 const puppeteer = (await import(process.env.PUPPETEER ?? 'puppeteer-core')).default;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--headless=new', '--lang=en'] });
 const errors = [], steps = {};
-const open = async () => {
+const open = async (language = 'en-GB') => {
   const page = await (await browser.createBrowserContext()).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/40[134]|window\.theirs|Content Security Policy/.test(m.text()) && errors.push(m.text()));
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
-  await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, 'language', { value: 'en-GB' }));
+  await page.evaluateOnNewDocument((value) => Object.defineProperty(navigator, 'language', { value }), language);
   await page.goto(`${url}/admin`);
   const stuck = async (what) => {
     console.log(JSON.stringify({ what, steps, errors, page: await page.$eval('main', (e) => e.innerText) }, null, 1));
@@ -71,12 +72,12 @@ const open = async () => {
   const says = (text) => page.waitForFunction((t) => document.getElementById('say').textContent.startsWith(t), { timeout: 10_000 }, text).then(() => page.$eval('#say', (e) => e.textContent), async () => `not said: ${text}, but "${await page.$eval('#say', (e) => e.textContent)}"`);
   const shows = (text) => page.waitForFunction((t) => document.getElementById('view').textContent.includes(t), { timeout: 10_000 }, text).then(() => true, () => false);
   const shot = (name) => (process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`), fullPage: true }) : null);
-  const signIn = async (email, password) => {
+  const signIn = async (email, password, button = 'Sign in') => {
     for (const [field, value] of [['input[type=email]', email], ['input[autocomplete=current-password]', password]]) {
       await page.$eval(field, (e) => (e.value = ''));
       await page.type(field, value);
     }
-    await press('Sign in');
+    await press(button);
   };
   return { page, press, fill, says, shows, shot, signIn };
 };
@@ -98,6 +99,13 @@ steps.once = await p.page.evaluate((n, room) => {
   return document.querySelector('#view .sum b').textContent === String(n) && at >= 0 && rows[at + 1].textContent.includes('hard NAT');
 }, new Set(here.map((x) => x.account ?? x.peer)).size, `lobby-${run}`) && here.filter((x) => x.peer === ben.k.publicKey).length === 2;
 await p.shot('1-online');
+if (process.argv.includes('--captures')) {
+  await p.page.screenshot({ path: path.join(root, 'docs/public/captures', 'panel.png') });
+  const spanish = await open('es-ES');
+  await spanish.signIn(gm.email, PASSWORD, 'Entrar');
+  await spanish.shows('NAT');
+  await spanish.page.screenshot({ path: path.join(root, 'docs/public/captures', 'panel-es.png') });
+}
 await p.press('Reports');
 steps.report = await p.shows('Goes through the walls');
 await p.shot('2-reports');

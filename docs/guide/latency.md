@@ -1,3 +1,6 @@
+---
+description: "How Mesh2Play hides latency: your own actions at once, the others from what really happened, shots checked against what the shooter saw."
+---
 # Hiding latency
 
 Light needs time to travel, and players are far apart. The rule behind everything here: **your own input never waits** (you see it at once, and it is corrected if it must be), and **the others are shown from what really happened**, or guessed only for as long as a guess is likely to be right.
@@ -12,45 +15,18 @@ With [`joinWorld`](/guide/quick-start) all of this is already working:
 | **A shot** (`affect`) | A hit on screen is a hit | Its target checks it against where it was when the shooter saw it, 250 ms back at most |
 | **A match of a few** (`lockstep`) | Fighting game controls | Rollback: everyone runs the match from everyone's input |
 
-### What the best games do, and the piece for each
+<Drawing name="latency" />
+
+## What the best games do, and the piece for each
 
 | Kind of game | Your own character | The other players | Piece |
 |---|---|---|---|
-| Fighting, platformer, small arena (up to about 8) | At once | Predicted, corrected by rollback | [`lockstep`](/recipes/netplay) |
+| Fighting, platformer, small arena (up to about 8) | At once | Predicted, corrected by rollback | [`lockstep`](/guide/netplay) |
 | Shooter, racing, action, MMO | At once | From their input, those in sight | `own`, with [shots fair to both](/guide/open-world#shots-fair-to-both) |
-| Something everybody fights over | Your action at once | The thing goes on whoever leaves | [`shared`](/guide/how-it-works#_4-shared-things-a-committee) |
-| [With a server of your own](/guide/first-game) | Predicted, corrected by the server | Between two real positions, about 100 ms behind | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
+| Something everybody fights over | Your action at once | The thing goes on whoever leaves | [`shared`](/guide/things#shared-things-everybody-s) |
+| [@mesh2play/verified](/packages/verified) | Predicted, corrected by the server | Between two real positions, about 100 ms behind | `Reconciler`, `Replicator`, `InterpolationBuffer`, `History` |
 
 The rest of this page is those pieces one by one, for a game that puts them together itself. They are in [`@mesh2play/verified`](/packages/verified) and [`mesh2play`](/packages/mesh2play).
-
-## Predict / rollback (GGPO / Photon Quantum style)
-
-```ts
-const session = new RollbackSession(sim, { players: ['a', 'b'], local: 'a', emptyInput: 0 });
-
-// each tick
-const sent = session.addLocalInput(readButtons());   // applied NOW on your screen
-net.send({ t: 'input', ...sent }, { reliable: false });
-session.advance();
-
-// when the authority confirms a tick
-session.addConfirmedFrame(frame.tick, frame.inputs);  // rolls back + re-simulates if a guess was wrong
-```
-
-How it works:
-
-1. Your input is applied immediately (no input lag).
-2. Remote inputs are **predicted** (by default: "they keep doing what they did").
-3. When the real input arrives and differs, the session restores the last correct snapshot and re-simulates up to now — in one frame, invisible to the player.
-4. If the prediction runs too far ahead (`maxPrediction`), the session briefly stalls instead of diverging.
-
-The simulation must be [deterministic](/guide/determinism) and implement `snapshot()`, `restore()` and `step(inputs)` — a `World` of the [game kit](/examples/game-kit) does all three.
-
-### The relay
-
-`InputRelay` is the tiny server piece: it confirms one tick at a fixed pace and replaces a missing input with a fallback, so **a player with a bad connection cannot freeze the others**. It never runs game logic, so it costs almost nothing. Call `confirmDue()` once per server tick: after waiting for a late tick it confirms the backlog at once, so the relay never stays behind.
-
-Try it: the [playable rollback duel](/examples/duel) lets you compare rollback, rollback with a small input delay (what fighting games do) and classic delay-based netcode at the same latency.
 
 ## Reconciliation (with a server that decides)
 
@@ -108,5 +84,15 @@ The client sends `seenTick` = the tick it was drawing (its interpolation buffer 
 ## Other levers
 
 - **Regions**: a world for each one (`joinWorld({ world })`), so players meet those near them.
-- **UDP lanes**: positions over WebTransport datagrams or WebRTC's fast channel ([Networking](/guide/networking)).
+- **UDP lanes**: positions over WebTransport datagrams or WebRTC's fast channel ([Connection](/guide/connection)).
 - **Prediction culling**: only predict what is near the local player; let the rest arrive confirmed.
+
+## Try it
+
+<Demo src="/demos/concepts/rollback.html" title="Rollback under a bad network" code="examples/concepts/rollback/main.ts" />
+
+## If something fails, and what next
+
+- Your own character waits: it is a `shared` thing and should be `own`.
+- The others jump: look at `world.net()` and at [When something fails](/guide/troubleshooting).
+- Next: [rollback](/guide/netplay).
