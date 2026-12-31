@@ -1,22 +1,54 @@
 ---
-description: "The four kinds of things in Mesh2Play, own, shared, ambient and topic: who runs each one, how to declare it and what its options do."
+description: "The three kinds of things in Mesh2Play, own, shared and ambient: who runs each one, how to declare it, what its options do, and what to do when hundreds follow it."
 ---
 # Kinds of things
 
-**Everything in your app is one of four kinds, and what tells them apart is whose it is.** Decide that and the library does the rest: who runs it, who it is sent to, and what happens when somebody leaves.
+**A thing is what is there now in your app: a character, a chest, a cursor.** There are three kinds, and one question tells them apart: **who changes it?** One person, several or nobody. Answer that and the library does the rest: who runs it, who it is sent to, and what happens when somebody leaves.
 
 <Drawing name="things" />
 
-| Kind | Who runs it | In a game | In an app |
+| Kind | Who changes it | Who runs it | Examples |
 |---|---|---|---|
-| **Own** (`own`, `presence`) | Its owner, on their device, at once | A character, a car | A cursor, an avatar, who has a hand up |
-| **Shared** (`shared`, `turns`) | A few of those present, one of whom leads | A boss, a chest, a door, a card table | A board, a vote, who presents |
-| **Ambient** (`world.ambient`) | Nobody: each screen works it out from the shared clock | Day and night, a patrol's route | A countdown, a timetable |
-| **Topic** (`world.topic`) | One person publishes, everybody passes it on | A scoreboard for thousands | The slides of a talk, a live document |
+| **1. Own** (`own`, `presence`, `topic`) | One person | That person, on their device, at once | A character, a car, a cursor, the slides of a talk |
+| **2. Shared** (`shared`, `turns`) | Several | A few of those present, one of whom leads | A boss, a chest, a door, a card table, a board, a vote |
+| **3. Ambient** (`world.ambient`) | Nobody | Nobody: each screen works it out from the shared clock | Day and night, a patrol's route, a countdown |
 
-If two people can change the same thing at once, it is **shared**. If only its owner changes it, it is **own**.
+- **Who sees it does not count.** Everybody sees your character, and it is still yours: it is own.
+- **Somebody else's shot does not make it shared.** They ask, and your device applies it: your health is still yours. A boss's health is nobody's in particular, so it is shared.
+- **Not everything is a thing.** A chat line goes by and is over, and a saved game must be there tomorrow: they have their place in [the whole map](#the-whole-map).
 
 ## Own things: one owner
+
+### `own`, `presence` or `topic`
+
+All three belong to one person, and nobody else changes them. They are told apart by two questions: does it have **rules**, and do **hundreds** follow it?
+
+| | `own` | `presence` | `topic` |
+|---|---|---|---|
+| What it is | Something that moves by rules: speed, walls, health | A value that only matters now | A value that hundreds follow |
+| What is sent | What its owner presses, when it changes | The value, at most `rate` times a second (10 unless you say otherwise) | What its owner publishes, passed on by everybody |
+| What the others do | Run the same rules, so it moves smoothly between messages | Show the last one that came | Show the last one that came |
+| Others can act on it | Yes, with `affect`: a shot, a heal | No | They can answer with `add`: applause |
+| For | A character, a car, an avatar that walks | A cursor, who is typing, a hand up, an emote | The slides of a talk, a commentary |
+
+```ts
+// own: how it starts and how it moves
+const hero = own<{ x: number }, number>({
+  idle: 0,
+  spawn: () => ({ x: 0 }),
+  step: (h, dir) => ({ x: h.x + dir * 4 }),
+});
+// presence: only what the value is
+const cursor = presence<{ x: number; y: number }>();
+// topic: who publishes it, and what everybody does with it
+const slides: WorldTopic<{ page: number }> = world.topic('slides', { root: speaker });
+if (slides.isRoot) slides.publish({ page: 3 });
+slides.onData((s) => show(s.page));
+```
+
+**Why not just one.** A character sent as a bare value would jump on the others' screens, from one message to the next. A cursor has no rules to run: nobody can work out where a hand will move the mouse. If you would write a `step` for it, it is `own`; if it is enough to say "this is how it is now", it is `presence`; and if hundreds need to know, it is `topic`.
+
+### How an `own` thing behaves
 
 - **Mine at once.** Each player runs its own things with its input, every tick, and sees the result at once: nothing waits for anyone.
 - **The others, exact.** A player sends its input when it changes, and the others run the same `step` with it, so between changes they see it where it is, not a guess. A late change is smoothed in over 120 ms instead of jumping.
@@ -26,20 +58,6 @@ If two people can change the same thing at once, it is **shared**. If only its o
 - **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
 - **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
 
-### `own` or `presence`
-
-Both belong to one person, and nobody else changes them. What tells them apart is whether the thing has **rules**.
-
-| | `own` | `presence` |
-|---|---|---|
-| What it is | Something that moves by rules: speed, walls, health | A value that only matters now |
-| What is sent | What its owner presses, when it changes | The value itself, at most `rate` times a second (10 unless you say otherwise) |
-| What the others do | Run the same rules, so it moves smoothly between messages | Show the last one that came |
-| Others can act on it (`affect`) | Yes: a shot, a heal | No |
-| For | A character, a car, an avatar that walks | A cursor, who is typing, a hand up, an emote |
-
-If you would write a `step` for it, it is `own`. If it is enough to say "this is how it is now", it is `presence`.
-
 ### Echo
 
 An **Echo** is what a player leaves on the others' screens when its signal drops: its thing goes on for a moment with the last input it sent, so a short cut goes unnoticed. The view says so with `echo`, in case you want to draw it differently. If its owner is back in time, it takes it over and the difference is smoothed; if not, the thing stands still until it is back or gone. An Echo only fills the screen: its owner says what really happened.
@@ -47,6 +65,8 @@ An **Echo** is what a player leaves on the others' screens when its signal drops
 Detail: [@mesh2play/verified](/packages/verified), [Hiding latency](/guide/latency).
 
 ## Shared things: everybody's
+
+Two ways here too: `shared`, where anybody may act at any time (a chest, a board), and [`turns`](/guide/turns), where one plays after another (chess, a quiz). What follows is `shared`.
 
 `step` is the rules: it gets the state and what people did since the last tick, and returns the new state. It must be [deterministic](/guide/determinism), because several devices run it.
 
@@ -123,9 +143,74 @@ weather.onState((w) => drawSky(w));
 
 `at(tick, ctx)` gets the tick (0 is the hub clock's 0) and random numbers that are the same on every screen for the same tick. What players change (a door they open, a resource they gather) is a shared thing instead; its schedule (a boss every two hours) is an `EventCalendar` on the same clock.
 
-## Topics: from one to many
+## When hundreds follow it
 
-One person publishes and thousands follow, each passing it on to a few: a talk's slides, a live document, a scoreboard. What followers `add` goes back up and counts once. The code is in [The open world](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document); the trees, in [Committees and trees](/guide/committees#crowds-two-trees).
+The kinds are the same three; what changes is **how the thing gets to everybody**. Up to a few tens of people, you do nothing. With hundreds, nobody could send to each of them, so each person passes it on to a few. You ask for it in one of these ways:
+
+| Whose it is | A few tens follow it | Hundreds follow it |
+|---|---|---|
+| One person's | `own`, `presence` | `world.topic`: that person publishes, and the rest pass it on. The slides of a talk, a commentary |
+| Everybody's | `shared`, `turns` | The same, with `crowd: true`. A world boss, a vote in a concert |
+| Nobody's | `world.ambient` | The same: it sends nothing |
+
+- **If who runs it leaves**, a topic stops, as it is that person's; a shared thing goes on with another.
+- **Those who follow can answer**: what each one sends with `add` (applause, hits) goes back up and counts once.
+
+The code is in [The open world](/guide/open-world#what-one-person-sends-to-hundreds-a-talk-a-commentary); how things are passed on, in [Committees and trees](/guide/committees#crowds-two-trees).
+
+## What goes by: messages
+
+A message is told once and nobody keeps it: who arrives later does not get it. If a newcomer must see it too, it is a thing.
+
+### Tell something: `world.send`
+
+A sound, "I am ready", a reaction that lasts a second. It goes to the players of the room or, in the open world, to those that see you; with a second argument, to one of them only. It does not come back to you.
+
+```ts
+world.send({ kind: 'wave' }); // to everybody here
+world.send({ kind: 'wave' }, friend); // to one
+world.on('message', (from, msg) => {
+  const m = msg as { kind?: unknown };
+  if (m?.kind === 'wave') showWave(from); // `msg` was written by another player's device: look at it before using it
+});
+```
+
+For a conversation use [`Chat`](/guide/chat), which already limits floods and takes your word filter.
+
+### Do something to somebody's thing: `world.affect`
+
+A shot, a heal, a push. You do not change the other's thing: you ask, and its owner's device applies it with the rules you wrote in `affect`. Everybody then sees the result.
+
+```ts
+const fighter = own<{ hp: number }, null>({
+  idle: null,
+  spawn: () => ({ hp: 100 }),
+  step: (f) => f,
+  affect: (f, action) => (action.name === 'heal' ? { hp: Math.min(100, f.hp + 10) } : f), // on its owner's device
+});
+world.affect(friend, 'heal', null); // on yours
+```
+
+`world.affectArea` does the same to everything within a radius, such as an explosion. For shots that are fair to both, see [Shots fair to both](/guide/open-world#shots-fair-to-both). To act on a **shared** thing it is [`act`, `attempt` or `add`](#what-players-do-to-it) instead.
+
+## The whole map
+
+Things are what is there **now**. The rest of what an app moves or keeps fits in three more places:
+
+| | What | Piece |
+|---|---|---|
+| **What is there now** (things) | One person's | `own`, `presence`, `topic` |
+| | Everybody's | `shared`, `turns` |
+| | Nobody's | `world.ambient` |
+| **What goes by** (messages) | A notice to those present, or to one | [`world.send`](#tell-something-world-send) |
+| | Something done to another's thing: a shot, a heal | [`world.affect`](#do-something-to-somebody-s-thing-world-affect) |
+| | Text and voice between people | [Chat](/guide/chat), [voice](/guide/voice) |
+| **What lasts** (the hub keeps it) | A saved game | [`save`](/guide/accounts) |
+| | Items, coins | [Economy](/guide/economy) |
+| | Rankings | [Leaderboards](/guide/economy#leaderboards) |
+| | A house, a world of blocks | [Keep and share a space](/guide/shared-world) |
+| | News, events and settings from your staff | [`world.published`](/guide/operations) |
+| **A whole match in step** | Every screen runs all of it: fighting, strategy | [`Netplay`, `lockstep`](/guide/netplay), instead of things |
 
 ## Try it
 

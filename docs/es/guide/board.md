@@ -138,7 +138,7 @@ const kept = await world.hub.sharedGet(space, 'board');              // { versio
 await world.hub.sharedPut(space, 'board', kept.version, tasks.state); // con cada cambio, una vez por segundo como mucho
 ```
 
-Un texto que escriben varias personas a la vez necesita otro tipo de cosa, que junte lo que escribió cada una, también sin conexión: `doc`, para la 0.6. Hasta entonces, que edite cada tarjeta una persona a la vez (`lead` la pasa de una a otra), o enchufa una librería hecha para eso sobre [`world.topic`](/es/guide/open-world#algo-que-siguen-muchos-un-boss-un-marcador-un-documento) con `ordered`.
+Un texto que escriben varias personas a la vez necesita otro tipo de cosa, que junte lo que escribió cada una, también sin conexión: `doc`, para la 0.6. Hasta entonces, que edite cada tarjeta una persona a la vez (`lead` la pasa de una a otra), o enchufa una librería hecha para eso sobre [`world.topic`](/es/guide/open-world#lo-que-una-persona-envia-a-cientos-una-charla-una-retransmision) con `ordered`.
 
 ## Pruébalo
 

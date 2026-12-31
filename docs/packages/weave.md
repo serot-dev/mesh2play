@@ -103,7 +103,7 @@ areas.focus([target]); areas.touch(attacker); areas.inSight; areas.neighbours; a
 
 ## Topic: something many follow
 
-A tree for something many players follow at once (a boss, a scoreboard, a document): what its root publishes goes down, signed by the root, each player passing it on to a few (8 on a computer; a phone takes fewer, and a computer takes a phone's place nearer the root); what the players send goes up, so the root hears a few messages whatever the crowd. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room (spread at random by how much); a player never takes an ancestor as its parent, and one whose parent goes asks its grandparent first. See [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document).
+A tree for something many players follow at once (the slides of a talk, a world boss): what its root publishes goes down, signed by the root, each player passing it on to a few (8 on a computer; a phone takes fewer, and a computer takes a phone's place nearer the root); what the players send goes up, so the root hears a few messages whatever the crowd. A newcomer asks its neighbours in the tree for a place, else the root, which sends it down to where there is room (spread at random by how much); a player never takes an ancestor as its parent, and one whose parent goes asks its grandparent first. See [Something many follow](/guide/open-world#what-one-person-sends-to-hundreds-a-talk-a-commentary).
 
 ```ts
 const boss = new Topic<BossState>({ me, name: 'boss:1', root: ownerId, links, near: () => neighbours, sign, verify: verifyValue });

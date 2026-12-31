@@ -54,7 +54,7 @@ En una aglomeración cada jugador solo ve a sus 16 más cercanos (10 en móvil, 
 | 500 | 45 | 20 | 48 | 223 | 0,5 % |
 | 1000 | 40 | 19 | 52 | 201 | 1,4 % |
 
-El trabajo de un jugador es el mismo con 80 o con 1000 alrededor. Más allá de los unos 70 que ve uno a uno, el mapa de un árbol muestra el resto ([más abajo](#algo-que-siguen-muchos-un-boss-un-marcador-un-documento)).
+El trabajo de un jugador es el mismo con 80 o con 1000 alrededor. Más allá de los unos 70 que ve uno a uno, el mapa de un árbol muestra el resto ([más abajo](#lo-que-una-persona-envia-a-cientos-una-charla-una-retransmision)).
 
 ## Ver toda la multitud
 
@@ -137,20 +137,19 @@ En la arena con niebla (`npx tsx examples/arena/run.ts 60 fog`: luchadores visib
 
 De qué protege: un tramposo que lea la red ve solo lo que su propia pantalla puede mostrar, más los sitios aproximados de quienes tiene cerca. De qué no: un jugador al que se le muestra algo puede pasárselo a un amigo fuera del juego, y cualquiera puede mentir sobre sus ojos o su sitio. Eso lo pilla Proof-of-Play.
 
-## Algo que siguen muchos: un boss, un marcador, un documento
+## Lo que una persona envía a cientos: una charla, una retransmisión
 
-Cada jugador ve a unas pocas decenas de otros uno a uno. Algo que todos los de alrededor siguen a la vez (un boss del mundo, el marcador de un asedio, un documento compartido) obligaría a su dueño a enviar a miles y a escuchar a miles. Unos árboles lo hacen en su lugar (`world.topic`): la raíz publica, firmado con la clave de su aparato, cada jugador lo pasa a unos pocos, y lo que envían los jugadores sube.
+Cada jugador ve a unas pocas decenas de otros uno a uno. Lo que una persona le cuenta a todos a la vez (las diapositivas de una charla, los comentarios de una partida) la obligaría a enviar a miles y a escuchar a miles. Unos árboles lo hacen en su lugar (`world.topic`): esa persona, la raíz, publica, firmado con la clave de su aparato, cada jugador lo pasa a unos pocos, y lo que envían los jugadores sube.
 
 ```ts
-type BossState = { hp: number; phase: number };
-const boss: WorldTopic<BossState> = world.topic('boss:dragon', { root: ownerId, map: 100 });
-boss.onData((b) => drawBoss(b)); // todos, también el dueño
-boss.add(25); // un golpe: el total de este jugador crece
-if (boss.isRoot) {
-  boss.onTotal((all, added) => (hp = maxHp - all)); // los golpes de cada jugador, cada uno contado una vez
-  boss.publish({ hp, phase }); // diez veces por segundo
+const talk: WorldTopic<{ page: number }> = world.topic('talk', { root: speaker, map: 100 });
+talk.onData((t) => showSlide(t.page)); // todos, también quien habla
+talk.add(1); // un aplauso: el total de esta persona crece
+if (talk.isRoot) {
+  talk.publish({ page: 3 });
+  talk.onTotal((all) => showClaps(all)); // los de todos, cada uno contado una vez
 }
-for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la forma de toda la multitud
+for (const c of talk.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la forma de toda la multitud
 ```
 
 - **Dos árboles.** Cada jugador pasa las cosas en uno de ellos y es una hoja en el otro, así que un jugador que se va, se atasca o miente está como mucho en un camino de cada jugador: lo que publica la raíz sigue llegando al momento por el otro camino, y un árbol que se queda detrás del otro menos de un segundo se arregla ahí. Si un árbol pierde tantos repetidores que se queda sin hueco, los jugadores que eran hojas en él también lo llevan hasta que vuelve a tenerlo. `paths: 1` reduce a la mitad los mensajes hacia abajo; entonces los que están debajo de un jugador cuya red se va esperan uno o dos segundos.
@@ -161,11 +160,11 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // la f
 - **Confianza.** Lo que publica la raíz se comprueba con su clave: cualquier otra cosa por el camino se pasa, pero no se acepta. Cada total se comprueba en la raíz con la clave de su jugador antes de contar (como mucho 1000 por segundo en un ordenador y 200 en un móvil, `checks`; el resto espera su turno): uno falsificado por el camino nunca cuenta, se avisa al hijo del que vino y desde entonces comprueba cada total que pasa, y al jugador que vuelve a falsificar se le suelta y se le rechaza diez minutos. Lo que una firma no puede decir es si los golpes eran posibles: compruébalo en la raíz (ningún golpe mayor de lo que hace un arma, no más de los que puede dar un jugador).
 - **El mapa.** Con `map`, cada jugador dice su celda y la raíz las cuenta una vez por segundo; todos reciben el recuento: la forma de toda la multitud, más allá de los que ve uno a uno.
 
-Aquí la raíz de un árbol es fija: los árboles se paran si se va. Algo que siguen muchos y que tiene que sobrevivir a quien lo lleva (un boss de mundo) es una [cosa compartida que sigue una multitud](#la-sigue-una-multitud-un-boss-de-mundo): su raíz es el líder de su comité, y otro toma los árboles.
+Aquí la raíz de un árbol es fija: los árboles se paran si se va. Lo que cambian varios, o tiene que sobrevivir a quien lo lleva (un boss de mundo), no es un topic, sino una [cosa compartida que sigue una multitud](#la-sigue-una-multitud-un-boss-de-mundo): su raíz es el líder de su comité, y otro toma los árboles.
 
 ## La sigue una multitud: un boss de mundo
 
-Con `crowd`, el líder del comité es también la raíz de dos árboles ([Algo que siguen muchos](#algo-que-siguen-muchos-un-boss-un-marcador-un-documento)): su estado baja por ellos a todos los que la siguen, por lejos que estén, y lo que suma cada jugador sube por ellos, comprobado en la raíz y contado por el comité.
+Con `crowd`, el líder del comité es también la raíz de dos árboles ([Lo que una persona envía a cientos](#lo-que-una-persona-envia-a-cientos-una-charla-una-retransmision)): su estado baja por ellos a todos los que la siguen, por lejos que estén, y lo que suma cada jugador sube por ellos, comprobado en la raíz y contado por el comité.
 
 ```ts
 type WorldDragon = { hp: number };

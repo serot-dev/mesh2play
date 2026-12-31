@@ -149,9 +149,9 @@ A world boss is followed by hundreds; its leader cannot send to each of them, no
 | Its leader crashes: the longest any screen waited for the boss | 0.20 s | 0.23 s | 0.23 s |
 | The whole crowd follows the new leader | 1.3 s | 1.4 s | 1.5 s |
 
-A topic (`world.topic`) uses the same trees with a fixed root (a scoreboard, a document): its trees stop if the root goes, so a thing that must outlive whoever runs it is a shared thing with `crowd`.
+A topic (`world.topic`) uses the same trees with a fixed root, one person (the slides of a talk): its trees stop if the root goes, so a thing that must outlive whoever runs it is a shared thing with `crowd`.
 
-Detail: [Something many follow](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document), [Followed by a crowd](/guide/open-world#followed-by-a-crowd-a-world-boss).
+Detail: [What one person sends to hundreds](/guide/open-world#what-one-person-sends-to-hundreds-a-talk-a-commentary), [Followed by a crowd](/guide/open-world#followed-by-a-crowd-a-world-boss).
 
 <Drawing name="trees" />
 

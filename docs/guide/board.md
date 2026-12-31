@@ -138,7 +138,7 @@ const kept = await world.hub.sharedGet(space, 'board');              // { versio
 await world.hub.sharedPut(space, 'board', kept.version, tasks.state); // on each change, once a second at most
 ```
 
-A text that several people write at once needs another kind of thing, which merges what each one wrote, also offline: `doc`, for 0.6. Until then, one person at a time edits a card (`lead` hands it over), or plug in a library made for it over [`world.topic`](/guide/open-world#something-many-follow-a-boss-a-scoreboard-a-document) with `ordered`.
+A text that several people write at once needs another kind of thing, which merges what each one wrote, also offline: `doc`, for 0.6. Until then, one person at a time edits a card (`lead` hands it over), or plug in a library made for it over [`world.topic`](/guide/open-world#what-one-person-sends-to-hundreds-a-talk-a-commentary) with `ordered`.
 
 ## Try it
 

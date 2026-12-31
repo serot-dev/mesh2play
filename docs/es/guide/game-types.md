@@ -29,7 +29,7 @@ Casi todo lo deciden dos preguntas: **cuántos están juntos** y **de quién es 
 | Estrategia en tiempo real | [`lockstep`](/es/guide/netplay#estrategia-solo-viajan-las-ordenes) solo con órdenes | Las pantallas comparan su estado | Emparejamiento, clasificaciones |
 | Idle, asíncronos | Nada en tiempo real | Recibos que comprueba el hub, cadenas de intentos | Libro de cuentas, tienda, clasificaciones |
 | Una sala virtual, un museo, una feria | [`own`](/es/guide/virtual-room) para cada avatar; lo que se expone, como `shared`. Con más de 16 personas, por áreas | Cada cambio, con tus reglas | [Voz según la distancia](/es/guide/voice), [chat](/es/guide/chat), [invitaciones](/es/guide/rooms) |
-| Un concierto, una charla, una clase para muchos | Un [tema](/es/guide/things#temas-de-uno-a-muchos) de quien lo dirige; manos y aplausos con `add` | Solo publica la raíz, y firma | Cuenta atrás (`world.ambient`), salas, roles del equipo |
+| Un concierto, una charla, una clase para muchos | Un [tema](/es/guide/things#cuando-la-siguen-cientos) de quien lo dirige; manos y aplausos con `add` | Solo publica la raíz, y firma | Cuenta atrás (`world.ambient`), salas, roles del equipo |
 | Un documento, un mapa, un plan entre varios | [`shared`](/es/guide/things) para cada parte, y lo guarda el hub ([datos compartidos](/es/guide/shared-world)) | Cada cambio sobre lo que dejó el anterior | Cuentas, `presence` para los cursores |
 | Tableros, votaciones, reuniones, pizarras | [`shared`, `turns` y `presence`](/es/guide/board) | Cada cambio, con tus reglas | Cuentas, guardados, voz |
 

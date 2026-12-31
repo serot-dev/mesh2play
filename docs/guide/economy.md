@@ -77,6 +77,36 @@ const quests = await game.rebuild(new Set<string>(), (s, r) => (r.kind === 'ques
 
 Shop purchases, trades and market sales are atomic hub operations — see [Trading](/guide/trading) and [Keep and share a space](/guide/shared-world); real-money products in [Real-money store](/guide/store).
 
+## Leaderboards
+
+A score reaches a leaderboard the same way as loot: in a receipt signed by others, never because its own player says so. The simplest is a shared thing that gives it when the match ends:
+
+```ts
+const race: WorldShared<Race, never> = world.shared(`race-${match}`, {
+  spawn,
+  step,
+  gives: (before: Race, after: Race) =>
+    finishedNow(before, after).map((r) => ({
+      id: `time/${match}/${r.player}`, // once for each match and player
+      player: r.player,
+      kind: 'score',
+      data: { board: 'lap-times', score: r.time }, // a whole number
+    })),
+});
+const { entries, mine } = await game.hub!.leaderboard('lap-times', 10); // the best ten, and your place
+```
+
+Tell the hub what each board is, in its [settings](/guide/hub-settings):
+
+| Setting | For |
+|---|---|
+| (none) | Each player's best score, the highest first |
+| `lowerIsBetter` | The lowest wins: lap times |
+| `sumBoards` | Scores add up: wins, a season's points |
+| `committeeBoards` | Boards that the players of a match may sign. Without it, a score needs [judges](/examples/judges) |
+
+With `committeeBoards`, two accounts besides the player's must sign, so a match of two puts no scores. Players who agree could sign one another's: use it only for boards that give no prize of value.
+
 ## What the cloud save is for
 
 Settings, key bindings, tutorial flags, cached snapshots. Never trust it for value.

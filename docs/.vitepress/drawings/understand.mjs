@@ -73,20 +73,20 @@ export const understand = {
 
   things: {
     h: 372,
-    title: ['Who runs each kind of thing', 'Quién lleva cada tipo de cosa'],
+    title: ['The three kinds of things, and who runs each', 'Los tres tipos de cosas, y quién lleva cada uno'],
     says: [
       'An own thing is run by its owner: a character, an avatar. A shared one by a committee of a few people near it: a chest, a board. An ambient one by nobody, it comes from the shared clock: day and night, a countdown.',
       'Una cosa propia la lleva su dueño: un personaje, un avatar. Una compartida, un comité de unas pocas personas cercanas: un cofre, un tablero. Una de ambiente no la lleva nadie, sale del reloj común: el día y la noche, una cuenta atrás.',
     ],
     draw: ({ area, person, text, line, box }) =>
-      area(10, 10, 340, 112, ['Own: its owner', 'Propia: su dueño'])
+      area(10, 10, 340, 112, ['1. Own: its owner', '1. Propia: su dueño'])
       + person(62, 62, ['Ana', 'Ana']) + line(80, 62, 118, 62, { k: 'player' }) + box(120, 44, 80, 36, ['hers', 'la suya'], [], { k: 'player' })
       + text(212, 60, ['A character', 'Un personaje'], { anchor: 'start', k: 'strong' }) + text(212, 78, ['An avatar, a cursor', 'Un avatar, un cursor'], { anchor: 'start' })
-      + area(10, 132, 340, 122, ['Shared: a committee', 'Compartida: un comité'])
+      + area(10, 132, 340, 122, ['2. Shared: a committee', '2. Compartida: un comité'])
       + person(32, 170, '') + person(32, 226, '') + person(72, 198, '')
       + line(47, 170, 118, 186, { k: 'player' }) + line(47, 226, 118, 210, { k: 'player' }) + line(87, 198, 118, 198, { k: 'player' }) + box(120, 180, 80, 36, ['for all', 'de todos'], [], { k: 'player' })
-      + text(212, 192, ['A chest, the ball', 'Un cofre, la pelota'], { anchor: 'start', k: 'strong' }) + text(212, 210, ['A board, a vote', 'Un tablero, un voto'], { anchor: 'start' })
-      + area(10, 264, 340, 98, ['Ambient: nobody', 'De ambiente: nadie'], { k: 'plain' })
+      + text(212, 192, ['A chest, the ball', 'Un cofre, el balón'], { anchor: 'start', k: 'strong' }) + text(212, 210, ['A board, a vote', 'Un tablero, un voto'], { anchor: 'start' })
+      + area(10, 264, 340, 98, ['3. Ambient: nobody', '3. Ambiental: nadie'], { k: 'plain' })
       + `<circle cx="62" cy="318" r="22" class="b-plain"/><path d="M62 304V318L72 324" class="l-soft"/>` + box(120, 300, 80, 36, ['the clock', 'el reloj'])
       + text(212, 314, ['Day and night', 'El día y la noche'], { anchor: 'start', k: 'strong' }) + text(212, 332, ['A countdown', 'Una cuenta atrás'], { anchor: 'start' }),
   },

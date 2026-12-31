@@ -21,15 +21,15 @@ Personas enlazadas entre sí (la malla, *mesh*) y un hub pequeño que guarda lo 
 
 ### Los tipos de cosas
 
-<img src="docs/public/drawings/things-es.svg" alt="Quién lleva cada tipo de cosa: su dueño, un comité o nadie" width="420">
+<img src="docs/public/drawings/things-es.svg" alt="Los tres tipos de cosas, y quién lleva cada uno: su dueño, un comité o nadie" width="420">
 
 | Tipo | Quién la lleva | En un juego | En una app |
 |---|---|---|---|
-| Propia, con reglas (`own`) | Su dueño; se mueve con reglas, así que los demás saben por dónde seguirá | Un personaje | Un avatar que camina |
-| Propia, solo un dato (`presence`) | Su dueño lo dice, y los demás lo muestran según llega | Un gesto, quién está listo | Un cursor, quién está escribiendo |
-| Compartida (`shared`, `turns`) | Un comité de los que están cerca | Un cofre, el balón | Un tablero, una votación |
-| Ambiental (`ambient`) | Nadie: sale del reloj común | El día y la noche | Una cuenta atrás |
-| Tema (`topic`) | Una persona publica y entre todos lo pasan | Un marcador para miles | Las diapositivas de una charla |
+| **1. Propia** (`own`, `presence`, `topic`) | Su dueño | Un personaje, un gesto | Un avatar, un cursor |
+| **2. Compartida** (`shared`, `turns`) | Un comité de los que están cerca | Un cofre, el balón | Un tablero, una votación |
+| **3. Ambiental** (`ambient`) | Nadie: sale del reloj común | El día y la noche | Una cuenta atrás |
+
+Lo que cuenta es quién la cambia, no quién la ve. Una cosa propia se escribe de una de tres formas. Con `own` tiene reglas (un personaje que corre y choca con las paredes), así que los demás saben por dónde seguirá. Con `presence` es solo un dato (dónde está un cursor), y los demás muestran el último que llegó. `topic` es un dato para cientos (las diapositivas de una charla): cada jugador lo pasa a unos pocos. Una cosa compartida llega a cientos igual, con `crowd: true` (un jefe de mundo).
 
 ### De lo que alguien hace a lo que se guarda
 

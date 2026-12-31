@@ -52,7 +52,7 @@ Each one has its page: what it is, what it does and how it works.
 - [**Anchor hub** That small server. Accounts, saves, items and rooms, on ordinary web hosting. It never runs the game.](/guide/hub)
 - [**Weave** The network. It links people directly; if two cannot, another person carries them, sealed.](/guide/connection)
 - [**Netmap** A map of who is close to whom on the internet, so each one links with whoever answers soonest.](/guide/connection#the-netmap)
-- [**Kinds of things** Own, shared, ambient or topic: say whose each thing is, and the library does the rest.](/guide/things)
+- [**Kinds of things** One person's, everybody's or nobody's: say whose each thing is, and the library does the rest.](/guide/things)
 - [**Committees and trees** A few of those present keep what is everybody's, and pass it to hundreds. If one leaves, another goes on.](/guide/committees)
 - [**Echo** When somebody's signal drops, their character goes on for a moment, and nobody else stops.](/guide/things#echo)
 - [**Proof-of-Play** What somebody earns counts when those who saw it sign it. Cheating stops paying.](/guide/proof-of-play)

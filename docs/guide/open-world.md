@@ -54,7 +54,7 @@ In a crowd each player sees only its nearest 16 (10 on phones, `crowd` in `joinW
 | 500 | 45 | 20 | 48 | 223 | 0.5 % |
 | 1000 | 40 | 19 | 52 | 201 | 1.4 % |
 
-A player's work stays the same with 80 or 1000 around it. Beyond the 70 or so it sees one by one, a tree's map shows the rest ([below](#something-many-follow-a-boss-a-scoreboard-a-document)).
+A player's work stays the same with 80 or 1000 around it. Beyond the 70 or so it sees one by one, a tree's map shows the rest ([below](#what-one-person-sends-to-hundreds-a-talk-a-commentary)).
 
 ## Seeing the whole crowd
 
@@ -137,20 +137,19 @@ In the arena in a fog (`npx tsx examples/arena/run.ts 60 fog`: fighters seen wit
 
 What it guards against: a cheater reading the network sees only what its own screen may show, plus rough places of those near it. What it cannot: a player that is shown something can pass it on to a friend outside the game, and anyone can lie about its eyes or its place. Proof-of-Play is what catches those.
 
-## Something many follow: a boss, a scoreboard, a document
+## What one person sends to hundreds: a talk, a commentary
 
-Each player sees a few dozen others one by one. A thing that everyone near it follows at once (a world boss, a siege's scoreboard, a shared document) would need its owner to send to thousands and hear from thousands. Trees do it instead (`world.topic`): the root publishes, signed with its device key, each player passes it on to a few, and what the players send goes up.
+Each player sees a few dozen others one by one. What one person tells everybody at once (the slides of a talk, a commentary on a match) would need them to send to thousands and hear from thousands. Trees do it instead (`world.topic`): that person, the root, publishes, signed with their device key, each player passes it on to a few, and what the players send goes up.
 
 ```ts
-type BossState = { hp: number; phase: number };
-const boss: WorldTopic<BossState> = world.topic('boss:dragon', { root: ownerId, map: 100 });
-boss.onData((b) => drawBoss(b)); // everyone, the owner too
-boss.add(25); // a hit: this player's total grows
-if (boss.isRoot) {
-  boss.onTotal((all, added) => (hp = maxHp - all)); // each player's hits, each counted once
-  boss.publish({ hp, phase }); // ten times a second
+const talk: WorldTopic<{ page: number }> = world.topic('talk', { root: speaker, map: 100 });
+talk.onData((t) => showSlide(t.page)); // everyone, the speaker too
+talk.add(1); // a clap: this person's total grows
+if (talk.isRoot) {
+  talk.publish({ page: 3 });
+  talk.onTotal((all) => showClaps(all)); // everybody's, each one counted once
 }
-for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the whole crowd's shape
+for (const c of talk.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the whole crowd's shape
 ```
 
 - **Two trees.** Each player passes things on in one of them and is a leaf in the other, so a player that goes, stalls or lies is on one way of each player at most: what the root publishes still arrives by the other way at once, and a tree that stays behind the other for under a second is mended there. If one tree loses so many relays that it has no room left, the players that were leaves in it carry it too until it has. `paths: 1` halves the messages down; those below a player whose network goes then wait a second or two.
@@ -161,11 +160,11 @@ for (const c of boss.map()?.cells ?? []) drawCrowd(c.x, c.y, c.players); // the 
 - **Trust.** What the root publishes is checked against its key: something else on the way is passed on but not taken. Each total is checked at the root against its player's key before it counts (1000 a second at most on a computer, 200 on a phone, `checks`; the rest wait their turn): one forged on the way is never counted, the child it came from is told and from then on checks every total it passes on, and the player that forges again is let go and refused for ten minutes. What a signature cannot tell is whether the hits were possible: check that at the root (no hit bigger than a weapon makes, no more than a player can).
 - **The map.** With `map`, each player says its cell and the root counts them once a second; everyone gets the counts: the shape of the whole crowd, beyond those it sees one by one.
 
-A tree's root here is fixed: the trees stop if it goes. A thing many follow that must outlive whoever runs it (a world boss) is a [shared thing followed by a crowd](#followed-by-a-crowd-a-world-boss): its root is its committee's leader, and another takes the trees over.
+A tree's root here is fixed: the trees stop if it goes. What several change, or must outlive whoever runs it (a world boss), is not a topic but a [shared thing followed by a crowd](#followed-by-a-crowd-a-world-boss): its root is its committee's leader, and another takes the trees over.
 
 ## Followed by a crowd: a world boss
 
-With `crowd`, the committee's leader is also the root of two trees ([Something many follow](#something-many-follow-a-boss-a-scoreboard-a-document)): its state goes down them to everyone following it, however far, and what each player adds goes up them, checked at the root and counted by the committee.
+With `crowd`, the committee's leader is also the root of two trees ([What one person sends to hundreds](#what-one-person-sends-to-hundreds-a-talk-a-commentary)): its state goes down them to everyone following it, however far, and what each player adds goes up them, checked at the root and counted by the committee.
 
 ```ts
 type WorldDragon = { hp: number };

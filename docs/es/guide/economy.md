@@ -77,6 +77,36 @@ const misiones = await game.rebuild(new Set<string>(), (s, r) => (r.kind === 'qu
 
 Las compras en la tienda, los intercambios y las ventas en el mercado son operaciones atómicas del hub: mira [Comercio](/es/guide/trading) y [Guardar y compartir un espacio](/es/guide/shared-world); los productos con dinero real, en [Tienda con dinero real](/es/guide/store).
 
+## Clasificaciones
+
+Una puntuación llega a una clasificación igual que el botín: en un recibo que firman otros, nunca porque lo diga su propio jugador. Lo más sencillo es una cosa compartida que la dé al acabar la partida:
+
+```ts
+const race: WorldShared<Race, never> = world.shared(`race-${match}`, {
+  spawn,
+  step,
+  gives: (before: Race, after: Race) =>
+    finishedNow(before, after).map((r) => ({
+      id: `time/${match}/${r.player}`, // una vez por partida y jugador
+      player: r.player,
+      kind: 'score',
+      data: { board: 'lap-times', score: r.time }, // un número entero
+    })),
+});
+const { entries, mine } = await game.hub!.leaderboard('lap-times', 10); // los diez mejores, y tu puesto
+```
+
+Dile al hub cómo es cada una en sus [ajustes](/es/guide/hub-settings):
+
+| Ajuste | Para |
+|---|---|
+| (ninguno) | La mejor puntuación de cada jugador, la más alta primero |
+| `lowerIsBetter` | Gana la más baja: tiempos de vuelta |
+| `sumBoards` | Las puntuaciones se suman: victorias, puntos de una temporada |
+| `committeeBoards` | Las que pueden firmar los jugadores de una partida. Sin él, una puntuación necesita [jueces](/es/examples/judges) |
+
+Con `committeeBoards` tienen que firmar dos cuentas además de la del jugador, así que una partida de dos no pone marcas. Unos jugadores de acuerdo podrían firmarse entre ellos: úsalo solo donde no haya un premio de valor.
+
 ## Para qué sirve el guardado en la nube
 
 Ajustes, controles, marcas del tutorial e instantáneas en caché. Nunca para cosas de valor.

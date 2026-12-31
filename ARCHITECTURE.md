@@ -21,15 +21,15 @@ People linked with each other (the *mesh*) and a small hub that keeps what lasts
 
 ### The kinds of things
 
-<img src="docs/public/drawings/things.svg" alt="Who runs each kind of thing: its owner, a committee, or nobody" width="420">
+<img src="docs/public/drawings/things.svg" alt="The three kinds of things, and who runs each: its owner, a committee, or nobody" width="420">
 
 | Kind | Who runs it | In a game | In an app |
 |---|---|---|---|
-| Own, with rules (`own`) | Its owner; it moves by rules, so the others know where it goes next | A character | An avatar that walks |
-| Own, just a value (`presence`) | Its owner says it, and the others show it as it comes | An emote, who is ready | A cursor, who is typing |
-| Shared (`shared`, `turns`) | A committee of those near it | A chest, the ball | A board, a vote |
-| Ambient (`ambient`) | Nobody: it comes from the shared clock | Day and night | A countdown |
-| Topic (`topic`) | One person publishes, everybody passes it on | A scoreboard for thousands | The slides of a talk |
+| **1. Own** (`own`, `presence`, `topic`) | Its owner | A character, an emote | An avatar, a cursor |
+| **2. Shared** (`shared`, `turns`) | A committee of those near it | A chest, the ball | A board, a vote |
+| **3. Ambient** (`ambient`) | Nobody: it comes from the shared clock | Day and night | A countdown |
+
+What counts is who changes it, not who sees it. An own thing is written in one of three ways. With `own` it has rules (a character that runs and bumps into walls), so the others know where it goes next. With `presence` it is only a value (where a cursor is), and the others show the last one that came. `topic` is a value for hundreds (the slides of a talk): each player passes it on to a few. A shared thing reaches hundreds the same way, with `crowd: true` (a world boss).
 
 ### From what somebody does to what is kept
 

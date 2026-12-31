@@ -29,7 +29,7 @@ Two questions decide nearly all of it: **how many are together**, and **whose ea
 | Real-time strategy | [`lockstep`](/guide/netplay#strategy-only-the-orders-travel) with orders only | Screens compare their state | Matchmaking, leaderboards |
 | Idle, asynchronous | Nothing in real time | Receipts checked by the hub, attempt chains | Ledger, store, leaderboards |
 | A virtual room, a museum, a fair | [`own`](/guide/virtual-room) for each avatar; what is on show as `shared`. Above 16 people, by areas | Each change, with your rules | [Voice by distance](/guide/voice), [chat](/guide/chat), [invitations](/guide/rooms) |
-| A concert, a talk, a class for many | A [topic](/guide/things#topics-from-one-to-many) from whoever leads it; hands and applause with `add` | Only the root publishes, signed | Countdown (`world.ambient`), rooms, staff roles |
+| A concert, a talk, a class for many | A [topic](/guide/things#when-hundreds-follow-it) from whoever leads it; hands and applause with `add` | Only the root publishes, signed | Countdown (`world.ambient`), rooms, staff roles |
 | A document, a map, a plan edited together | [`shared`](/guide/things) for each part, and the hub keeps it ([shared data](/guide/shared-world)) | Each change on what the one before left | Accounts, `presence` for the cursors |
 | Boards, votes, meetings, whiteboards | [`shared`, `turns` and `presence`](/guide/board) | Each change, with your rules | Accounts, saves, voice |
 

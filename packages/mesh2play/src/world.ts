@@ -334,7 +334,7 @@ export interface WorldShared<S, A> {
 
 /** Options of `World.topic`. */
 export interface WorldTopicOptions {
-  /** Who publishes and hears what goes up: the player that runs the thing (the boss's owner). */
+  /** Who publishes and hears what goes up: the one player whose thing it is (the speaker). */
   root: string;
   /**
    * Every message the root publishes reaches every player, in order (a chat, a document's edits);
@@ -360,7 +360,7 @@ export interface WorldTopicOptions {
   map?: number;
 }
 
-/** Something many follow at once (a boss, a scoreboard, a document): see `World.topic`. */
+/** What one player sends to hundreds (the slides of a talk, a commentary): see `World.topic`. */
 export interface WorldTopic<D, V extends TopicValue = number> {
   readonly name: string;
   readonly isRoot: boolean;
@@ -442,7 +442,7 @@ export interface World {
   /** Players to get at full rate besides the nearest (whom it aims at, its team). The rest come less often. */
   focus(players: readonly string[]): void;
   /**
-   * Joins the tree of something many follow at once (a boss, a scoreboard, a document): what its
+   * Joins the tree of what one player sends to hundreds (the slides of a talk, a commentary): what its
    * `root` publishes reaches everyone in it, signed, each player passing it on to a few; what the
    * players add goes up merged, so the root hears a few messages whatever the crowd. Every player
    * that follows it calls this with the same name and root (the root too). In any scene.

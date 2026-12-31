@@ -149,9 +149,9 @@ A un boss de mundo lo siguen cientos; su líder no puede enviar a cada uno, ni o
 | Se cae su líder: lo más que esperó una pantalla al boss | 0,20 s | 0,23 s | 0,23 s |
 | Toda la multitud sigue al nuevo líder | 1,3 s | 1,4 s | 1,5 s |
 
-Un tema (`world.topic`) usa los mismos árboles con una raíz fija (un marcador, un documento): sus árboles se paran si se va la raíz, así que una cosa que tiene que sobrevivir a quien la ejecuta es una cosa compartida con `crowd`.
+Un tema (`world.topic`) usa los mismos árboles con una raíz fija, una persona (las diapositivas de una charla): sus árboles se paran si se va la raíz, así que una cosa que tiene que sobrevivir a quien la ejecuta es una cosa compartida con `crowd`.
 
-Detalle: [Algo que siguen muchos](/es/guide/open-world#algo-que-siguen-muchos-un-boss-un-marcador-un-documento), [La sigue una multitud](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo).
+Detalle: [Lo que una persona envía a cientos](/es/guide/open-world#lo-que-una-persona-envia-a-cientos-una-charla-una-retransmision), [La sigue una multitud](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo).
 
 <Drawing name="trees" />
 

@@ -52,7 +52,7 @@ Cada una tiene su página: qué es, qué hace y cómo funciona.
 - [**Hub ancla** Ese servidor pequeño. Cuentas, partidas, objetos y salas, en un hosting web normal. Nunca ejecuta el juego.](/es/guide/hub)
 - [**Weave** La red. Enlaza a las personas directamente; si dos no pueden, las lleva otra, sin poder leer nada.](/es/guide/connection)
 - [**Netmap** Un mapa de quién está cerca de quién en internet, para enlazar a cada uno con quien antes le responde.](/es/guide/connection#el-netmap)
-- [**Tipos de cosas** Propia, compartida, ambiental o tema: di de quién es cada cosa y la librería hace el resto.](/es/guide/things)
+- [**Tipos de cosas** Propia, compartida o ambiental: di de quién es cada cosa y la librería hace el resto.](/es/guide/things)
 - [**Comités y árboles** Unos pocos de los presentes llevan lo que es de todos y lo pasan a cientos. Si uno se va, sigue otro.](/es/guide/committees)
 - [**Echo** Cuando alguien pierde la señal, su personaje sigue un momento, y nadie más se detiene.](/es/guide/things#echo)
 - [**Proof-of-Play** Lo que alguien gana cuenta cuando lo firman quienes lo vieron. Hacer trampas deja de compensar.](/es/guide/proof-of-play)
