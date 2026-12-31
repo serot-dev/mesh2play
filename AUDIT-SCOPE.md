@@ -7,8 +7,8 @@ Mesh2Play has been through 265 internal review passes (see `AUDIT.md`), but neve
 ## Priorities
 
 1. **Value paths in both hubs** (they must behave identically):
-   - `packages/hub/src/create-hub.ts` and `economy.ts`.
-   - `hub-php/src/App.php`, `Economy.php` and `Db.php`.
+   - `packages/hub/src/create-hub.ts`, its `parts` and `economy.ts`.
+   - `hub-php/src/App.php`, its `Parts`, `Economy.php` and `Db.php`.
    - `justice.ts` (reports, verdicts, bans, appeals), `witness.ts` and `publications.ts`, with `Justice.php`, `Witness.php` and `Publications.php`.
    - Receipts and batches, `decide`, audits, `transact`, trades, market, store, IAP (`iap.ts`, `Iap.php`), GDPR erase.
 2. **Signature and canonical JSON compatibility.** `@mesh2play/proof`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. A difference between implementations is a vulnerability: something accepted by one may be rejected by another.
@@ -58,8 +58,8 @@ Mesh2Play ha pasado 265 pasadas de revisión interna (consulta `AUDIT.es.md`), p
 ## Prioridades
 
 1. **Caminos del valor en los dos hubs** (deben comportarse igual):
-   - `packages/hub/src/create-hub.ts` y `economy.ts`.
-   - `hub-php/src/App.php`, `Economy.php` y `Db.php`.
+   - `packages/hub/src/create-hub.ts`, sus `parts` y `economy.ts`.
+   - `hub-php/src/App.php`, sus `Parts`, `Economy.php` y `Db.php`.
    - `justice.ts` (denuncias, veredictos, vetos, apelaciones), `witness.ts` y `publications.ts`, con `Justice.php`, `Witness.php` y `Publications.php`.
    - Recibos y lotes, `decide`, auditorías, `transact`, intercambios, mercado, tienda, compras dentro de la app (`iap.ts`, `Iap.php`), borrado RGPD.
 2. **Compatibilidad de firmas y JSON canónico.** `@mesh2play/proof`, `@mesh2play/core`, `hub-php/src/Canonical.php`, `native/core`. Cualquier diferencia entre implementaciones es una vulnerabilidad: algo que una acepta puede rechazarlo otra.

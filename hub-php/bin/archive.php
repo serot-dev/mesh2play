@@ -22,12 +22,7 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 /** Stops before the database is touched, removing the unfinished file. */
 function fail(string $msg, ?string $file = null): never
 {

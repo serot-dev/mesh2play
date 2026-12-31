@@ -16,12 +16,14 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 | Un solo edge hub, que releva a los jugadores y contesta por el hub | Se mide antes su carga con los dos trabajos a la vez; se prueba con uno que se cae, una clave robada, una sala repartida entre varios y un mundo abierto grande |
 | El panel: búsqueda de cuentas, staff y roles, calendario, estado de los edge hubs | |
 | Cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto, medido | Dice si hace falta la 0.7 |
+| Demo: un shooter en 3D, un proyecto completo como la carrera | No necesita nada nuevo; prueba de verdad los disparos justos, el 3D y las salas grandes |
 
 ### Etapa 2: funciones
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|
 | `doc` | Se combina sin conflictos (CRDT), también sin conexión: contador, conjunto, mapa, lista, texto, y un adaptador para una librería probada; papeles firmados por el hub; copias en el hub |
+| Demo: una app colaborativa, un documento que varios escriben a la vez con una pizarra dentro | Justo después de `doc`; parte de `examples/whiteboard` |
 | `secret` | Compromiso y luego revelado; nadie lo lee ni lo cambia antes de tiempo |
 | Partidas asíncronas y documentos guardados en el hub (los dos hubs) | Para `turns` y `doc` |
 | Crafteos y mejoras que hace el hub por sí solo, con un catálogo de recetas (`hub.craft`) | Hoy lo que quita objetos a un jugador necesita la firma de una máquina del dueño del juego; todo o nada, una vez, igual en los dos hubs |
@@ -32,8 +34,11 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 | Una multitud que vuelve a comprobar ticks | Los jugadores que siguen una cosa comprueban una muestra de sus ticks, así un líder y su comité juntos no pueden mentir a la multitud |
 | Un jefe por partes que dependen unas de otras | Cada parte su comité (las partes independientes ya pueden serlo); lo que una parte hace a otra lo acuerdan las dos en el mismo tick, así ninguna actúa sobre el estado viejo de la otra |
 | Comités sin líder (opcional) | Cada miembro ordena las acciones igual (por tiempo, dentro del límite de rebobinado), así ningún miembro espera al tick de otro |
+| Demo: un RPG online de mundo abierto | Al final de esta etapa, porque usa casi todo: personajes, botín, fabricar, comercio, gremios, jefes de mundo y multitudes. Por partes, y cada una se puede jugar |
 
-Las dos últimas se hacen solo si alguien las necesita.
+Los comités sin líder y el jefe por partes se hacen solo si alguien los necesita.
+
+Las demos se juegan desde la web, en ordenador y móvil, en inglés y español, con arte y nombres propios o libres. Cada una es también una prueba de la librería y de su documentación: se hace solo con los paquetes publicados y las guías, como lo haría alguien de fuera. Lo que estorbe se arregla en la librería, con su prueba, o en la guía, nunca con un parche en la demo.
 
 ### Etapa 3: que sea fácil empezar
 

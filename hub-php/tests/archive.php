@@ -5,12 +5,7 @@
 // owner-only and reads back to the Merkle root it prints, and a second run has nothing to do.
 // Usage: php hub-php/tests/archive.php <config.php>
 declare(strict_types=1);
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 $config = $argv[1] ?? '';
 $cfg = require $config;
 $db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);

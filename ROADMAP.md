@@ -16,12 +16,14 @@ In this order: what will be moved is tidied first, and what teaches how to start
 | One edge hub, that carries players and answers for the hub | Its load measured first with both jobs at once; tried with one that goes, a stolen key, a room spread over several and a big open world |
 | The staff page: search accounts, staff and roles, a calendar, the state of the edge hubs | |
 | What one hub holds, and 2,000 to 3,000 players in one place, measured | It says whether 0.7 is needed |
+| Demo: a 3D shooter, a whole project as the race is | It needs nothing new; it tries fair shots, 3D and big rooms for real |
 
 ### Stage 2: features
 
 | Part | What could go wrong, and how it is guarded |
 |---|---|
 | `doc` | Merges without conflicts (CRDT), offline too: counter, set, map, list, text, and an adapter for a proven library; roles signed by the hub; snapshots on the hub |
+| Demo: an app to work together, a document many write at once with a whiteboard inside | Right after `doc`; it starts from `examples/whiteboard` |
 | `secret` | Commit, then reveal; nobody reads or changes it before its time |
 | Asynchronous games and documents kept on the hub (both hubs) | For `turns` and `doc` |
 | Crafts and upgrades the hub does by itself, from a catalogue of recipes (`hub.craft`) | Today what takes a player's items needs a machine of the game's owner to sign it; all or nothing, once, the same in both hubs |
@@ -32,8 +34,11 @@ In this order: what will be moved is tidied first, and what teaches how to start
 | A crowd that re-checks ticks | Players following a thing check a sample of its ticks, so a leader and its committee together cannot lie to the crowd |
 | A boss in parts that depend on each other | Each part its own committee (parts that do not depend on each other already are); what one part does to another agreed by both in the same tick, so neither acts on the other's old state |
 | Committees without a leader (optional) | Every member orders the actions the same way (by time, within the rewind limit), so no member waits for another's tick |
+| Demo: an open-world online RPG | Last of this stage, as it uses nearly everything: characters, loot, crafting, trade, guilds, world bosses and crowds. Made in pieces, each one playable |
 
-The last two are done only if somebody needs them.
+Committees without a leader and a boss in parts are done only if somebody needs them.
+
+The demos are played from the website, on a computer or a phone, in English and Spanish, with art and names of their own or free. Each is also a test of the library and of its documentation: made with the published packages and the guides alone, as anybody else would. What gets in the way is put right in the library, with its test, or in the guide, never with a patch in the demo.
 
 ### Stage 3: easy to start
 

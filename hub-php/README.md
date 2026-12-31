@@ -17,7 +17,7 @@ Tested with the conformance suite on **MariaDB 10/11, PostgreSQL 16 and SQLite**
 
 Tested under Apache 2.4 with `mod_php` and the root `.htaccess` (the whole conformance suite and the hostile-input suites pass; `config.php`, `data/`, `src/` and `.htaccess` answer 403). Apache refuses an encoded slash (`%2F`) or broken percent-encoding in a path with its own 404/400 page before PHP runs; `HubClient` reads such pages by their status (`not_found`, `bad_request`). On nginx + PHP-FPM, point the root at `public/` and send every request to `index.php` (a tested server block is in the hub guide); nginx refuses headers over 8 KiB with its own 400 page, which `HubClient` reads as `bad_request`.
 
-To upgrade, upload the new files over the old ones and keep `config.php`: the first request migrates the database (workers take turns). Schema 16 converts MySQL/MariaDB tables to `utf8mb4_bin` once; on a large database, do it at a quiet hour.
+To upgrade, upload the new files over the old ones and keep `config.php` (the whole folder, `public/` and `src/Parts/` too): the first request migrates the database (workers take turns). Schema 16 converts MySQL/MariaDB tables to `utf8mb4_bin` once; on a large database, do it at a quiet hour.
 
 ## Configuration
 
@@ -36,7 +36,8 @@ Everything is in `config.php`, which the installer writes: `dsn`, `db_user` and 
 ```
 public/index.php     front controller
 public/install.php   installer (delete after use)
-src/App.php          routes and logic
+src/App.php          how a request comes in and goes out
+src/Parts/           each topic, with its routes: accounts, rooms, receipts, economy…
 src/Canonical.php    canonical JSON + Ed25519 (compatible with @mesh2play/core)
 src/Db.php           PDO wrapper, schema and automatic migrations (MySQL, PostgreSQL, SQLite)
 src/Economy.php      holdings, shop, trades, market, container contents, entitlements, orders (atomic, race-safe)

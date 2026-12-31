@@ -24,12 +24,7 @@ if (PHP_INT_SIZE < 8) {
     exit('{"error":"php_64bit_required"}');
 }
 
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 
 $configFile = getenv('M2P_CONFIG') ?: __DIR__ . '/../config.php';
 if (!is_file($configFile)) {

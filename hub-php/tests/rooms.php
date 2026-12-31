@@ -6,12 +6,7 @@
 // over; an expired link answers `expired`; guests stay out of rooms whose type does not allow them.
 // Usage: php hub-php/tests/rooms.php <config.php>
 declare(strict_types=1);
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 use Mesh2Play\Hub\Canonical;
 
 $cfg = require $argv[1] ?? '';

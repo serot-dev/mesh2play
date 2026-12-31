@@ -4,7 +4,9 @@
  * conformance suite that any hub must pass (the PHP one too).
  * @packageDocumentation
  */
-export { createHub, toNodeHandler, withClientIp, DEFAULT_STAFF_ROLES, type HubOptions, type HubStatus, type ExtraRoute, type NodeRequestLike, type NodeResponseLike } from './create-hub';
+export { createHub } from './create-hub';
+export { DEFAULT_STAFF_ROLES, type HubOptions, type HubStatus, type ExtraRoute } from './options';
+export { toNodeHandler, withClientIp, type NodeRequestLike, type NodeResponseLike } from './node-handler';
 export { DEFAULT_ROOM_TYPES } from './rooms';
 export type { EconomyOptions } from './economy';
 export { cloudflareTurn, turnOnly, type CloudflareTurnOptions, type TurnProvider } from './turn';

@@ -1,0 +1,101 @@
+// Mesh2Play — developed by Serot.Dev — MIT License
+/** Matchmaking: one ticket per account, or per party; close skills meet. */
+import { z } from 'zod';
+import { fail } from '../errors';
+import { randomHex } from '../text';
+import type { Hub } from './hub';
+import type { State } from './state';
+
+/** A ticket waits 30 s without a poll before it leaves its queue; a match is shown for 2 min. */
+export const MATCH_IDLE = 30_000, MATCH_KEEP = 120_000;
+/** How far apart in skill players may be: 100, widening by 10 per second the oldest has waited. */
+const matchWindow = (waitedMs: number) => 100 + Math.floor(waitedMs / 1000) * 10;
+
+export type MatchmakingHelpers = ReturnType<typeof matchmakingHelpers>;
+export function matchmakingHelpers({ tickets, now }: State) {
+  /** The ticket an account is in (its own, or its party leader's). */
+  const ticketOf = (account: string) => {
+    for (const [id, t] of tickets) if (t.members.includes(account)) return [id, t] as const;
+    return undefined;
+  };
+  /** Tickets still waiting in a queue, oldest first (polled in the last 30 s: closed games drop out). */
+  const waitingIn = (queue: string, size: number) =>
+    [...tickets.entries()].filter(([, t]) => !t.room && t.queue === queue && t.size === size && t.seen > now() - MATCH_IDLE)
+      .sort(([a, x], [b, y]) => x.joined - y.joined || (a < b ? -1 : 1));
+  const ticketView = (account: string) => {
+    const [, t] = ticketOf(account) ?? [];
+    if (!t || (t.room && t.matchedAt! < now() - MATCH_KEEP)) return { status: 'none' as const };
+    if (t.room) return { status: 'matched' as const, queue: t.queue, room: t.room, players: t.players! };
+    const waiting = waitingIn(t.queue, t.size).reduce((n, [, x]) => n + x.members.length, 0);
+    return { status: 'waiting' as const, queue: t.queue, size: t.size, waiting, since: t.joined };
+  };
+  /** Takes an account out of any queue (with its whole party ticket, if it was in one). */
+  const unqueue = (account: string) => {
+    const found = ticketOf(account);
+    if (found) tickets.delete(found[0]);
+  };
+
+  return { ticketOf, waitingIn, ticketView, unqueue };
+}
+
+export function matchmakingRoutes({ waitingIn, now, blocked, tickets, route, authed, body, Room, parties, partyOf, unqueue, ticketView, ticketOf }: Hub): void {
+  /**
+   * Forms every match it can (same rule as the PHP hub): each waiting ticket, oldest first, takes
+   * the next ones within its skill window that fit (a party counts all its members) and that
+   * nobody in the group blocked. A ticket nobody is close to never holds up the others.
+   */
+  function tryMatch(queue: string, size: number) {
+    let list = waitingIn(queue, size);
+    for (let i = 0; i < list.length; i++) {
+      const [firstId, first] = list[i]!;
+      const window = matchWindow(now() - first.joined);
+      const group = [firstId];
+      let players = [...first.members];
+      for (const [id, t] of list.slice(i + 1)) {
+        if (players.length === size) break;
+        if (players.length + t.members.length > size || Math.abs(t.skill - first.skill) > window) continue;
+        if (t.members.some((m) => players.some((p) => blocked(m, p)))) continue;
+        group.push(id);
+        players = [...players, ...t.members];
+      }
+      if (players.length < size) continue;
+      const room = `match:${randomHex(8)}`;
+      players.sort();
+      for (const id of group) Object.assign(tickets.get(id)!, { room, players, matchedAt: now() });
+      list = list.filter(([id]) => !group.includes(id));
+      i = -1; // start again from the oldest left
+    }
+  }
+  route('POST', '/match', async (req) => {
+    const a = await authed(req);
+    const b = await body(req, z.object({ queue: Room, size: z.number().int().min(2).max(64), skill: z.number().int().min(0).max(1_000_000).optional(), party: z.literal(true).optional() }));
+    const t = now();
+    for (const [id, x] of tickets) if ((x.room ? x.matchedAt! < t - MATCH_KEEP : x.seen < t - MATCH_IDLE)) tickets.delete(id);
+    let members = [a.id];
+    if (b.party) {
+      // The leader queues the whole party.
+      const p = parties.get(partyOf.get(a.id) ?? '') ?? fail(404, 'not_found');
+      if (p!.leader !== a.id) fail(403, 'forbidden');
+      if (p!.members.length > b.size) fail(400, 'bad_request');
+      members = [...p!.members];
+    }
+    for (const m of members) unqueue(m);
+    tickets.set(a.id, { queue: b.queue, size: b.size, skill: b.skill ?? 0, joined: t, seen: t, members });
+    tryMatch(b.queue, b.size);
+    return ticketView(a.id);
+  });
+  /** Poll it every few seconds while waiting: it keeps the ticket alive and forms matches. */
+  route('GET', '/match', async (req) => {
+    const a = await authed(req);
+    const [, t] = ticketOf(a.id) ?? [];
+    if (t && !t.room) {
+      t.seen = now();
+      tryMatch(t.queue, t.size);
+    }
+    return ticketView(a.id);
+  });
+  route('DELETE', '/match', async (req) => {
+    unqueue((await authed(req)).id);
+    return { ok: true };
+  });
+}

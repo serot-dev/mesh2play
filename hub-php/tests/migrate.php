@@ -4,12 +4,7 @@
 // schema versions, runs migrate() twice and checks they are back.
 // Usage: php hub-php/tests/migrate.php <config.php>
 declare(strict_types=1);
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 $cfg = require $argv[1];
 $db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);
 $db->migrate();

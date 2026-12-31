@@ -5,12 +5,7 @@
 // the cutoff, sent as text, was compared with an expression instead of a column.
 // Usage: php hub-php/tests/purge.php <config.php>
 declare(strict_types=1);
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 $cfg = require $argv[1] ?? '';
 $db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);
 $db->migrate();

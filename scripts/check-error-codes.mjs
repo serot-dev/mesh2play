@@ -26,7 +26,7 @@ const used = [
 ];
 for (const m of used) if (!codes.has(m[1])) problems.push(`a hub answers \`${m[1]}\`, which is not a HubErrorCode`);
 // Every createHub option is in the options table of both languages' settings page.
-const server = read('packages/hub/src/create-hub.ts');
+const server = read('packages/hub/src/options.ts');
 const body = server.slice(server.indexOf('export interface HubOptions'), server.indexOf('\n}\n', server.indexOf('export interface HubOptions')));
 for (const [, opt] of body.matchAll(/^ {2}(\w+)\??:/gm)) {
   for (const f of ['docs/guide/hub-settings.md', 'docs/es/guide/hub-settings.md']) if (!read(f).includes(`\`${opt}`)) problems.push(`${f}: option \`${opt}\` is not documented`);

@@ -17,7 +17,7 @@ Probado con la suite de conformidad en **MariaDB 10/11, PostgreSQL 16 y SQLite**
 
 Probado con Apache 2.4, `mod_php` y el `.htaccess` de la raíz (pasan la suite de conformidad entera y las de entradas hostiles; `config.php`, `data/`, `src/` y `.htaccess` contestan 403). Apache rechaza una barra codificada (`%2F`) o una codificación rota en la ruta con su propia página 404 o 400, antes de que se ejecute PHP; `HubClient` lee esas páginas por su estado (`not_found`, `bad_request`). Con nginx y PHP-FPM, apunta la raíz a `public/` y manda todas las peticiones a `index.php` (en la guía de instalación hay un bloque probado); nginx rechaza las cabeceras de más de 8 KiB con su propia página 400, que `HubClient` lee como `bad_request`.
 
-Para actualizar, sube los archivos nuevos encima de los viejos y conserva `config.php`: la primera petición actualiza la base de datos (los procesos se turnan). Antes, haz una copia. El esquema 16 convierte una vez las tablas de MySQL o MariaDB a `utf8mb4_bin`; con una base de datos grande, hazlo a una hora tranquila.
+Para actualizar, sube los archivos nuevos encima de los viejos y conserva `config.php` (la carpeta entera, también `public/` y `src/Parts/`): la primera petición actualiza la base de datos (los procesos se turnan). Antes, haz una copia. El esquema 16 convierte una vez las tablas de MySQL o MariaDB a `utf8mb4_bin`; con una base de datos grande, hazlo a una hora tranquila.
 
 ## Configuración
 
@@ -36,7 +36,8 @@ Todo está en `config.php`, que escribe el instalador: `dsn`, `db_user` y `db_pa
 ```
 public/index.php     la entrada
 public/install.php   el instalador (bórralo después)
-src/App.php          rutas y lógica
+src/App.php          cómo entra y sale una petición
+src/Parts/           cada tema, con sus rutas: cuentas, salas, recibos, economía…
 src/Canonical.php    JSON canónico + Ed25519 (compatible con @mesh2play/core)
 src/Db.php           PDO, esquema y actualizaciones automáticas (MySQL, PostgreSQL, SQLite)
 src/Economy.php      lo que tiene cada cual, tienda, intercambios, mercado, contenedores, derechos, pedidos (atómico)

@@ -5,6 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ## [Unreleased]
 
 ### Changed
+- Both hubs are split by topic, with the same parts by the same names: `packages/hub/src/parts` and `hub-php/src/Parts`; the conformance suite too, in `packages/hub/src/conformance`. They do the same as before. **To update a PHP hub, upload the whole folder**, `public/` and the new `src/Parts/` included, and keep `config.php`.
 - Dependencies up to date. The native core, built from source, needs Rust 1.88 or newer (its cryptography crates do).
 
 ## [0.5.0] - 2026-12-30

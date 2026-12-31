@@ -5,12 +5,7 @@
 // Usage: php hub-php/tests/turn-provider.php [http://127.0.0.1:8799/cloudflare]  (the stand-in of
 // packages/hub/test/stripe-mock.mjs; without it only the offline checks run)
 declare(strict_types=1);
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Mesh2Play\\Hub\\';
-    if (str_starts_with($class, $prefix)) {
-        require __DIR__ . '/../src/' . substr($class, strlen($prefix)) . '.php';
-    }
-});
+require __DIR__ . '/../src/autoload.php';
 use Mesh2Play\Hub\TurnProvider;
 
 $check = static function (bool $ok, string $what): void {

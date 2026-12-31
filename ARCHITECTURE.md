@@ -69,7 +69,7 @@ The packages, in order: `core`, `proof`, `hub`, `weave`, `verified`, `mesh2play`
 | To add | Touch | And also |
 |---|---|---|
 | A new kind of thing or activity | `packages/mesh2play/src`, **on top of `shared`** (as `turns.ts` is) | An example that is a game and one that is not |
-| Something that is kept or asked for | Both hubs: `packages/hub/src` and `hub-php/src` | A case in `conformance.ts`, a method in `client.ts` |
+| Something that is kept or asked for | Both hubs, the part of its topic: `packages/hub/src/parts` and `hub-php/src/Parts` | A case in `packages/hub/src/conformance`, a method in `client.ts` |
 | Something only one product needs | Nothing in the library: a route of its own in the hub ([Adding your own](https://serot-dev.github.io/mesh2play/guide/extending)) | |
 | Another way to connect | `packages/weave/src/transport` | A test on the simulated network (`SimNet`) |
 | How a committee works | `packages/verified/src/committee.ts` | Tests with a crash, a split and a liar |
@@ -77,6 +77,20 @@ The packages, in order: `core`, `proof`, `hub`, `weave`, `verified`, `mesh2play`
 | A new package | Hardly ever: only for something optional that most would not want | |
 
 If a piece does not fit in the parts above, talk about it first, in an issue.
+
+### Inside the hub
+
+Both hubs are split by topic, with the same parts by the same names (`rooms.ts` and `Rooms.php`, `receipts.ts` and `Receipts.php`…). Each part has its routes and what they need.
+
+| | Node (`packages/hub/src`) | PHP (`hub-php/src`) |
+|---|---|---|
+| How a request comes in and goes out | `create-hub.ts` | `App.php` |
+| One topic: its routes, and what it offers the others | `parts/<topic>.ts` | `Parts/<Topic>.php` |
+| What all parts share | `parts/state.ts`; `parts/hub.ts` puts them together | `Parts/State.php` |
+| The rules of the big ones, apart from the requests | `economy.ts`, `rooms.ts`, `justice.ts`, `publications.ts` | `Economy.php`, `Rooms.php`, `Justice.php`, `Publications.php` |
+| What must be the same in both | `conformance/<topic>.ts` | The same suite |
+
+Only Node has `parts/snapshots.ts`: it keeps everything in memory, and PHP in its database.
 
 ## Rules that hold everywhere
 
