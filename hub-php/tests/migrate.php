@@ -21,6 +21,9 @@ $db->pdo->exec('ALTER TABLE m2p_listings DROP COLUMN buyout');
 // (SQLite drops no column that has an index.)
 $db->pdo->exec(str_starts_with((string) $cfg['dsn'], 'mysql') ? 'DROP INDEX m2p_accounts_muted ON m2p_accounts' : 'DROP INDEX m2p_accounts_muted');
 $db->pdo->exec('ALTER TABLE m2p_accounts DROP COLUMN muted_until');
+// Before schema 37: a ticket that did not say its least players leaves the queue (its player queues again).
+$db->pdo->exec('ALTER TABLE m2p_tickets DROP COLUMN min_size');
+$db->upsert('m2p_tickets', ['account' => 'migrate-queued', 'ticket' => 'migrate-queued', 'queue' => 'migrate', 'size' => 2, 'skill' => 0, 'joined' => 1, 'seen' => 1], ['account']);
 // Before schema 30: what a report took with no proof, and the empty row of an erased account (a banned one stays).
 $db->upsert('m2p_reputation', ['node' => str_repeat('e', 64), 'score' => -13], ['node']);
 $db->upsert('m2p_reports', ['reporter' => 'migrate-test', 'node' => str_repeat('e', 64), 'value' => -20], ['reporter', 'node']);
@@ -42,6 +45,10 @@ foreach ([$junk, $staff] as $id) {
 $db->run("INSERT INTO m2p_staff_log (at, actor, action, target, detail) VALUES (1, 'migrate', 'resolve', ?, 'rejected')", [$staff]);
 $db->migrate(['migrate.time']);
 $db->migrate(['migrate.time']); // idempotent
+if ($db->one("SELECT 1 FROM m2p_tickets WHERE account = 'migrate-queued'")) {
+    fwrite(STDERR, "migrate: a ticket from before `min`\n");
+    exit(1);
+}
 if (array_column($db->all('SELECT id FROM m2p_receipts WHERE id IN (?, ?)', [$junk, $staff]), 'id') !== [$staff]) {
     fwrite(STDERR, "migrate: rejected receipts\n");
     exit(1);

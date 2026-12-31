@@ -10,6 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ### Added
 - **An edge hub asks the hub for all its players at once** (`POST /v1/edge/relay`, `HubClient.edgeRelay`), over the link each one already has with it. With 2,000 players in one open world and four edge hubs, the hub gets 22 requests a second instead of 718. The players of a room can be on different edge hubs, or on none; when one goes, they take the next or ask the hub themselves. A stolen edge key opens no player's session and reads no signal, and signals are signed, so an edge hub cannot change them. `GET /v1/ice` gives each player its `pass` for it.
 - **The staff page (`/admin`) lists the accounts**, with a search by the start of an email, a character's name or an id, and shows only those with a role, banned or muted; a tab for the staff, with who has each role, what it may do, and giving one; what is published on a calendar; and how each edge hub is doing. In code, `adminAccounts`, `adminRoleList` and `adminEdges` (`GET /v1/admin/accounts`, `/admin/roles`, `/admin/edges`).
+- **A match can start without everybody** (`rooms.match({ …, min, waitSeconds })`, `HubClient.findMatch`): full at once, or with `min` players at least when the first of them has waited `waitSeconds`. Matches of up to 100 players, where it was 64. [When there are not enough people](docs/guide/rooms.md#2-when-there-are-not-enough-people).
 - A staff permission, `accounts`: the list of accounts shows emails. Of the default roles, `admin` and `gm` have it. If you set your own `staffRoles` (`staff_roles`), add it to whoever should see the list.
 - `examples/bench/hub-players.ts`: how many players one hub holds, over real HTTP. [What it measured](docs/guide/scaling.md#how-many-players-one-hub-holds).
 - `EdgeLink.ask`, `EdgeDoorOptions.answer` and `EdgeSignals` in `@mesh2play/weave`; `examples/bench/edge-world.ts`.
@@ -19,7 +20,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 - Both hubs did work that grew with how many were in the room, and the PHP hub with how many accounts it had. A Node hub with 5,000 players in one open world goes from 79 % of a core to 31 %; on the PHP hub with 6,000, 99 % of the short requests are answered within 0.3 s, where half took 2.5 s.
 
 ### Changed
-- PHP hub: schema 36 (`m2p_presence.edge`, `m2p_edges` and three indexes of `m2p_accounts`; `m2p_revocations` is gone), done by itself on the first request.
+- PHP hub: looking for a match asks for the blocks of a queue once, not once for each pair of tickets.
+- PHP hub: schema 37 (`m2p_tickets.min_size` and `wait_s`, `m2p_presence.edge`, `m2p_edges` and three indexes of `m2p_accounts`; `m2p_revocations` is gone), done by itself on the first request.
 - Both hubs are split by topic, with the same parts by the same names: `packages/hub/src/parts` and `hub-php/src/Parts`; the conformance suite too, in `packages/hub/src/conformance`. They do the same as before. **To update a PHP hub, upload the whole folder**, `public/` and the new `src/Parts/` included, and keep `config.php`.
 - Dependencies up to date. The native core, built from source, needs Rust 1.88 or newer (its cryptography crates do).
 

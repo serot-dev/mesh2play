@@ -137,6 +137,16 @@ describe.each(targets)('concurrency storms (%s hub)', (_name, client) => {
     for (const m of seen) if (m.status === 'matched') expect(m.players.length).toBe(4);
   });
 
+  it(`${N} players queue at once for matches that need not be full: everyone in exactly one match, and it is the match it says`, async () => {
+    const players = await Promise.all(Array.from({ length: N }, () => user()));
+    await Promise.all(players.map((p) => p.c.findMatch(`few-${run}`, 8, 0, { min: 1, waitSeconds: 0 })));
+    const seen = await Promise.all(players.map((p) => p.c.matchStatus()));
+    const rooms = new Map<string, string[]>();
+    for (const [i, m] of seen.entries()) if (m.status === 'matched') rooms.set(m.room, [...(rooms.get(m.room) ?? []), players[i]!.id]);
+    expect([...rooms.values()].flat().length).toBe(N);
+    for (const m of seen) if (m.status === 'matched') expect(m.players).toEqual(rooms.get(m.room)!.sort());
+  });
+
   it('the players of a match asking for its room all at once: one room, with every one of them', async () => {
     for (let round = 0; round < 4; round++) {
       const queue = `room-${run}-${n++}`, players = await Promise.all(Array.from({ length: 8 }, () => user()));

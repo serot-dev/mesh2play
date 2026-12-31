@@ -35,4 +35,30 @@ export async function matchmakingChecks({ check, uniq, user }: Kit): Promise<voi
     assert((await left.c.matchStatus()).status === 'none', 'cancelled');
     await expectError(left.c.findMatch(q2, 1), 'bad_request');
   });
+
+  await check('matchmaking: after the longest wait, `min` players are enough; before it, only a full match', async () => {
+    const q = `conf-${uniq()}`, few = { min: 2, waitSeconds: 1 };
+    const [a, b, c, d] = [await user(), await user(), await user(), await user()];
+    await a.c.createParty(2);
+    await a.c.inviteToParty(b.id);
+    await b.c.joinParty((await b.c.party()).invites[0]!.party);
+    assert((await d.c.findMatch(q, 4)).status === 'waiting', 'a full match or none');
+    const alone = await c.c.findMatch(q, 4, 0, few);
+    assert(alone.status === 'waiting' && alone.waiting === 1, 'only those that ask for the same count');
+    await new Promise((r) => setTimeout(r, 1100));
+    assert((await c.c.matchStatus()).status === 'waiting', 'fewer than `min`: it goes on waiting');
+    // The first of them has waited enough: whoever comes completes it, a party whole.
+    const am = await a.c.findMatch(q, 4, 0, { ...few, party: true });
+    const [bm, cm] = [await b.c.matchStatus(), await c.c.matchStatus()];
+    assert(am.status === 'matched' && bm.status === 'matched' && cm.status === 'matched' && am.room === bm.room && am.room === cm.room, `together ${JSON.stringify([am, bm, cm])}`);
+    assert(am.status === 'matched' && JSON.stringify(am.players) === JSON.stringify([a.id, b.id, c.id].sort()), 'three of four');
+    assert((await d.c.matchStatus()).status === 'waiting', "nobody's `min` starts the match of whoever wanted it full");
+    // Full at once, whatever the wait; and alone, without one.
+    const far = { min: 1, waitSeconds: 600 };
+    assert((await a.c.findMatch(`${q}-full`, 2, 0, far)).status === 'waiting' && (await b.c.findMatch(`${q}-full`, 2, 0, far)).status === 'matched', 'full: no wait');
+    const solo = await c.c.findMatch(`${q}-solo`, 100, 0, { min: 1, waitSeconds: 0 });
+    assert(solo.status === 'matched' && solo.players.length === 1, 'alone, at once');
+    for (const o of [{ min: 0 }, { min: 5 }, { min: 1.5 }, { min: 1, waitSeconds: -1 }, { min: 1, waitSeconds: 601 }]) await expectError(d.c.findMatch(q, 4, 0, o), 'bad_request');
+    await expectError(d.c.findMatch(q, 101), 'bad_request');
+  });
 }

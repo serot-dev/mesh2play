@@ -34,7 +34,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `create({ type, visibility, max, spectators, settings, invite })` | Una sala de uno de los tipos del hub; este jugador es su dueño |
 | `join(codeOrLink, as?)` | Con el código, el enlace de invitación o su token; una sala llena da un `Waiting` (`position`, `ready`, `cancel()`) |
 | `quick({ type, mode })` | La sala pública más llena con sitio, o una nueva |
-| `match({ type, size, skill, queue, party })` | Jugadores de nivel parecido: un `Matching` (`waiting`, `ready`, `cancel()`) que acaba en una sala solo para ellos ([Salas y emparejamiento](/es/guide/rooms)) |
+| `match({ type, size, min, waitSeconds, skill, queue, party })` | Jugadores de nivel parecido, `size` de ellos, o al menos `min` tras `waitSeconds`: un `Matching` (`waiting`, `ready`, `cancel()`) que acaba en una sala solo para ellos ([Salas y emparejamiento](/es/guide/rooms)) |
 | `resume(within?)` | De vuelta a la sala en la que estaba este jugador cuando su página se cerró o se recargó, o la descartó un móvil con poca memoria; `null` si no hay ninguna, fue hace más de 5 minutos, la tiene abierta otra pestaña, o la sala ya no existe o está llena |
 | `list({ type, filter })` | Salas públicas, de más llena a menos |
 

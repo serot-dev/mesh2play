@@ -261,12 +261,13 @@ describe.skipIf(!PHP)('Node and PHP hubs answer identically', () => {
         } else if (kind === 17) {
           const q = `diff-${run}-${seed}`;
           const act = pick(['queue', 'queue', 'party', 'status', 'cancel']);
-          const size = pick([2, 3, 1, 65]), skill = pick([0, 50, 1000, -1, 2.5]);
-          ops.push({ name: `match ${act} by ${who} (size ${size}, skill ${skill})`, run: (s) => {
+          const size = pick([2, 3, 1, 101]), skill = pick([0, 50, 1000, -1, 2.5]);
+          const least = pick([{}, {}, { min: 1, waitSeconds: 0 }, { min: 2, waitSeconds: 0 }, { min: 2 }, { min: 4, waitSeconds: 601 }]);
+          ops.push({ name: `match ${act} by ${who} (size ${size}, skill ${skill}, ${JSON.stringify(least)})`, run: (s) => {
             const c = s.users[who]!.c;
             if (act === 'status') return call(c, 'GET', '/match');
             if (act === 'cancel') return call(c, 'DELETE', '/match');
-            return call(c, 'POST', '/match', { queue: q, size, skill, ...(act === 'party' ? { party: true } : {}) });
+            return call(c, 'POST', '/match', { queue: q, size, skill, ...least, ...(act === 'party' ? { party: true } : {}) });
           } });
         } else if (kind === 18) {
           const own = rng.chance(6000);

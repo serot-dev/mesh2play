@@ -34,7 +34,7 @@ for (const r of world.view<Runner>('runner').values()) draw(r.state, r.echo);
 | `create({ type, visibility, max, spectators, settings, invite })` | A room of one of the hub's types; this player owns it |
 | `join(codeOrLink, as?)` | By code, invite link or its token; a full room gives a `Waiting` (`position`, `ready`, `cancel()`) |
 | `quick({ type, mode })` | The fullest public room with a place, or a new one |
-| `match({ type, size, skill, queue, party })` | Players close in skill: a `Matching` (`waiting`, `ready`, `cancel()`) that ends in a room for them alone ([Rooms and matchmaking](/guide/rooms)) |
+| `match({ type, size, min, waitSeconds, skill, queue, party })` | Players close in skill, `size` of them, or `min` at least after `waitSeconds`: a `Matching` (`waiting`, `ready`, `cancel()`) that ends in a room for them alone ([Rooms and matchmaking](/guide/rooms)) |
 | `resume(within?)` | Back into the room this player was in when its page was closed or reloaded, or dropped by a phone short of memory; `null` if there is none, it was more than 5 minutes ago, another tab has it open, or the room is gone or full |
 | `list({ type, filter })` | Public rooms, fullest first |
 

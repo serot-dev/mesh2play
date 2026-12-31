@@ -62,7 +62,7 @@ La misma en el hub PHP y en el de Node. Desde TypeScript, `HubClient` ([@mesh2pl
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Grupos: un líder, su propia sala, entran juntos en la cola; mira [Emparejamiento](/es/guide/rooms#grupos) |
 | `POST`/`GET /v1/messages` | Mensajes a amigos, a tu gremio, a tu grupo y a canales públicos (`?channels=global`), guardados para quien los lee; mira [Chat](/es/guide/chat) |
 | `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Datos compartidos con versión (un mundo persistente); mira [Guardar y compartir un espacio](/es/guide/shared-world). En un espacio de `committeeSpaces`, un `PUT` con `signed` (las firmas de dos cuentas) de un jugador sin reputación |
-| `POST`/`GET`/`DELETE /v1/match` | Emparejamiento: un ticket por cuenta, cerca en habilidad, respetando bloqueos; mira [Salas y emparejamiento](/es/guide/rooms) |
+| `POST`/`GET`/`DELETE /v1/match` | Emparejamiento: un ticket por cuenta, cerca en habilidad, respetando bloqueos; llena, o con `min` jugadores tras `waitSeconds`; mira [Salas y emparejamiento](/es/guide/rooms) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Invitaciones a sala entre amigos (una por amigo, 10 minutos); mira [Salas y emparejamiento](/es/guide/rooms) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [El panel y el día a día](/es/guide/operations) |

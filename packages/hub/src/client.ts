@@ -642,10 +642,11 @@ export class HubClient {
   /**
    * Queues for a match: `size` players in `queue` (e.g. 'arena-2v2', 'dungeon:crypt'), close in
    * `skill`. Poll {@link matchStatus} every few seconds; when it says `matched`, take a seat in its
-   * room with {@link matchRoom}. `World.rooms.match` does all of it.
+   * room with {@link matchRoom}. `World.rooms.match` does all of it. With `min`, whoever is there
+   * is enough, `min` at least, once the first of them has waited `waitSeconds` (default 30, 600 at most).
    */
-  findMatch(queue: string, size: number, skill?: number, o: { party?: boolean } = {}) {
-    return this.call<MatchView>('POST', '/match', { queue, size, ...(skill !== undefined ? { skill } : {}), ...(o.party ? { party: true } : {}) });
+  findMatch(queue: string, size: number, skill?: number, o: { party?: boolean; min?: number; waitSeconds?: number } = {}) {
+    return this.call<MatchView>('POST', '/match', { queue, size, ...(skill !== undefined ? { skill } : {}), ...(o.min !== undefined ? { min: o.min } : {}), ...(o.waitSeconds !== undefined ? { waitSeconds: o.waitSeconds } : {}), ...(o.party ? { party: true } : {}) });
   }
   /** Creates a party (you lead it; up to `max` players, default 5). You leave any party you were in. */
   createParty(max?: number) {

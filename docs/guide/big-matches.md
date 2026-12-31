@@ -63,7 +63,7 @@ Rollback stays the best choice for up to 8: everyone sees everyone exactly, with
 
 ## A battle royale with 100 players
 
-1. **A room of 100 seats plays by areas** (it has `position` and `sight`): each seated player links only with the players near it, and `players` follows sight ([rooms on top](/guide/open-world#rooms-on-top)).
+1. **A room of 100 seats plays by areas** (it has `position` and `sight`): each seated player links only with the players near it, and `players` follows sight ([rooms on top](/guide/open-world#rooms-on-top)). To fill it, `rooms.match` with a `min`: it starts even [when there are not enough people](/guide/rooms#_2-when-there-are-not-enough-people).
 2. **Shots** are judged by the target at the tick the shooter saw, with a capped rewind ([shots fair to both](/guide/open-world#shots-fair-to-both)).
 3. **The storm and the supply drops** are shared things: each kept by a committee of the players near it, and, with `crowd`, followed by everyone through two trees. A leader leaving pauses nobody for long, and every hit counts once.
 4. **The last circle** brings everyone to one spot: each player still sees its nearest closely and the rest through its neighbours, and a tree's `map` shows the whole crowd's shape.

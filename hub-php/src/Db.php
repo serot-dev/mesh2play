@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 36; // 36: when each edge hub last asked, and indexes for the staff's list of accounts; 35: through which edge hub a player is in a room, and no list of void edge tickets; 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 37; // 37: the least players and the longest wait of a matchmaking ticket; 36: when each edge hub last asked, and indexes for the staff's list of accounts; 35: through which edge hub a player is in a room, and no list of void edge tickets; 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -316,7 +316,7 @@ final class Db
             "m2p_shared (k VARCHAR(390) PRIMARY KEY, version INT NOT NULL, data $text NOT NULL)",
             "m2p_messages (id $auto, sender VARCHAR(36) NOT NULL, to_acc VARCHAR(36) NULL, guild VARCHAR(36) NULL, text $text NOT NULL, at BIGINT NOT NULL)",
             // Matchmaking: one row per player; `ticket` is the account that queued (a party's leader).
-            "m2p_tickets (account VARCHAR(36) PRIMARY KEY, ticket VARCHAR(36) NOT NULL, queue VARCHAR(64) NOT NULL, size INT NOT NULL, skill INT NOT NULL, joined BIGINT NOT NULL, seen BIGINT NOT NULL, room VARCHAR(64) NULL, players $text NULL, matched BIGINT NULL)",
+            "m2p_tickets (account VARCHAR(36) PRIMARY KEY, ticket VARCHAR(36) NOT NULL, queue VARCHAR(64) NOT NULL, size INT NOT NULL, min_size INT NOT NULL DEFAULT 0, wait_s INT NOT NULL DEFAULT 0, skill INT NOT NULL, joined BIGINT NOT NULL, seen BIGINT NOT NULL, room VARCHAR(64) NULL, players $text NULL, matched BIGINT NULL)",
             "m2p_parties (id VARCHAR(36) PRIMARY KEY, leader VARCHAR(36) NOT NULL, max_size INT NOT NULL)",
             "m2p_party_members (account VARCHAR(36) PRIMARY KEY, party VARCHAR(36) NOT NULL, pos BIGINT NOT NULL)",
             "m2p_party_invites (account VARCHAR(36) NOT NULL, party VARCHAR(36) NOT NULL, at BIGINT NOT NULL, PRIMARY KEY (account, party))",
@@ -433,6 +433,9 @@ final class Db
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
             // The edge hub a player is in the room through (its `run`; empty: by itself).
             ['m2p_presence', 'edge', "VARCHAR(32) NOT NULL DEFAULT ''"],
+            // A match starts with `min_size` players once its oldest has waited `wait_s` seconds.
+            ['m2p_tickets', 'min_size', 'INT NOT NULL DEFAULT 0'],
+            ['m2p_tickets', 'wait_s', 'INT NOT NULL DEFAULT 0'],
         ];
         foreach ($columns as [$table, $column, $definition]) {
             try {
@@ -506,6 +509,8 @@ final class Db
                 // MySQL has no IF NOT EXISTS for indexes: an existing index is fine.
             }
         }
+        // Before schema 37 a ticket did not say its least players: those waiting queue again by themselves.
+        $this->pdo->exec('DELETE FROM m2p_tickets WHERE room IS NULL AND min_size = 0');
         // Before schema 35: the accounts whose edge tickets were void.
         $this->pdo->exec('DROP TABLE IF EXISTS m2p_revocations');
         // Before schema 30 a report against a node took its reputation with no proof: given back, once.

@@ -62,7 +62,7 @@ The same in the PHP hub and the Node one. From TypeScript, `HubClient` ([@mesh2p
 | `POST`/`GET /v1/party` · `POST /v1/party/invite`, `/join`, `/leave`, `/kick`, `/lead` | Parties: a leader, its own room, queues together; see [Matchmaking](/guide/rooms#parties) |
 | `POST`/`GET /v1/messages` | Messages to friends, your guild, your party and public channels (`?channels=global`), kept for the reader; see [Chat](/guide/chat) |
 | `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Shared data with versions (a persistent world); see [Keep and share a space](/guide/shared-world). In a `committeeSpaces` space, a `PUT` with `signed` (two accounts' signatures) from a player without standing |
-| `POST`/`GET`/`DELETE /v1/match` | Matchmaking: one ticket per account, close in skill, blocks respected; see [Rooms and matchmaking](/guide/rooms) |
+| `POST`/`GET`/`DELETE /v1/match` | Matchmaking: one ticket per account, close in skill, blocks respected; full, or with `min` players after `waitSeconds`; see [Rooms and matchmaking](/guide/rooms) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Room invites between friends (one per friend, 10 minutes); see [Rooms and matchmaking](/guide/rooms) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
 | `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [The panel and day to day](/guide/operations) |

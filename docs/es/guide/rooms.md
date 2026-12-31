@@ -69,13 +69,29 @@ const room = await busqueda.ready;                     // en la sala, con los ot
 
 Sin `joinWorld`, lo mismo a mano: `hub.findMatch(cola, size, skill)`, después `hub.matchStatus()` cada 3 s hasta que diga `matched`, y `hub.matchRoom(yo, type)` para tener plaza.
 
-### 2. Las reglas, iguales en los dos hubs
+### 2. Cuando no hay gente suficiente
+
+Sin `min`, una partida solo empieza llena. Con él, basta con los que haya cuando el primero lleva esperando `waitSeconds`:
+
+```ts
+const busqueda = await world.rooms.match({ type: 'royale', size: 40, min: 1, waitSeconds: 30, party: true });
+const room = await busqueda.ready;                     // 40 al momento, o a los 30 s los que haya
+setTimeout(() => ponerBots(40 - room.players.length), 5000);
+```
+
+- **Qué da:** nadie espera más de lo que digas. **Qué cuesta:** partidas que no están llenas. No lo pongas donde cada plaza necesita a una persona: un ajedrez, un 2c2.
+- **`min: 1`** empieza incluso con uno solo; con uno mayor, si hay menos siguen esperando hasta que lleguen más. Si das `skill`, cuentan los que estén cerca en él.
+- **Los huecos son cosa de tu juego**: bots, un mapa más pequeño o nada. Cuenta `room.players` a los pocos segundos, no al momento: cada uno llega en unos 3 s, y alguno de los emparejados puede haber cerrado la página.
+- **Nadie entra después**: la sala es solo para los emparejados.
+
+### 3. Las reglas, iguales en los dos hubs
 
 - **Un ticket por cuenta.** Volver a entrar en la cola lo sustituye.
-- **Misma cola, mismo tamaño.** Los jugadores solo coinciden con quien pidió la misma `queue` y el mismo `size` (2–64). La cola es el tipo de sala si no das una: para un modo, un mapa o una región, `queue: 'arena-2v2:eu'`.
+- **Misma cola, mismo tamaño.** Los jugadores solo coinciden con quien pidió lo mismo: `queue`, `size` (2–100), `min` y `waitSeconds` (0–600; 30 si solo das `min`). La cola es el tipo de sala si no das una: para un modo, un mapa o una región, `queue: 'arena-2v2:eu'`.
 - **Cerca en habilidad.** El ticket más antiguo toma los siguientes que estén a menos de 100 de su `skill`, y la ventana crece 10 por cada segundo que lleva esperando, así que nadie espera para siempre. Un jugador al que nadie se acerca nunca retiene a los demás.
+- **Un grupo nunca se separa.** Con grupos, una partida puede empezar con un hueco en el que no cabe ninguno de los que esperan; sin `min`, espera a quien quepa.
 - **Se respetan los bloqueos.** Dos jugadores que se han bloqueado nunca acaban en la misma partida.
-- **Consultar te mantiene dentro.** Un ticket que no se consulta en 30 s sale de la cola (un juego cerrado no se empareja). Una partida se muestra durante 2 minutos.
+- **Consultar te mantiene dentro.** Un ticket que no se consulta en 30 s sale de la cola (un juego cerrado no se empareja), y son las consultas las que empiezan la partida: con poca gente, hasta 3 s después de su hora. Una partida se muestra durante 2 minutos.
 
 ## Grupos
 

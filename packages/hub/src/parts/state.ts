@@ -47,6 +47,9 @@ export interface Ticket {
   members: string[];
   queue: string;
   size: number;
+  /** Once the oldest has waited `waitSeconds`, `min` players are enough (`min` = `size`: only a full match). */
+  min: number;
+  waitSeconds: number;
   skill: number;
   joined: number;
   seen: number;

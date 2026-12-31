@@ -31,6 +31,16 @@ describe('looking for players close in skill (`rooms.match`)', () => {
     for (const w of [a, b, far]) await w.leave();
   }, 30_000);
 
+  it('nobody else comes: with `min`, the match starts with those there are, in a room for them alone', async () => {
+    const { join } = setup();
+    const [a, b] = [await join({ account: true }), await join({ account: true })];
+    const look = (w: typeof a) => w.rooms.match({ type: 'royale', size: 40, min: 2, waitSeconds: 1 });
+    const [ra, rb] = await Promise.all([look(a), look(b)].map(async (m) => (await m).ready));
+    expect(ra!.id).toBe(rb!.id);
+    expect([ra!.max, ra!.visibility]).toEqual([2, 'invite']);
+    for (const w of [a, b]) await w.leave();
+  }, 30_000);
+
   it('a party goes in together: its leader looks for everybody, whoever of them asks first; out of the queue, it goes back in by itself', async () => {
     const { join } = setup();
     const [lead, mate, solo] = [await join({ account: true }), await join({ account: true }), await join({ account: true })];

@@ -68,9 +68,13 @@ export interface Waiting {
 export interface MatchOptions {
   /** The room type they will play in: `size` places at least. */
   type: string;
-  /** How many players, this one included. */
+  /** How many players, this one included: 2 to 100. */
   size: number;
-  /** Whom it meets: those that ask for the same `queue` and `size` (the mode, the map, the region). Default: the type. */
+  /** When there are not `size` of them, start with this many at least (1: even alone). Default: `size`, only a full match. */
+  min?: number;
+  /** With `min`: how long the first of them waits for a full match, in seconds (default 30, 600 at most). */
+  waitSeconds?: number;
+  /** Whom it meets: those that ask for the same `queue`, `size`, `min` and `waitSeconds` (the mode, the map, the region). Default: the type. */
   queue?: string;
   /** Rating, level…: a whole number. Players within 100 meet, and further apart the longer they wait. */
   skill?: number;
@@ -326,7 +330,7 @@ export class RoomsImpl implements Rooms {
     const { hub } = this.host;
     const ask = async (): Promise<MatchView> => {
       try {
-        return await hub.findMatch(o.queue ?? o.type, o.size, o.skill, { party: o.party ?? false });
+        return await hub.findMatch(o.queue ?? o.type, o.size, o.skill, { party: o.party ?? false, min: o.min, waitSeconds: o.waitSeconds });
       } catch (e) {
         // Not the leader: the party's match is the leader's to look for.
         if (o.party && e instanceof HubError && e.code === 'forbidden') return hub.matchStatus();

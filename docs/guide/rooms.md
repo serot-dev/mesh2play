@@ -69,13 +69,29 @@ const room = await search.ready;                       // in the room, with the 
 
 Without `joinWorld`, the same by hand: `hub.findMatch(queue, size, skill)`, then `hub.matchStatus()` every 3 s until it says `matched`, then `hub.matchRoom(me, type)` for a seat.
 
-### 2. The rules, the same in both hubs
+### 2. When there are not enough people
+
+Without `min`, a match only starts full. With it, whoever is there is enough once the first of them has waited `waitSeconds`:
+
+```ts
+const search = await world.rooms.match({ type: 'royale', size: 40, min: 1, waitSeconds: 30, party: true });
+const room = await search.ready;                       // 40 at once, or after 30 s those there are
+setTimeout(() => addBots(40 - room.players.length), 5000);
+```
+
+- **What it gives:** nobody waits longer than you say. **What it costs:** matches that are not full. Leave it out where every place needs a person: a chess game, a 2v2.
+- **`min: 1`** starts even alone; with a higher one, fewer than that go on waiting until more come. If you give a `skill`, it is those close enough in it.
+- **The empty places are your game's**: bots, a smaller map, or nothing. Count `room.players` after a few seconds, not at once: each one arrives within about 3 s, and somebody matched may have closed the page.
+- **Nobody enters later**: the room is only for those matched.
+
+### 3. The rules, the same in both hubs
 
 - **One ticket per account.** Queueing again replaces it.
-- **Same queue, same size.** Players only meet others who asked for the same `queue` and `size` (2–64). The queue is the room type unless you give one: for a mode, a map or a region, `queue: 'arena-2v2:eu'`.
+- **Same queue, same size.** Players only meet others who asked for the same `queue`, `size` (2–100), `min` and `waitSeconds` (0–600; 30 if you give only `min`). The queue is the room type unless you give one: for a mode, a map or a region, `queue: 'arena-2v2:eu'`.
 - **Close in skill.** The oldest ticket takes the next ones within 100 of its `skill`, and the window widens by 10 per second it has waited, so nobody waits forever. A player nobody is close to never holds up the others.
+- **A party is never split.** With parties, a match may start with a hole that no waiting party fits in; without `min`, it waits for whoever does.
 - **Blocks are respected.** Two players who blocked each other are never put in the same match.
-- **Polling keeps you in.** A ticket not polled for 30 s leaves the queue (a closed game does not get matched). A match is shown for 2 minutes.
+- **Polling keeps you in.** A ticket not polled for 30 s leaves the queue (a closed game does not get matched), and it is the polls that start a match: with few people, up to 3 s after its time. A match is shown for 2 minutes.
 
 ## Parties
 

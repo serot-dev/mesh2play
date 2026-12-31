@@ -16,7 +16,7 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 | Un solo edge hub, que releva a los jugadores y contesta por el hub | Se mide antes su carga con los dos trabajos a la vez; se prueba con uno que se cae, una clave robada, una sala repartida entre varios y un mundo abierto grande |
 | El panel: búsqueda de cuentas, staff y roles, calendario, estado de los edge hubs | La lista de cuentas enseña correos: tiene su propio permiso |
 | Cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto, medido | Dice si hace falta la 0.7 |
-| Demo: un shooter en 3D, un proyecto completo como la carrera | No necesita nada nuevo; prueba de verdad los disparos justos, el 3D y las salas grandes |
+| Demo: un shooter en 3D, un proyecto completo como la carrera | Necesita una sola cosa nueva, una partida que empieza sin estar todos; prueba de verdad los disparos justos, el 3D y las salas grandes |
 
 ### Etapa 2: funciones
 
