@@ -13,7 +13,7 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 |---|---|---|
 | Una sala en la que todos se enlazan con todos | hasta 16 | Cada jugador envía su estado a todos los demás |
 | Una sala mayor (un battle royale), por áreas | el `max` de su tipo, hasta 10.000 | Los `roomTypes` del hub; apiñados, como la fila siguiente |
-| Un mismo sitio, todos apiñados | 2.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
+| Un mismo sitio, todos apiñados | 3.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
 | Un mundo abierto | 1.000 de serie, unos miles con `roomLimits` | La lista de su sala vive en el hub ancla, por muchos edge hubs que tengan sus jugadores |
 | Todo el juego, un hub | En un hosting PHP compartido, ~120 en salas o ~900 en mundos abiertos; en un hub de Node, ~6.000 en salas o ~20.000 en mundos abiertos; más con [edge hubs](#edge-hubs) | [Lo que cada jugador le pide al hub](#cuantos-jugadores-aguanta-un-hub) |
 | Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edge hubs uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/guide/rooms) |
@@ -175,7 +175,7 @@ Los dos salen de [lo medido](#cuantos-jugadores-aguanta-un-hub), con guardados, 
 
 **Jugadores.** En una aglomeración cada jugador se enlaza con 40 a 50 más y envía unos 200 mensajes por segundo, igual con 80 que con 1.000 alrededor ([el mundo abierto](/es/guide/open-world#aglomeraciones)). Un ordenador mantiene más vecinos y lleva a otros; un móvil es llevado.
 
-**Cosas compartidas.** Un jefe de mundo con 1.000 jugadores apiñados alrededor: el líder de su comité, la raíz de sus árboles, recibió 115 de sus mensajes por segundo; cuando se cayó, toda la multitud vio el estado del siguiente líder 2,8 s después, con cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)). Con 2.000 (versión 0.6), 110 mensajes por segundo, el estado del siguiente líder 1,6 s después, y otra vez cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
+**Cosas compartidas.** Un jefe de mundo con 1.000 jugadores apiñados alrededor: el líder de su comité, la raíz de sus árboles, recibió 115 de sus mensajes por segundo; cuando se cayó, toda la multitud vio el estado del siguiente líder 2,8 s después, con cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)). Con 2.000 y 3.000 (versión 0.6), 110 y 153 mensajes por segundo, y el estado del siguiente líder 1,6 s después ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
 
 **Hub** ([detalles](/es/guide/scaling#lo-que-aguanta-un-hub)):
 

@@ -44,7 +44,7 @@ Funciona igual para las tres. Estas páginas dicen *jugador* por cualquiera que 
 | Cuentas, amigos, gremios, chat, tienda | Se construyen o se compran aparte | No incluidos | Incluidos (dos hubs, una API) |
 | Mundo persistente | Sí | No | Sí (guardados, datos compartidos, recibos) |
 | IP de los jugadores | Oculta | Visible para todos | Solo la ven los jugadores cercanos; nadie ejecuta el juego para los demás; se rastrea al atacante. Oculta del todo solo con TURN |
-| Miles en un mismo punto | Sí, con servidores grandes | No | Sí: cada jugador ejecuta sus propias cosas, el jefe lo llevan unos pocos y se sigue por árboles; 2.000 alrededor de un jefe medidos en simulación |
+| Miles en un mismo punto | Sí, con servidores grandes | No | Sí: cada jugador ejecuta sus propias cosas, el jefe lo llevan unos pocos y se sigue por árboles; 3.000 alrededor de un jefe medidos en simulación |
 | Sin ningún servidor | No | Sí | Sí (sin conexión, o un código/QR entre dos jugadores) |
 | Mantenimiento | Un equipo, 24/7 | Nada | Un servidor pequeño, o una Raspberry Pi |
 
@@ -64,7 +64,7 @@ Son estimaciones, no facturas: los supuestos (jugadores por servidor, precios tr
 
 ## Dónde sigue ganando el cliente-servidor
 
-- **Puntos únicos muy densos, más allá de unos dos mil.** Se midieron en simulación 1.000 y 2.000 jugadores apiñados alrededor de un jefe: cada uno enviando entre 200 y 270 mensajes por segundo, y el líder del jefe recibiendo entre 80 y 115. Más en un mismo punto aún no se ha medido; un clúster de servidores grandes que oye a todos los jugadores sigue siendo la vía probada.
+- **Puntos únicos muy densos, más allá de unos tres mil.** Se midieron en simulación 1.000, 2.000 y 3.000 jugadores apiñados alrededor de un jefe: cada uno enviando entre 200 y 270 mensajes por segundo, y el líder del jefe recibiendo entre 80 y 155. Más en un mismo punto aún no se ha medido; un clúster de servidores grandes que oye a todos los jugadores sigue siendo la vía probada.
 - **Que todos los jugadores conecten siempre.** Los jugadores que se conectan entre ellos necesitan un servidor STUN (gratis, lo reparte el hub) y, en las redes que no permiten conexión directa (entre ellas algunos routers de casa y operadoras móviles), un relevo: otros jugadores mediante [Weave](/es/guide/connection) o un TURN (su ancho de banda cuesta dinero). Con un servidor, todos se conectan a él y ya está ([STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
 - **Anticheat competitivo.** En un shooter clasificatorio, un servidor que decide cada disparo es más difícil de engañar que unos pares que se comprueban entre sí.
 - **Un mundo que vive sin nadie conectado.** PNJ o una economía que siguen funcionando sin jugadores necesitan algo siempre encendido.

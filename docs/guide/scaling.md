@@ -13,7 +13,7 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 |---|---|---|
 | A room where everyone links with everyone | up to 16 | Each player sends its state to all the others |
 | A bigger room (a battle royale), by areas | the `max` of its type, up to 10,000 | The hub's `roomTypes`; crowded together, as the next row |
-| One spot, all crowded together | 2,000 measured (simulated) | The players' own devices: more hubs change nothing here |
+| One spot, all crowded together | 3,000 measured (simulated) | The players' own devices: more hubs change nothing here |
 | One open world | 1,000 as it comes, a few thousand with `roomLimits` | Its room's list lives on the anchor hub, however many edge hubs its players are linked with |
 | The whole game, one hub | On shared PHP hosting, ~120 in rooms or ~900 in open worlds; on a Node hub, ~6,000 in rooms or ~20,000 in open worlds; more with [edge hubs](#edge-hubs) | [What each player asks of the hub](#how-many-players-one-hub-holds) |
 | The whole game, more servers | a million by the plan below (calculated, not measured) | Edge hubs side by side, PHP servers on one database, and players spread over rooms and [worlds](/guide/rooms) |
@@ -175,7 +175,7 @@ Both from [what was measured](#how-many-players-one-hub-holds), with saves, rece
 
 **Players.** In a crowd each player links with 40 to 50 others and sends about 200 messages a second, the same with 80 or 1,000 around it ([the open world](/guide/open-world#crowds)). A computer keeps more neighbours and carries for others; a phone is carried.
 
-**Shared things.** A world boss with 1,000 players packed round it: its committee's leader, the root of its trees, received 115 of their messages a second; when it crashed, the whole crowd showed the next leader's state 2.8 s later, every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)). With 2,000 (version 0.6), 110 messages a second, the next leader's state 1.6 s later, and again every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)).
+**Shared things.** A world boss with 1,000 players packed round it: its committee's leader, the root of its trees, received 115 of their messages a second; when it crashed, the whole crowd showed the next leader's state 2.8 s later, every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)). With 2,000 and 3,000 (version 0.6), 110 and 153 messages a second, and the next leader's state 1.6 s later ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)).
 
 **Hub** ([details](/guide/scaling#what-a-hub-takes)):
 

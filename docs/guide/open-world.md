@@ -194,6 +194,8 @@ The leader hears a couple of hundred messages a second instead of thousands of h
 
 With 2,000 players packed round one boss (`npx tsx examples/worldboss/run.ts 2000`, version 0.6), the root got 110 messages a second and the crowd showed the next leader's state 1.6 s after the crash; all 45,192 hits counted once, and each player sent 249 messages a second (239 with 1,000). What does get a little worse is the picture: each player had 94 % of its six nearest players on screen, against 97 % with 1,000.
 
+With 3,000: 153 messages a second at the root, the next leader's state 1.6 s after the crash, 244 messages a second from each player, and 89.5 % of the six nearest on screen. All 70,225 hits were counted, but when the run ended, 4 s after the last chest, some screens still showed 37 fewer: a player's last hits can take a few seconds to reach everybody.
+
 ## Rooms on top
 
 A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. The hub lets into it as many as its type's `max`.

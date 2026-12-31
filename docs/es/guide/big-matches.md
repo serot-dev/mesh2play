@@ -13,8 +13,8 @@ Cuántos jugadores pueden jugar juntos depende de **quién ejecuta qué**, no de
 |---|---|---|
 | **Rollback** ([`Netplay`](/es/guide/netplay)): cada pantalla ejecuta toda la partida con las entradas de todos | hasta **~8** | Cada jugador envía sus entradas a todos los demás, y una entrada tardía hace que cada pantalla vuelva a ejecutar a todos. Juegos de lucha, carreras pequeñas, juegos de fiesta |
 | **Una sala** ([`joinWorld`](/es/packages/mesh2play) con una sala): cada jugador ejecuta lo que controla y se lo envía a los demás; lo que comparten lo lleva un comité de ellos | **hasta 16** enlazados con todos | Cada jugador envía su estado a todos los demás |
-| **El mundo abierto, o una sala de más de 16** (por áreas): cada jugador se enlaza con los que tiene cerca | **de cientos a miles** en un mundo | Nada crece con la multitud: en una aglomeración cada jugador ve de cerca a sus 16 más cercanos y al resto a través de sus vecinos, y su trabajo es el mismo con 80 o con 2.000 alrededor |
-| **Una cosa compartida que sigue una multitud** (un jefe de mundo, la tormenta de un battle royale) | **2.000 alrededor de una cosa** (medido en simulación) | Su estado baja por dos árboles desde el líder de su comité, y los golpes de cada jugador suben por ellos |
+| **El mundo abierto, o una sala de más de 16** (por áreas): cada jugador se enlaza con los que tiene cerca | **de cientos a miles** en un mundo | Nada crece con la multitud: en una aglomeración cada jugador ve de cerca a sus 16 más cercanos y al resto a través de sus vecinos, y su trabajo es el mismo con 80 o con 3.000 alrededor |
+| **Una cosa compartida que sigue una multitud** (un jefe de mundo, la tormenta de un battle royale) | **3.000 alrededor de una cosa** (medido en simulación) | Su estado baja por dos árboles desde el líder de su comité, y los golpes de cada jugador suben por ellos |
 
 El navegador pone un límite más: mantiene unas pocas decenas de conexiones WebRTC como mucho, así que "todos enlazados con todos" deja de funcionar a partir de unos 20–30 jugadores. Por áreas, cada jugador mantiene de 40 a 50 enlaces haya la multitud que haya.
 

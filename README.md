@@ -42,7 +42,7 @@ const world = await joinWorld({
 - **A hub on any hosting.** A PHP folder you upload, or a Node program: the same API, the same tests.
 - **Cheating pays little.** What somebody earns counts only if those that saw it sign it ([Proof-of-Play](https://serot-dev.github.io/mesh2play/guide/proof-of-play)).
 - **Everybody connects.** Who cannot link directly is carried by another person, sealed ([Connection](https://serot-dev.github.io/mesh2play/guide/connection)).
-- **From two to thousands.** 2,000 people round one thing, measured in simulation ([Big matches](https://serot-dev.github.io/mesh2play/guide/big-matches)).
+- **From two to thousands.** 3,000 people round one thing, measured in simulation ([Big matches](https://serot-dev.github.io/mesh2play/guide/big-matches)).
 - **What goes around it is done.** Accounts, rooms, invitations, friends, chat, voice, saves, items, trades, a shop, a panel for your staff.
 
 What it costs against other ways, and when a server of your own is better: [What Mesh2Play is](https://serot-dev.github.io/mesh2play/guide/introduction).

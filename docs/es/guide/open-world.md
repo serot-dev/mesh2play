@@ -194,6 +194,8 @@ El líder oye un par de cientos de mensajes por segundo en vez de miles de golpe
 
 Con 2.000 jugadores apiñados alrededor de un boss (`npx tsx examples/worldboss/run.ts 2000`, versión 0.6), la raíz recibió 110 mensajes por segundo y la multitud vio el estado del siguiente líder 1,6 s después de la caída; los 45.192 golpes contaron una vez, y cada jugador envió 249 mensajes por segundo (239 con 1.000). Lo que sí empeora un poco es la imagen: cada jugador tenía en pantalla al 94 % de sus seis más cercanos, frente al 97 % con 1.000.
 
+Con 3.000: 153 mensajes por segundo en la raíz, el estado del siguiente líder 1,6 s después de la caída, 244 mensajes por segundo de cada jugador, y el 89,5 % de los seis más cercanos en pantalla. Los 70.225 golpes se contaron, pero al acabar la prueba, 4 s después del último cofre, algunas pantallas aún mostraban 37 menos: los últimos golpes de un jugador pueden tardar unos segundos en llegar a todos.
+
 ## Las salas, encima
 
 Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. El hub deja entrar en ella a tantos como diga el `max` de su tipo.
