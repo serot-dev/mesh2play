@@ -25,10 +25,11 @@ Personas enlazadas entre sí (la malla, *mesh*) y un hub pequeño que guarda lo 
 
 | Tipo | Quién la lleva | En un juego | En una app |
 |---|---|---|---|
-| Propia (`own`) | Su dueño; los demás la predicen con las mismas reglas | Un personaje | Un avatar que se mueve |
-| Presencia (`presence`) | Su dueño, sin reglas | Quién está escribiendo | Un cursor |
+| Propia, con reglas (`own`) | Su dueño; se mueve con reglas, así que los demás saben por dónde seguirá | Un personaje | Un avatar que camina |
+| Propia, solo un dato (`presence`) | Su dueño lo dice, y los demás lo muestran según llega | Un gesto, quién está listo | Un cursor, quién está escribiendo |
 | Compartida (`shared`, `turns`) | Un comité de los que están cerca | Un cofre, el balón | Un tablero, una votación |
 | Ambiental (`ambient`) | Nadie: sale del reloj común | El día y la noche | Una cuenta atrás |
+| Tema (`topic`) | Una persona publica y entre todos lo pasan | Un marcador para miles | Las diapositivas de una charla |
 
 ### De lo que alguien hace a lo que se guarda
 

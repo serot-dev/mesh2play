@@ -26,6 +26,20 @@ If two people can change the same thing at once, it is **shared**. If only its o
 - **Doing something to another's thing** (`affect`: a shot, a heal) goes to its owner, who applies it; a shot is checked against where the target was when the shooter saw it (250 ms back at most), so it is fair to both.
 - **What each may see** (`visibleTo`): an owner sends its thing only to those who may see it (walls, fog, a hand of cards).
 
+### `own` or `presence`
+
+Both belong to one person, and nobody else changes them. What tells them apart is whether the thing has **rules**.
+
+| | `own` | `presence` |
+|---|---|---|
+| What it is | Something that moves by rules: speed, walls, health | A value that only matters now |
+| What is sent | What its owner presses, when it changes | The value itself, at most `rate` times a second (10 unless you say otherwise) |
+| What the others do | Run the same rules, so it moves smoothly between messages | Show the last one that came |
+| Others can act on it (`affect`) | Yes: a shot, a heal | No |
+| For | A character, a car, an avatar that walks | A cursor, who is typing, a hand up, an emote |
+
+If you would write a `step` for it, it is `own`. If it is enough to say "this is how it is now", it is `presence`.
+
 ### Echo
 
 An **Echo** is what a player leaves on the others' screens when its signal drops: its thing goes on for a moment with the last input it sent, so a short cut goes unnoticed. The view says so with `echo`, in case you want to draw it differently. If its owner is back in time, it takes it over and the difference is smoothed; if not, the thing stands still until it is back or gone. An Echo only fills the screen: its owner says what really happened.

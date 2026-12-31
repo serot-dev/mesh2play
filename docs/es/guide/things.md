@@ -26,6 +26,20 @@ Si dos personas pueden cambiar lo mismo a la vez, es **compartida**. Si solo la 
 - **Hacer algo a la cosa de otro** (`affect`: un disparo, una curación) va a su dueño, que lo aplica; un disparo se comprueba contra donde estaba el objetivo cuando el tirador lo vio (250 ms hacia atrás como mucho), así es justo para los dos.
 - **Qué puede ver cada uno** (`visibleTo`): un dueño solo envía su cosa a quien puede verla (paredes, niebla, una mano de cartas).
 
+### `own` o `presence`
+
+Las dos son de una sola persona, y nadie más las cambia. Lo que las distingue es si la cosa tiene **reglas**.
+
+| | `own` | `presence` |
+|---|---|---|
+| Qué es | Algo que se mueve con reglas: velocidad, paredes, vida | Un dato que solo importa ahora |
+| Qué se envía | Lo que pulsa su dueño, cuando cambia | El propio dato, como mucho `rate` veces por segundo (10 si no dices otra cosa) |
+| Qué hacen los demás | Ejecutan las mismas reglas, así se mueve suave entre mensajes | Muestran el último que llegó |
+| Otros pueden hacerle algo (`affect`) | Sí: un disparo, una curación | No |
+| Para | Un personaje, un coche, un avatar que camina | Un cursor, quién está escribiendo, una mano levantada, un gesto |
+
+Si le escribirías un `step`, es `own`. Si basta con decir «ahora está así», es `presence`.
+
 ### Echo
 
 Un **Echo** es lo que deja un jugador en las pantallas de los demás cuando pierde la señal: su cosa sigue un momento con la última entrada que envió, así un corte breve no se nota. La vista lo dice con `echo`, por si quieres dibujarlo distinto. Si su dueño vuelve a tiempo, la retoma y la diferencia se suaviza; si no, la cosa se queda quieta hasta que vuelva o se vaya. Un Echo solo rellena la pantalla: lo que pasó de verdad lo dice su dueño.

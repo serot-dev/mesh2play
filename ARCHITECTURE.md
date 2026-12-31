@@ -25,10 +25,11 @@ People linked with each other (the *mesh*) and a small hub that keeps what lasts
 
 | Kind | Who runs it | In a game | In an app |
 |---|---|---|---|
-| Own (`own`) | Its owner; the others predict it by the same rules | A character | An avatar that walks |
-| Presence (`presence`) | Its owner, with no rules | Who is typing | A cursor |
+| Own, with rules (`own`) | Its owner; it moves by rules, so the others know where it goes next | A character | An avatar that walks |
+| Own, just a value (`presence`) | Its owner says it, and the others show it as it comes | An emote, who is ready | A cursor, who is typing |
 | Shared (`shared`, `turns`) | A committee of those near it | A chest, the ball | A board, a vote |
 | Ambient (`ambient`) | Nobody: it comes from the shared clock | Day and night | A countdown |
+| Topic (`topic`) | One person publishes, everybody passes it on | A scoreboard for thousands | The slides of a talk |
 
 ### From what somebody does to what is kept
 
