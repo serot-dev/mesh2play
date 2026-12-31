@@ -76,12 +76,12 @@ Sin `min`, una partida solo empieza llena. Con él, basta con los que haya cuand
 ```ts
 const busqueda = await world.rooms.match({ type: 'royale', size: 40, min: 1, waitSeconds: 30, party: true });
 const room = await busqueda.ready;                     // 40 al momento, o a los 30 s los que haya
-setTimeout(() => ponerBots(40 - room.players.length), 5000);
+setTimeout(() => fillWithBots(world, 40 - room.players.length, empezar), 5000); // de la guía de bots
 ```
 
 - **Qué da:** nadie espera más de lo que digas. **Qué cuesta:** partidas que no están llenas. No lo pongas donde cada plaza necesita a una persona: un ajedrez, un 2c2.
 - **`min: 1`** empieza incluso con uno solo; con uno mayor, si hay menos siguen esperando hasta que lleguen más. Si das `skill`, cuentan los que estén cerca en él.
-- **Los huecos son cosa de tu juego**: bots, un mapa más pequeño o nada. Cuenta `room.players` a los pocos segundos, no al momento: cada uno llega en unos 3 s, y alguno de los emparejados puede haber cerrado la página.
+- **Los huecos son cosa de tu juego**: [bots que mueven los jugadores](/es/guide/bots), un mapa más pequeño o nada. Cuenta `room.players` a los pocos segundos, no al momento: cada uno llega en unos 3 s, y alguno de los emparejados puede haber cerrado la página.
 - **Nadie entra después**: la sala es solo para los emparejados.
 
 ### 3. Las reglas, iguales en los dos hubs

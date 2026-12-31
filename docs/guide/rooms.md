@@ -76,12 +76,12 @@ Without `min`, a match only starts full. With it, whoever is there is enough onc
 ```ts
 const search = await world.rooms.match({ type: 'royale', size: 40, min: 1, waitSeconds: 30, party: true });
 const room = await search.ready;                       // 40 at once, or after 30 s those there are
-setTimeout(() => addBots(40 - room.players.length), 5000);
+setTimeout(() => fillWithBots(world, 40 - room.players.length, start), 5000); // from the guide of bots
 ```
 
 - **What it gives:** nobody waits longer than you say. **What it costs:** matches that are not full. Leave it out where every place needs a person: a chess game, a 2v2.
 - **`min: 1`** starts even alone; with a higher one, fewer than that go on waiting until more come. If you give a `skill`, it is those close enough in it.
-- **The empty places are your game's**: bots, a smaller map, or nothing. Count `room.players` after a few seconds, not at once: each one arrives within about 3 s, and somebody matched may have closed the page.
+- **The empty places are your game's**: [bots that the players move](/guide/bots), a smaller map, or nothing. Count `room.players` after a few seconds, not at once: each one arrives within about 3 s, and somebody matched may have closed the page.
 - **Nobody enters later**: the room is only for those matched.
 
 ### 3. The rules, the same in both hubs

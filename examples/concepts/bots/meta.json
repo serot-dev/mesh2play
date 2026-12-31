@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Bots the players move",
+    "intro": "Six bots chase whoever is nearest, with no server to move them: the players keep them between them. When one leaves, the bots go on where they were.",
+    "how": "Click or tap to walk, and click a bot to knock it over: both screens show it. Then close the page of whoever leads the bots (the log says who) and watch the other panel."
+  },
+  "es": {
+    "title": "Bots que mueven los jugadores",
+    "intro": "Seis bots persiguen a quien tengan más cerca, sin un servidor que los mueva: los llevan los jugadores entre ellos. Cuando uno se va, los bots siguen donde estaban.",
+    "how": "Haz clic o toca para caminar, y haz clic en un bot para derribarlo: se ve en las dos pantallas. Luego cierra la página de quien lleva los bots (lo dice el registro) y mira el otro panel."
+  }
+}

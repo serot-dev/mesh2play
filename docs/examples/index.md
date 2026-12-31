@@ -16,6 +16,7 @@ In the browser, with the code beside it: two people side by side, connected for 
 | [Move a player and see it on another screen](/examples/concepts/move) | `own`: your hero at once, the others where they are |
 | [Rollback: online that feels local](/examples/concepts/rollback) | `Netplay`, a deterministic game, prediction and rollback, with a lag slider |
 | [Rooms and matchmaking](/examples/concepts/rooms) | `world.rooms`: a match with players close in skill, and a private room with a code |
+| [Bots the players move](/examples/concepts/bots) | `shared`: bots with no server, that go on when whoever leads them leaves |
 | [World events on the hub's time](/examples/concepts/events) | `EventCalendar` and `HubClock`: the same events on every screen, whatever each device's clock says |
 | [Playing offline, and replays caught](/examples/concepts/offline) | attempt chain, chests offline, `sync`, and a replay from a backup flagged |
 
@@ -60,6 +61,7 @@ Everybody in one program, on a simulated network:
 | `npx tsx examples/virtual-room/run.ts` | [a virtual room](/guide/virtual-room): people who see each other move, and a presentation they pass together |
 | `npx tsx examples/board/run.ts` | [a task board with a vote](/guide/board), for an app that is no game |
 | `npx tsx examples/raid/run.ts` | a boss fought to the end by six players on different connections, whose leader crashes |
+| `npx tsx examples/bots/run.ts 4 36` | [a match of four people and 36 bots](/guide/bots) that they move, and what it costs each one |
 | `npx tsx examples/arena/run.ts 80 crowd` | an open world with everybody packed in one place |
 | `npx tsx examples/storm/run.ts` | an open world on a bad night: leaders that crash, a split, slow lines and screens, cheats |
 

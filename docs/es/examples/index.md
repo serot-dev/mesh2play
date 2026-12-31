@@ -16,6 +16,7 @@ En el navegador, con el código al lado: dos personas, una junto a otra, conecta
 | [Mover un jugador y verlo en otra pantalla](/es/examples/concepts/move) | `own`: tu héroe al momento, los demás donde están |
 | [Rollback: online que se siente local](/es/examples/concepts/rollback) | `Netplay`, un juego determinista, predicción y rollback, con un control de latencia |
 | [Salas y emparejamiento](/es/examples/concepts/rooms) | `world.rooms`: una partida con jugadores de habilidad parecida, y una sala privada con un código |
+| [Bots que mueven los jugadores](/es/examples/concepts/bots) | `shared`: bots sin servidor, que siguen cuando se va quien los lidera |
 | [Eventos de mundo con la hora del hub](/es/examples/concepts/events) | `EventCalendar` y `HubClock`: los mismos eventos en todas las pantallas, diga lo que diga el reloj de cada dispositivo |
 | [Jugar sin conexión, y repeticiones detectadas](/es/examples/concepts/offline) | cadena de intentos, cofres sin conexión, `sync`, y una repetición desde una copia marcada |
 
@@ -60,6 +61,7 @@ Todas las personas en un programa, sobre una red simulada:
 | `npx tsx examples/virtual-room/run.ts` | [una sala virtual](/es/guide/virtual-room): personas que se ven moverse, y una presentación que pasan entre todas |
 | `npx tsx examples/board/run.ts` | [un tablero de tareas con una votación](/es/guide/board), para una app que no es un juego |
 | `npx tsx examples/raid/run.ts` | un jefe derrotado hasta el final por seis jugadores con conexiones distintas, cuyo líder se cae |
+| `npx tsx examples/bots/run.ts 4 36` | [una partida de cuatro personas y 36 bots](/es/guide/bots) que mueven ellas, y cuánto le cuesta a cada una |
 | `npx tsx examples/arena/run.ts 80 crowd` | un mundo abierto con todos apiñados en un sitio |
 | `npx tsx examples/storm/run.ts` | un mundo abierto en una mala noche: líderes que se caen, un corte, líneas y pantallas lentas, tramposos |
 

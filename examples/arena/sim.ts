@@ -14,6 +14,9 @@ import { Mesh2Play, joinWorld, type AnyKind, type Connect, type GameLinks, type 
 
 type Member = { scene: string; asks: Map<string, number>; held: Map<string, number>; msg: Set<(f: string, m: unknown) => void>; status: Set<(p: string, s: 'open' | 'closed') => void> };
 
+/** What the hub's clock says when a run starts (a seat in a room is good until a time of that clock). */
+const EPOCH = Date.UTC(2026, 0, 1);
+
 /** One turn of the event loop (in Node and in a browser). */
 const channel = typeof setImmediate === 'function' ? undefined : new MessageChannel();
 const turn = () => new Promise<void>((done) => {
@@ -48,7 +51,7 @@ export class SimWorldNet {
 
   linked(a: string, b: string): boolean {
     const A = this.members.get(a), B = this.members.get(b);
-    if (!A || !B || A.scene !== 'w' || B.scene !== 'w') return false;
+    if (!A || !B || !A.scene || A.scene !== B.scene) return false;
     const since = Math.min(A.asks.get(b) ?? Infinity, B.asks.get(a) ?? Infinity, A.held.get(b) ?? Infinity, B.held.get(a) ?? Infinity);
     return this.t - since >= (this.delays.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 300);
   }
@@ -88,7 +91,7 @@ export class SimWorldNet {
     this.members.set(me, self);
     // Open links: those it asked for or holds (one whose network went stays until found closed).
     const peers = () => [...new Set([...self.asks.keys(), ...self.held.keys()])];
-    const contacts = () => [...this.members].filter(([id, m]) => id !== me && m.scene === 'w').map(([id]) => id).slice(0, 16);
+    const contacts = () => [...this.members].filter(([id, m]) => id !== me && self.scene && m.scene === self.scene).map(([id]) => id).slice(0, 16);
     return {
       send: (to, msg, o) => {
         if (!this.linked(me, to)) return false;
@@ -106,14 +109,14 @@ export class SimWorldNet {
         this.queue.push({ at, from: me, to, msg: structuredClone(msg) });
         return true;
       },
-      broadcast: () => 0, // no rooms here
+      broadcast: () => 0, // no small rooms here, where everyone links with everyone
       onMessage: (fn) => (self.msg.add(fn), () => self.msg.delete(fn)),
       onStatus: (fn) => (self.status.add(fn), () => self.status.delete(fn)),
       get peers() {
         return peers();
       },
       route: (peer) => (this.linked(me, peer) ? 'direct' : 'connecting'),
-      enter: async (scene) => void (self.scene = scene === 'world' ? 'w' : ''),
+      enter: async (scene) => void (self.scene = scene === 'world' ? 'w' : scene?.areas ? scene.room : ''),
       get contacts() {
         return contacts();
       },
@@ -137,10 +140,11 @@ export class SimWorldNet {
 /**
  * `players` players in one open world on the simulated network, with a real hub in memory whose
  * clock is the simulated one; each one's device key comes from `seed` (the same run every time).
- * `things` as a function: each player's own (a cheat's rules).
+ * `things` as a function: each player's own (a cheat's rules). `seats`: in one room with that many
+ * (more than 16: played by areas), not in the open world.
  */
-export async function simPlayers(net: SimWorldNet, o: { players: number; seed: number; game: string; things: Record<string, AnyKind | SharedKind> | ((i: number) => Record<string, AnyKind | SharedKind>); sight: number }): Promise<World[]> {
-  const hub = createHub({ secret: `${o.game}-example-secret-0123456789abcdefgh`, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 }, now: () => Date.UTC(2026, 0, 1) + net.t });
+export async function simPlayers(net: SimWorldNet, o: { players: number; seed: number; game: string; things: Record<string, AnyKind | SharedKind> | ((i: number) => Record<string, AnyKind | SharedKind>); sight: number; seats?: number }): Promise<World[]> {
+  const hub = createHub({ secret: `${o.game}-example-secret-0123456789abcdefgh`, bcryptCost: 4, ratePerMinute: 1e6, guests: { perIpPerHour: 1e4 }, ...(o.seats ? { roomTypes: { match: { max: o.seats, visibility: ['private'] as const } } } : {}), now: () => EPOCH + net.t });
   const keys = new Rng(o.seed);
   /** A device key from the seed, in a store of its own (the session reads it as this device's key). */
   const seededStore = () => {
@@ -152,7 +156,8 @@ export async function simPlayers(net: SimWorldNet, o: { players: number; seed: n
   const worlds: World[] = [];
   for (let i = 0; i < o.players; i++) {
     const session = await Mesh2Play.create({ hubUrl: `http://${o.game}.test`, fetch, store: seededStore() });
-    worlds.push(await joinWorld({ hub: session, app: { id: o.game, version: '1' }, things: typeof o.things === 'function' ? o.things(i) : o.things, sight: o.sight, connect: net.connect, run: false, now: () => net.t }));
+    const code = worlds[0]?.room?.code;
+    worlds.push(await joinWorld({ hub: session, app: { id: o.game, version: '1' }, things: typeof o.things === 'function' ? o.things(i) : o.things, sight: o.sight, connect: net.connect, run: false, now: () => (o.seats ? EPOCH : 0) + net.t, ...(o.seats ? { room: code ? { join: code } : { create: { type: 'match', visibility: 'private' } } } : {}) }));
   }
   return worlds;
 }

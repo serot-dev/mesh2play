@@ -15,7 +15,7 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 | Los dos hubs y su suite de conformidad, partidos en archivos más pequeños, igual en los dos | Hacen lo mismo que antes: la suite que los compara pasa sin cambios |
 | Un solo edge hub, que releva a los jugadores y contesta por el hub | Se mide antes su carga con los dos trabajos a la vez; se prueba con uno que se cae, una clave robada, una sala repartida entre varios y un mundo abierto grande |
 | El panel: búsqueda de cuentas, staff y roles, calendario, estado de los edge hubs | La lista de cuentas enseña correos: tiene su propio permiso |
-| Cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto, medido | Dice si hace falta la 0.7 |
+| Cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto, medido | Con lo medido se diseña la 0.7 |
 | Demo: un shooter en 3D, un proyecto completo como la carrera | Necesita una sola cosa nueva, una partida que empieza sin estar todos; prueba de verdad los disparos justos, el 3D y las salas grandes |
 
 ### Etapa 2: funciones
@@ -51,7 +51,7 @@ Las demos se juegan desde la web, en ordenador y móvil, en inglés y español, 
 
 ## 0.7: una red de hubs ancla, opcional
 
-Toca las cuentas y la economía, así que tiene su propia versión, y solo se hace si lo que se mida en la 0.6 enseña que un hub se queda corto. Con un solo hub, todo sigue igual de simple.
+Toca las cuentas y la economía, así que tiene su propia versión, y se hace después de la 0.6. Con un solo hub, todo sigue igual de simple.
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|

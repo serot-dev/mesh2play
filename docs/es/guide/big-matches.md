@@ -63,7 +63,7 @@ El rollback sigue siendo lo mejor hasta 8: todos ven a todos exactamente, sin ni
 
 ## Un battle royale con 100 jugadores
 
-1. **Una sala de 100 plazas juega por áreas** (tiene `position` y `sight`): cada jugador sentado solo se enlaza con los que tiene cerca, y `players` sigue a la vista ([las salas, encima](/es/guide/open-world#las-salas-encima)). Para llenarla, `rooms.match` con un `min`: empieza aunque [no haya gente suficiente](/es/guide/rooms#_2-cuando-no-hay-gente-suficiente).
+1. **Una sala de 100 plazas juega por áreas** (tiene `position` y `sight`): cada jugador sentado solo se enlaza con los que tiene cerca, y `players` sigue a la vista ([las salas, encima](/es/guide/open-world#las-salas-encima)). Para llenarla, `rooms.match` con un `min`: empieza aunque [no haya gente suficiente](/es/guide/rooms#_2-cuando-no-hay-gente-suficiente), y los huecos los ocupan [bots que mueven los jugadores](/es/guide/bots).
 2. **Los disparos** los juzga el objetivo en el tick que vio quien dispara, con un rebobinado limitado ([disparos justos para los dos](/es/guide/open-world#disparos-justos-para-los-dos)).
 3. **La tormenta y los suministros** son cosas compartidas: cada una la lleva un comité de los jugadores cercanos y, con `crowd`, la siguen todos por dos árboles. Que se vaya un líder no detiene a nadie mucho tiempo, y cada golpe cuenta una vez.
 4. **El último círculo** lleva a todos a un mismo sitio: cada jugador sigue viendo de cerca a sus más cercanos y al resto a través de sus vecinos, y el `map` de un árbol muestra la forma de toda la multitud.

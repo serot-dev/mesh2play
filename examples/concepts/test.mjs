@@ -346,6 +346,43 @@ const checks = {
       `the cheat was not refused: ${(await texts(page, '.log'))[1]}`
     );
   },
+  async bots(page) {
+    const led = () => page.evaluate(() => [...document.querySelectorAll('.log')].map((l) => l.textContent.split('\n')[0].split(' ')[0]));
+    const tick = (i) => page.evaluate((i) => Number(document.querySelectorAll('.info')[i].textContent.split(': ')[1]), i);
+    const agreed = () => {
+      const [a, b] = [...document.querySelectorAll('.log')].map((l) => l.textContent.split('\n')[0]);
+      return a === b && /^(Ana|Ben) leads/.test(a);
+    };
+    if (!(await until(page, agreed, 20000))) return `the two screens name another leader: ${await led()}`;
+    // The bots stand round the players, and a hit knocks one over (grey) on both screens.
+    await sleep(3000);
+    const paint = (i, rgb) =>
+      page.evaluate(
+        (i, rgb) => {
+          const c = document.querySelectorAll('canvas')[i];
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          for (let k = 0; k < d.length; k += 4)
+            if (rgb.every((v, j) => d[k + j] === v)) return [(k / 4) % c.width, Math.floor(k / 4 / c.width) + 3];
+          return null;
+        },
+        i,
+        rgb,
+      );
+    const first = (await led())[0] === 'Ana' ? 0 : 1, other = 1 - first;
+    const bot = await paint(other, [0xff, 0x6b, 0x6b]);
+    if (!bot) return 'no bot drawn';
+    const box = await (await page.$$('canvas'))[other].boundingBox();
+    await page.mouse.click(box.x + (bot[0] * box.width) / 320, box.y + (bot[1] * box.height) / 220);
+    await sleep(700);
+    for (const i of [first, other]) if (!(await paint(i, [0x44, 0x4b, 0x57]))) return `the bot hit is not knocked over on panel ${i}`;
+    // Whoever leads them closes its page: on the other, the bots go on and that player leads.
+    const before = await tick(other);
+    await (await page.$$('.close'))[first].click();
+    await sleep(1500);
+    const after = await tick(other);
+    if (after - before < 10) return `the bots stopped when their leader left: tick ${before}, then ${after}`;
+    return (await led())[other] === ['Ana', 'Ben'][other] || `nobody took the bots over: ${await led()}`;
+  },
   async loot(page) {
     if (!(await until(page, () => document.querySelectorAll('.open').length === 2, 20000))) return 'no chest';
     await sleep(1500); // both devices logged in
@@ -620,6 +657,7 @@ const checks = {
 const names = fs
   .readdirSync(dir)
   .map((f) => f.replace(/\.html$/, ''))
+  .filter((name) => process.argv.length < 3 || process.argv.includes(name)) // (some only: `node examples/concepts/test.mjs bots`)
   .sort();
 const failed = [];
 for (const name of names) {
