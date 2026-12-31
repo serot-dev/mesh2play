@@ -36,7 +36,7 @@ export function justiceHelpers({ hubSeed, now, accounts, isBanned, kick, status,
     else delete a.bannedUntil;
     if (banned) a.bannedAt = now();
     else delete a.bannedAt;
-    if (banned) kick(a); // sessions, edge tickets and seats
+    if (banned) kick(a); // sessions, edge pass and seats
     else a.sv++;
     bansOld = true;
     // Said in the status, so the players hear of it in seconds (and not from a list made this same millisecond).

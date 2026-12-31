@@ -85,6 +85,9 @@ export async function edgesChecks({ o, check, uniq, user }: Kit): Promise<void> 
     await expectError(e.ask({ run: 'short' }), 'bad_request');
     await expectError(e.ask({ after: -1 }), 'bad_request');
     await expectError(e.ask({ rooms: ['x y'] }), 'bad_request');
+    await expectError(e.ask({ enter: [{ ...item, after: -1 }] }), 'bad_request');
+    await expectError(e.ask({ leave: null as unknown as [] }), 'bad_request');
+    await expectError(e.ask({ rooms: null as unknown as [] }), 'bad_request');
   });
 
   await check('edge relay: the end of its sessions and a ban end a player’s pass at once', async () => {

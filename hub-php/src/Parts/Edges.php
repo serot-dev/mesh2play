@@ -59,10 +59,19 @@ trait Edges
         return $a;
     }
 
+    /** A signal's id, or 0. */
+    private static function edgeId(mixed $v): int
+    {
+        if (self::int($v) < 0) {
+            throw new Fail(400, 'bad_request');
+        }
+        return $v;
+    }
+
     /** @return list<\stdClass> */
     private static function edgeList(\stdClass $b, string $name, int $max): array
     {
-        $list = $b->$name ?? [];
+        $list = property_exists($b, $name) ? $b->$name : [];
         if (!is_array($list) || count($list) > $max) {
             throw new Fail(400, 'bad_request');
         }
@@ -83,21 +92,21 @@ trait Edges
         $b = $this->json($c, 512 * 1024);
         // `run` is this edge hub's own, new each time it starts: whoever has its key and not that gets no signal of its players.
         $run = self::match('/^[0-9a-f]{32}$/D', $b->run ?? null);
-        $after = self::int($b->after ?? null);
+        $after = self::edgeId($b->after ?? null);
         $wait = property_exists($b, 'wait') ? self::int($b->wait) : 0;
-        if ($after < 0 || $wait < 0 || $wait > 60) {
+        if ($wait < 0 || $wait > 60) {
             throw new Fail(400, 'bad_request');
         }
         // All of it is checked before any of it is done, as in the Node hub.
         $enter = array_map(static fn ($x) => [
             self::str($x->pass ?? null, 1024), self::match(self::HEX64, $x->peer ?? null), self::match(self::ROOM, $x->room ?? null), self::match(self::TAB, $x->tab ?? null),
-            self::match(self::INFO, $x->info ?? null), property_exists($x, 'after') ? max(0, self::int($x->after)) : null,
+            self::match(self::INFO, $x->info ?? null), property_exists($x, 'after') ? self::edgeId($x->after) : null,
         ], self::edgeList($b, 'enter', self::EDGE_ENTER));
         $leave = array_map(static fn ($x) => [self::match(self::ROOM, $x->room ?? null), self::match(self::HEX64, $x->peer ?? null)], self::edgeList($b, 'leave', self::EDGE_ENTER));
         $send = array_map(static fn ($x) => [
             self::str($x->pass ?? null, 1024), self::match(self::ROOM, $x->room ?? null), self::match(self::HEX64, $x->from ?? null), self::match(self::HEX64, $x->to ?? null), self::str($x->data ?? null, 16384),
         ], self::edgeList($b, 'send', self::EDGE_SEND));
-        $rooms = $b->rooms ?? [];
+        $rooms = property_exists($b, 'rooms') ? $b->rooms : [];
         if (!is_array($rooms) || count($rooms) > self::EDGE_ROOMS) {
             throw new Fail(400, 'bad_request');
         }

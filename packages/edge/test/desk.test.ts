@@ -47,11 +47,16 @@ async function game(edges = 1, o: Partial<HubOptions> = {}) {
     const c = client('player'), k = generateKeyPair(), me = k.publicKey, got: { from: string; n: unknown }[] = [];
     await c.register(`p${++n}@example.com`, 'a-good-password-123');
     await c.registerKey(k.secretKey, me);
+    /** The link closes: what was asked over it gets no answer. */
+    let shut: (e: Error) => void = () => {};
     const p = {
       c, k, me, got, link: undefined as undefined | { ask(what: EdgeAsk): Promise<unknown> },
       go(to?: Desk) {
         to?.came(me);
-        p.link = to && { ask: (what) => to.answer(me, JSON.parse(JSON.stringify(what))) };
+        shut(Object.assign(new Error('closed'), { code: 'closed', status: 0 }));
+        const closed = new Promise<never>((_, no) => (shut = no));
+        closed.catch(() => {});
+        p.link = to && { ask: (what) => Promise.race([to.answer(me, JSON.parse(JSON.stringify(what))), closed]) };
         signals.linked();
       },
       say: (to: string, n: unknown) => s.send({ t: 'rtc', to, n } as never),
@@ -163,14 +168,14 @@ describe('signalling through edge hubs', () => {
     const pass = (await a.c.iceServers()).pass!, ask = (x: unknown) => e!.desk.answer(a.me, x).then(() => 'ok', (x: { code: string }) => x.code);
     const base = { pass, tab: 't', room: ROOM };
     const wrong = [
-      null, 'x', [], {}, { ...base, op: 'other' }, { ...base, op: 'announce', info: 'á', since: 0 }, { ...base, op: 'announce', info: '', since: -1 }, { ...base, pass: 'a b', op: 'status' },
+      null, 'x', [], {}, { ...base, op: 'other' }, { ...base, op: 'announce', info: '', since: 0 }, { ...base, op: 'announce', info: 'á', since: 0, anew: false }, { ...base, op: 'announce', info: '', since: -1, anew: false }, { ...base, pass: 'a b', op: 'status' },
       { ...base, op: 'send', to: 'me', data: '' }, { ...base, op: 'send', to: far.me, data: 'é'.repeat(9000) }, { ...base, op: 'send', to: far.me, data: '\ud800' }, { ...base, op: 'send', to: far.me, data: 'a\0' },
-      { ...base, op: 'poll', rooms: [], info: '', wait: 0 }, { ...base, op: 'poll', rooms: Array(3).fill({ room: ROOM, since: 0, after: 0 }), info: '', wait: 0 }, { ...base, op: 'poll', rooms: [null], info: '', wait: 0 },
-      { ...base, op: 'poll', rooms: [{ room: ROOM, since: 0, after: 0 }], info: '', wait: Number.NaN },
+      { ...base, op: 'poll', rooms: [], info: '', wait: 0 }, { ...base, op: 'poll', rooms: Array(3).fill({ room: ROOM, since: 0, after: 0, anew: false }), info: '', wait: 0 }, { ...base, op: 'poll', rooms: [null], info: '', wait: 0 },
+      { ...base, op: 'poll', rooms: [{ room: ROOM, since: 0, after: 0, anew: false }], info: '', wait: Number.NaN },
     ];
     for (const x of wrong) expect(await ask(x), JSON.stringify(x)?.slice(0, 80)).toBe('bad_request');
     expect(await ask({ ...base, op: 'send', room: 'm:elsewhere', to: far.me, data: '{}' })).toBe('forbidden');
-    const rooms = await Promise.all([...Array(20)].map((_, i) => ask({ ...base, op: 'announce', room: `x:${i}`, info: '', since: 0 })));
+    const rooms = await Promise.all([...Array(20)].map((_, i) => ask({ ...base, op: 'announce', room: `x:${i}`, info: '', since: 0, anew: false })));
     expect(rooms.filter((x) => x === 'ok').length).toBeLessThan(8);
     const flood = await Promise.all([...Array(1000)].map(() => ask({ ...base, op: 'send', to: far.me, data: '{"n":"spam"}' })));
     expect(flood.filter((x) => x !== 'rate_limited').length).toBeLessThanOrEqual(300);
@@ -191,6 +196,49 @@ describe('signalling through edge hubs', () => {
     far.say(a.me, 'back');
     await until(() => from(a, far).length === 1, 'and with it again', 15_000);
   }, 25_000);
+
+  it.each(['its own link gone and back', 'another edge hub meanwhile'])('a player that asked elsewhere for a while and comes back loses no signal (%s)', async (how) => {
+    const { at, player } = await game(2);
+    const a = await player(at[0]!.desk), far = await player();
+    await a.start();
+    await far.start();
+    far.say(a.me, 'before');
+    await until(() => a.got.length === 1, 'through its edge hub');
+    a.go(how.startsWith('another') ? at[1]!.desk : undefined); // the hub hears of it from there now
+    far.say(a.me, 'meanwhile');
+    await until(() => a.got.length === 2, 'the other way');
+    at[0]!.desk.gone(a.me);
+    a.go(at[0]!.desk); // back before its place there is given up
+    await new Promise((r) => setTimeout(r, 100));
+    far.say(a.me, 'after');
+    await until(() => a.got.length === 3, 'through its edge hub again', 5000);
+    expect(from(a, far)).toEqual(['before', 'meanwhile', 'after']);
+    // (Out of the room at once, wherever it was last.)
+    a.s.stop();
+    await until(() => (void far.start(), far.s.size === 1), 'gone');
+  });
+
+  it('signals that take more room written down than they have letters stop nobody else', async () => {
+    const { at: [e], net, player } = await game(1);
+    const [a, b, far] = [await player(e!.desk), await player(e!.desk), await player()];
+    for (const p of [a, b, far]) await p.start();
+    const pass = (await a.c.iceServers()).pass!, data = '\u0001'.repeat(16_384);
+    net.asked.length = 0;
+    const bad = [...Array(20)].map(() => e!.desk.answer(a.me, { op: 'send', pass, tab: a.c.tab, room: ROOM, to: far.me, data }).then(() => 'ok', (x: { code: string }) => x.code));
+    b.say(far.me, 'mine');
+    await until(() => from(far, b).length === 1, 'heard all the same');
+    expect(await Promise.all(bad)).toEqual(Array(20).fill('ok')); // (well formed: the hub took each request)
+  }, 20_000);
+
+  it('an edge hub that the hub lists no more: its players ask the hub themselves', async () => {
+    const { at, player } = await game(1);
+    const { c, k, me } = await player();
+    c.iceServers = async () => ({ iceServers: [], ttl: 0 }); // no edge hubs, so no pass
+    at[0]!.desk.came(me);
+    const signals = new EdgeSignals({ hub: c, me, sign: (v) => signValue(k.secretKey, v), link: () => ({ ask: (what) => at[0]!.desk.answer(me, what) }) });
+    await expect(signals.announce(ROOM, me)).resolves.toMatchObject({ n: 1 });
+    await expect(signals.poll(ROOM, me)).resolves.toMatchObject({ messages: [] });
+  });
 
   it("a player's own trouble is told to it alone: a room that is full, maintenance", async () => {
     const { at: [e], player } = await game(1, { roomLimits: { 'm:': 2 } });

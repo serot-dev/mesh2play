@@ -21,8 +21,11 @@ const VIEW_MS = 1000;
 const GONE_MS = 10_000;
 /** The signals waiting for a player: at most, and for how long (as in the hub). */
 const BOX = 200, BOX_MS = 120_000;
-/** Rooms of one player at once; signals waiting for the hub, and how many bytes of them go in one request. */
-const ROOMS = 8, SENDS = 2000, SEND_BYTES = 300 * 1024;
+/**
+ * Rooms of one player at once; signals waiting for the hub, and how many bytes of them, as written in
+ * the request, go in one: with the most of everything else (330 KB) it stays under the hub's 512 KB.
+ */
+const ROOMS = 8, SENDS = 2000, SEND_BYTES = 180 * 1024;
 /** What one player may ask in 5 s (its polls apart, which cost nothing). */
 const ASKS = 300;
 
@@ -90,7 +93,7 @@ export class Desk {
   private readonly views = new Map<string, { at: number; view: View }>();
   private readonly enters = new Set<Seat>();
   private leaves: { peer: string; room: string }[] = [];
-  private sends: { job: Job<{ id: number }>; item: NonNullable<EdgeRelay['send']>[number] }[] = [];
+  private sends: { job: Job<{ id: number }>; item: NonNullable<EdgeRelay['send']>[number]; bytes: number }[] = [];
   private readonly reads = new Map<string, Job<View>>();
   private readonly sweeper: ReturnType<typeof setInterval>;
   /** Signals are numbered here, whichever way they came. */
@@ -158,8 +161,8 @@ export class Desk {
 
   // ---------- What players ask ----------
 
-  private async announce(key: string, p: Player, { room, info, since }: Extract<EdgeAsk, { op: 'announce' }>) {
-    const seat = this.seat(key, p, room, since);
+  private async announce(key: string, p: Player, { room, info, since, anew }: Extract<EdgeAsk, { op: 'announce' }>) {
+    const seat = this.seat(key, p, room, since, anew);
     const news = info !== '' && info !== seat.info;
     if (news) seat.info = info;
     if (!seat.at) this.views.delete(room);
@@ -177,7 +180,7 @@ export class Desk {
     p.rooms.delete(room);
     this.enters.delete(seat);
     seat.entering?.reject(trouble('not_found', 404));
-    this.leaves.push({ peer: key, room });
+    if (this.leaves.length < SENDS) this.leaves.push({ peer: key, room }); // (else the hub lets it go by itself)
     this.views.delete(room);
     this.push();
     return { left: true };
@@ -190,13 +193,14 @@ export class Desk {
     if (seat?.at && !this.players.get(to)!.leaving) return { id: this.put(seat, { from: key, data }) };
     if (this.sends.length >= SENDS || this.failed > 1) throw trouble('unavailable', 503);
     const job = new Job<{ id: number }>();
-    this.sends.push({ job, item: { pass: p.pass, from: key, to, room, data } });
+    const item = { pass: p.pass, from: key, to, room, data };
+    this.sends.push({ job, item, bytes: Buffer.byteLength(JSON.stringify(item)) });
     this.push();
     return job.done;
   }
 
   private async poll(key: string, p: Player, { rooms, info, wait }: Extract<EdgeAsk, { op: 'poll' }>): Promise<EdgePolled> {
-    const seats = rooms.map(({ room, since }) => this.seat(key, p, room, since));
+    const seats = rooms.map(({ room, since, anew }) => this.seat(key, p, room, since, anew));
     for (const [i, seat] of seats.entries()) {
       if (info) seat.info = info;
       while (seat.box.length && seat.box[0]!.id <= rooms[i]!.after) seat.box.shift();
@@ -242,13 +246,19 @@ export class Desk {
 
   // ---------- What it keeps ----------
 
-  private seat(key: string, player: Player, room: string, since: number): Seat {
+  private seat(key: string, player: Player, room: string, since: number, anew: boolean): Seat {
     let s = player.rooms.get(room);
     if (!s) {
       if (player.rooms.size >= ROOMS) throw trouble('rate_limited', 429);
       player.rooms.set(room, (s = { key, room, player, info: '', since, missed: true, at: 0, asked: 0, mail: 0, box: [], got: new Set() }));
     }
     s.asked = Date.now();
+    if (anew && s.at) {
+      // The hub may have it in by itself, or through another edge hub: its signals come here again, with those since.
+      s.since = Math.max(s.since, since);
+      s.missed = true;
+      void this.enter(s);
+    }
     return s;
   }
 
@@ -327,7 +337,7 @@ export class Desk {
     if (this.closed) return false;
     const enters = [...this.enters].slice(0, EDGE_RULES.enter), leave = this.leaves.splice(0, EDGE_RULES.enter), reads = [...this.reads].slice(0, EDGE_RULES.rooms);
     let bytes = 0, n = 0;
-    while (n < this.sends.length && n < EDGE_RULES.send && (n === 0 || bytes + this.sends[n]!.item.data.length < SEND_BYTES)) bytes += this.sends[n++]!.item.data.length;
+    while (n < this.sends.length && n < EDGE_RULES.send && (n === 0 || bytes + this.sends[n]!.bytes < SEND_BYTES)) bytes += this.sends[n++]!.bytes;
     const sends = this.sends.splice(0, n), jobs = enters.map((s) => s.entering!);
     for (const s of enters) {
       this.enters.delete(s);
@@ -366,7 +376,7 @@ export class Desk {
     }
     if (!s.at) this.views.delete(s.room);
     s.at = Date.now();
-    s.missed = false;
+    if (x.messages) s.missed = false; // (not if it was asked for before they were missed)
     s.mail = x.mail;
     for (const m of x.messages ?? []) this.put(s, { hub: m.id, from: m.from, data: m.data });
     job.resolve();
@@ -441,9 +451,9 @@ function checked(what: unknown): EdgeAsk | undefined {
   const rooms = Array.isArray(m.rooms) ? (m.rooms as (Record<string, unknown> | null)[]) : [];
   const ok =
     m.op === 'status' ||
-    (m.op === 'announce' && is(m.room, ROOM) && is(m.info, INFO) && count(m.since)) ||
+    (m.op === 'announce' && is(m.room, ROOM) && is(m.info, INFO) && count(m.since) && typeof m.anew === 'boolean') ||
     (m.op === 'leave' && is(m.room, ROOM)) ||
     (m.op === 'send' && is(m.room, ROOM) && is(m.to, PEER) && typeof m.data === 'string' && Buffer.byteLength(m.data) <= 16_384 && !/[\0\p{Surrogate}]/u.test(m.data)) ||
-    (m.op === 'poll' && (rooms.length === 1 || rooms.length === 2) && rooms.every((r) => r && is(r.room, ROOM) && count(r.since) && count(r.after)) && is(m.info, INFO) && typeof m.wait === 'number' && m.wait >= 0);
+    (m.op === 'poll' && (rooms.length === 1 || rooms.length === 2) && rooms.every((r) => r && is(r.room, ROOM) && count(r.since) && count(r.after) && typeof r.anew === 'boolean') && is(m.info, INFO) && typeof m.wait === 'number' && m.wait >= 0);
   return ok ? (m as unknown as EdgeAsk) : undefined;
 }
