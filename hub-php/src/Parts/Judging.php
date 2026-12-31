@@ -227,7 +227,7 @@ trait Judging
             return ['rejected', false];
         }
         // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
-        if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE guest = 1 AND (id = ? OR id IN (SELECT account FROM m2p_keys WHERE pk = ?))', [$r->player, $r->player])) {
+        if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ? AND guest = 1', [$this->beneficiary($r)])) {
             return ['rejected', false];
         }
         $owners = [];

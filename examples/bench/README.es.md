@@ -19,6 +19,18 @@ Ejecución de referencia (sandbox en la nube con 2 vCPU Xeon a 2,3 GHz, Node 22;
  2000 players · map 1074x1074 · tick avg 21.37 ms · p99 44.26 ms (budget 50 ms) · 0.8 KiB/s per player
 ```
 
+## Cuántos jugadores aguanta un hub
+
+`examples/bench/hub-players.ts` arranca su propio hub y juega contra él con N jugadores simulados por HTTP real; cada uno pide lo que pide un jugador de `joinWorld`: consultas, quién hay, plazas, guardados, recibos e inicio de sesión. Muestra el tiempo de procesador del hub y cuánto espera una petición corta. Los resultados están en [Crecer](https://serot-dev.github.io/mesh2play/es/guide/scaling#cuantos-jugadores-aguanta-un-hub).
+
+```bash
+npx tsx examples/bench/hub-players.ts world 1000 5000   # un mundo abierto
+npx tsx examples/bench/hub-players.ts rooms 1000        # salas de 8
+npx tsx examples/bench/hub-players.ts edge 5000         # consultas recogidas por edge hubs
+```
+
+No lo apuntes nunca (`M2P_HUB`) a un hub en el que juega gente: crea cuentas y lo llena de trabajo.
+
 ## Cómo leer los números
 
 - A 20 ticks por segundo el presupuesto es de **50 ms por tick**. Con unos 2000 jugadores activos el p99 se acerca al límite, así que ahí es donde un servidor dividiría su mundo en más procesos. Jugando con P2P verificado, ningún proceso ejecuta el mundo: cada jugador ejecuta sus propias cosas.

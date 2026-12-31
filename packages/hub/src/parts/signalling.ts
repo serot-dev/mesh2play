@@ -15,9 +15,11 @@ const ATTACK_SUSPECTS = 5;
 export type SignallingHelpers = ReturnType<typeof signallingHelpers>;
 export function signallingHelpers({ o, presence, now, peerInfo, viaEdge, seats, inbox, outbox, contacts, waiters }: State) {
   const alive = (room: string) => {
-    const m = presence.get(room) ?? new Map<string, number>();
+    const m = presence.get(room) ?? new Map<string, number>(), t = now();
+    // (Whoever was heard from last is last (`present`), so those that expired come first: looking at
+    // everybody on each request took most of the hub's time with 5,000 players in one world.)
     for (const [p, exp] of m) {
-      if (exp >= now()) continue;
+      if (exp >= t) break;
       m.delete(p);
       peerInfo.delete(`${room}|${p}`);
       viaEdge.delete(`${room}|${p}`);
@@ -93,7 +95,7 @@ export function signallingHelpers({ o, presence, now, peerInfo, viaEdge, seats, 
    * note stays for staff. And how many are in it: in a big room only a few greet (`HubSignaler`).
    */
   const whoIsIn = (room: string, most: number, but?: string) => {
-    const m = alive(room), peers = [...m.keys()].filter((p) => p !== but).reverse().slice(0, most);
+    const m = alive(room), peers = [...m.keys()].slice(-most - 1).filter((p) => p !== but).reverse().slice(0, most);
     return { peers, notes: peers.map((p) => publicNote(peerInfo.get(`${room}|${p}`) ?? '')), n: m.size };
   };
 

@@ -65,7 +65,8 @@ trait Signalling
     private function whoIsIn(string $room, int $most, string $but = ''): array
     {
         $t = $this->now();
-        $rows = $this->db->all("SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT $most", [$room, $but, $t]);
+        // (Both DESC: the index is read from its end, and only this many; with `peer ASC` MariaDB sorted the whole room each time.)
+        $rows = $this->db->all("SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer DESC LIMIT $most", [$room, $but, $t]);
         // Counted only when the list is full; otherwise it is the list (and this one).
         $n = count($rows) < $most ? count($rows) + ($but === '' ? 0 : 1) : (int) ($this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'] ?? 0);
         return ['peers' => array_column($rows, 'peer'), 'notes' => array_map(fn ($r) => self::publicNote((string) ($r['info'] ?? '')), $rows), 'n' => $n];
