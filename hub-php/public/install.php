@@ -23,7 +23,7 @@ $checks = [
     'ext-pdo' => class_exists(PDO::class),
     'ext-openssl (Google login)' => function_exists('openssl_verify'),
     'ext-mbstring' => function_exists('mb_strlen'),
-    'outbound HTTPS: ext-curl or allow_url_fopen (Stripe, App Store, Google Play, Google login, edges)' => function_exists('curl_init') || filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN),
+    'outbound HTTPS: ext-curl or allow_url_fopen (Stripe, App Store, Google Play, Google login)' => function_exists('curl_init') || filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN),
     'config folder writable' => is_writable(dirname($configFile)),
 ];
 

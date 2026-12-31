@@ -81,10 +81,11 @@ Unas cien comprobaciones, las mismas para cualquier hub: cuentas y claves, seña
 
 ```ts
 await hub.submitBatch({ receipts, signatures, members });   // firmas de signBatch
-const edgeUrl = pickEdge(room, edgeUrls);                    // hashing de rendezvous
-const edge = await hub.edge(edgeUrl);                        // renueva el ticket ante un 401
-createHub({ secret, edgeOnly: true });                       // edge hub: solo health y señalización
+createHub({ secret, edges: [{ url, key, region: 'eu' }] });  // tus edge hubs (@mesh2play/edge)
+await hub.edgeRelay({ run, after, enter, send, rooms });    // lo que uno pide por todos sus jugadores a la vez
 ```
+
+Lo que puede pedir una petición está en `EDGE_RULES` (200 jugadores, 100 señales y 100 salas), y cuánto vale el pase de un jugador.
 
 `HubClientOptions.refreshToken` permite a cualquier cliente renovar su token una vez ante un `401` y reintentar. `timeoutMs` (30 s por defecto; las esperas largas suman su espera) corta con `HubError('timeout')` una petición que el hub nunca responde.
 

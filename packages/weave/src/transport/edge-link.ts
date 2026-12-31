@@ -18,6 +18,8 @@ const DOOR = 'm2p.door';
 const WAITING_BYTES = 32 * 1024;
 /** Over this much waiting the other side reads too slowly: closed, not kept in memory. */
 const STUCK_BYTES = 8 * 1024 * 1024;
+/** Questions of one player waiting for an answer, at most. */
+const MAX_WAITING = 64;
 const NONCE = /^[0-9a-f]{32}$/;
 const KEY = /^[\w.:-]{1,128}$/;
 
@@ -31,6 +33,14 @@ interface Raw {
   send(data: Uint8Array | string): void;
   close(code?: number, reason?: string): void;
   readonly bufferedAmount?: number;
+}
+
+/** A question to the edge hub (`v`), and its answer (`v` again, or `e` and `s`: what went wrong), by their number. */
+interface Question {
+  q?: unknown;
+  v?: unknown;
+  e?: unknown;
+  s?: unknown;
 }
 
 /** An open socket as a channel: what both sides share. */
@@ -110,9 +120,12 @@ class SocketLink implements ClientChannel {
     }
   }
 
-  /** A message of the open link: the measure's stop here. */
+  /** A question or an answer (`EdgeLink.ask`): each side takes its own. */
+  protected question(_: Question): void {}
+
+  /** A message of the open link: the measure's stop here, and so do questions and answers. */
   protected take(msg: unknown): void {
-    const m = msg as { t?: unknown; p?: unknown; a?: unknown } | null | undefined;
+    const m = msg as Question & { t?: unknown; p?: unknown; a?: unknown } | null | undefined;
     if (m === undefined) return;
     if (m?.t !== DOOR) return this.msgs.emit(msg);
     if (typeof m.p === 'number') this.put({ t: DOOR, a: m.p });
@@ -120,7 +133,7 @@ class SocketLink implements ClientChannel {
       const ms = Date.now() - m.a;
       this.rtt = this.rtt === undefined ? ms : this.rtt * 0.6 + ms * 0.4;
       this.pinged = 0;
-    }
+    } else if (typeof m.q === 'number') this.question(m);
   }
 }
 
@@ -164,6 +177,38 @@ export class EdgeLink extends SocketLink {
     };
     ws.onclose = (e: CloseEvent) => this.set('closed', e.reason || 'disconnected');
     ws.onerror = () => {};
+    this.onStatus((s) => s === 'closed' && [...this.asked.values()].forEach((a) => a.fail('closed', 0)));
+  }
+
+  private readonly asked = new Map<number, { done(v: unknown): void; fail(code: string, status: number): void }>();
+  private asks = 0;
+
+  /**
+   * Asks the edge hub something (`EdgeDoorOptions.answer`). Rejects with a `code` (and the `status` the
+   * edge hub gives): its own, `closed` if the link goes, or `timeout`.
+   */
+  ask(what: unknown, timeoutMs = 10_000): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const q = ++this.asks;
+      const end = () => {
+        clearTimeout(timer);
+        this.asked.delete(q);
+      };
+      const fail = (code: string, status: number) => {
+        end();
+        reject(Object.assign(new Error(`edge hub: ${code}`), { code, status }));
+      };
+      const timer = setTimeout(() => fail('timeout', 0), timeoutMs);
+      this.asked.set(q, { done: (v) => (end(), resolve(v)), fail });
+      if (this.status !== 'open') return fail('closed', 0);
+      this.put({ t: DOOR, q, v: what });
+    });
+  }
+
+  protected override question(m: Question): void {
+    const a = this.asked.get(m.q as number);
+    if (typeof m.e === 'string') a?.fail(m.e, typeof m.s === 'number' ? m.s : 0);
+    else a?.done(m.v);
   }
 }
 
@@ -174,6 +219,11 @@ export interface EdgeDoorOptions {
   sign: (value: unknown) => string;
   verify?: (key: string, value: unknown, signature: string) => boolean;
   codec?: Codec;
+  /**
+   * Answers what a player asks (`EdgeLink.ask`). What it throws goes back with its `code` and `status`,
+   * if it has them. At most 64 questions of one player wait at once.
+   */
+  answer?: (player: string, what: unknown) => Promise<unknown>;
   /** A player that may not come in (banned). */
   refuse?: (player: string) => boolean;
   /** Most links at once (default 2,000): past them, `full`, and the player tries another edge hub. */
@@ -215,6 +265,18 @@ class DoorLink extends SocketLink {
       if (this.over >= 10) this.close('too_much');
     }
     return false;
+  }
+  /** Who it is, and how its questions are answered (once it is in). */
+  answers: ((what: unknown) => Promise<unknown>) | undefined;
+  private waiting = 0;
+  protected override question({ q, v }: Question): void {
+    const no = (e: { code?: unknown; status?: unknown }) => this.put({ t: DOOR, q, e: typeof e.code === 'string' ? e.code : 'internal', s: typeof e.status === 'number' ? e.status : 500 });
+    if (!this.answers) return no({ code: 'not_found', status: 404 });
+    if (this.waiting >= MAX_WAITING) return no({ code: 'rate_limited', status: 429 });
+    this.waiting++;
+    void this.answers(v)
+      .then((a) => this.status === 'open' && this.put({ t: DOOR, q, v: a }), (e: unknown) => this.status === 'open' && no((e ?? {}) as object))
+      .finally(() => this.waiting--);
   }
   /** (The door's, not the user's.) */
   hello(msg: unknown): void {
@@ -286,6 +348,8 @@ export class EdgeDoor {
         if (!verify(m.k, words('player', o.me, m.k, made), m.s)) return link.close('bad_signature');
         if (o.refuse?.(m.k)) return link.close('refused');
         clearTimeout(wait);
+        const player = m.k;
+        if (o.answer) link.answers = (what) => o.answer!(player, what);
         link.hello({ t: DOOR, s: o.sign(words('edge', o.me, m.k, m.n)) });
         // Handed over first, so nobody misses its first messages.
         this.fns.emit(m.k, link);

@@ -123,8 +123,9 @@ export interface HubOptions {
   /**
    * Your edge hubs (optional): servers of yours that are always there on the players' mesh
    * (`@mesh2play/edge`). Handed to every signed-in player by `GET /v1/ice`, so a game uses them with
-   * no new version: each player links with the nearest one, which introduces players to each other and
-   * carries for those that cannot link. An edge hub comes in by its key (`POST /v1/auth/edge`); drawn
+   * no new version: each player links with the nearest one, which introduces players to each other, carries for
+   * those that cannot link, and asks this hub for all of its players at once (who is there, signals:
+   * `POST /v1/edge/relay`). An edge hub comes in by its key (`POST /v1/auth/edge`); drawn
    * before anybody else to watch what shared things give, what it saw is kept with no limit and at once.
    */
   edges?: readonly EdgeInfo[];
@@ -172,26 +173,6 @@ export interface HubOptions {
   now?: () => number;
   /** bcrypt cost (default 12; tests use less). */
   bcryptCost?: number;
-  /**
-   * Edge mode: serve only `/health` and signalling, authenticated with edge
-   * tickets issued by the anchor hub (same `secret`). Edge hubs need no
-   * database, so you can run one per region close to the players.
-   *
-   * `secret` signs every session: whoever reads it from this server is anybody on your hub. Run it
-   * only on a machine as well guarded as the anchor hub's (`@mesh2play/edge` has a key of its own instead).
-   */
-  edgeOnly?: boolean;
-  /** Lifetime of edge tickets in seconds (default 900). */
-  edgeTicketTtl?: number;
-  /**
-   * Edge hubs: URL of the anchor hub. The edge then pulls bans and erased
-   * accounts every `revocationPollMs` (default 10 000) and refuses their
-   * tickets at once instead of waiting for them to expire.
-   */
-  homeUrl?: string;
-  revocationPollMs?: number;
-  /** `fetch` used to reach the anchor hub (default: global fetch). */
-  fetch?: typeof fetch;
   /** Longest a signalling poll may wait for a message (long-poll), in ms. Default 25 000; 0 disables it. */
   signalWaitMaxMs?: number;
   /**

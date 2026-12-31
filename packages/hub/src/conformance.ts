@@ -3,6 +3,7 @@ import type { HubClient } from './client';
 import { accountsChecks, guestLimitCheck } from './conformance/accounts';
 import { charactersChecks } from './conformance/characters';
 import { economyChecks } from './conformance/economy';
+import { edgesChecks } from './conformance/edges';
 import { friendsChecks } from './conformance/friends';
 import { guildsChecks } from './conformance/guilds';
 import { iceChecks } from './conformance/ice';
@@ -40,17 +41,6 @@ export interface ConformanceOptions {
   adminToken?: string;
   /** `auditAboveValue` configured on the hub (default 1000). */
   auditAboveValue?: number;
-  /**
-   * Optional edge hub sharing the secret: creates a client for it with the
-   * given token. Enables the cross-hub edge-ticket check.
-   */
-  edgeClient?: (token: string) => HubClient;
-  /**
-   * The edge pulls revocations from the anchor hub with no delay (test setting:
-   * `revocationPollMs: 0` / `revocation_poll_seconds => 0`). Enables the
-   * "banned tickets stop working on edges at once" check.
-   */
-  edgeRevokes?: boolean;
   /** World ids configured on the hub (enables the worlds check). */
   worlds?: string[];
   /** Market fee configured on the hub, in basis points (default 0). */
@@ -74,7 +64,7 @@ export interface ConformanceOptions {
   committeeCap?: number;
   /** The hub's `witnessedValuePerHour` (10 times `committeeCap`, say): checks what a witness it drew allows. */
   witnessedCap?: number;
-  /** An edge hub the hub lists (`edges`), and its secret key: checks how it comes in, and what it watches. */
+  /** An edge hub the hub lists (`edges`), and its secret key: checks how it comes in, what it asks for its players, and what it watches. */
   edge?: { url: string; region?: string; secret: string };
   /** The hub's `committeeKeepDays`, in ms (short, 15 s or so: a check waits for a value to lapse). */
   committeeKeepMs?: number;
@@ -136,6 +126,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
   const kit = conformanceKit(o);
   await accountsChecks(kit);
   await signallingChecks(kit);
+  await edgesChecks(kit);
   await iceChecks(kit);
   await roomsChecks(kit);
   await charactersChecks(kit);

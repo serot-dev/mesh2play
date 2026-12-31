@@ -79,7 +79,7 @@ await hub.adminStatus(adminToken, { maintenance: true, message: 'Volvemos a las 
 await hub.adminStatus(adminToken, { maintenance: false });
 ```
 
-En mantenimiento cada petición de cualquier otro (inicio de sesión, registro, sondeos, guardados…) recibe `503 maintenance`, así que todos los demás quedan fuera a la vez. Sus sesiones no se cierran: cuando acaba el mantenimiento, el juego sigue sin volver a iniciar sesión. Los edge hubs siguen al hub ancla en su sondeo de revocaciones (10 s por defecto).
+En mantenimiento cada petición de cualquier otro (inicio de sesión, registro, sondeos, guardados…) recibe `503 maintenance`, así que todos los demás quedan fuera a la vez. Sus sesiones no se cierran: cuando acaba el mantenimiento, el juego sigue sin volver a iniciar sesión. A los jugadores de un [edge hub](/es/guide/scaling#edge-hubs) se les dice en unos 20 s.
 
 En el juego basta con un manejador:
 
@@ -164,7 +164,7 @@ Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], suppo
 Reglas que mantienen honrado al staff:
 
 - Solo un administrador completo (`*`, o el token de administrador) actúa sobre otro miembro del staff: un moderador no puede banear a un admin ni a un GM.
-- Cambiar los roles de alguien cierra sus sesiones, así que los roles nuevos cuentan desde su siguiente inicio de sesión (los tickets de borde los llevan).
+- Cambiar los roles de alguien cierra sus sesiones, así que los roles nuevos cuentan desde su siguiente inicio de sesión.
 - Cada acción del staff queda en un registro: `GET /v1/admin/log` (quién, qué, a quién y cuándo; las últimas 1000).
 - La propia cuenta ve sus roles en `me()`, así que el juego puede mostrar una insignia o herramientas de GM; todo lo que mueve valor sigue pasando por las rutas de administración del hub, que comprueban el permiso.
 

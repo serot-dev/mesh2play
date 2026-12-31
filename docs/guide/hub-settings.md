@@ -31,7 +31,6 @@ The two hubs take the same options under different names. Defaults are the same 
 | `ratePerMinute` | `rate_per_minute` | `120`: per address for requests without a session (sign-up, login, health; each login costs a password hash). Signed in, each account gets three times that (a player in a room polls every 2 s, with bridges and handshakes on top), and one IPv4 address or IPv6 /64 128 times (players behind one shared address each have their own, five of them in one of its 8 shares too) |
 | `trustedIpHeaders` (the headers your proxy writes the player's address in) · `ipOf` | `trusted_ip_headers` | socket address (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | none · 7 days · `12` |
-| `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
 | `signalWaitMaxMs` | `signal_wait_max` (seconds) | 25 s in Node · 0 (off) in PHP, where a waiting poll keeps a worker busy |
 | — | `signal_wait_slots` | 2: polls that may wait at once in PHP; set it a few below your PHP workers |
 | `worlds` · `catalog` · `marketFeeBp` · `tradeTtlMs` · `store` · `economyValues` | `worlds` · `catalog` · `market_fee_bp` · `trade_ttl_ms` · `store` · `economy_values` | see `hub-php/README.md` |

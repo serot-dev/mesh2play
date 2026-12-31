@@ -166,6 +166,13 @@ door.onLink((player, channel) => edgeLinks.adopt(player, channel));
 
 `Weave` pregunta a un edge hub a qué jugadores llega (y él avisa cuando cambia), prueba primero por él para abrir un enlace, y hace que las parejas que no pueden enlazarse se encuentren en él. Con `edge: {}` es el lado del edge hub.
 
+Un jugador también puede **preguntarle**: `EdgeLink.ask(what)`, a lo que responde `EdgeDoorOptions.answer`. Con eso, `EdgeSignals` hace de hub en `HubSignaler`: la señalización va por el enlace que el jugador ya tiene, y directa al hub mientras no tenga ninguno. Cada señal la firma quien la envía, y la que no lo está se descarta, así que un edge hub no puede cambiarlas.
+
+```ts
+const signals = new EdgeSignals({ hub, me, sign, pass, link: () => (link.status === 'open' ? link : undefined) }); // pass: de hub.iceServers()
+const signaler = new HubSignaler({ hub: signals, room, peer: me });
+```
+
 ## Chat
 
 Texto entre jugadores conectados: canales, susurros, silenciar, y cada receptor descarta las líneas demasiado largas, las inundaciones, los caracteres de control, los remitentes bloqueados y lo que rechace tu filtro. Mira [Chat](/es/guide/chat).

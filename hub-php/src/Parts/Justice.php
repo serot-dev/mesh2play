@@ -144,7 +144,7 @@ trait Justice
     {
         $this->db->run('UPDATE m2p_accounts SET banned = ?, banned_until = ?, banned_at = ? WHERE id = ?', [$banned ? 1 : 0, $banned ? $until : 0, $banned ? $this->now() : 0, $id]);
         if ($banned) {
-            $this->kickAccount($id); // sessions, edge tickets and seats
+            $this->kickAccount($id); // sessions, edge pass and seats
         } else {
             $this->db->run('UPDATE m2p_accounts SET sv = sv + 1 WHERE id = ?', [$id]);
         }

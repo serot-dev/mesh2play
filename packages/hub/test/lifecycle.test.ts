@@ -54,18 +54,15 @@ describe.each(targets)('lifecycle (%s hub)', (_name, client) => {
     expect(await code(client().login(a.email, 'another-good-pass-456'))).toBe('ok');
   });
 
-  it('after erasure: no login, no token, no ticket, no judging, and the email is free again', async () => {
+  it('after erasure: no login, no token, no judging, and the email is free again', async () => {
     const a = await user();
     const j = [await trusted(), await trusted(), a];
-    const ticket = (await a.c.edgeTicket()).ticket;
     const token = a.c.token!;
     await a.c.call('DELETE', '/me', { confirm: 'DELETE', password: 'a-good-password-123' });
     const stale = client();
     stale.token = token;
     expect(await code(stale.me())).not.toBe('ok');
-    const t = client();
-    t.token = ticket;
-    expect(await code(t.announce(`r-${run}`, a.k.publicKey))).not.toBe('ok');
+    expect(await code(stale.announce(`r-${run}`, a.k.publicKey))).not.toBe('ok');
     expect(await code(client().login(a.email, 'a-good-password-123'))).not.toBe('ok');
     const victim = await user();
     expect((await grant(j, victim.id, 1)).results[0]!.status).not.toBe('final'); // an erased account cannot judge

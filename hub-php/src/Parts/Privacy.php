@@ -84,7 +84,6 @@ trait Privacy
         $this->db->run('DELETE FROM m2p_offline WHERE account = ?', [$id]);
         // The pseudonymous id stays only in receipts and orders (fraud and accounting records).
         $this->db->run('DELETE FROM m2p_accounts WHERE id = ?', [$id]);
-        $this->revoke($id);
     }
 
     private function deleteMe(array $c): array

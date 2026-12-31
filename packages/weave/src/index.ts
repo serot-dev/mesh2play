@@ -26,7 +26,8 @@ export { RtcPeer, SignalingRelay, ManualSignaler, type RtcPeerOptions, type RtcS
 export { FloodWatch, type FloodWatchOptions } from './transport/floodwatch';
 export { VoiceChat, proximityVolume, type VoiceChatOptions } from './transport/voice';
 export { connectBest, type ConnectBestOptions } from './transport/connect';
-export { HubSignaler, greets, type HubSignalerOptions } from './mesh/hub-signaler';
+export { HubSignaler, greets, type HubSignalerOptions, type SignalHub } from './mesh/hub-signaler';
+export { EdgeSignals, type EdgeAsk, type EdgePolled, type EdgeSignalsOptions } from './mesh/edge-signals';
 export { PeerLinks, type PeerLinksOptions, type LinkPath, type LinkStats } from './mesh/links';
 export { describeConnections, deviceKind, canCarry, publicNote, type DescribeConnectionsOptions } from './mesh/connection-info';
 export { Netmap, estimate, parseCoord, type Coord, type NetmapOptions } from './mesh/netmap';

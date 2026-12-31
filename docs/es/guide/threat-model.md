@@ -11,7 +11,7 @@ Esta página recoge qué protege Mesh2Play, de quién lo protege y dónde quedan
 |---|---|---|
 | Saldos, objetos, derechos | Base de datos del hub (`m2p_balances`, `m2p_items`, `m2p_entitlements`) | Valor real; se puede vender por dinero |
 | Pedidos con dinero real | Hub (`m2p_orders`) y los proveedores de pago | Fraude, contracargos |
-| Cuentas y sesiones | Hub (`m2p_accounts`, tokens de sesión, tickets de edge) | Robo de cuentas |
+| Cuentas y sesiones | Hub (`m2p_accounts`, tokens de sesión) | Robo de cuentas |
 | Datos personales | Hub (email, id de Google) | RGPD |
 | Juego limpio | La simulación en los dispositivos: cada uno la suya, y los comités | Las trampas arruinan los juegos |
 | Disponibilidad | Hub, edges, la red de jugadores | Caídas, DDoS |
@@ -58,7 +58,9 @@ dispositivo ──(HTTPS)──► hub (de confianza, guarda el valor)
 | Ping bajo falso | RTT cronometrado contra nuestro propio ping; mediana de lo que miden otros | `mesh.test.ts`, `trust.test.ts` |
 | Enseñar a la multitud un líder falso, o enviar un golpe dos veces | La multitud solo sigue a un líder cuyo mandato firmó la mayoría del comité anterior; el total de cada jugador firmado y contado una vez | `committee.test.ts`, `shared-crowd.test.ts` |
 | Paquetes binarios hostiles | Decodificador acotado y sin estado que lanza errores, probado con 5000 entradas aleatorias (TypeScript y Rust) | `sync.test.ts`, `compat.rs` |
-| Jugadores baneados en edges | Lista de revocaciones del hub ancla (≤ 10 s) | conformidad (`edgeRevokes`) |
+| Jugadores baneados en edge hubs | El hub ancla comprueba a cada jugador cada vez que su edge hub pregunta por él (35 s como mucho) | conformidad, `packages/edge/test` |
+| Clave robada de un edge hub | No abre la sesión de ningún jugador: con lo que se pide por cada uno va su pase, que da el hub ancla, y las señales van al arranque del edge hub en el que está | conformidad, `packages/edge/test` |
+| Un edge hub en el que alguien ha entrado | Las señales las firma quien las envía y lo que lleva va sellado: puede perderlas, no leer lo que dicen los jugadores ni ponerse en medio de dos. Puede dar fe de lo que dan las cosas hasta que su clave salga de `edges` | `packages/edge/test` |
 | Ataques de tiempo, IP falsificada, cuerpos enormes | Comparaciones en tiempo constante, solo cabeceras de proxy de confianza, límites de tamaño | `attacks.test.ts` |
 | DDoS | Límites por IP, CDN delante del hub, edges para la señalización, presupuesto por vecino en la red | `docs/guide/security` |
 

@@ -78,7 +78,7 @@ storm.onState((s) => drawStorm(s)); // every screen
 
 In an MMO the world is open, and dungeons, arenas and matches are rooms ([which pieces for which game](/guide/game-types)). No player runs anyone else's things, so the world grows with its players: each one pays for itself and the few things it helps keep. Measured: 1,000 players packed in one square, each sending about 200 messages a second whatever the crowd; a world boss with 300 players around it, its committee's leader receiving about 80 messages a second.
 
-What the hub pays for does not grow with the fighting: accounts, saves, receipts and signalling (an idle player polls about every 25 s). A million players need about twenty small servers plus a database, with the game still on the players' machines ([scaling](/guide/scaling)). What does cost money as you grow: a TURN relay if you hide players' addresses, and moderation and operations.
+What the hub pays for does not grow with the fighting: accounts, saves, receipts and signalling (an idle player polls about every 25 s). A million players would need about a hundred small servers plus a database cluster, with the game still on the players' machines ([scaling](/guide/scaling)). What does cost money as you grow: a TURN relay if you hide players' addresses, and moderation and operations.
 
 ## Thousands in one place: a world boss
 

@@ -96,7 +96,7 @@ trait State
         return (int) $r['banned'] && ((int) ($r['banned_until'] ?? 0) === 0 || (int) $r['banned_until'] > $this->now());
     }
 
-    /** The hub's Ed25519 key, made from its secret (edge hubs share it), as in the Node hub: seats and kicks are signed with it. */
+    /** The hub's Ed25519 key, made from its secret, as in the Node hub: seats and kicks are signed with it. */
     private function hubKeyPair(): string
     {
         return $this->hubKeyPair ??= sodium_crypto_sign_seed_keypair(hash_hmac('sha256', 'ed25519|hub-key', (string) $this->cfg['secret'], true));

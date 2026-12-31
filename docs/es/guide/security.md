@@ -142,7 +142,7 @@ Una conexión directa siempre muestra la IP de quien envía; solo un relé la oc
 1. **Pocos la conocen.** Solo los jugadores autenticados presentes en la misma sala pueden señalizar a un jugador, así que una dirección llega a los jugadores que tiene cerca, no a internet.
 2. **Nadie sabe a quién atacar.** Ningún jugador ejecuta el juego para los demás, y lo que comparten cambia de manos.
 3. **Tumbar a uno sirve de poco.** Se paran sus propias cosas; una cosa compartida que llevaba sigue con el siguiente miembro de su comité, cuya dirección quizá no tenga el atacante.
-4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (con edge hubs, en el `/admin/flags` del edge que llevó la señalización). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
+4. **El hub encuentra al atacante.** El hub recuerda qué cuenta señalizó a qué jugador durante 10 minutos, sin direcciones. Un jugador que detecta una inundación llama a `hub.reportAttacked(miClave)`. Cuando tres jugadores, denunciados por tres cuentas distintas con reputación, fueron señalizados por la misma cuenta, el hub la marca como `ddos_suspect` en `/admin/flags` para que el operador la revise y la banee (las señales que fueron a través de otro jugador, o que no salieron de un edge hub, no están entre las que el hub recuerda). Las denuncias de cuentas nuevas se ignoran, así que nadie puede incriminar a otro jugador.
 5. **Un juego puede denunciarlo solo.** `FloodWatch` (en `@mesh2play/weave`) salta cuando la mayoría de los pares pierden la mitad de sus paquetes dos segundos seguidos; un solo par con mala wifi nunca lo dispara. Lo que dirige ese jugador no necesita nada: un comité sustituye a un líder cuyos ticks llegan tarde.
 
 ```ts
@@ -180,7 +180,7 @@ Para juegos donde no baste, `privacy: 'relay'` con un servidor TURN oculta las d
 
 ### Antes de lanzar
 
-- [ ] Edge hubs configurados con la URL del hub ancla (`home_url` / `homeUrl`), para que los baneos les lleguen en ~10 s.
+- [ ] Cada edge hub con su propio secreto (`EDGE_SECRET`), nunca el del hub, y fuera de `edges` si se filtra.
 - [ ] Señalización con espera larga (`signal_wait_max`) solo en un VPS o un edge dedicado, nunca en un hosting compartido.
 - [ ] Compras dentro de la app:
   - La app pone el id de la cuenta en `appAccountToken` / `obfuscatedAccountId`.

@@ -138,13 +138,13 @@ const world = await joinWorld({ hub, app: { id: 'my-game', version: '1' }, thing
 ### Server picker
 
 ```ts
-const worlds = await game.worlds(edgeUrls);       // [{ id, name, region, online, capacity, full }]
+const worlds = await game.worlds();      // [{ id, name, region, online, capacity, full }]
 renderList(worlds.map((w) => `${w.name} (${w.region}) — ${w.online} online${w.full ? ' · FULL' : ''}`));
 const chosen = await waitForPlayerChoice(worlds);
 localStorage.setItem('world', chosen.id);
 ```
 
-`online` counts the players in the world's rooms (`<world>:…`, and `joinWorld`'s `m:<world>:…` and `w:<world>:…`), each once; with edge hubs, pass their URLs and the SDK adds up their counts. A world's id: letters, digits, `_`, `.` or `-`, 24 at most.
+`online` counts the players in the world's rooms (`<world>:…`, and `joinWorld`'s `m:<world>:…` and `w:<world>:…`), each once, on an edge hub or not. A world's id: letters, digits, `_`, `.` or `-`, 24 at most.
 
 ### Moving between worlds
 

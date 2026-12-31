@@ -35,12 +35,12 @@ trait Limits
         return bin2hex(substr($bin, 0, 8)) . '::/64';
     }
 
-    /** The account a request is signed in as (session token or edge ticket, signature checked), or null. */
+    /** The account a request is signed in as (its token's signature checked), or null. */
     private function signedInAs(string $authorization): ?string
     {
         $parts = explode('.', (string) preg_replace('/^Bearer /', '', $authorization));
         if (count($parts) !== 2 || strlen($parts[0]) > 4096
-            || (!hash_equals($this->hmac('token|' . $parts[0]), $parts[1]) && !hash_equals($this->hmac('edge|' . $parts[0]), $parts[1]))) {
+            || !hash_equals($this->hmac('token|' . $parts[0]), $parts[1])) {
             return null;
         }
         $claims = json_decode((string) base64_decode(strtr($parts[0], '-_', '+/')), true);

@@ -138,13 +138,13 @@ const world = await joinWorld({ hub, app: { id: 'mi-juego', version: '1' }, thin
 ### Selector de servidor
 
 ```ts
-const worlds = await game.worlds(edgeUrls);       // [{ id, name, region, online, capacity, full }]
+const worlds = await game.worlds();      // [{ id, name, region, online, capacity, full }]
 pintarLista(worlds.map((w) => `${w.name} (${w.region}) — ${w.online} conectados${w.full ? ' · LLENO' : ''}`));
 const elegido = await esperarEleccion(worlds);
 localStorage.setItem('world', elegido.id);
 ```
 
-`online` cuenta los jugadores de las salas del mundo (`<mundo>:…`, y las de `joinWorld`, `m:<mundo>:…` y `w:<mundo>:…`), cada uno una vez; con edge hubs, pasa sus URLs y el SDK suma sus recuentos. El id de un mundo: letras, dígitos, `_`, `.` o `-`, 24 como mucho.
+`online` cuenta los jugadores de las salas del mundo (`<mundo>:…`, y las de `joinWorld`, `m:<mundo>:…` y `w:<mundo>:…`), cada uno una vez, esté o no en un edge hub. El id de un mundo: letras, dígitos, `_`, `.` o `-`, 24 como mucho.
 
 ### Cambiar de mundo
 

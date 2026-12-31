@@ -89,7 +89,7 @@ Every release is checked against these questions, each from a different angle (n
 
 ### 4. Time
 
-11. Do trades, entitlements, sessions, edge tickets and revocations expire exactly when documented, in both hubs?
+11. Do trades, entitlements, sessions and edge hubs' passes expire exactly when documented, in both hubs?
 12. What happens when a player's clock is wrong, or a device sleeps and wakes up?
 
 ### 5. State and lifecycle

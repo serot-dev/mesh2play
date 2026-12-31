@@ -29,7 +29,7 @@ The same in the PHP hub and the Node one. From TypeScript, `HubClient` ([@mesh2p
 | `GET`/`PUT /v1/save` | Cloud save with optimistic versioning |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Characters of the account (cap `maxCharacters`), each with a unique name and its own save; see [Accounts and characters](/guide/accounts) |
 | `POST /v1/receipts` · `POST /v1/receipts/batch` · `GET /v1/receipts/:id` · `POST /v1/audits` | Proof-of-Play receipts (single or aggregated) and audits |
-| `POST /v1/edge/ticket` | Short-lived ticket for regional edge hubs |
+| `POST /v1/edge/relay` | What an [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) asks for all its players in one request: who comes into a room, stays or leaves, the signals they send and those that wait for them, and who is in each room. Each player is spoken for with the `pass` that `GET /v1/ice` gave it (15 minutes) |
 | `GET /v1/ledger` | Final receipts of a player, in order (source of truth for value) |
 | `GET /v1/worlds` | Configured worlds with players online (server picker) |
 | `GET /v1/assets[?account=]` | Balances and items (indexed holdings, not the ledger); your own with what is on hold (`held`, an item's `until`) and what you owe (`owed`) |
@@ -61,7 +61,6 @@ The same in the PHP hub and the Node one. From TypeScript, `HubClient` ([@mesh2p
 | `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Shared data with versions (a persistent world); see [Keep and share a space](/guide/shared-world). In a `committeeSpaces` space, a `PUT` with `signed` (two accounts' signatures) from a player without standing |
 | `POST`/`GET`/`DELETE /v1/match` | Matchmaking: one ticket per account, close in skill, blocks respected; see [Rooms and matchmaking](/guide/rooms) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Room invites between friends (one per friend, 10 minutes); see [Rooms and matchmaking](/guide/rooms) |
-| `GET /v1/edge/revocations` | Home → edge hubs: banned and erased accounts (signed with the shared secret) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Guilds |
 | `POST /v1/admin/ban` (`until` for a temporary ban) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderation and who is online (also the `/admin` page): the admin token or a staff session with the permission; see [The panel and day to day](/guide/operations) |
 | `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Staff roles; maintenance, the newest client version, when something was last published or somebody banned, and how a player may sign in (`signIn`: `guests`, and `google` with the client id) (public `GET /v1/status`; polls and `/health` carry its revision as `st`) |

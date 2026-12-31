@@ -86,7 +86,8 @@ trait Status
 
     private function gate(array $a): void
     {
-        if (!$this->mayEnter($a['id'], self::rolesOf($a))) {
+        // (Edge hubs go on: their players' games do, and wait there for it to end.)
+        if (!$this->mayEnter($a['id'], self::rolesOf($a)) && !$this->isEdge($a['id'])) {
             throw new Fail(503, 'maintenance');
         }
     }

@@ -9,13 +9,13 @@ import type { Hub } from './hub';
 
 export function snapshots({
   accounts, keyOwner, reputation, saves, receipts, loot, offline, boards, friends, guilds, guildOf, flags, trusted, opinions, justice,
-  revocations, archivedIds, given, ledger, shared, boxes, mailSeq, characters, offlineLen, status, publications, claims, staffLog, roomBook,
+  archivedIds, given, ledger, shared, boxes, mailSeq, characters, offlineLen, status, publications, claims, staffLog, roomBook,
   scored, rep, economy, countMarks,
 }: Hub) {
   /** Everything that must survive a restart (signalling and rate limits are ephemeral). */
   const persistent = () => ({
     accounts, keyOwner, reputation, saves, receipts, loot, offline, boards, friends, guilds, guildOf, flags,
-    trusted, reports: opinions, said: justice.reports, verdicts: justice.verdicts, revocations, archivedIds, given, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
+    trusted, reports: opinions, said: justice.reports, verdicts: justice.verdicts, archivedIds, given, ledger: ledger.byPlayer, ledgerSeq: ledger.seq, archivedBefore: ledger.archivedBefore,
     shared, boxes, mailSeq: mailSeq.n, characters, offlineLen, status, publications: publications.list, claims, staffLog, rooms: roomBook.dump(),
   });
   /** Fills a hub just made with a snapshot of another. */
@@ -24,7 +24,7 @@ export function snapshots({
     if (s.v !== 1) throw new Error('createHub: unknown snapshot version');
     const me = persistent();
     mailSeq.n = s.mailSeq ?? 0;
-    for (const k of ['accounts', 'keyOwner', 'reputation', 'saves', 'receipts', 'loot', 'offline', 'boards', 'friends', 'guilds', 'guildOf', 'flags', 'trusted', 'reports', 'revocations', 'archivedIds', 'shared', 'boxes'] as const)
+    for (const k of ['accounts', 'keyOwner', 'reputation', 'saves', 'receipts', 'loot', 'offline', 'boards', 'friends', 'guilds', 'guildOf', 'flags', 'trusted', 'reports', 'archivedIds', 'shared', 'boxes'] as const)
       refill(me[k] as Map<unknown, unknown>, s[k] as Map<unknown, unknown>);
     if (s.characters) refill(characters, s.characters); // older snapshots have none
     // (An erased account left an empty one before 0.5, which still counted as an account.)

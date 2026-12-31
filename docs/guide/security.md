@@ -142,7 +142,7 @@ A direct connection always shows the sender's IP address; only a relay hides it,
 1. **Few people learn it.** Only authenticated players present in the same room can signal a player, so an address reaches the players near it, not the internet.
 2. **Nobody knows whom to hit.** No player runs the game for the others, and what they share changes hands.
 3. **Hitting one achieves little.** Its own things stop; a shared thing it kept goes on with its committee's next member, whose address the attacker may not have.
-4. **The hub finds the attacker.** The hub remembers which account signalled which player, for 10 minutes, with no addresses. A player that detects a flood calls `hub.reportAttacked(myKey)`. When three players, reported by three different accounts with standing, were all signalled by the same account, the hub flags it as `ddos_suspect` in `/admin/flags`, for the operator to review and ban (with edge hubs, in the `/admin/flags` of the edge that carried the signalling). Fresh accounts' reports are ignored, so nobody can frame another player.
+4. **The hub finds the attacker.** The hub remembers which account signalled which player, for 10 minutes, with no addresses. A player that detects a flood calls `hub.reportAttacked(myKey)`. When three players, reported by three different accounts with standing, were all signalled by the same account, the hub flags it as `ddos_suspect` in `/admin/flags`, for the operator to review and ban (signals that went through another player, or stayed within one edge hub, are not among those the hub remembers). Fresh accounts' reports are ignored, so nobody can frame another player.
 5. **A game can report it by itself.** `FloodWatch` (in `@mesh2play/weave`) trips when most peers lose half their packets for two seconds in a row; one peer on bad wifi never trips it. What this player leads needs nothing: a committee replaces a leader whose ticks come late.
 
 ```ts
@@ -180,7 +180,7 @@ For games where that is not enough, `privacy: 'relay'` with a TURN server hides 
 
 ### Before going live
 
-- [ ] Edge hubs configured with the anchor hub's URL (`home_url` / `homeUrl`), so bans reach them within ~10 s.
+- [ ] Each edge hub with a secret of its own (`EDGE_SECRET`), never the hub's, and taken out of `edges` if it leaks.
 - [ ] Long-poll signalling (`signal_wait_max`) only on a VPS or a dedicated edge, never on shared hosting.
 - [ ] In-app purchases:
   - The app sets `appAccountToken` / `obfuscatedAccountId` to the account id.

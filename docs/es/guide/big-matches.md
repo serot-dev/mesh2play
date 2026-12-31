@@ -78,7 +78,7 @@ storm.onState((s) => drawStorm(s)); // todas las pantallas
 
 En un MMO el mundo es abierto, y las mazmorras, arenas y partidas son salas ([qué piezas para qué juego](/es/guide/game-types)). Ningún jugador ejecuta las cosas de otro, así que el mundo crece con sus jugadores: cada uno paga lo suyo y las pocas cosas que ayuda a llevar. Medido: 1.000 jugadores apiñados en un cuadrado, cada uno enviando unos 200 mensajes por segundo haya la multitud que haya; un jefe de mundo con 300 jugadores alrededor, cuyo líder de comité recibe unos 80 mensajes por segundo.
 
-Lo que paga el hub no crece con los combates: cuentas, partidas guardadas, recibos y señalización (un jugador en reposo consulta cada 25 s más o menos). Un millón de jugadores necesitan unos veinte servidores pequeños y una base de datos, con el juego todavía en las máquinas de los jugadores ([escalado](/es/guide/scaling)). Lo que sí cuesta dinero al crecer: un relay TURN si ocultas las direcciones de los jugadores, y la moderación y la operación.
+Lo que paga el hub no crece con los combates: cuentas, partidas guardadas, recibos y señalización (un jugador en reposo consulta cada 25 s más o menos). Un millón de jugadores necesitarían unos cien servidores pequeños y un clúster de base de datos, con el juego todavía en las máquinas de los jugadores ([escalado](/es/guide/scaling)). Lo que sí cuesta dinero al crecer: un relay TURN si ocultas las direcciones de los jugadores, y la moderación y la operación.
 
 ## Miles en un mismo sitio: un jefe de mundo
 

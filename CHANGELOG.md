@@ -4,10 +4,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+### Breaking
+- **One edge hub instead of two programs.** `@mesh2play/edge` now does what a hub in `edgeOnly` mode did, and that mode is gone, with `edgeTicketTtl`, `homeUrl` and `revocationPollMs` (PHP: `edge_only`, `edge_ticket_ttl`, `home_url`, `revocation_poll_seconds`), `POST /v1/edge/ticket`, `GET /v1/edge/revocations`, `pickEdge`, `HubClient.edge`, `HubClient.edgeTicket`, `Mesh2Play.edge` and the argument of `Mesh2Play.worlds`. Instead: run [`@mesh2play/edge`](packages/edge) and list it in the hub's `edges`; `joinWorld` uses it by itself, and no machine but the hub's needs its `secret`.
+
+### Added
+- **An edge hub asks the hub for all its players at once** (`POST /v1/edge/relay`, `HubClient.edgeRelay`), over the link each one already has with it. With 2,000 players in one open world and four edge hubs, the hub gets 22 requests a second instead of 718. The players of a room can be on different edge hubs, or on none; when one goes, they take the next or ask the hub themselves. A stolen edge key opens no player's session and reads no signal, and signals are signed, so an edge hub cannot change them. `GET /v1/ice` gives each player its `pass` for it.
+- `EdgeLink.ask`, `EdgeDoorOptions.answer` and `EdgeSignals` in `@mesh2play/weave`; `examples/bench/edge-world.ts`.
+
 ### Fixed
 - Node hub: after a restart, players that were already polling got no signals until the hub had sent as many as before it.
 
 ### Changed
+- PHP hub: schema 35 (`m2p_presence.edge`; `m2p_revocations` is gone), done by itself on the first request.
 - Both hubs are split by topic, with the same parts by the same names: `packages/hub/src/parts` and `hub-php/src/Parts`; the conformance suite too, in `packages/hub/src/conformance`. They do the same as before. **To update a PHP hub, upload the whole folder**, `public/` and the new `src/Parts/` included, and keep `config.php`.
 - Dependencies up to date. The native core, built from source, needs Rust 1.88 or newer (its cryptography crates do).
 

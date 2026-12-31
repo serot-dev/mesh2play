@@ -38,7 +38,7 @@ trait Signalling
 
     private function announce(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $b = $this->json($c);
         $room = self::match(self::ROOM, $b->room ?? null);
         $peer = $this->ownsKey($a, self::match(self::HEX64, $b->peer ?? null));
@@ -50,13 +50,21 @@ trait Signalling
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]));
         }
         $this->present($room, $peer, $t, property_exists($b, 'info') ? self::match(self::INFO, $b->info) : '');
-        // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub,
-        // with the public part of each one's note (device, network, place on the Netmap): a player
-        // chooses its neighbours before linking. The rest of the note stays for staff.
-        $rows = $this->db->all('SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]);
-        // And how many are in it (this one too): in a big room only a few greet (`HubSignaler`).
-        // Counted only when the list is full; otherwise it is the list and this one.
-        $n = count($rows) < 50 ? count($rows) + 1 : (int) ($this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'] ?? 0);
+        return $this->whoIsIn($room, 50, $peer);
+    }
+
+    /**
+     * Who is in a room (`$but`: not this one), most recently active first (they poll often, so they
+     * answer a newcomer fast), as in the Node hub, with the public part of each one's note (device,
+     * network, place on the Netmap): a player chooses its neighbours before linking. The rest of the
+     * note stays for staff. And how many are in it: in a big room only a few greet (`HubSignaler`).
+     */
+    private function whoIsIn(string $room, int $most, string $but = ''): array
+    {
+        $t = $this->now();
+        $rows = $this->db->all("SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT $most", [$room, $but, $t]);
+        // Counted only when the list is full; otherwise it is the list (and this one).
+        $n = count($rows) < $most ? count($rows) + ($but === '' ? 0 : 1) : (int) ($this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'] ?? 0);
         return ['peers' => array_column($rows, 'peer'), 'notes' => array_map(fn ($r) => self::publicNote((string) ($r['info'] ?? '')), $rows), 'n' => $n];
     }
 
@@ -72,7 +80,7 @@ trait Signalling
      */
     private function leaveRoom(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $b = $this->json($c);
         $room = self::match(self::ROOM, $b->room ?? null);
         $peer = $this->ownsKey($a, self::match(self::HEX64, $b->peer ?? null));
@@ -102,9 +110,10 @@ trait Signalling
      * while there is a place. Requests run at the same time on several workers, so a newcomer is
      * written first and counted after: if the room turns out to be over its limit (others came in at
      * the same instant), the newcomer leaves again with `room_full`. The room never holds more; at
-     * worst two players arriving together both have to try again.
+     * worst two players arriving together both have to try again. `$run`: through which edge hub
+     * (`Edges`), if any.
      */
-    private function present(string $room, string $peer, int $t, string $info = ''): void
+    private function present(string $room, string $peer, int $t, string $info = '', string $run = ''): void
     {
         $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'];
         $already = (bool) $this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$room, $peer, $t]);
@@ -112,7 +121,7 @@ trait Signalling
         if (!$already && $count() >= $limit) {
             throw new Fail(409, 'room_full');
         }
-        $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000, 'info' => $info], ['room', 'peer']));
+        $this->db->ephemeralTx(fn () => $this->db->upsert('m2p_presence', ['room' => $room, 'peer' => $peer, 'expires' => $t + 60000, 'info' => $info, 'edge' => $run], ['room', 'peer']));
         if (!$already && $count() > $limit) {
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE room = ? AND peer = ?', [$room, $peer]));
             throw new Fail(409, 'room_full');
@@ -152,16 +161,21 @@ trait Signalling
 
     private function signalSend(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $b = $this->json($c);
         $room = self::match(self::ROOM, $b->room ?? null);
         $from = $this->ownsKey($a, self::match(self::HEX64, $b->from ?? null));
         $to = self::match(self::HEX64, $b->to ?? null);
-        $data = self::str($b->data ?? null, 16384);
+        return ['id' => $this->deliver($a['id'], $room, $from, $to, self::str($b->data ?? null, 16384))];
+    }
+
+    /** A signal from one player of a room to another, by `$account`. */
+    private function deliver(string $account, string $room, string $from, string $to, string $data): int
+    {
         $t = $this->now();
         // Old signals are skipped by every read (`at >`): cleaned now and then, not on each of the
         // dozens of signals a WebRTC handshake sends (see announce).
-        $id = $this->db->ephemeralTx(function () use ($room, $to, $from, $data, $t, $a) {
+        $id = $this->db->ephemeralTx(function () use ($room, $to, $from, $data, $t, $account) {
             // The recipient's presence row is locked until this signal is committed, so signals to one
             // player are committed in the order of their ids. Without it, two sent at once could
             // commit out of order (MySQL, PostgreSQL): a poll in between saw the later one, moved its
@@ -182,13 +196,13 @@ trait Signalling
             $this->db->run('INSERT INTO m2p_signals (room, to_peer, from_peer, data, at) VALUES (?, ?, ?, ?, ?)', [$room, $to, $from, $data, $t]);
             $id = (int) $this->db->pdo->lastInsertId();
             // Who signalled whom, kept 10 min (no addresses): see signalAttacked.
-            $this->db->upsert('m2p_contacts', ['peer' => $to, 'account' => $a['id'], 'at' => $t], ['peer', 'account']);
+            $this->db->upsert('m2p_contacts', ['peer' => $to, 'account' => $account, 'at' => $t], ['peer', 'account']);
             return $id;
         });
         if (random_int(0, 99) === 0) {
             $this->db->run('DELETE FROM m2p_contacts WHERE at < ?', [$t - 600000]); // otherwise only reports would clean it
         }
-        return ['id' => $id];
+        return $id;
     }
 
     /**
@@ -198,7 +212,7 @@ trait Signalling
      */
     private function signalAttacked(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $b = $this->json($c);
         $peer = $this->ownsKey($a, self::match(self::HEX64, $b->peer ?? null));
         $standing = false;
@@ -237,7 +251,7 @@ trait Signalling
 
     private function poll(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $q = $c['query'];
         $room = self::match(self::ROOM, $q['room'] ?? null);
         $peer = $this->ownsKey($a, $q['peer'] ?? null);
@@ -261,25 +275,54 @@ trait Signalling
         // Polling keeps a player present: without it, an idle player vanished from the room after
         // 60 s and nobody could connect to it any more. Refreshed at most every 30 s (cheap on SQLite).
         foreach ($also === null ? [$room] : [$room, $also] as $r) {
-            if (!$this->db->one('SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ?', [$r, $peer, $t + 30000])) {
+            // (And one that polls by itself is no longer in through an edge hub.)
+            if (!$this->db->one("SELECT 1 FROM m2p_presence WHERE room = ? AND peer = ? AND expires >= ? AND edge = ''", [$r, $peer, $t + 30000])) {
                 $this->present($r, $peer, $t, $info); // the note goes with the presence: at most every 30 s
             }
         }
-        // Long-poll (opt-in: it keeps a PHP worker busy, so only where workers are plentiful). At most
-        // `signal_wait_slots` polls wait at once: 300 players waiting on 4 workers left none for
-        // anything else, and the whole hub (logins, saves, /health) stopped answering. A poll without
-        // a slot answers at once, without `longPoll`, and the client polls at its normal pace.
-        $max = (int) $this->cfg['signal_wait_max'];
-        $wait = min($max, max(0, self::qInt($q, 'wait', 0)));
-        $slot = $wait > 0 ? $this->waitSlot() : null;
-        if ($slot === null) {
-            $wait = 0;
+        [$rows, $held] = $this->heldFor(self::qInt($q, 'wait', 0), fn () => $this->signalsFor($also === null ? [$room] : [$room, $also], $peer, $after));
+        $messages = $also === null ? array_map(static fn ($r) => array_diff_key($r, ['room' => 0]), $rows) : $rows;
+        $out = ['messages' => $messages, 'cursor' => $rows ? end($rows)['id'] : $after];
+        if ($held) {
+            $out += ['longPoll' => true];
         }
-        $until = microtime(true) + $wait;
+        if ($also !== null) {
+            $out += ['also' => true];
+        }
+        // With `mail=1`: the newest message waiting for this player (to it, its guild, its party). The
+        // chat fetches its messages only when this grows, so a closed chat costs no requests.
+        if (($q['mail'] ?? '') === '1') {
+            $out['mail'] = $this->latestMail($a['id']);
+        }
+        $out['st'] = (int) $this->status()['rev'];
+        return $out;
+    }
+
+    /** @return list<array{id: int, room: string, from: string, data: string}> the signals that wait for a player past an id. */
+    private function signalsFor(array $rooms, string $peer, int $after): array
+    {
+        $in = implode(', ', array_fill(0, count($rooms), '?'));
+        $rows = $this->db->all("SELECT id, room, from_peer, data FROM m2p_signals WHERE room IN ($in) AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200", [...$rooms, $peer, $after, $this->now() - 120000]);
+        return array_map(static fn ($r) => ['id' => (int) $r['id'], 'room' => $r['room'], 'from' => $r['from_peer'], 'data' => $r['data']], $rows);
+    }
+
+    /**
+     * What `$read` finds, waiting up to `$seconds` for something, and whether it could wait.
+     *
+     * Long-poll (opt-in: it keeps a PHP worker busy, so only where workers are plentiful). At most
+     * `signal_wait_slots` polls wait at once: 300 players waiting on 4 workers left none for
+     * anything else, and the whole hub (logins, saves, /health) stopped answering. A poll without
+     * a slot answers at once, without `longPoll`, and the client polls at its normal pace.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: bool}
+     */
+    private function heldFor(int $seconds, callable $read): array
+    {
+        $wait = min((int) $this->cfg['signal_wait_max'], max(0, $seconds));
+        $slot = $wait > 0 ? $this->waitSlot() : null;
+        $until = microtime(true) + ($slot === null ? 0 : $wait);
         while (true) {
-            $rows = $also === null
-                ? $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room = ? AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $peer, $after, $this->now() - 120000])
-                : $this->db->all('SELECT id, room, from_peer, data FROM m2p_signals WHERE room IN (?, ?) AND to_peer = ? AND id > ? AND at > ? ORDER BY id LIMIT 200', [$room, $also, $peer, $after, $this->now() - 120000]);
+            $rows = $read();
             if ($rows || microtime(true) >= $until) {
                 break;
             }
@@ -292,24 +335,7 @@ trait Signalling
             flock($slot, LOCK_UN);
             fclose($slot);
         }
-        $messages = array_map(static fn ($r) => ['id' => (int) $r['id'], 'from' => $r['from_peer'], 'data' => $r['data']] + ($also === null ? [] : ['room' => $r['room']]), $rows);
-        $out = ['messages' => $messages, 'cursor' => $rows ? (int) end($rows)['id'] : $after];
-        if ($wait > 0) {
-            $out += ['longPoll' => true];
-        }
-        if ($also !== null) {
-            $out += ['also' => true];
-        }
-        // With `mail=1`: the newest message waiting for this player (to it, its guild, its party). The
-        // chat fetches its messages only when this grows, so a closed chat costs no requests. Not on an edge.
-        if (($q['mail'] ?? '') === '1' && !$this->cfg['edge_only']) {
-            $out['mail'] = (int) ($this->db->one(
-                'SELECT MAX(id) AS m FROM m2p_messages WHERE to_acc = ? OR guild = (SELECT guild FROM m2p_guild_members WHERE account = ?) OR party = (SELECT party FROM m2p_party_members WHERE account = ?)',
-                [$a['id'], $a['id'], $a['id']],
-            )['m'] ?? 0);
-        }
-        $out['st'] = (int) $this->status()['rev'];
-        return $out;
+        return [$rows, $slot !== null];
     }
 
     /**
@@ -340,12 +366,12 @@ trait Signalling
      */
     private function drawWitnesses(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $b = $this->json($c);
         $room = self::match(self::ROOM, $b->room ?? null);
         $thing = self::match(Witness::THING, $b->thing ?? null);
         $period = intdiv($this->now(), Witness::EVERY_MS);
-        $players = $this->cfg['edge_only'] || (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) > 0;
+        $players = (int) ($this->cfg['witnessed_value_per_hour'] ?? 0) > 0;
         $edges = array_keys($this->edges());
         if (!$players && !$edges) {
             throw new Fail(404, 'not_found'); // it takes none
@@ -388,7 +414,7 @@ trait Signalling
         $t = $this->now();
         $worlds = (array) $this->cfg['worlds'];
         if (!$worlds) {
-            // No configured worlds (e.g. an edge hub): report every room prefix in use.
+            // No configured worlds: report every room prefix in use.
             $ids = [];
             foreach ($this->db->all('SELECT DISTINCT room FROM m2p_presence WHERE expires >= ?', [$t]) as $r) {
                 $id = self::worldOf((string) $r['room']);

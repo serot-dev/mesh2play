@@ -7,7 +7,7 @@
  * (`JoinOptions.connect`).
  */
 import { DEFAULT_ICE_SERVERS, type EdgeInfo, type HubClient, type HubStatusView } from '@mesh2play/hub';
-import { AREA_TAG, EdgeLink, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/weave';
+import { AREA_TAG, EdgeLink, EdgeSignals, GameMesh, HubSignaler, Netmap, PeerLinks, SignalRelay, SignalerSet, TOPIC_TAG, Weave, canCarry, describeConnections, estimate, greets, parseCoord, probeNat, type Coord, type NatInfo } from '@mesh2play/weave';
 import { Edges } from './edges';
 import { BANS } from './bans';
 import { PUBLISHED } from './passed';
@@ -111,10 +111,17 @@ const sceneKey = (s: Scene) => (s === null ? '' : s === 'world' ? 'w' : `r:${s.r
  * of it, the other players its device, network and place), and leaves at once when the page closes.
  */
 export const connectWeb: Connect = async ({ hub, me, app, bridge, sign }) => {
-  const { iceServers, edges: listed = [] } = await hub.iceServers().catch(() => ({ iceServers: DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })), edges: [] }));
+  // (`edges` not known, as the hub did not answer: there may be some, so its signals are signed.)
+  const { iceServers, edges: listed, pass } = await hub.iceServers()
+    .then((r) => ({ ...r, edges: r.edges ?? [] }), () => ({ iceServers: DEFAULT_ICE_SERVERS.map((s) => ({ urls: [...s.urls] })), edges: undefined, pass: undefined }));
+  /** The link with its edge hub, which asks the hub for this player while it is open. */
+  let edgeLink: EdgeLink | undefined;
+  const throughEdge = sign && listed?.length !== 0
+    ? new EdgeSignals({ hub, me, sign, signedOnly: listed !== undefined, ...(pass ? { pass } : {}), link: () => (edgeLink?.status === 'open' ? edgeLink : undefined) })
+    : undefined;
   const carry = bridge ?? canCarry();
   const signallerFor = (room: string, o: { greeter: boolean | ((size: number | undefined) => boolean); greeterPoll: number; onStatus?: (s: HubStatusView) => void }) =>
-    new HubSignaler({ hub, room, peer: me, fastPoll: 300, ...o });
+    new HubSignaler({ hub: throughEdge ?? hub, room, peer: me, fastPoll: 300, ...o });
   // In the game's mesh room, computers greet every 5 s (they get introduced as carriers); in a
   // scene's room everyone greets every 2 s, so a newcomer's offer is read within seconds. In a big
   // room, only about 16 of its computers do (`greets`): the others are reached through the mesh.
@@ -150,10 +157,13 @@ export const connectWeb: Connect = async ({ hub, me, app, bridge, sign }) => {
     // (An edge hub proves its key, and this player its own: only with `sign`.)
     direct: (p) => {
       const a = sign && edges.get(p);
-      return a ? new EdgeLink({ url: a.url, edge: a.key, me, sign }) : undefined;
+      if (!a) return undefined;
+      const link = new EdgeLink({ url: a.url, edge: a.key, me, sign });
+      link.onStatus((s) => s === 'open' && ((edgeLink = link), throughEdge?.linked()));
+      return link;
     },
   });
-  const edges: Edges = new Edges({ list: sign ? listed : [], links });
+  const edges: Edges = new Edges({ list: sign ? (listed ?? []) : [], links });
   const netmap = new Netmap();
   // What kind of network this is (asked of the STUN servers once): the neighbours choose carriers by it.
   const nat = probeNat({ iceServers }).catch(() => null);

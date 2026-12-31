@@ -19,13 +19,13 @@ It speaks a versioned HTTP+JSON API (`/v1`). Two implementations pass the **same
 | Database | MySQL/MariaDB, PostgreSQL or SQLite (PDO) — conformance-tested on all three | In memory, saved to a file ([Keeping data](/guide/hub-settings#keeping-data-node-persistence-and-ledger-archiving)) |
 | Long-poll | Opt-in, on a VPS (`signal_wait_max`) | Built in |
 | Signatures | libsodium (native) | OpenSSL on Node, @noble in browsers/edge |
-| Best for | Cheap, zero-ops deployments | Tests, local dev, edge hubs, small games on a VPS |
+| Best for | Cheap, zero-ops deployments | Tests, local dev, small games on a VPS |
 
 **Which set-up.** Each one runs everything (accounts, saves, rooms, [Weave](/guide/connection)):
 
 - **PHP alone**, on shared hosting: the cheapest. Without long-poll, players in rooms poll every 2 s, so it holds a few hundred players at once in rooms; the hub cannot carry live play (keep a TURN for the last resort).
 - **Node alone**, on a VPS or a web host that runs Node: long-poll, so thousands of players. Its state lives in memory and is saved to a file every few seconds: a crash loses at most those seconds, and it is one process. For small and medium games.
-- **PHP + Node edge hubs**: accounts and saves in PHP's database, signalling (rooms, bridges, the hub as live relay) on [edge hubs](/guide/scaling#hubs-that-only-signal-edgeonly) with long-poll. For large games.
+- **PHP + edge hubs**: accounts, saves and who is in each room in PHP's database, and [edge hubs](/guide/scaling#edge-hubs), on Node, that ask it for all their players at once. For large games.
 
 ::: tip Why HTTP polling and not WebSockets?
 Shared hosting cannot keep thousands of WebSockets open. The hub only handles **signalling** (a few messages per handshake) and **low-frequency** requests; real-time game traffic goes player-to-player over WebRTC. An idle player costs about 2.4 requests per minute.

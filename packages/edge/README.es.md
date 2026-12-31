@@ -2,7 +2,7 @@
 
 # @mesh2play/edge
 
-Un edge hub, **opcional**: un servidor tuyo que siempre está en la malla de los jugadores. Los presenta entre sí, lleva los mensajes de los que no pueden enlazarse y vigila lo que dan las cosas compartidas. Para Node 20 o posterior; el juego no lo importa.
+Un edge hub, **opcional**: un servidor tuyo que siempre está en la malla de los jugadores. Los presenta entre sí, lleva los mensajes de los que no pueden enlazarse, pregunta al hub por todos a la vez y vigila lo que dan las cosas compartidas. Para Node 20 o posterior; el juego no lo importa.
 
 ```bash
 npx @mesh2play/edge key                                       # crea su secreto y su clave
@@ -47,13 +47,14 @@ Se resuelve en cuanto escucha, y entra en el hub por su cuenta, una y otra vez h
 | El primer enlace que abre un jugador | Señalizado por el hub: 1 a 2 s en PHP, unos cientos de ms en Node | A través del edge hub, en unas pocas idas y vueltas; mientras se abre, los dos ya juegan a través de él |
 | Una pareja que no puede enlazarse y no tiene a nadie en medio | Se busca quien la lleve a los 6 s | El edge hub, al momento |
 | Lo que da de valor un comité | Hasta `committeeValuePerHour`, o `witnessedValuePerHour` si el hub encuentra un jugador que lo vigile | Sin límite y sin espera, lo que vigiló el edge hub: es tu propia máquina |
+| Lo que cada jugador pregunta al hub ancla para encontrar a los demás (quién hay, las primeras señales) | Una petición de cada uno cada pocos segundos | Unas pocas por segundo entre todos: 22 en lugar de 718 con 2.000 jugadores ([medido](https://serot-dev.github.io/mesh2play/es/guide/scaling#edge-hubs)) |
 | Noticias, ajustes y quién está vetado | Pasan de jugador a jugador en segundos | Lo mismo, a un salto de todos |
 
 ## Qué cuesta
 
 - **Un servidor.** Basta el más pequeño (unos 5 € al mes, o el plan gratuito de una nube que ejecute contenedores), con Node 20 o posterior y HTTPS delante. Es una cosa más que mantener en marcha y actualizar.
 - **Su ancho de banda,** solo por las parejas que lleva: una que juega a 30 mensajes por segundo en cada sentido ocupa unos 0,15 Mbit/s. Quien se enlaza directamente con los demás no le cuesta casi nada.
-- **Trabajo.** Medido en un núcleo: 1.000 jugadores enlazados y quietos, un 3 %; 200 parejas jugando a través de él sin parar (12.000 mensajes por segundo), dos tercios. Los jugadores que ya no caben van al edge hub siguiente, o se apañan sin él.
+- **Trabajo.** Medido en un núcleo con 2.000 jugadores: enlazados y quietos, un 3 %; preguntar al hub por ellos, un 15 %; 200 parejas jugando a través de él sin parar (12.000 mensajes por segundo), un 30 %. Los jugadores que ya no caben van al edge hub siguiente, o se apañan sin él.
 - **Ve quién habla con quién** y desde qué dirección, igual que el hub. No puede leer qué: los mensajes que pasan por él van sellados de extremo a extremo, como con cualquiera que lleve mensajes.
 - **Habla TCP** (WebSocket), así que llega a todas partes, pero un paquete perdido retrasa al siguiente. Por eso un enlace directo siempre va primero, y se prefiere a un jugador que pueda llevar a la pareja cuando está igual de cerca.
 
@@ -63,7 +64,7 @@ Se resuelve en cuanto escucha, y entra en el hub por su cuenta, una y otra vez h
 - Ninguno de tus jugadores está en una red que bloquee UDP. `world.net()` dice en qué red está cada uno, y la página del staff cómo está conectado: mira antes de pagar.
 - Lo que dan tus cosas vale poco: basta con `committeeValuePerHour`.
 
-No quita al hub ancla las *peticiones* de los jugadores (quién está, las primeras señales). Eso lo hace un hub en [modo `edgeOnly`](https://serot-dev.github.io/mesh2play/es/guide/scaling#hubs-que-solo-presentan-edgeonly), que por ahora es otro programa, para clientes que llevan su propia señalización. Pueden estar en la misma máquina. Frente a un [servidor TURN](https://serot-dev.github.io/mesh2play/es/guide/turn#que-hace-cada-uno-y-como-ponerlo): TURN solo reenvía las parejas que se lo piden, también por UDP; un edge hub además presenta, vigila y pasa cosas, y no necesita una contraseña por jugador.
+Frente a un [servidor TURN](https://serot-dev.github.io/mesh2play/es/guide/turn#que-hace-cada-uno-y-como-ponerlo): TURN solo reenvía las parejas que se lo piden, también por UDP; un edge hub además presenta, vigila y pasa cosas, y no necesita una contraseña por jugador.
 
 ## Ponlo en marcha
 
@@ -99,11 +100,11 @@ No quita al hub ancla las *peticiones* de los jugadores (quién está, las prime
 
 `--app` es el `id` que la app da a `joinWorld`. `--proxy` toma las direcciones de los jugadores de `X-Forwarded-For`: úsalo detrás de un proxy, y nunca sin él. `GET /health` dice cómo está: `200` cuando ya ha entrado en el hub.
 
-Los jugadores lo encuentran en la respuesta del hub al entrar, se enlazan con él por sí solos, y `world.net().edge` dice con cuál. La lista la da siempre el hub: para no usar ninguno, quítalo de `edges`.
+Los jugadores lo encuentran en la respuesta del hub al entrar, se enlazan con él por sí solos, preguntan al hub a través de él, y `world.net().edge` dice con cuál. La lista la da siempre el hub: para no usar ninguno, quítalo de `edges`.
 
 ## Varios
 
-Pon tantos como quieras, uno o más por región: cada jugador los mide al entrar y se queda con el más cercano. Cuando uno se va, sus jugadores pasan al siguiente en uno o dos segundos. Dos jugadores enlazados con edge hubs distintos que necesiten uno en medio se encuentran en cualquiera de los dos. Para cambiar la versión de uno, páralo con `SIGTERM`: antes suelta a sus jugadores.
+Pon tantos como quieras, uno o más por región: cada jugador los mide al entrar y se queda con el más cercano. Cuando uno se va, sus jugadores pasan al siguiente en uno o dos segundos. Los jugadores de una misma sala pueden estar en distintos: el hub ancla sabe quién hay en ella. Dos que necesiten uno en medio se encuentran en cualquiera de los suyos. Si se caen todos, los jugadores preguntan ellos mismos al hub ancla. Para cambiar la versión de uno, páralo con `SIGTERM`: antes suelta a sus jugadores.
 
 ## Para que vigile lo que dan las cosas
 
@@ -122,7 +123,7 @@ const edge = await createEdge({
 process.on('SIGTERM', () => void edge.close().then(() => process.exit(0)));
 ```
 
-Ejecuta cada tick con las reglas del juego, desde que la cosa era nueva, y firma lo que da. El hub acepta lo que firmó sin límite, sin retención y sin auditoría, porque la máquina es tuya: **guarda su secreto como guardas el del hub.** Quien lo tenga puede dar fe del botín. Para retirar una clave, quítala de `edges`.
+Ejecuta cada tick con las reglas del juego, desde que la cosa era nueva, y firma lo que da. El hub acepta lo que firmó sin límite, sin retención y sin auditoría, porque la máquina es tuya: **guarda su secreto como guardas el del hub.** Quien lo tenga puede dar fe del botín. Nada más: no entra como un jugador, ni lee sus señales, ni las cambia, ni saca a nadie de una sala. Para retirar una clave, quítala de `edges`.
 
 ---
 

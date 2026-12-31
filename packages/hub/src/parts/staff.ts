@@ -14,7 +14,7 @@ import type { Account, State } from './state';
 export const ROLE = /^[a-z][a-z0-9_-]{0,23}$/;
 
 export type StaffHelpers = ReturnType<typeof staffHelpers>;
-export function staffHelpers({ o, authed, accounts, staffLog, now, revoke, seats }: State & SessionsHelpers) {
+export function staffHelpers({ o, authed, accounts, staffLog, now, seats }: State & SessionsHelpers) {
   const staffRoles = o.staffRoles ?? DEFAULT_STAFF_ROLES;
   const permsOf = (roles: readonly string[] = []) => new Set(roles.flatMap((r) => (Object.hasOwn(staffRoles, r) ? staffRoles[r]! : [])));
   /** The admin token, or a staff session with `perm`. Returns who acts ('token' or an account id) and whether it may do everything. */
@@ -39,10 +39,9 @@ export function staffHelpers({ o, authed, accounts, staffLog, now, revoke, seats
     staffLog.push({ at: now(), actor: who.actor, action, target: targetId, detail: (typeof detail === 'string' ? detail : canonicalJson(detail)).slice(0, 512) });
     if (staffLog.length > 1000) staffLog.splice(0, staffLog.length - 1000);
   };
-  /** Ends the account's sessions and edge tickets and frees its seats (it can sign in again unless banned). */
+  /** Ends the account's sessions (and its edge pass) and frees its seats (it can sign in again unless banned). */
   const kick = (a: Account) => {
     a.sv++;
-    revoke(a.id);
     seats.delete(a.id);
   };
 
@@ -91,7 +90,7 @@ export function staffRoutes({
     }
     a!.roles = [...new Set(roles)].sort();
     if (!a!.roles.length) delete a!.roles;
-    kick(a!); // the new roles count from the next sign-in (edge tickets carry them)
+    kick(a!); // the new roles count from the next sign-in
     log(who, 'roles', a!.id, roles.join(','));
     return view(a!);
   });

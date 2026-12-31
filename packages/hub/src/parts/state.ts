@@ -101,7 +101,10 @@ export function createState(o: HubOptions) {
   // attacked player just before the attacks is the likely attacker. No addresses are stored.
   const contacts = new Map<string, Map<string, number>>();
   const attacked = new Map<string, { at: number; by: string }>(); // peer → when and which account reported it
-  const waiters = new Map<string, Set<() => void>>(); // room|peer → long-polls waiting
+  const waiters = new Map<string, Set<() => void>>(); // room|peer, or an edge hub's run → long-polls waiting
+  /** Players in a room through an edge hub (`room|peer` → its run), and the signals that wait for each run. */
+  const viaEdge = new Map<string, string>();
+  const outbox = new Map<string, { id: number; room: string; to: string; from: string; data: string; at: number }[]>();
   /**
    * The status changed: a few of the polls waiting end now, so somebody knows at once (players tell
    * each other what was published); the rest as they end by themselves, not everybody asking at the
@@ -111,8 +114,6 @@ export function createState(o: HubOptions) {
     const all = [...waiters.values()], step = Math.max(1, Math.floor(all.length / 16));
     for (let i = 0; i < all.length; i += step) for (const wake of [...all[i]!]) wake();
   };
-  /** Accounts whose edge tickets are void (banned or erased) → when, in ms. */
-  const revocations = new Map<string, number>();
   const saves = new Map<string, { version: number; data: unknown }>();
   const characters = new Map<string, Character[]>(); // account → its characters, oldest first
   const seats = new Map<string, Map<string, Map<string, number>>>(); // account → device key → tab → expires
@@ -135,7 +136,7 @@ export function createState(o: HubOptions) {
   const partyInvites = new Map<string, Map<string, number>>(); // account → party → when invited
   const guilds = new Map<string, { id: string; name: string; owner: string; members: string[] }>();
   const guildOf = new Map<string, string>();
-  // The hub's Ed25519 key, made from its secret (edge hubs share it): seats and kicks are signed
+  // The hub's Ed25519 key, made from its secret: seats and kicks are signed
   // with it, so players check them without asking the hub. `GET /v1/key` hands out the public half.
   const hubSeed = hmac('ed25519|hub-key');
   const hubPublic = hubSeed.then(publicKeyOf);
@@ -192,8 +193,6 @@ export function createState(o: HubOptions) {
   /** Whether a name is in a list of names and prefixes ending in `*`. */
   const listed = (list: readonly string[] | undefined, name: string) => (list ?? []).some((p) => (p.endsWith('*') ? name.startsWith(p.slice(0, -1)) : name === p));
 
-  const revoke = (account: string) => revocations.set(account, now());
-
   /** Keeps the newest flags only (admin evidence; the PHP hub keeps the same number). */
   const flag = (f: { account: string; kind: string; detail: string; at: number }) => {
     flags.push(f);
@@ -227,10 +226,10 @@ export function createState(o: HubOptions) {
   const guestTtl = Math.max(1, o.guests?.ttlDays ?? 7) * 86_400_000;
 
   return {
-    o, now, hmac, throttle, accounts, keyOwner, reputation, presence, peerInfo, inbox, contacts, attacked, waiters, wakeSome, revocations, saves,
+    o, now, hmac, throttle, accounts, keyOwner, reputation, presence, peerInfo, inbox, contacts, attacked, waiters, wakeSome, viaEdge, outbox, saves,
     characters, seats, receipts, loot, offline, offlineLen, boards, boardTop, friends, invites, INVITE_TTL, tickets, parties, partyOf, partyInvites,
     guilds, guildOf, hubSeed, hubPublic, roomBook, boxes, mailSeq, shared, flags, status, staffLog, undoMs, holdMs, economy, view, isBanned, listed,
-    revoke, flag, rep, trusted, opinions, justice, publications, claims, edges, edgeKeys, eligibleKey, ledger, archivedIds, known, beneficiary, reqIp,
+    flag, rep, trusted, opinions, justice, publications, claims, edges, edgeKeys, eligibleKey, ledger, archivedIds, known, beneficiary, reqIp,
     guestTtl,
   };
 }

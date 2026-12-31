@@ -6,12 +6,12 @@
  * @packageDocumentation
  */
 export * from './types';
-export { HubClient, HubError, pickEdge, verifySeat, verifyRevocation, verifyBans, type HubClientOptions, type MatchView, type MailView, type PartyView, type CharacterView } from './client';
+export { HubClient, HubError, verifySeat, verifyRevocation, verifyBans, type HubClientOptions, type MatchView, type MailView, type PartyView, type CharacterView } from './client';
 export { HubClock, type HubTimeSource } from './clock';
 export type { EconomyAction, MarketRule } from './economy';
 export { ROOM_RULES } from './rooms';
 export { banMark } from './justice';
-export type { EdgeInfo } from './edges';
+export { EDGE_RULES, type EdgeInfo } from './edges';
 export { WITNESS_RULES, verifyDraw } from './witness';
 export type { Reader } from './publications';
 export { Published, type PublishedOptions, type Shown } from './published';

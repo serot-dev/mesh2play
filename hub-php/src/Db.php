@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 34; // 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 35; // 35: through which edge hub a player is in a room, and no list of void edge tickets; 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -368,7 +368,6 @@ final class Db
             // account was given (`value`), what it `signed` for others, and whether the staff was told it was `refused` something.
             "m2p_vouched (account VARCHAR(36) NOT NULL, hour BIGINT NOT NULL, value BIGINT NOT NULL, signed BIGINT NOT NULL DEFAULT 0, refused INT NOT NULL DEFAULT 0, PRIMARY KEY (account, hour))",
             "m2p_audits (receipt CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, PRIMARY KEY (receipt, account))",
-            "m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)",
             "m2p_staff_log (id $auto, at BIGINT NOT NULL, actor VARCHAR(36) NOT NULL, action VARCHAR(16) NOT NULL, target VARCHAR(128) NOT NULL, detail VARCHAR(512) NOT NULL)",
             "m2p_ledger (seq $auto, player VARCHAR(128) NOT NULL, receipt CHAR(64) NOT NULL UNIQUE, at BIGINT NOT NULL)",
             // Rooms with seats (Rooms.php): a type, a visibility, an owner and settings; members hold seats.
@@ -430,6 +429,8 @@ final class Db
             ['m2p_room_members', 'tab', 'VARCHAR(64) NULL'],
             // What each player says about its device and connections (GET /v1/admin/online).
             ['m2p_presence', 'info', "VARCHAR(128) NOT NULL DEFAULT ''"],
+            // The edge hub a player is in the room through (its `run`; empty: by itself).
+            ['m2p_presence', 'edge', "VARCHAR(32) NOT NULL DEFAULT ''"],
         ];
         foreach ($columns as [$table, $column, $definition]) {
             try {
@@ -476,6 +477,7 @@ final class Db
             'm2p_listings_seller ON m2p_listings (seller, status)',
             'm2p_trades_from ON m2p_trades (from_acc, status)',
             'm2p_presence_room ON m2p_presence (room, expires)',
+            'm2p_presence_edge ON m2p_presence (edge)',
             'm2p_tickets_ticket ON m2p_tickets (ticket)',
             'm2p_tickets_queue ON m2p_tickets (queue, size, room)',
             'm2p_party_members_party ON m2p_party_members (party, pos)',
@@ -499,6 +501,8 @@ final class Db
                 // MySQL has no IF NOT EXISTS for indexes: an existing index is fine.
             }
         }
+        // Before schema 35: the accounts whose edge tickets were void.
+        $this->pdo->exec('DROP TABLE IF EXISTS m2p_revocations');
         // Before schema 30 a report against a node took its reputation with no proof: given back, once.
         $this->tx(function () use ($lowerIsBetter) {
             foreach ($this->all('SELECT node, SUM(value) AS n FROM m2p_reports WHERE value < 0 GROUP BY node') as $r) {

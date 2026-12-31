@@ -98,7 +98,7 @@ trait Ice
      */
     private function ice(array $c): array
     {
-        $a = $this->signalAuth($c);
+        $a = $this->authed($c);
         $out = [];
         foreach ((array) $this->cfg['ice_servers'] as $s) {
             $e = ['urls' => array_values((array) $s['urls'])];
@@ -130,6 +130,6 @@ trait Ice
             }
         }
         // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-        return ['iceServers' => $out, 'ttl' => $ttl] + ($this->edges() ? ['edges' => array_values($this->edges())] : []);
+        return ['iceServers' => $out, 'ttl' => $ttl] + ($this->edges() ? ['edges' => array_values($this->edges()), 'pass' => $this->edgePass($a)] : []);
     }
 }

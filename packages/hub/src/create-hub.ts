@@ -78,20 +78,16 @@ export function createHub(o: HubOptions) {
         reqIp.set(r, ip);
       }
       // The staff page for `GET /v1/admin/online`: static, it asks for the token and keeps it in memory only.
-      if (!o.edgeOnly && url.pathname === '/admin' && (r.method === 'GET' || r.method === 'HEAD')) {
+      if (url.pathname === '/admin' && (r.method === 'GET' || r.method === 'HEAD')) {
         return new Response(ADMIN_PAGE, { status: 200, headers: ADMIN_PAGE_HEADERS });
       }
       for (const [method, re, h] of routes) {
-        // Edge hubs also answer /status (they follow the anchor hub's), or players connected only to
-        // an edge would never hear about maintenance or a new version; and public rooms, whose
-        // presence lives on the edge (an anchor hub's list would be empty).
-        if (o.edgeOnly && !/^\/v1\/(health|status$|worlds$|key$|signal\/)/.test(url.pathname)) break;
         const m = url.pathname.match(re);
         // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it); the
         // server sends no body for a HEAD.
         if (m && (method === r.method || (method === 'GET' && r.method === 'HEAD'))) return json(200, await h(r, url, m.slice(1).map(decodeParam)));
       }
-      if (!o.edgeOnly) for (const x of extra) {
+      for (const x of extra) {
         const m = x.route.method === r.method && url.pathname.match(x.re);
         if (!m) continue;
         const params = Object.fromEntries(x.names.map((n, i) => [n, decodeParam(m[i + 1]!)]));

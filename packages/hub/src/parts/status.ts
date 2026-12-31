@@ -9,14 +9,15 @@ import { ROLE } from './staff';
 import type { State } from './state';
 
 export type StatusHelpers = ReturnType<typeof statusHelpers>;
-export function statusHelpers({ o, status }: State) {
+export function statusHelpers({ o, status, edgeKeys }: State) {
   /** Full admins (`*`) always get in: nobody can lock the admins out with maintenance. */
   const fullAdmin = (roles: readonly string[] = []) => roles.some((r) => Object.hasOwn(o.staffRoles ?? DEFAULT_STAFF_ROLES, r) && (o.staffRoles ?? DEFAULT_STAFF_ROLES)[r]!.includes('*'));
   /** During maintenance only allowed accounts and roles get in (503 `maintenance` for the rest). */
   const mayEnter = (id: string, roles: readonly string[] = []) =>
     !status.maintenance || status.allowAccounts.includes(id) || roles.some((r) => status.allowRoles.includes(r)) || fullAdmin(roles);
-  const gate = (a: { id: string; roles?: string[] }) => {
-    if (!mayEnter(a.id, a.roles)) fail(503, 'maintenance');
+  // (Edge hubs go on: their players' games do, and wait there for it to end.)
+  const gate = (a: { id: string; roles?: string[]; keys: string[] }) => {
+    if (!mayEnter(a.id, a.roles) && !a.keys.some((k) => edgeKeys.has(k))) fail(503, 'maintenance');
   };
 
   return { mayEnter, gate };

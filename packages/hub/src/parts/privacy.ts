@@ -14,7 +14,7 @@ import type { Account, State } from './state';
 export type PrivacyHelpers = ReturnType<typeof privacyHelpers>;
 export function privacyHelpers({
   economy, boards, boardTop, keyOwner, saves, justice, claims, marks, loot, offline, offlineLen, characters, seats, roomBook, friends, invites,
-  leaveParty, unqueue, ownSpaces, shared, partyInvites, boxes, guildOf, guilds, accounts, revoke,
+  leaveParty, unqueue, ownSpaces, shared, partyInvites, boxes, guildOf, guilds, accounts,
 }: State & MatchmakingHelpers & PartiesHelpers & SharedHelpers & OfflineHelpers) {
   /**
    * Erases an account's personal data and everything it holds (GDPR art. 17); the pseudonymous id
@@ -59,7 +59,6 @@ export function privacyHelpers({
     }
     // The pseudonymous id stays only in receipts and orders (fraud and accounting records).
     accounts.delete(a.id);
-    revoke(a.id);
   }
 
   return { erase };

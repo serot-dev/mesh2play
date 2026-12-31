@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /** Staff: bans, roles, mutes, maintenance, who is online. */
 import { canonicalJson } from '@mesh2play/core';
-import { generateKeyPair } from '@mesh2play/proof';
+import { generateKeyPair, publicKeyOf } from '@mesh2play/proof';
 import { HubError } from '../client';
 import { assert, expectError, type Kit } from './kit';
 
@@ -97,10 +97,10 @@ export async function staffChecks({ o, check, uniq, user }: Kit): Promise<void> 
     await player.relogin();
     assert(!(await player.c.me()).banned, 'the ban ran out');
     // Maintenance: everyone else is out at once and sign-ups stop; allowed roles and accounts stay.
-    const edge = o.edgeClient && o.edgeRevokes ? { k: generateKeyPair(), t: '' } : null;
+    const edge = o.edge ? { c: o.client(), k: generateKeyPair(), pass: '' } : null;
     if (edge) {
       await player.c.registerKey(edge.k.secretKey, edge.k.publicKey);
-      edge.t = (await player.c.edgeTicket()).ticket;
+      edge.pass = (await player.c.iceServers()).pass!;
     }
     try {
       await expectError(mod.c.adminStatus(undefined, { maintenance: true }), 'forbidden');
@@ -112,9 +112,10 @@ export async function staffChecks({ o, check, uniq, user }: Kit): Promise<void> 
       await expectError(player.c.me(), 'maintenance');
       await expectError(player.relogin(), 'maintenance');
       if (edge) {
-        await expectError(o.edgeClient!(edge.t).announce(`m-${uniq()}`, edge.k.publicKey), 'maintenance'); // edges follow the anchor hub
-        const es = await o.edgeClient!(edge.t).status(); // and tell players connected only to them
-        assert(es.maintenance && es.message === 'Back at 18:00', 'the edge hub shows the maintenance');
+        // An edge hub goes on, and hears it of each player.
+        await edge.c.signInAsEdge(o.edge!.secret, publicKeyOf(o.edge!.secret), (await edge.c.health()).time);
+        const r = await edge.c.edgeRelay({ run: '0'.repeat(32), after: 0, enter: [{ pass: edge.pass, peer: edge.k.publicKey, room: `m-${uniq()}`, tab: 'x', info: '' }] });
+        assert(r.st === st.rev && JSON.stringify(r.entered).includes('"maintenance"'), `the player waits outside: ${JSON.stringify(r)}`);
       }
       await expectError(o.client().register(`m${uniq()}@test.dev`, 'a-good-password'), 'maintenance');
       await tester.c.me();

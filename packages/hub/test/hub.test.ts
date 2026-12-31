@@ -40,90 +40,6 @@ describe('reference hub', () => {
     expect(results.length).toBeGreaterThanOrEqual(12);
   }, 60_000);
 
-  it('works with a separate edge hub sharing the secret', async () => {
-    const secret = 'e'.repeat(40);
-    const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 100_000, marketFeeBp: 500, catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))] });
-    const edge = createHub({ secret, edgeOnly: true, ratePerMinute: 100_000, homeUrl: 'http://home', revocationPollMs: 0, fetch: ((i: RequestInfo | URL, init?: RequestInit) => home.fetch(new Request(i, init))) as typeof fetch });
-    const client = () => new HubClient({ url: 'http://home', fetch: (i, init) => home.fetch(new Request(i, init)) });
-    const edgeClient = (token: string) => new HubClient({ url: 'http://edge', token, fetch: (i, init) => edge.fetch(new Request(i, init)) });
-    const results = await runConformance({ client, edgeClient, edgeRevokes: true, adminToken: 'admin-token-123', marketFeeBp: 500 });
-    expect(results.filter((r) => !r.ok)).toEqual([]);
-    // Tickets renew themselves through the home client.
-    const c = client();
-    await c.register('renew@test.dev', 'a-good-password');
-    const e = await c.edge('http://edge', (i, init) => edge.fetch(new Request(i, init)));
-    e.token = 'expired.ticket';
-    expect((await e.health()).ok).toBe(true);
-    await expect(e.poll('room', 'a'.repeat(64))).rejects.toMatchObject({ code: 'forbidden' }); // renewed, then key check
-  }, 60_000);
-
-  it('an edge whose anchor hub was down for minutes still learns of a ban made meanwhile', async () => {
-    const secret = 'e'.repeat(40);
-    let t = 1_000_000, down = false;
-    const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });
-    const edge = createHub({ secret, edgeOnly: true, ratePerMinute: 1e6, homeUrl: 'http://home', revocationPollMs: 0, now: () => t,
-      fetch: (async (i: RequestInfo | URL, init?: RequestInit) => (down ? Promise.reject(new Error('down')) : home.fetch(new Request(i, init)))) as typeof fetch });
-    const c = new HubClient({ url: 'http://home', fetch: (i, init) => home.fetch(new Request(i, init)) });
-    const { account } = await c.register('edge-ban@test.dev', 'a-good-password');
-    const k = generateKeyPair();
-    await c.registerKey(k.secretKey, k.publicKey);
-    const e = new HubClient({ url: 'http://edge', token: (await c.edgeTicket()).ticket, fetch: (i, init) => edge.fetch(new Request(i, init)) });
-    await e.poll('room', k.publicKey); // works, and the edge has pulled once
-    down = true;
-    t += 10_000;
-    await c.call('POST', '/admin/ban', { accountId: account.id, banned: true }, { 'x-admin-token': 'admin-token-123' });
-    for (let i = 0; i < 30; i++) { t += 10_000; await e.health(); } // five minutes of failed pulls
-    down = false;
-    t += 10_000;
-    await e.health(); // the pull that works again
-    await expect(e.poll('room', k.publicKey)).rejects.toMatchObject({ status: 401 });
-  });
-
-  it('an edge whose clock is 10 minutes off the anchor hub still hears of bans (it uses the anchor hub\'s time)', async () => {
-    const secret = 'k'.repeat(40);
-    let t = 5_000_000;
-    const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });
-    for (const skew of [600_000, -600_000]) {
-      const edge = createHub({ secret, edgeOnly: true, ratePerMinute: 1e6, homeUrl: 'http://home', revocationPollMs: 0, now: () => t + skew,
-        fetch: (async (i: RequestInfo | URL, init?: RequestInit) => home.fetch(new Request(i, init))) as typeof fetch });
-      const c = new HubClient({ url: 'http://home', fetch: (i, init) => home.fetch(new Request(i, init)) });
-      const { account } = await c.register(`skew${skew}@test.dev`, 'a-good-password');
-      const k = generateKeyPair();
-      await c.registerKey(k.secretKey, k.publicKey);
-      const e = new HubClient({ url: 'http://edge', token: (await c.edgeTicket()).ticket, fetch: (i, init) => edge.fetch(new Request(i, init)) });
-      const warn = console.warn;
-      console.warn = () => {};
-      try {
-        if (skew < 0) await e.poll('room', k.publicKey); // 10 minutes behind: the ticket is still valid there
-        t += 1_000;
-        await c.call('POST', '/admin/ban', { accountId: account.id, banned: true }, { 'x-admin-token': 'admin-token-123' });
-        t += 1_000;
-        await expect(e.poll('room', k.publicKey)).rejects.toMatchObject({ status: 401 });
-      } finally {
-        console.warn = warn;
-      }
-    }
-  });
-
-  it('an edge whose clock is set back still polls the anchor hub (it waited for the clock to catch up)', async () => {
-    const secret = 'b'.repeat(40);
-    let t = 9_000_000, et = 9_000_000;
-    const home = createHub({ secret, adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e6, now: () => t });
-    const edge = createHub({ secret, edgeOnly: true, ratePerMinute: 1e6, homeUrl: 'http://home', now: () => et,
-      fetch: (async (i: RequestInfo | URL, init?: RequestInit) => home.fetch(new Request(i, init))) as typeof fetch });
-    const c = new HubClient({ url: 'http://home', fetch: (i, init) => home.fetch(new Request(i, init)) });
-    const { account } = await c.register('setback@test.dev', 'a-good-password');
-    const k = generateKeyPair();
-    await c.registerKey(k.secretKey, k.publicKey);
-    const e = new HubClient({ url: 'http://edge', token: (await c.edgeTicket()).ticket, fetch: (i, init) => edge.fetch(new Request(i, init)) });
-    await e.poll('room', k.publicKey); // pulled once at et
-    et -= 30_000; // NTP sets the edge's clock back 30 s
-    t += 11_000;
-    await c.call('POST', '/admin/ban', { accountId: account.id, banned: true }, { 'x-admin-token': 'admin-token-123' });
-    et += 11_000; // 11 s later in real time: a poll is due, though the clock reads earlier than the last one
-    await expect(e.poll('room', k.publicKey)).rejects.toMatchObject({ status: 401 });
-  });
-
   it('rate limits per IP', async () => {
     let t = 0;
     const hub = createHub({ secret: 's'.repeat(40), ratePerMinute: 3, now: () => t });
@@ -250,18 +166,7 @@ describe('friend limits', () => {
   }, 60_000);
 });
 
-describe('pickEdge', () => {
-  it('is stable and only moves the rooms of a removed edge', async () => {
-    const { pickEdge } = await import('@mesh2play/hub');
-    const edges = ['https://e1', 'https://e2', 'https://e3', 'https://e4'];
-    const rooms = Array.from({ length: 2000 }, (_, i) => `room-${i}`);
-    const before = rooms.map((r) => pickEdge(r, edges));
-    const counts = edges.map((e) => before.filter((x) => x === e).length);
-    expect(Math.min(...counts)).toBeGreaterThan(380);
-    const after = rooms.map((r) => pickEdge(r, edges.slice(0, 3)));
-    rooms.forEach((_, i) => before[i] !== 'https://e4' && expect(after[i]).toBe(before[i]));
-  });
-
+describe('signalling', () => {
   it('a sender flooding a player’s queue cannot push out the others’ signals', async () => {
     // Found in the full review: a full queue dropped its oldest signals, whoever sent them, so one
     // sender could bury the handshake signals of everyone else.
@@ -280,14 +185,6 @@ describe('pickEdge', () => {
     const got = (await victim.c.poll('r', victim.key)).messages;
     expect(got.some((m) => m.data === 'the-real-offer')).toBe(true);
     expect(got.length).toBeLessThanOrEqual(200);
-  });
-
-  it('spreads signalling rooms over the edges, the same edge for a room everywhere', async () => {
-    const { pickEdge } = await import('@mesh2play/hub');
-    const edges = ['https://e1', 'https://e2', 'https://e3', 'https://e4'];
-    const rooms = Array.from({ length: 400 }, (_, i) => pickEdge(`r:${i.toString(16)}`, edges));
-    expect(new Set(rooms).size).toBe(4);
-    expect(pickEdge('m:platform-race', edges)).toBe(pickEdge('m:platform-race', [...edges].reverse()));
   });
 });
 

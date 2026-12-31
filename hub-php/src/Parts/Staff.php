@@ -117,11 +117,10 @@ trait Staff
         }
     }
 
-    /** Ends the account's sessions and edge tickets and frees its seats (it can sign in again unless banned). */
+    /** Ends the account's sessions (and its edge pass) and frees its seats (it can sign in again unless banned). */
     private function kickAccount(string $id): void
     {
         $this->db->run('UPDATE m2p_accounts SET sv = sv + 1 WHERE id = ?', [$id]);
-        $this->revoke($id);
         $this->db->run('DELETE FROM m2p_seats WHERE account = ?', [$id]);
     }
 
@@ -187,7 +186,7 @@ trait Staff
             }
         }
         $this->db->run('UPDATE m2p_accounts SET roles = ? WHERE id = ?', [implode(',', $roles), $id]);
-        $this->kickAccount($id); // the new roles count from the next sign-in (edge tickets carry them)
+        $this->kickAccount($id); // the new roles count from the next sign-in
         $this->staffLog($who, 'roles', $id, implode(',', $b->roles));
         return $this->view($this->db->one('SELECT * FROM m2p_accounts WHERE id = ?', [$id]));
     }

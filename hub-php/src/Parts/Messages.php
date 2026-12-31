@@ -158,4 +158,13 @@ trait Messages
         $list = array_map(fn ($m) => $this->mailView($m), $rows);
         return ['messages' => $list, 'cursor' => $list ? end($list)['id'] : $after];
     }
+
+    /** The newest message waiting for an account: to it, its guild or its party. */
+    private function latestMail(string $id): int
+    {
+        return (int) ($this->db->one(
+            'SELECT MAX(id) AS m FROM m2p_messages WHERE to_acc = ? OR guild = (SELECT guild FROM m2p_guild_members WHERE account = ?) OR party = (SELECT party FROM m2p_party_members WHERE account = ?)',
+            [$id, $id, $id],
+        )['m'] ?? 0);
+    }
 }

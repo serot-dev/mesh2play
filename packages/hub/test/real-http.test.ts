@@ -6,11 +6,14 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HubClient } from '@mesh2play/hub';
+import { publicKeyOf } from '@mesh2play/proof';
 import { createHub, runConformance, toNodeHandler } from '@mesh2play/hub/server';
 
-let server: Server, edgeServer: Server, url = '', edgeUrl = '';
+let server: Server, url = '';
+const edge = { url: 'wss://edge.test/eu', secret: 'a5'.repeat(32) };
 const hub = createHub({
   secret: 'r'.repeat(40), adminToken: 'admin-token-123', bcryptCost: 4, ratePerMinute: 1e9, worlds: [{ id: 'eu1', name: 'Europe 1' }],
+  edges: [{ url: edge.url, key: publicKeyOf(edge.secret) }],
   store: { products: [{ id: 'starter', name: 'Starter pack', price: { amount: 499, currency: 'eur' }, grants: { add: { gems: 500 } }, limit: 1 }], webhookSecret: 'custom-webhook-secret' },
   catalog: [{ sku: 'chair', kind: 'furniture.chair', price: { currency: 'gold', amount: 50 } }, ...Array.from({ length: 50 }, (_, i) => ({ sku: `plot-${i + 1}`, kind: 'house.plot', price: { currency: 'gold', amount: 500 }, unique: true }))],
 });
@@ -18,21 +21,15 @@ beforeAll(async () => {
   server = createServer(toNodeHandler(hub.fetch));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  // An edge hub, also over real HTTP, pulling bans from the anchor hub over real HTTP.
-  const edge = createHub({ secret: 'r'.repeat(40), edgeOnly: true, ratePerMinute: 1e9, homeUrl: url, revocationPollMs: 0 });
-  edgeServer = createServer(toNodeHandler(edge.fetch));
-  await new Promise<void>((r) => edgeServer.listen(0, '127.0.0.1', () => r()));
-  edgeUrl = `http://127.0.0.1:${(edgeServer.address() as { port: number }).port}`;
 });
 afterAll(async () => {
   await new Promise<void>((r) => server.close(() => r()));
-  await new Promise<void>((r) => edgeServer.close(() => r()));
 });
 
 describe('Node hub over real HTTP', () => {
   it('passes the conformance suite through sockets', async () => {
     const results = await runConformance({
-      client: () => new HubClient({ url }), edgeClient: (token) => new HubClient({ url: edgeUrl, token }), edgeRevokes: true,
+      client: () => new HubClient({ url }), edge,
       adminToken: 'admin-token-123', worlds: ['eu1'], store: { product: 'starter', webhookSecret: 'custom-webhook-secret' },
     });
     const failed = results.filter((r) => !r.ok);

@@ -163,11 +163,33 @@ export interface ReceiptBatchSubmission {
   members: string[];
 }
 
-/** Short-lived ticket accepted by edge hubs for signalling. */
-export interface EdgeTicket {
-  ticket: string;
-  /** Unix seconds. */
-  expires: number;
+/** What an edge hub asks for its players, all in one request (`HubClient.edgeRelay`; limits: `EDGE_RULES`). */
+export interface EdgeRelay {
+  /** 32 hex characters this edge hub made up when it started: its players' signals go to whoever has it. */
+  run: string;
+  /** The `cursor` of the last answer (0 at first). */
+  after: number;
+  /** Seconds the hub may hold the request until a signal comes, if it can. */
+  wait?: number;
+  /** Players in a room: they come in, or stay 60 s more. `after`: also the signals that wait for it past that id. */
+  enter?: { pass: string; peer: string; room: string; tab: string; info: string; after?: number }[];
+  leave?: { peer: string; room: string }[];
+  send?: { pass: string; from: string; to: string; room: string; data: string }[];
+  /** Rooms to read: who is there. */
+  rooms?: string[];
+}
+
+/** The answer to an `EdgeRelay`, each list in the order it was asked. */
+export interface EdgeRelayAnswer {
+  entered: ({ mail: number; messages?: { id: number; from: string; data: string }[] } | { error: string; status: number })[];
+  sent: ({ id: number } | { error: string; status: number })[];
+  rooms: { peers: string[]; notes: string[]; n: number }[];
+  /** Signals for players that are in through this edge hub. One may come again: they are told apart by `id`. */
+  messages: { id: number; room: string; to: string; from: string; data: string }[];
+  cursor: number;
+  longPoll?: boolean;
+  /** The revision of the hub's status. */
+  st: number;
 }
 
 /** What the hub decided about a submitted receipt. */

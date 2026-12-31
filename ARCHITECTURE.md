@@ -53,14 +53,15 @@ The same for opening a chest as for approving a task.
 3. **TURN**, if there is one and nobody else can.
 4. **The hub**, for a room's messages only, never for what happens live.
 
-### Optional servers
+### An optional server
 
-An app works with one hub alone. There are two more programs, for those who need them:
+An app works with one hub alone. An edge hub ([`@mesh2play/edge`](packages/edge)) is for those who need it: a player that is always there, on a server. Each player near it keeps a link with it, and it
 
-- **A hub in `edgeOnly` mode** answers the polls (who is there, how to link) and takes them off the anchor hub. It holds the hub's `secret`.
-- **[`@mesh2play/edge`](packages/edge)** is a player that is always there: it carries for those that cannot link, and can watch what things give. It has a key of its own. It is not on npm yet.
+- introduces players to each other, and carries for those that cannot link;
+- asks the anchor hub for all of its players in one request (`parts/edges.ts`): who is there, and the signals that open links. The anchor hub is still the one that knows who is in a room, so nothing is said between edge hubs;
+- can watch what things give.
 
-They will be one in 0.6 ([ROADMAP](ROADMAP.md)).
+It has a key of its own, never the hub's `secret`, and speaks for a player only with the pass the hub gave that player. Without it, or if it goes, players ask the hub themselves. It is not on npm yet.
 
 ## Where to touch to add something
 

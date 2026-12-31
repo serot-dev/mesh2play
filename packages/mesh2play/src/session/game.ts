@@ -479,30 +479,9 @@ export class Mesh2Play {
     await this.store.set(this.k('token'), r.token);
   }
 
-  /**
-   * Client for a regional edge hub (signalling close to the player). Uses
-   * short-lived tickets from the anchor hub and renews them automatically.
-   * Pass it as `hub` to `HubSignaler`.
-   */
-  edge(url: string): Promise<HubClient> {
-    if (!this.account) throw new Error('Mesh2Play: log in before using an edge hub');
-    return this.needHub().edge(url, this.o.fetch);
-  }
-
-  /**
-   * Worlds for a server picker. With edge hubs, pass their URLs: online
-   * counts are added up across them (each edge only sees its own rooms).
-   */
-  async worlds(edgeUrls: string[] = []): Promise<WorldView[]> {
-    const { worlds } = await this.needHub().worlds();
-    if (!edgeUrls.length) return worlds;
-    const counts = await Promise.all(
-      edgeUrls.map((u) => new HubClient({ url: u, fetch: this.o.fetch }).worlds().then((r) => r.worlds, () => [] as WorldView[])),
-    );
-    return worlds.map((w) => {
-      const online = w.online + counts.flat().filter((x) => x.id === w.id).reduce((s, x) => s + x.online, 0);
-      return { ...w, online, full: w.capacity !== undefined && online >= w.capacity };
-    });
+  /** Worlds for a server picker, each with how many are online. */
+  async worlds(): Promise<WorldView[]> {
+    return (await this.needHub().worlds()).worlds;
   }
 
   /**

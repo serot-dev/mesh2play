@@ -166,6 +166,13 @@ door.onLink((player, channel) => edgeLinks.adopt(player, channel));
 
 `Weave` asks an edge hub which players it reaches (it is told again as that changes), tries it first to open a link, and has the pairs that cannot link meet on it. With `edge: {}` it is the edge hub's side.
 
+A player can also **ask** it: `EdgeLink.ask(what)`, answered by `EdgeDoorOptions.answer`. With that, `EdgeSignals` stands in for the hub in `HubSignaler`: signalling goes over the link this player already has, and straight to the hub while it has none. Each signal is signed by its sender, and one that is not is dropped, so an edge hub cannot change them.
+
+```ts
+const signals = new EdgeSignals({ hub, me, sign, pass, link: () => (link.status === 'open' ? link : undefined) }); // pass: from hub.iceServers()
+const signaler = new HubSignaler({ hub: signals, room, peer: me });
+```
+
 ## Chat
 
 Text between connected players: channels, whispers, mutes, and every receiver drops lines too long, floods, control characters, blocked senders and what your filter refuses. See [Chat](/guide/chat).

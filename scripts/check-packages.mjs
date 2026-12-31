@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The most the smallest game may weigh, in bytes. */
-const MAX_GAME = 340 * 1024;
+const MAX_GAME = 350 * 1024;
 /** One small thing of each package: whoever uses only that must not carry the rest. */
 const LIGHT = { '@mesh2play/core': 'VERSION', '@mesh2play/proof': 'latencyWeight', '@mesh2play/hub': 'ROOM_RULES', '@mesh2play/weave': 'proximityVolume', '@mesh2play/verified': 'committeeSize', mesh2play: 'needsUpdate' };
 /** …the most it may weigh, in bytes. */

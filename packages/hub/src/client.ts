@@ -1,12 +1,12 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { toHex, rendezvous } from '@mesh2play/core';
+import { toHex } from '@mesh2play/core';
 import { signValue, verifyValue, type KeyPair } from '@mesh2play/proof';
 import type { MarketRule } from './economy';
 import { edgeHello, type EdgeInfo } from './edges';
 import { JUSTICE_RULES } from './justice';
 import { PUBLICATION_RULES } from './publications';
 import type {
-  ReceiptBatchSubmission, WitnessDraw, EdgeTicket, WorldView, LedgerEntry,
+  ReceiptBatchSubmission, WitnessDraw, EdgeRelay, EdgeRelayAnswer, WorldView, LedgerEntry,
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardView, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
@@ -33,8 +33,8 @@ export interface HubClientOptions {
   /** fetch implementation (default: global fetch). */
   fetch?: typeof fetch;
   /**
-   * Called once when a request fails with 401; returns a fresh token (e.g. a
-   * new edge ticket from the anchor hub) and the request is retried.
+   * Called once when a request fails with 401; returns a fresh token and the
+   * request is retried.
    */
   refreshToken?: () => Promise<string>;
   /** This tab's id for the device and tab limits (default: a new random id per client). */
@@ -103,7 +103,7 @@ export class HubClient {
 
   private async once<T>(method: string, path: string, body: unknown, headers: Record<string, string>): Promise<T> {
     // A long poll (`wait=20`) is allowed its wait on top of the usual limit.
-    const ms = this.timeoutMs > 0 ? this.timeoutMs + Number(/[?&]wait=(\d{1,3})(?:&|$)/.exec(path)?.[1] ?? 0) * 1000 : 0;
+    const ms = this.timeoutMs > 0 ? this.timeoutMs + Number(/[?&]wait=(\d{1,3})(?:&|$)/.exec(path)?.[1] ?? (body as { wait?: number } | undefined)?.wait ?? 0) * 1000 : 0;
     const ctl = ms > 0 && typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
     let res: Response, text: string;
@@ -221,10 +221,11 @@ export class HubClient {
    * The STUN/TURN servers to pass to WebRTC (`PeerLinks({ rtc: { iceServers } })`), as the hub is
    * configured (`iceServers`, `turn`). Empty when the hub has none: use your own default then (a
    * public STUN). TURN credentials from `turn` expire after `ttl` seconds: ask again for new rooms.
-   * `edges`: the game's edge hubs, if it has any (`World` links with the nearest).
+   * `edges`: the game's edge hubs, if it has any (`World` links with the nearest), and `pass`: what
+   * this player gives its edge hub so that it may ask the hub for it, good for 15 minutes.
    */
   iceServers() {
-    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number; edges?: EdgeInfo[] }>('GET', '/ice');
+    return this.call<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; ttl: number; edges?: EdgeInfo[]; pass?: string }>('GET', '/ice');
   }
   /**
    * Takes this device's key out of a room at once (otherwise it lapses 60 s after the last poll), so
@@ -256,6 +257,11 @@ export class HubClient {
     return this.call<{ messages: SignalMessage[]; cursor: number; longPoll?: boolean; mail?: number; st?: number; also?: boolean }>(
       'GET', `/signal/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peer)}&after=${after}${waitSeconds > 0 ? `&wait=${Math.ceil(waitSeconds)}` : ''}${o.mail ? '&mail=1' : ''}${o.info ? `&info=${encodeURIComponent(o.info)}` : ''}${o.also ? `&also=${encodeURIComponent(o.also)}` : ''}&tab=${this.tab}`,
     );
+  }
+
+  /** Everything an edge hub asks for its players, in one request (`@mesh2play/edge` does it): signed in with `signInAsEdge`. */
+  edgeRelay(ask: EdgeRelay) {
+    return this.call<EdgeRelayAnswer>('POST', '/edge/relay', ask);
   }
 
   // ---------- Progress ----------
@@ -307,17 +313,6 @@ export class HubClient {
   /** Submits many receipts signed once as a batch (see `signBatch`). */
   submitBatch(batch: ReceiptBatchSubmission) {
     return this.call<{ root: string; results: ReceiptResult[] }>('POST', '/receipts/batch', batch);
-  }
-
-  /** Ticket for regional edge hubs (signalling without touching the anchor hub). */
-  edgeTicket() {
-    return this.call<EdgeTicket>('POST', '/edge/ticket', {});
-  }
-
-  /** A client for an edge hub that renews its ticket from this (home) client automatically. */
-  async edge(url: string, fetchImpl?: typeof fetch): Promise<HubClient> {
-    const { ticket } = await this.edgeTicket();
-    return new HubClient({ url, token: ticket, fetch: fetchImpl ?? this.f, refreshToken: async () => (await this.edgeTicket()).ticket });
   }
 
   receipt(id: string) {
@@ -946,22 +941,6 @@ export function verifyRevocation(hubKey: string, r: unknown, room: string): r is
   if (x.t !== 'revoke' || x.room !== room || typeof x.player !== 'string' || typeof x.before !== 'number' || typeof x.sig !== 'string') return false;
   const { sig, ...body } = x;
   return verifyValue(hubKey, body, sig);
-}
-
-/**
- * Picks the edge hub responsible for a signalling room (rendezvous hashing).
- * Everyone in the same room reaches the same edge, and adding or removing
- * an edge only moves the rooms that belonged to it.
- *
- * @example
- * ```ts
- * const url = pickEdge('eu-sector-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
- * const edge = await home.edge(url);
- * ```
- */
-export function pickEdge(room: string, edges: readonly string[]): string {
-  if (!edges.length) throw new Error('pickEdge: no edges');
-  return rendezvous(room, edges, 1, (e) => e)[0]!;
 }
 
 /** A matchmaking ticket, as the hub reports it. `room`: the match's name (its players' signalling room, for a game that opens its own links). */

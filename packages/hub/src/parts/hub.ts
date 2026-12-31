@@ -8,6 +8,7 @@ import type { HubOptions } from '../options';
 import { accountsHelpers, accountsRoutes } from './accounts';
 import { charactersHelpers, charactersRoutes } from './characters';
 import { economyRoutes } from './economy';
+import { edgesHelpers, edgesRoutes } from './edges';
 import { friendsHelpers, friendsRoutes } from './friends';
 import { guildsRoutes } from './guilds';
 import { iceRoutes } from './ice';
@@ -24,7 +25,7 @@ import { publicationsRoutes } from './publications';
 import { receiptsHelpers, receiptsRoutes } from './receipts';
 import { requestsHelpers } from './requests';
 import { roomsRoutes } from './rooms';
-import { sessionsHelpers, sessionsRoutes } from './sessions';
+import { sessionsHelpers } from './sessions';
 import { sharedHelpers, sharedRoutes } from './shared';
 import { signallingHelpers, signallingRoutes } from './signalling';
 import { staffHelpers, staffRoutes } from './staff';
@@ -56,7 +57,7 @@ export function hubParts(o: HubOptions) {
   const group = { ...own, ...partiesHelpers(own) };
   const people = { ...group, ...privacyHelpers(group) };
   const signedIn = { ...people, ...sessionsHelpers(people) };
-  const guarded = { ...signedIn, ...limitsHelpers(signedIn), ...accountsHelpers(signedIn), ...staffHelpers(signedIn) };
+  const guarded = { ...signedIn, ...limitsHelpers(signedIn), ...accountsHelpers(signedIn), ...edgesHelpers(signedIn), ...staffHelpers(signedIn) };
   return { ...guarded, ...undoHelpers(guarded), ...justiceHelpers(guarded) };
 }
 
@@ -65,8 +66,8 @@ export function addRoutes(hub: Hub): void {
   statusRoutes(hub);
   accountsRoutes(hub);
   privacyRoutes(hub);
-  sessionsRoutes(hub);
   signallingRoutes(hub);
+  edgesRoutes(hub);
   iceRoutes(hub);
   roomsRoutes(hub);
   charactersRoutes(hub);

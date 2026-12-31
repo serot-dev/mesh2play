@@ -4,18 +4,19 @@
  *  1. Randomness: deterministic, sealed, private sortition, public drand.
  *  2. Worlds: one world for everyone vs one world per region, server picker.
  *  3. Economy: valuable state rebuilt from the ledger of final receipts.
- *  4. Scaling: anchor hub + edge hubs with rendezvous routing.
+ *  4. Scaling: an edge hub asks the anchor hub for all its players at once.
  *  5. Shop, trading, market and a furnished house.
  *
  * Run: npx tsx examples/guides/run.ts
  */
 import { Rng, seedFrom } from '@mesh2play/core';
-import { HubClient, pickEdge } from '@mesh2play/hub';
+import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 import { MemoryStore, Mesh2Play } from 'mesh2play';
 import { DrandVerifier, generateKeyPair, resolveSortition, sealedRng, signBatch, sortitionTicket, type Receipt } from '@mesh2play/proof';
 
 const secret = 'guides-secret-'.padEnd(40, 'x');
+const edgeKeys = generateKeyPair();
 const ADMIN = 'guides-admin-token';
 const home = createHub({
   secret, adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6,
@@ -29,22 +30,11 @@ const home = createHub({
     { sku: 'sofa', kind: 'furniture.sofa', price: { currency: 'gold', amount: 40 } },
     { sku: 'lamp', kind: 'furniture.lamp', price: { currency: 'gold', amount: 15 } },
   ],
+  edges: [{ url: 'https://edge-eu1.example', key: edgeKeys.publicKey, region: 'eu' }],
   marketFeeBp: 500, // 5% of every sale leaves the economy (a gold sink)
 });
-// Edge hubs per region: signalling close to the players (no database).
-const edge = () => createHub({ secret, edgeOnly: true, ratePerMinute: 1e6 });
-const edges = { 'https://edge-eu1.example': edge(), 'https://edge-eu2.example': edge(), 'https://edge-na1.example': edge() };
-const edgesByRegion: Record<string, string[]> = {
-  eu: ['https://edge-eu1.example', 'https://edge-eu2.example'],
-  na: ['https://edge-na1.example'],
-  global: Object.keys(edges),
-};
-// In-process "network": route each URL to its hub.
-const net = ((input: RequestInfo | URL, init?: RequestInit) => {
-  const req = new Request(input, init);
-  const origin = new URL(req.url).origin;
-  return (edges[origin as keyof typeof edges] ?? home).fetch(req);
-}) as typeof fetch;
+// In-process "network".
+const net = ((input: RequestInfo | URL, init?: RequestInit) => home.fetch(new Request(input, init))) as typeof fetch;
 
 // ---------------------------------------------------------------- 1. Randomness
 console.log('1) Randomness');
@@ -110,15 +100,13 @@ console.log('   wallet rebuilt from signed receipts:', JSON.stringify(state));
 
 // ---------------------------------------------------------------- 4. Scaling
 console.log('4) Scaling with edge hubs');
-// Each room goes to one edge of its world's region (rendezvous hashing).
-const room = 'eu1:sector-2';
-const url = pickEdge(room, edgesByRegion.eu!);
-const e1 = await players[0]!.g.edge(url), e2 = await players[1]!.g.edge(pickEdge(room, edgesByRegion.eu!));
-await e1.announce(room, players[0]!.key);
-const seen = await e2.announce(room, players[1]!.key);
-console.log(`   room ${room} → ${url}; players meet there: ${seen.peers.includes(players[0]!.key)}`);
-const total = await ana.g.worlds(Object.keys(edges));
-console.log('   online across home + edges:', total.map((w) => `${w.id}=${w.online}`).join(' '));
+// What `@mesh2play/edge` does by itself for the players linked with it: one request for all of them.
+const room = 'eu1:sector-2', edgeHub = new HubClient({ url: 'https://hub.example', fetch: net });
+await edgeHub.signInAsEdge(edgeKeys.secretKey, edgeKeys.publicKey, Date.now());
+const enter = await Promise.all(players.slice(0, 2).map(async (p) => ({ pass: (await p.g.hub!.iceServers()).pass!, peer: p.key, room, tab: 'main', info: '' })));
+const said = await edgeHub.edgeRelay({ run: 'a'.repeat(32), after: 0, enter, rooms: [room] });
+console.log(`   room ${room}: ${said.rooms[0]!.n} players, told by their edge hub in one request`);
+console.log('   online by world:', (await ana.g.worlds()).map((w) => `${w.id}=${w.online}`).join(' '));
 
 // ---------------------------------------------------------------- 5. Economy: shop, trade, market, house
 console.log('5) Shop, trading, market and housing');

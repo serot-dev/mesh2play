@@ -3,7 +3,7 @@ description: "Grow with Mesh2Play from ordinary hosting to a million people: wha
 ---
 # Growing
 
-A critical look at where Mesh2Play's limits are, with measured numbers rather than promises. Short version: **thousands of concurrent players on one cheap host is measured; a million concurrent players needs about twenty small servers plus a database cluster** — the library does not change, the deployment does.
+A critical look at where Mesh2Play's limits are, with measured numbers rather than promises. Short version: **thousands of concurrent players on one cheap host is measured; a million concurrent players would need about a hundred small servers plus a database cluster** (calculated) — the library does not change, the deployment does.
 
 <Drawing name="scale" />
 
@@ -14,11 +14,11 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 | A room where everyone links with everyone | up to 16 | Each player sends its state to all the others |
 | A bigger room (a battle royale), by areas | the `max` of its type, up to 10,000 | The hub's `roomTypes`; crowded together, as the next row |
 | One spot, all crowded together | 1,000 measured (simulated) | The players' own devices: more hubs change nothing here |
-| One open world | 1,000 as it comes, a few thousand with `roomLimits` | Its room lives on one hub or one edge |
-| The whole game, one hub | ~200 in rooms or ~3,000 in open worlds on shared PHP hosting; ~10,000 on a small Node hub or edge | [What each player asks of the hub](/guide/scaling#on-a-5-€-hosting-or-a-raspberry-pi) |
-| The whole game, more servers | a million by the plan below (calculated, not measured) | Edges side by side, PHP servers on one database, and players spread over rooms and [worlds](/guide/rooms) |
+| One open world | 1,000 as it comes, a few thousand with `roomLimits` | Its room's list lives on the anchor hub, however many edge hubs its players are linked with |
+| The whole game, one hub | ~200 in rooms or ~3,000 in open worlds on shared PHP hosting; ~10,000 on a small Node hub; more with [edge hubs](#edge-hubs) | [What each player asks of the hub](/guide/scaling#on-a-5-€-hosting-or-a-raspberry-pi) |
+| The whole game, more servers | a million by the plan below (calculated, not measured) | Edge hubs side by side, PHP servers on one database, and players spread over rooms and [worlds](/guide/rooms) |
 
-More PHP servers on the same database, or more edges, let more people play the game at once. (`joinWorld` signals through the anchor hub; edges take the signalling of clients that open their own rooms with [`pickEdge`](/guide/scaling#hubs-that-only-signal-edgeonly), and the plan below counts on them.) Two anchor hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
+More PHP servers on the same database, or more [edge hubs](#edge-hubs), let more people play the game at once. Two anchor hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
 
 ## Where the load goes
 
@@ -27,7 +27,7 @@ More PHP servers on the same database, or more edges, let more people play the g
 | Real-time simulation (movement, combat, AI) | Each player its own things; a committee of a few for each shared thing | Grows **with** the players: each one pays for itself |
 | Game traffic (inputs, deltas) | Player-to-player (WebRTC) | Per player, with those near it: independent of total players |
 | Something many follow (a boss, a scoreboard) | Two trees from its root | A few messages per player, tens a second at the root |
-| Signalling (idle polls, handshakes) | Edge hubs, per region | Stateless, add edges as you grow |
+| Signalling (idle polls, handshakes) | The anchor hub, or edge hubs that ask it for all their players at once | Add edge hubs as you grow |
 | Accounts, saves, receipts | Anchor hub + database | Stateless PHP behind a load balancer; receipts aggregated |
 | Assets (sprites, audio, maps) | CDN | Content-addressed, cached forever |
 
@@ -50,77 +50,53 @@ Every step keeps the same code and the same API.
 
 ### Step 3 — edge hubs per region (hundreds of thousands)
 
-Move idle signalling polls off the anchor hub:
-
-```bash
-# on each edge machine (any cheap VPS, no database)
-HUB_SECRET=<same secret as config.php> HOME_URL=https://api.mygame.com PORT=8081 ORIGINS=https://mygame.com npx tsx examples/server/edge-hub.ts
-# or the PHP hub with 'edge_only' => true, 'home_url' => 'https://api.mygame.com' and SQLite
-```
-
-```ts
-const edgesByRegion = { eu: ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com'], na: ['https://edge-na1.mygame.com'] };
-const edge = await game.edge(pickEdge(room, edgesByRegion[world.region]));
-const signaler = new HubSignaler({ hub: edge, room, peer });
-```
+Start an [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge#run-it) near your players, on any cheap VPS with no database, and list it in the anchor hub's `edges`. The game does not change: `joinWorld` finds the nearest one and uses it. More in [Edge hubs](#edge-hubs).
 
 ### Step 4 — a million players
 
 - 3–4 anchor hub servers (PHP) behind a load balancer; they are stateless.
 - A managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB).
-- ~16 edge processes across regions.
+- Edge hubs across regions, ~10,000 players each.
 - Your judges send receipts in batches (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.
 
 ### Checklist before launch
 
-- Same `secret` on home and edges; keep it out of the repository.
+- The hub's `secret` and each edge hub's kept out of the repository. They are different, and no edge hub needs the hub's.
 - `allowed_origins` set to your game's domain.
 - STUN servers in the hub (`ice_servers`, ready by default) and, for players on networks that allow no direct connection, a TURN (`turn`). Test two players on different networks: a phone on mobile data and a computer at home.
 - Backups of the database; the `secret` is needed to verify old tokens and loot seeds.
 - A staged load test with real devices.
 
-## Hubs that only signal: `edgeOnly`
+## Edge hubs
 
-Idle signalling polls are most of the hub's traffic. Move them to **edge hubs**: small servers with no accounts database, one or more per region, sharing the anchor hub's `secret`. They answer requests only: the one that links with the players and carries for them is [another program](https://github.com/serot-dev/mesh2play/tree/main/packages/edge), and both can be on the same machine.
+An [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) is **optional**: a small server of yours, with no database, near the players. A game works on the anchor hub alone (PHP on shared hosting included). With one, each player keeps a link with it, and it does two jobs:
 
-1. The game logs in to the anchor hub and asks for an **edge ticket** (`POST /v1/edge/ticket`, valid 15 minutes, lists the account's device keys).
-2. It signals through the edge hub chosen for the room with `pickEdge` (rendezvous hashing: everyone in a room meets on the same edge).
-3. When the ticket expires, the client renews it from the anchor hub automatically.
+- **It links with the players**: introduces them to each other in a moment, and carries for those that cannot link.
+- **It asks the anchor hub for all of them at once**: who is in each room, and the signals that open links. What was a request of each player every few seconds is a few requests a second in all.
 
-```ts
-import { pickEdge } from '@mesh2play/hub';
-const url = pickEdge('eu-room-12', ['https://edge-eu1.mygame.com', 'https://edge-eu2.mygame.com']);
-const edge = await game.edge(url);                    // HubClient with auto-renewing ticket
-const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
-```
-
-Run an edge hub with PHP (`'edge_only' => true` in `config.php`, SQLite is enough) or Node (`examples/server/edge-hub.ts`). Give each edge the anchor hub's URL (`'home_url'` in PHP, `homeUrl` in Node) and it pulls bans and erased accounts every 10 s (`revocation_poll_seconds`): their tickets stop working there at once instead of when they expire. If the anchor hub is unreachable the edge keeps its last list, and tickets still expire (≤ 15 min, `edge_ticket_ttl`). An edge whose clock is off (a small machine without NTP) signs its requests with the anchor hub's time, read from `/v1/health`, and logs how far off it is; a clock set back does not pause the polls. Set up NTP anyway: ticket expiry is still checked against the edge's own clock.
-
-**An `edgeOnly` hub holds the hub's key.** `secret` signs every session: whoever reads it from that server can come into your hub as any player, staff included. Run one only on a machine as well guarded as the anchor hub's. An [edge hub of `@mesh2play/edge`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) has a key of its own instead, and losing it gives nobody else's session.
-
-**Signalling rooms on edges.** A signalling room lives on one edge, the same for everyone (`pickEdge(room, edges)`): the game's mesh room `m:<app>` too. Rooms with seats stay on the anchor hub, which signs the seats. Signalling room limits are set on the edges, where the rooms are.
+The anchor hub is still the one that knows who is in each room. So the players of one room, or of one open world, can be on different edge hubs, or on none, and find each other all the same. If an edge hub goes, its players go to the next one, or ask the anchor hub themselves.
 
 ### When it is worth it
 
-It is **optional**: a game works on the anchor hub alone (PHP on shared hosting included). It is for clients that open their own signalling rooms, as above: `joinWorld` signals through the anchor hub.
+Measured with `examples/bench/edge-world.ts`: 2,000 players in one open world, sending 200 signals a second to each other (a Node hub, all on one machine).
 
-**What it is for.** Most of a hub's work is signalling: players saying they are there (polls) and the signals that open links. Taking it off the anchor hub lets a cheap PHP hub serve many more players, and a Node edge answers at once (long-poll) instead of at the next poll.
-
-| | Without an edge (anchor hub only) | With a Node edge |
+| | Without edge hubs | With four |
 |---|---|---|
-| A link that nobody linked to both can signal (the first ones a player opens) | 1 to 2 s through a PHP hub's polls | A few hundred ms |
-| Links signalled through another player (87 to 99 % of them, see [Weave](/guide/connection#links-opened-through-the-mesh)) | Unchanged: they do not touch any hub | Unchanged |
-| Load on the anchor hub | Every poll of every player (on PHP, ~34 a minute each in a room, ~3 in the open world) | Logins, seats, saves only |
-| Players at once, roughly | ~200 in rooms, ~3,000 in an open world, on PHP shared hosting | ~10,000 per small Node edge, several edges side by side |
+| Requests the anchor hub gets | 718 a second | 22 a second |
+| The anchor hub's work | 49 % of a core | 8 % |
+| The edge hubs' work, all four | — | 15 % of a core |
+| A signal arrives | half in 13 ms, 99 % in 37 ms | half in 183 ms, 99 % in 574 ms |
+
+A PHP hub takes about 0.5 ms of a core for each player and room, every 35 s: with edge hubs, a shared hosting that gives a quarter of a core would keep about 8,000 players (calculated), in rooms or in open worlds, instead of about 200 or 3,000.
 
 **What it costs.**
-- **A server to run.** A small VPS (about 5 € a month) with Node, TLS and NTP, kept up, sharing the anchor hub's `secret`. One more thing to update and watch.
-- **One edge per room.** Everyone in a room meets on the same edge (`pickEdge`): a very big open world (`w:<app>`) lives on one edge, so raise its room limit there (`roomLimits: { 'w:': 5000 }`).
-- **Tickets.** Each player asks the anchor hub for a ticket (15 minutes, renewed by itself); bans and erased accounts reach the edges within ~10 s with `homeUrl`.
+- **A server to run.** A small VPS (about 5 € a month) with Node and HTTPS. One more thing to update and watch.
+- **Signals between edge hubs are slower than on a Node hub**, as the table shows: they travel together, two or three times a second. Two players on the same edge hub get theirs at once, and on a PHP hub without long-poll it is still faster than waiting for the next poll.
+- **A key to keep.** An edge hub has its own, never the hub's `secret`. Whoever steals it cannot come in as a player, read their signals or change them, but can vouch for what things give: [take it out of `edges`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge#so-that-it-watches-what-things-give).
 
-**When you do not need one.** A game of rooms of a few players, a few hundred players at once, or one whose players link mostly through each other already (most links in a crowd do): the anchor hub is enough, and an edge only adds a server. Add one when the anchor hub's polls are what limits you, or when first links must open faster than PHP's polls allow. For players on networks that block UDP, what helps is an [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) or a TURN.
+**When you do not need one.** A game of rooms of a few players, or a few hundred players at once, all on networks that let UDP through. Add one when the anchor hub's polls are what limits you, or when some of your players cannot link.
 
-**Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS or a dedicated edge, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
+**Long-poll signalling.** The Node hub holds `GET /v1/signal/poll?wait=20` until a signal arrives (up to `signalWaitMaxMs`, 25 s), so WebRTC handshakes do not wait for the next poll and an idle player costs ~3 requests per minute. `HubSignaler` uses it automatically. In PHP it is opt-in (`'signal_wait_max' => 20`) because every waiting poll keeps a PHP worker busy: turn it on only on a VPS, not on shared hosting. At most `signal_wait_slots` polls wait at once (default 2; raise it to a few below your PHP-FPM `pm.max_children`); the others are answered at once and their players poll at the normal pace. Before this cap, 300 players waiting on 4 workers left none for logins, saves or `/health`.
 
 Without long-poll (PHP on shared hosting), a player with nothing to do polls every 25 s, and one that sends a signal polls fast at once. A player already in a small room learns that a newcomer is knocking only at its next poll, and a link that is not open in 20 s gives up, so in rooms that people join (lobbies, races) make everyone a greeter: `greeter: true, greeterPoll: 2000` (30 polls a minute while waiting, within the default rate limit). Platform Race does this.
 
@@ -134,7 +110,7 @@ Measured with `examples/bench/hub-load.ts` on a 2 vCPU cloud machine (database o
 | PHP 8.3 + MariaDB, 4 workers | ~1,060 req/s | ~600 req/s | ~960 /s | ~8,900 /s |
 | TypeScript hub on Node 22, 1 process | ~7,000–9,900 req/s | ~6,000–8,900 req/s | ~800 /s | ~13,000 /s |
 
-By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the anchor hub only sees logins, saves and receipts. See [Growing](/guide/scaling) for a full plan.
+By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the anchor hub gets a few requests a second from each of them, and logins, saves and receipts. See [Growing](/guide/scaling) for a full plan.
 
 ### On a 5 € hosting or a Raspberry Pi
 
@@ -153,7 +129,7 @@ Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **6
 | `joinWorld` player in a big open world (its two rooms in one poll) | ~3 | ~3,000 |
 | 2,000 players in one open world, about 16 computers greeting in each room (saves every 5 min, a receipt batch every 5 s for each 50 players) | — | ~125 req/s: nearly all that a cheap host gives |
 
-A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#hubs-that-only-signal-edgeonly)).
+A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#edge-hubs)).
 
 ## What each player asks of it
 
@@ -170,7 +146,7 @@ A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for t
 - **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**, or 3,000 in an open world.
 - **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**.
 
-To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, more PHP servers on the same database take more players; a client that does its own signalling can move it to [hubs in `edgeOnly` mode](/guide/scaling#when-it-is-worth-it) (optional: what they are for, and what they cost).
+To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, add [edge hubs](#edge-hubs) (optional: what they are for, and what they cost), and more PHP servers on the same database.
 
 ## Measured numbers
 
@@ -183,21 +159,21 @@ To get real numbers for your game, run `examples/bench/hub-load.ts` against your
 | | Idle polls | Receipts (aggregated) |
 |---|---|---|
 | PHP + MariaDB, small 2 vCPU server | ~1,060 req/s | ~8,900 /s |
-| Node edge/reference hub, 1 process | ~7,000–9,900 req/s | ~13,000 /s |
+| Node hub, 1 process | ~7,000–9,900 req/s | ~13,000 /s |
 
 ## A plan for one million concurrent players
 
-Assumptions: an idle player polls two rooms on its edge every 25 s (its game's mesh and its scene) and reads the mesh's presence every 2 minutes (~0.11 req/s, the two rooms usually on different edges; polling keeps it present), and about 16 computers greet in each room (every 2 to 5 s); an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes. The players are in rooms or spread over [worlds](/guide/rooms) of a few thousand: the room of one world lives on one edge.
+Assumptions: each player is in two rooms (its game's mesh and its scene), and its edge hub tells the anchor hub so every 35 s; an active player produces ~1 receipt per minute (~17,000 receipts/s in total); each player saves every few minutes. The players are in rooms or spread over [worlds](/guide/rooms) of a few thousand.
 
 | Piece | Load | What to run |
 |---|---|---|
-| Edge hubs (signalling) | ~115,000 req/s | ~16 Node edge processes (2–3 per region), `pickEdge` routes rooms |
-| Anchor hub (accounts, saves, receipts) | ~17,000 receipts/s aggregated + ~5,000 req/s saves/logins | 3–4 PHP servers behind a load balancer |
-| Database | a few thousand writes/s | Managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB) |
+| Edge hubs | 1,000,000 links; ~57,000 players and rooms told to the anchor hub a second | ~100 processes of 10,000 players each (`maxLinks`; measured with 2,000) |
+| Anchor hub (accounts, presence, saves, receipts) | those, ~17,000 receipts/s aggregated and ~5,000 req/s saves/logins | ~35 PHP cores (8 or 9 small servers) behind a load balancer |
+| Database | ~57,000 small presence writes/s and a few thousand others | Managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | launch-day downloads | CDN with `immutable` caching |
 | Simulation | all game logic | the players' own machines |
 
-All pieces exist and are tested today: stateless anchor hubs, edge tickets and edge-only hubs, rendezvous routing, receipt batches and `ReceiptBatcher`. The PHP hub uses only standard SQL with upserts, and passes the conformance suite on MariaDB, PostgreSQL and SQLite.
+All pieces exist and are tested today: stateless anchor hubs, edge hubs, receipt batches and `ReceiptBatcher`; not all together at that size. The PHP hub uses only standard SQL with upserts, and passes the conformance suite on MariaDB, PostgreSQL and SQLite.
 
 For comparison, a classic authoritative MMO would also have to pay for the **simulation** of every player on its own servers — usually the largest cost.
 
@@ -221,7 +197,7 @@ The packet RTT in the 400-player run (p50 80 ms) is the 2 cores running 1,600 We
 2. **Sybil resistance.** Cheap fake accounts could try to dominate committees. Defences: `keep` (who may keep a thing), reputation, bonds, VRF sortition, region and account exclusion, random audits with canaries. Make accounts cost something real (time played, verified email, a purchase) before they may keep what has value.
 3. **NAT traversal.** A share of players cannot connect directly. [Weave](/guide/connection) has other players, or the hub, carry them; a TURN over TLS is the last resort for networks that block UDP ([STUN and TURN](/guide/turn#what-each-one-does-and-how-to-set-it)).
 4. **Browser limits.** Each browser keeps tens of WebRTC connections at most; in a crowd a player keeps 40 to 50, within limits.
-5. **Ban propagation to edges.** Edges with `home_url` / `homeUrl` pull bans and erasures every 10 s and refuse those tickets at once; without it, tickets still expire (15 min by default).
+5. **Bans on edge hubs.** The anchor hub checks every player each time its edge hub asks for it, so a ban counts there within 35 s, and the edge hub closes its link in seconds.
 
 ## What stays hard
 

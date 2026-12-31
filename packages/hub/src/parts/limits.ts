@@ -11,7 +11,7 @@ import type { SignallingHelpers } from './signalling';
 import type { State } from './state';
 
 export function limitsHelpers({
-  o, bearer, hmac, now, presence, alive, inbox, contacts, attacked, invites, INVITE_TTL, partyInvites, parties, tickets, roomBook, seats, boxes, box,
+  o, bearer, hmac, now, presence, alive, inbox, outbox, contacts, attacked, invites, INVITE_TTL, partyInvites, parties, tickets, roomBook, seats, boxes, box,
 }: State & SignallingHelpers & MessagesHelpers & SessionsHelpers) {
   const buckets = new Map<string, { tokens: number; at: number }>();
 
@@ -25,13 +25,13 @@ export function limitsHelpers({
     return 'local';
   };
   /**
-   * The account a request is signed in as (session token or edge ticket, signature checked), for
+   * The account a request is signed in as (its token's signature checked), for
    * its rate limit; `null` for the rest.
    */
   async function signedInAs(req: Request): Promise<string | null> {
     const [payload, sig] = bearer(req);
     if (!payload || !sig || payload.length > 4096) return null;
-    if (!safeEqual(await hmac(`token|${payload}`), sig) && !safeEqual(await hmac(`edge|${payload}`), sig)) return null;
+    if (!safeEqual(await hmac(`token|${payload}`), sig)) return null;
     try {
       const sub = (JSON.parse(textOf(payload)) as { sub?: unknown }).sub;
       return typeof sub === 'string' && sub.length <= 64 ? sub : null;
@@ -82,6 +82,11 @@ export function limitsHelpers({
       const live = q.filter((m) => m.at > t - 120_000);
       if (live.length) inbox.set(k, live);
       else inbox.delete(k);
+    }
+    for (const [run, q] of outbox) {
+      const live = q.filter((m) => m.at > t - 120_000);
+      if (live.length) outbox.set(run, live);
+      else outbox.delete(run);
     }
     for (const [p, c] of contacts) {
       for (const [acc, at] of c) if (at < t - 600_000) c.delete(acc);

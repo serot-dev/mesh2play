@@ -3,7 +3,7 @@ description: "Crece con Mesh2Play desde un hosting normal hasta un millón de pe
 ---
 # Crecer
 
-Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar de promesas. Resumen: **miles de jugadores simultáneos en un hosting barato está medido; un millón de jugadores simultáneos necesita unos veinte servidores pequeños y un clúster de base de datos**. La librería no cambia; cambia el despliegue.
+Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar de promesas. Resumen: **miles de jugadores simultáneos en un hosting barato está medido; un millón de jugadores simultáneos necesitaría unos cien servidores pequeños y un clúster de base de datos** (calculado). La librería no cambia; cambia el despliegue.
 
 <Drawing name="scale" />
 
@@ -14,11 +14,11 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 | Una sala en la que todos se enlazan con todos | hasta 16 | Cada jugador envía su estado a todos los demás |
 | Una sala mayor (un battle royale), por áreas | el `max` de su tipo, hasta 10.000 | Los `roomTypes` del hub; apiñados, como la fila siguiente |
 | Un mismo sitio, todos apiñados | 1.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
-| Un mundo abierto | 1.000 de serie, unos miles con `roomLimits` | Su sala vive en un solo hub o edge |
-| Todo el juego, un hub | ~200 en salas o ~3.000 en mundos abiertos en un hosting PHP compartido; ~10.000 en un hub o edge de Node pequeño | [Lo que cada jugador le pide al hub](/es/guide/scaling#en-un-hosting-de-5-€-o-una-raspberry-pi) |
-| Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edges uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/guide/rooms) |
+| Un mundo abierto | 1.000 de serie, unos miles con `roomLimits` | La lista de su sala vive en el hub ancla, por muchos edge hubs que tengan sus jugadores |
+| Todo el juego, un hub | ~200 en salas o ~3.000 en mundos abiertos en un hosting PHP compartido; ~10.000 en un hub de Node pequeño; más con [edge hubs](#edge-hubs) | [Lo que cada jugador le pide al hub](/es/guide/scaling#en-un-hosting-de-5-€-o-una-raspberry-pi) |
+| Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edge hubs uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/guide/rooms) |
 
-Más servidores PHP sobre la misma base de datos, o más edges, dejan jugar a más gente a la vez. (`joinWorld` señaliza por el hub ancla; los edges se quedan con la señalización de los clientes que abren sus propias salas con [`pickEdge`](/es/guide/scaling#hubs-que-solo-presentan-edgeonly), y el plan de más abajo cuenta con ellos.) Dos hubs ancla con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
+Más servidores PHP sobre la misma base de datos, o más [edge hubs](#edge-hubs), dejan jugar a más gente a la vez. Dos hubs ancla con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
 
 ## A dónde va la carga
 
@@ -27,7 +27,7 @@ Más servidores PHP sobre la misma base de datos, o más edges, dejan jugar a m�
 | Simulación en tiempo real (movimiento, combate, IA) | Cada jugador, sus propias cosas; un comité de unos pocos para cada cosa compartida | Crece **con** los jugadores: cada uno paga lo suyo |
 | Tráfico de juego (entradas, deltas) | De jugador a jugador (WebRTC) | Por jugador, con los que tiene cerca: independiente del total |
 | Algo que siguen muchos (un jefe, un marcador) | Dos árboles desde su raíz | Unos pocos mensajes por jugador, decenas por segundo en la raíz |
-| Señalización (sondeos, conexiones) | Edge hubs, por región | Sin estado; añade edges según creces |
+| Señalización (sondeos, conexiones) | El hub ancla, o edge hubs que le preguntan por todos sus jugadores a la vez | Añade edge hubs según creces |
 | Cuentas, guardados, recibos | Hub ancla + base de datos | PHP sin estado tras un balanceador; recibos agregados |
 | Assets (sprites, audio, mapas) | CDN | Direccionados por contenido, caché para siempre |
 
@@ -50,77 +50,53 @@ Todos los pasos conservan el mismo código y la misma API.
 
 ### Paso 3: edge hubs por región (cientos de miles)
 
-Saca del hub ancla los sondeos de señalización:
-
-```bash
-# en cada máquina edge (cualquier VPS barato, sin base de datos)
-HUB_SECRET=<el mismo secret que config.php> HOME_URL=https://api.mijuego.com PORT=8081 ORIGINS=https://mijuego.com npx tsx examples/server/edge-hub.ts
-# o el hub PHP con 'edge_only' => true, 'home_url' => 'https://api.mijuego.com' y SQLite
-```
-
-```ts
-const edgesByRegion = { eu: ['https://edge-eu1.mijuego.com', 'https://edge-eu2.mijuego.com'], na: ['https://edge-na1.mijuego.com'] };
-const edge = await game.edge(pickEdge(room, edgesByRegion[world.region]));
-const signaler = new HubSignaler({ hub: edge, room, peer });
-```
+Arranca un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge#run-it) cerca de tus jugadores, en cualquier VPS barato y sin base de datos, y ponlo en `edges` del hub ancla. El juego no cambia: `joinWorld` encuentra el más cercano y lo usa. Más en [Edge hubs](#edge-hubs).
 
 ### Paso 4: un millón de jugadores
 
 - 3–4 servidores de hub ancla (PHP) tras un balanceador; no guardan estado.
 - MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB).
-- ~16 procesos edge repartidos por regiones.
+- Edge hubs repartidos por regiones, ~10.000 jugadores cada uno.
 - Tus jueces envían los recibos por lotes (`ReceiptBatcher`): ~17.000 recibos/s caben en unos pocos servidores de hub.
 
 ### Lista antes del lanzamiento
 
-- El mismo `secret` en el hub ancla y en los edges; fuera del repositorio.
+- El `secret` del hub y el de cada edge hub, fuera del repositorio. Son distintos, y ningún edge hub necesita el del hub.
 - `allowed_origins` con el dominio de tu juego.
 - Servidores STUN en el hub (`ice_servers`, ya puestos por defecto) y, para jugadores en redes que no permiten conexión directa, un TURN (`turn`). Prueba con dos jugadores en redes distintas: un móvil con datos y un ordenador en casa.
 - Copias de seguridad de la base de datos; el `secret` hace falta para verificar tokens y semillas antiguas.
 - Una prueba de carga escalonada con dispositivos reales.
 
-## Hubs que solo presentan: `edgeOnly`
+## Edge hubs
 
-Los sondeos de señalización en reposo son la mayor parte del tráfico del hub. Llévalos a **edge hubs**: servidores pequeños sin base de datos de cuentas, uno o varios por región, que comparten el `secret` del hub ancla. Solo atienden peticiones: el que se enlaza con los jugadores y lleva sus mensajes es [otro programa](https://github.com/serot-dev/mesh2play/tree/main/packages/edge), y pueden estar en la misma máquina.
+Un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) es **opcional**: un servidor pequeño tuyo, sin base de datos, cerca de los jugadores. Un juego funciona solo con el hub ancla (también PHP en un hosting compartido). Con uno, cada jugador mantiene un enlace con él, y hace dos trabajos:
 
-1. El juego inicia sesión en el hub ancla y pide un **ticket edge** (`POST /v1/edge/ticket`, válido 15 minutos, lleva las claves de dispositivo de la cuenta).
-2. Señaliza a través del edge hub que `pickEdge` asigna a la sala (hashing de rendezvous: todos los de una sala coinciden en el mismo edge).
-3. Cuando el ticket caduca, el cliente lo renueva solo desde el hub ancla.
+- **Se enlaza con los jugadores**: los presenta entre sí en un momento, y lleva los mensajes de los que no pueden enlazarse.
+- **Pregunta al hub ancla por todos a la vez**: quién hay en cada sala y las señales que abren conexiones. Lo que era una petición de cada jugador cada pocos segundos pasa a ser unas pocas por segundo en total.
 
-```ts
-import { pickEdge } from '@mesh2play/hub';
-const url = pickEdge('eu-room-12', ['https://edge-eu1.mijuego.com', 'https://edge-eu2.mijuego.com']);
-const edge = await game.edge(url);                    // HubClient con ticket que se renueva solo
-const signaler = new HubSignaler({ hub: edge, room: 'eu-room-12', peer: key });
-```
-
-Puedes montar un edge hub con PHP (`'edge_only' => true` en `config.php`; basta SQLite) o con Node (`examples/server/edge-hub.ts`). Dale a cada edge la URL del hub ancla (`'home_url'` en PHP, `homeUrl` en Node) y descargará los baneos y las cuentas borradas cada 10 s (`revocation_poll_seconds`): sus tickets dejan de funcionar allí al momento, sin esperar a que caduquen. Si el hub ancla no responde, el edge conserva su última lista y los tickets siguen caducando (≤ 15 min, `edge_ticket_ttl`). Un edge con el reloj desajustado (una máquina pequeña sin NTP) firma sus peticiones con la hora del hub ancla, leída de `/v1/health`, y registra cuánto se desvía; un reloj atrasado de golpe no detiene las consultas. Configura NTP de todos modos: la caducidad de los tickets se sigue comprobando con el reloj del propio edge.
-
-**Un hub `edgeOnly` guarda la clave del hub.** `secret` firma todas las sesiones: quien la lea en ese servidor puede entrar en tu hub como cualquier jugador, también como staff. Ponlo solo en una máquina tan protegida como la del hub ancla. Un [edge hub de `@mesh2play/edge`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) tiene en cambio una clave propia, y perderla no da la sesión de nadie.
-
-**Salas de señalización en los edges.** Una sala de señalización vive en un edge, el mismo para todos (`pickEdge(room, edges)`): también la sala de malla del juego `m:<app>`. Las salas con plazas se quedan en el hub ancla, que firma las plazas. Los límites de las salas de señalización se ponen en los edges, donde están las salas.
+El hub ancla sigue siendo quien sabe quién hay en cada sala. Por eso los jugadores de una misma sala, o de un mismo mundo abierto, pueden estar en edge hubs distintos, o en ninguno, y se encuentran igual. Si un edge hub se cae, sus jugadores pasan al siguiente, o preguntan ellos mismos al hub ancla.
 
 ### Cuándo merece la pena
 
-Es **opcional**: un juego funciona solo con el hub ancla (también PHP en un hosting compartido). Es para clientes que abren sus propias salas de señalización, como arriba: `joinWorld` señaliza por el hub ancla.
+Medido con `examples/bench/edge-world.ts`: 2.000 jugadores en un mundo abierto que se envían 200 señales por segundo (un hub de Node, todo en una máquina).
 
-**Para qué sirve.** La mayor parte del trabajo de un hub es la señalización: jugadores diciendo que siguen ahí (consultas) y las señales que abren conexiones. Sacarla del hub ancla permite que un hub PHP barato atienda a muchos más jugadores, y un edge de Node responde al momento (espera larga) en lugar de en la siguiente consulta.
-
-| | Sin edge (solo el hub ancla) | Con un edge de Node |
+| | Sin edge hubs | Con cuatro |
 |---|---|---|
-| Una conexión que nadie conectado a los dos puede señalizar (las primeras que abre un jugador) | De 1 a 2 s por las consultas de un hub PHP | Unos cientos de ms |
-| Conexiones señalizadas a través de otro jugador (del 87 al 99 %, ver [Weave](/es/guide/connection#conexiones-abiertas-por-la-malla)) | Igual: no tocan ningún hub | Igual |
-| Carga del hub ancla | Cada consulta de cada jugador (en PHP, ~34 por minuto cada uno en una sala, ~3 en el mundo abierto) | Solo inicios de sesión, plazas y guardados |
-| Jugadores a la vez, más o menos | ~200 en salas o ~3.000 en un mundo abierto, en PHP en hosting compartido | ~10.000 por edge de Node pequeño, varios edges uno al lado de otro |
+| Peticiones que recibe el hub ancla | 718 por segundo | 22 por segundo |
+| Trabajo del hub ancla | 49 % de un núcleo | 8 % |
+| Trabajo de los cuatro edge hubs juntos | — | 15 % de un núcleo |
+| Llega una señal | la mitad en 13 ms, el 99 % en 37 ms | la mitad en 183 ms, el 99 % en 574 ms |
+
+Un hub PHP gasta unos 0,5 ms de un núcleo por cada jugador y sala, cada 35 s: con edge hubs, un hosting compartido que dé un cuarto de núcleo mantendría unos 8.000 jugadores (calculado), en salas o en mundos abiertos, en lugar de unos 200 o 3.000.
 
 **Lo que cuesta.**
-- **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node, TLS y NTP, siempre encendido, que comparte el `secret` del hub ancla. Una cosa más que actualizar y vigilar.
-- **Un edge por sala.** Todos los de una sala coinciden en el mismo edge (`pickEdge`): un mundo abierto muy grande (`w:<app>`) vive en un solo edge, así que sube su límite de sala allí (`roomLimits: { 'w:': 5000 }`).
-- **Tickets.** Cada jugador pide un ticket al hub ancla (15 minutos, se renueva solo); los baneos y las cuentas borradas llegan a los edges en ~10 s con `homeUrl`.
+- **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node y HTTPS. Una cosa más que actualizar y vigilar.
+- **Las señales entre edge hubs son más lentas que en un hub de Node**, como muestra la tabla: viajan juntas, dos o tres veces por segundo. Dos jugadores del mismo edge hub reciben las suyas al momento, y con un hub PHP sin espera larga sigue siendo más rápido que esperar a la siguiente consulta.
+- **Una clave que guardar.** Un edge hub tiene la suya, nunca el `secret` del hub. Quien la robe no puede entrar como un jugador, ni leer sus señales, ni cambiarlas, pero sí dar fe de lo que dan las cosas: [quítala de `edges`](https://github.com/serot-dev/mesh2play/tree/main/packages/edge#so-that-it-watches-what-things-give).
 
-**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, unos cientos de jugadores a la vez, o uno cuyos jugadores ya se conectan sobre todo entre ellos (la mayoría de las conexiones en una aglomeración lo hacen): basta el hub ancla, y un edge solo añade un servidor. Añádelo cuando lo que te limite sean las consultas al hub ancla, o cuando las primeras conexiones tengan que abrirse más rápido de lo que permiten las consultas de PHP. A los jugadores en redes que bloquean UDP lo que les ayuda es un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) o un TURN.
+**Cuándo no lo necesitas.** Un juego de salas de pocos jugadores, o de unos cientos de jugadores a la vez, todos en redes que dejan pasar UDP. Añádelo cuando lo que te limite sean las consultas al hub ancla, o cuando algunos de tus jugadores no puedan enlazarse.
 
-**Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS o en un edge dedicado, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
+**Señalización con espera larga (long-poll).** El hub de Node mantiene abierta `GET /v1/signal/poll?wait=20` hasta que llega una señal (como mucho `signalWaitMaxMs`, 25 s), así que los saludos WebRTC no esperan a la siguiente consulta y un jugador inactivo cuesta ~3 peticiones por minuto. `HubSignaler` lo usa solo. En PHP hay que activarlo (`'signal_wait_max' => 20`) porque cada consulta en espera ocupa un proceso de PHP: actívalo solo en un VPS, no en un hosting compartido. Como mucho `signal_wait_slots` consultas esperan a la vez (2 por defecto; súbelo hasta unos pocos por debajo del `pm.max_children` de PHP-FPM); las demás se responden al momento y sus jugadores consultan al ritmo normal. Antes de este tope, 300 jugadores esperando en 4 procesos no dejaban ninguno para inicios de sesión, guardados ni `/health`.
 
 Sin espera larga (PHP en un hosting compartido), un jugador sin nada que hacer consulta cada 25 s, y uno que envía una señal pasa a consultar deprisa al momento. Un jugador que ya está en una sala pequeña se entera de que llama un recién llegado solo en su siguiente consulta, y un enlace que no se abre en 20 s se rinde, así que en las salas a las que entra gente (salas de espera, carreras) haz que todos saluden: `greeter: true, greeterPoll: 2000` (30 consultas por minuto mientras esperan, dentro del límite por defecto). Carrera de plataformas lo hace así.
 
@@ -134,7 +110,7 @@ Medido con `examples/bench/hub-load.ts` en una máquina en la nube de 2 vCPU (co
 | PHP 8.3 + MariaDB, 4 workers | ~1.060 pet/s | ~600 pet/s | ~960 /s | ~8.900 /s |
 | Hub TypeScript en Node 22, 1 proceso | ~7.000–9.900 pet/s | ~6.000–8.900 pet/s | ~800 /s | ~13.000 /s |
 
-Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con edge hubs recogiendo los sondeos, el hub ancla solo ve inicios de sesión, guardados y recibos. Mira [Crecer](/es/guide/scaling) para un plan completo.
+Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con edge hubs recogiendo los sondeos, el hub ancla recibe unas pocas peticiones por segundo de cada uno, y los inicios de sesión, guardados y recibos. Mira [Crecer](/es/guide/scaling) para un plan completo.
 
 ### En un hosting de 5 € o una Raspberry Pi
 
@@ -153,7 +129,7 @@ Medido: el hub PHP con SQLite, limitado a **un núcleo de CPU**, responde unas *
 | Jugador de `joinWorld` en un mundo abierto grande (sus dos salas en una consulta) | ~3 | ~3.000 |
 | 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~125 pet./s: casi todo lo que da un hosting barato |
 
-Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade edge hubs para las consultas (ver «Edge hubs» más abajo).
+Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade edge hubs para las consultas ([Edge hubs](#edge-hubs)).
 
 ## Lo que le pide cada jugador
 
@@ -170,7 +146,7 @@ Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núc
 - **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**, o 3.000 en un mundo abierto.
 - **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**.
 
-Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contra tu hub.
+Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contra tu hub. A partir de ahí, añade [edge hubs](#edge-hubs) (opcionales: para qué sirven y qué cuestan) y más servidores PHP sobre la misma base de datos.
 
 ## Números medidos
 
@@ -183,21 +159,21 @@ Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contr
 | | Sondeos inactivos | Recibos (agregados) |
 |---|---|---|
 | PHP + MariaDB, servidor pequeño de 2 vCPU | ~1.060 pet/s | ~8.900 /s |
-| Edge hub/referencia en Node, 1 proceso | ~7.000–9.900 pet/s | ~13.000 /s |
+| Hub de Node, 1 proceso | ~7.000–9.900 pet/s | ~13.000 /s |
 
 ## Plan para un millón de jugadores simultáneos
 
-Supuestos: un jugador en reposo sondea dos salas en su edge cada 25 s (la malla de su juego y su escena) y lee la presencia de la malla cada 2 minutos (~0,11 pet/s, con las dos salas casi siempre en edges distintos; sondear lo mantiene presente), y unos 16 ordenadores dan la bienvenida en cada sala (cada 2 a 5 s); un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos. Los jugadores están en salas o repartidos en [mundos](/es/guide/rooms) de unos miles: la sala de un mundo vive en un solo edge.
+Supuestos: cada jugador está en dos salas (la malla de su juego y su escena), y su edge hub se lo dice al hub ancla cada 35 s; un jugador activo genera ~1 recibo por minuto (~17.000 recibos/s en total); cada jugador guarda cada pocos minutos. Los jugadores están en salas o repartidos en [mundos](/es/guide/rooms) de unos miles.
 
 | Pieza | Carga | Qué montar |
 |---|---|---|
-| Edge hubs (señalización) | ~115.000 pet/s | ~16 procesos edge en Node (2–3 por región); `pickEdge` reparte las salas |
-| Hub ancla (cuentas, guardados, recibos) | ~17.000 recibos/s agregados + ~5.000 pet/s de guardados y logins | 3–4 servidores PHP tras un balanceador |
-| Base de datos | unos miles de escrituras/s | MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB) |
+| Edge hubs | 1.000.000 de enlaces; ~57.000 jugadores y salas por segundo que decir al hub ancla | ~100 procesos de 10.000 jugadores cada uno (`maxLinks`; medido con 2.000) |
+| Hub ancla (cuentas, presencia, guardados, recibos) | esos, ~17.000 recibos/s agregados y ~5.000 pet/s de guardados y logins | ~35 núcleos de PHP (8 o 9 servidores pequeños) tras un balanceador |
+| Base de datos | ~57.000 escrituras pequeñas de presencia por segundo y unos miles de otras | MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | descargas del día de lanzamiento | CDN con caché `immutable` |
 | Simulación | toda la lógica del juego | las máquinas de los propios jugadores |
 
-Todas las piezas existen y están probadas hoy: hubs principales sin estado, tickets edge y hubs solo-edge, reparto por rendezvous, lotes de recibos y `ReceiptBatcher`. El hub PHP usa solo SQL estándar con upserts y pasa la suite de conformidad en MariaDB, PostgreSQL y SQLite.
+Todas las piezas existen y están probadas hoy: hubs ancla sin estado, edge hubs, lotes de recibos y `ReceiptBatcher`; no todas juntas a ese tamaño. El hub PHP usa solo SQL estándar con upserts y pasa la suite de conformidad en MariaDB, PostgreSQL y SQLite.
 
 En comparación, un MMO clásico con servidor autoritativo tendría que pagar además la **simulación** de cada jugador en sus propias máquinas, que suele ser el mayor coste.
 
@@ -221,7 +197,7 @@ El RTT de los paquetes en la prueba de 400 jugadores (p50 80 ms) se debe a que 2
 2. **Resistencia Sybil.** Cuentas falsas baratas podrían intentar dominar comités. Defensas: `keep` (quién puede llevar una cosa), reputación, fianzas, sorteo VRF, exclusión por región y cuenta, auditorías al azar con trampas. Haz que una cuenta cueste algo real (tiempo jugado, email verificado, una compra) antes de poder llevar lo que tiene valor.
 3. **Atravesar NAT.** Una parte de los jugadores no puede conectarse directamente. [Weave](/es/guide/connection) hace que otros jugadores, o el hub, los lleven; un TURN con TLS es el último recurso para las redes que bloquean UDP ([STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
 4. **Límites del navegador.** Cada navegador mantiene como mucho decenas de conexiones WebRTC; en una aglomeración un jugador mantiene de 40 a 50, dentro del límite.
-5. **Baneos en los edges.** Los edges con `home_url` / `homeUrl` descargan los baneos y los borrados cada 10 s y rechazan esos tickets al momento; sin eso, los tickets siguen caducando (15 min por defecto).
+5. **Baneos en los edge hubs.** El hub ancla comprueba a cada jugador cada vez que su edge hub pregunta por él, así que un baneo cuenta allí en 35 s como mucho, y el edge hub cierra su enlace en segundos.
 
 ## Lo que sigue siendo difícil
 

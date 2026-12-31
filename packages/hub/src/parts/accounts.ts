@@ -28,7 +28,7 @@ export function accountsHelpers({ o, now, accounts, guestTtl, erase }: State & P
 
 export function accountsRoutes({
   o, Password, route, status, body, accounts, issue, view, throttle, notBanned, gate, reqIp, now, sweepGuests, Peer, edgeKeys, hubPublic, keyOwner,
-  authed, presence, peerInfo,
+  authed, absent, presence,
 }: Hub): void {
   const Creds = z.object({ email: z.string().max(254), password: Password });
   /** Policy for a new password. A NUL character is refused: bcrypt implementations disagree on it. */
@@ -213,10 +213,7 @@ export function accountsRoutes({
         const old = a.keys.shift()!;
         a.retired = [...(a.retired ?? []), old];
         while (a.retired.length > 100) keyOwner.delete(a.retired.shift()!);
-        for (const [room, m] of presence) {
-          m.delete(old);
-          peerInfo.delete(`${room}|${old}`);
-        }
+        for (const room of [...presence.keys()]) absent(room, old);
       }
       a.retired = (a.retired ?? []).filter((k) => k !== publicKey);
       a.keys.push(publicKey);

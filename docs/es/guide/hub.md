@@ -19,13 +19,13 @@ Habla una API HTTP+JSON versionada (`/v1`). Dos implementaciones pasan **la mism
 | Base de datos | MySQL/MariaDB, PostgreSQL o SQLite (PDO), con la suite de conformidad pasada en las tres | En memoria, guardado en un archivo ([Conservar los datos](/es/guide/hub-settings#conservar-los-datos-persistencia-en-node-y-archivo-del-libro-de-cuentas)) |
 | Espera larga | Opcional, en un VPS (`signal_wait_max`) | Incluida |
 | Firmas | libsodium (nativo) | OpenSSL en Node, @noble en navegador/edge |
-| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, edge hubs, juegos pequeños en un VPS |
+| Ideal para | Despliegues baratos sin mantenimiento | Tests, desarrollo local, juegos pequeños en un VPS |
 
 **Qué montaje.** Cualquiera de ellos lo hace todo (cuentas, guardados, salas, [Weave](/es/guide/connection)):
 
 - **Solo PHP**, en un hosting compartido: el más barato. Sin espera larga, los jugadores en salas consultan cada 2 s, así que aguanta unos cientos de jugadores a la vez en salas; el hub no puede llevar el juego en directo (mantén un TURN como último recurso).
 - **Solo Node**, en un VPS o un hosting web que ejecute Node: espera larga, así que miles de jugadores. Su estado vive en memoria y se guarda en un archivo cada pocos segundos: una caída pierde como mucho esos segundos, y es un solo proceso. Para juegos pequeños y medianos.
-- **PHP + edge hubs de Node**: cuentas y guardados en la base de datos de PHP, señalización (salas, puentes, el hub como relay en directo) en [edge hubs](/es/guide/scaling#hubs-que-solo-presentan-edgeonly) con espera larga. Para juegos grandes.
+- **PHP + edge hubs**: cuentas, guardados y quién hay en cada sala en la base de datos de PHP, y [edge hubs](/es/guide/scaling#edge-hubs), en Node, que le preguntan por todos sus jugadores a la vez. Para juegos grandes.
 
 ::: tip ¿Por qué HTTP con sondeo y no WebSockets?
 Un hosting compartido no puede mantener miles de WebSockets abiertos. El hub solo hace **señalización** (unos pocos mensajes por conexión) y peticiones **poco frecuentes**; el tráfico en tiempo real va de jugador a jugador por WebRTC. Un jugador inactivo cuesta unas 2,4 peticiones por minuto.

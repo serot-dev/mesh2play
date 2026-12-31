@@ -138,8 +138,7 @@ The account, the device's key, the saves and what is played offline, with safe d
 | `record(tick, action)` / `sync()` / `attempts()` | Attempt chain and replay detection |
 | `close()` | Lets go of the offline log so the game opened again can record at once (done for you when the page closes or reloads) |
 | `banned` / `verdicts(appeal?)` | The account this device last signed in to, or tried to, if the hub's staff banned it; what was decided about it and why, and its appeal ([Reports, verdicts and appeals](/guide/operations#reports-verdicts-and-appeals)) |
-| `edge(url)` | Client for a regional edge hub (auto-renewing ticket) |
-| `worlds(edgeUrls?)` | Server picker data, online counts summed across edges |
+| `worlds()` | Server picker data, with who is online |
 | `rebuild(initial, reducer, after?)` | Valuable state from the ledger of final receipts |
 | `buildManifest` / `AssetLoader` | Content-addressed assets, integrity, mirrors |
 | `MemoryStore` | In-memory `KeyValueStore` for tests and bots |

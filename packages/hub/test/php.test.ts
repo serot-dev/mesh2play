@@ -10,11 +10,8 @@ import { ADMIN_PAGE, ADMIN_PAGE_HEADERS } from '../src/admin-page';
 const url = process.env.M2P_PHP_HUB;
 describe.skipIf(!url)('PHP hub', () => {
   it('passes the conformance suite', async () => {
-    const edge = process.env.M2P_PHP_EDGE;
     const results = await runConformance({
       client: () => new HubClient({ url: url! }),
-      edgeClient: edge ? (token) => new HubClient({ url: edge, token }) : undefined,
-      edgeRevokes: process.env.M2P_PHP_EDGE_REVOKES === '1',
       iap: process.env.M2P_PHP_IAP === '1' ? { apple: appleTx, google: googleToken } : undefined,
       adminToken: process.env.M2P_PHP_ADMIN ?? 'admin-token-123',
       // The hub's config has the matching extras (see the CI workflow): these checks are skipped without them.
@@ -48,12 +45,10 @@ describe.skipIf(!url)('PHP hub', () => {
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
   }, 120_000);
 
-  it('serves the same staff page as the Node hub, with the same headers, and none on an edge hub', async () => {
+  it('serves the same staff page as the Node hub, with the same headers', async () => {
     const r = await fetch(`${url}/admin`);
     expect(r.status).toBe(200);
     for (const [k, v] of Object.entries(ADMIN_PAGE_HEADERS)) expect(r.headers.get(k)).toBe(v);
     expect(await r.text()).toBe(ADMIN_PAGE);
-    const edge = process.env.M2P_PHP_EDGE;
-    if (edge) expect((await fetch(`${edge}/admin`)).status).toBe(404);
   });
 });

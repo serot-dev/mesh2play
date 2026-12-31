@@ -26,7 +26,7 @@ Para publicarla necesitas un hub en internet: [instala el hub](/es/guide/hub) en
 
 Cada paquete de npm contiene solo su código compilado, las definiciones de tipos, el source map y el README. **Los ejemplos, la documentación, los tests, los benchmarks, el hub PHP y el núcleo en Rust no se instalan**: están en el repositorio y en esta web.
 
-**Lo que descargan los jugadores es mucho menos**: el juego online más pequeño (`joinWorld`, con una cosa propia) son 335 KiB, 111 KiB comprimido. Un juego solo lleva lo que usa: un inventario, 9 KiB. El código del propio hub está en `@mesh2play/hub/server`, así que ningún juego lo lleva, y lo pesado también va aparte (`@mesh2play/weave/msgpack`, `mesh2play/i18n`).
+**Lo que descargan los jugadores es mucho menos**: el juego online más pequeño (`joinWorld`, con una cosa propia) son 343 KiB, 115 KiB comprimido. Un juego solo lleva lo que usa: un inventario, 9 KiB. El código del propio hub está en `@mesh2play/hub/server`, así que ningún juego lo lleva, y lo pesado también va aparte (`@mesh2play/weave/msgpack`, `mesh2play/i18n`).
 
 | Paquete | Descarga desde npm | En disco |
 |---|---|---|

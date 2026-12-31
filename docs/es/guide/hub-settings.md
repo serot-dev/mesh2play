@@ -31,7 +31,6 @@ Los dos hubs aceptan las mismas opciones con nombres distintos. Los valores por 
 | `ratePerMinute` | `rate_per_minute` | `120`: por dirección para las peticiones sin sesión (registro, inicio de sesión, health; cada inicio de sesión cuesta un hash de contraseña). Con sesión iniciada, cada cuenta tiene el triple (un jugador en una sala consulta cada 2 s, más los puentes y los saludos), y una dirección IPv4 o bloque IPv6 /64, 128 veces (los jugadores detrás de una misma dirección compartida tienen cada uno el suyo, también cinco en una de sus 8 partes) |
 | `trustedIpHeaders` (las cabeceras donde tu proxy escribe la dirección del jugador) · `ipOf` | `trusted_ip_headers` | dirección del socket (`toNodeHandler`; Bun, Deno: `withClientIp`) |
 | `allowedOrigins` · `sessionTtl` · `bcryptCost` | `allowed_origins` · `session_ttl` · `bcrypt_cost` | ninguno · 7 días · `12` |
-| `edgeOnly` · `edgeTicketTtl` · `homeUrl` · `revocationPollMs` | `edge_only` · `edge_ticket_ttl` · `home_url` · `revocation_poll_seconds` | `false` · 900 s · — · 10 s |
 | `signalWaitMaxMs` | `signal_wait_max` (segundos) | 25 s en Node · 0 (desactivado) en PHP, donde cada consulta en espera ocupa un proceso |
 | — | `signal_wait_slots` | 2: consultas que pueden esperar a la vez en PHP; ponlo unos pocos por debajo de tus procesos PHP |
 | `worlds` · `catalog` · `marketFeeBp` · `tradeTtlMs` · `store` · `economyValues` | `worlds` · `catalog` · `market_fee_bp` · `trade_ttl_ms` · `store` · `economy_values` | ver hub-php/README |

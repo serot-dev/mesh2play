@@ -25,7 +25,7 @@ describe("who is online (the staff's view)", () => {
     expect(readFileSync(new URL('../../../hub-php/src/admin.html', import.meta.url), 'utf8')).toBe(ADMIN_PAGE);
   });
 
-  it('serves the staff page at /admin, never cached or framed, and not on an edge hub', async () => {
+  it('serves the staff page at /admin, never cached or framed', async () => {
     const { hub } = setup();
     const r = await hub.fetch(new Request('http://hub.test/admin'));
     expect(r.status).toBe(200);
@@ -34,8 +34,6 @@ describe("who is online (the staff's view)", () => {
     expect(r.headers.get('content-security-policy')).toContain("connect-src 'self'");
     expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(await r.text()).toBe(ADMIN_PAGE);
-    const edge = createHub({ secret: 's'.repeat(40), edgeOnly: true, ratePerMinute: 1e6 });
-    expect((await edge.fetch(new Request('http://edge.test/admin'))).status).toBe(404);
   });
 
   it('staff with the flags permission see it, other players do not', async () => {

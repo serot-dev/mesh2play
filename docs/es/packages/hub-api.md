@@ -29,7 +29,7 @@ La misma en el hub PHP y en el de Node. Desde TypeScript, `HubClient` ([@mesh2pl
 | `GET`/`PUT /v1/save` | Partida en la nube con versiones optimistas |
 | `GET`/`POST /v1/characters` · `POST /v1/characters/:id/rename` · `DELETE /v1/characters/:id` · `GET`/`PUT /v1/characters/:id/save` | Personajes de la cuenta (tope `maxCharacters`), cada uno con nombre único y guardado propio; mira [Cuentas y personajes](/es/guide/accounts) |
 | `POST /v1/receipts` · `POST /v1/receipts/batch` · `GET /v1/receipts/:id` · `POST /v1/audits` | Recibos Proof-of-Play (sueltos o agregados) y auditorías |
-| `POST /v1/edge/ticket` | Ticket de corta duración para edge hubs regionales |
+| `POST /v1/edge/relay` | Lo que un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/edge) pide por todos sus jugadores en una petición: quién entra en una sala, sigue o sale, las señales que envían y las que les esperan, y quién hay en cada sala. Por cada jugador se habla con el `pass` que le dio `GET /v1/ice` (15 minutos) |
 | `GET /v1/ledger` | Recibos finales de un jugador, en orden (la fuente de verdad del valor) |
 | `GET /v1/worlds` | Mundos configurados con jugadores conectados (selector de servidor) |
 | `GET /v1/assets[?account=]` | Saldos y objetos (posesiones indexadas, no el libro de cuentas); los tuyos, con lo que está en espera (`held`, el `until` de un objeto) y lo que debes (`owed`) |
@@ -61,7 +61,6 @@ La misma en el hub PHP y en el de Node. Desde TypeScript, `HubClient` ([@mesh2pl
 | `GET`/`PUT /v1/shared/:space/:key` · `GET /v1/shared/:space` | Datos compartidos con versión (un mundo persistente); mira [Guardar y compartir un espacio](/es/guide/shared-world). En un espacio de `committeeSpaces`, un `PUT` con `signed` (las firmas de dos cuentas) de un jugador sin reputación |
 | `POST`/`GET`/`DELETE /v1/match` | Emparejamiento: un ticket por cuenta, cerca en habilidad, respetando bloqueos; mira [Salas y emparejamiento](/es/guide/rooms) |
 | `GET`/`POST /v1/invites` · `DELETE /v1/invites/:id` | Invitaciones a sala entre amigos (una por amigo, 10 minutos); mira [Salas y emparejamiento](/es/guide/rooms) |
-| `GET /v1/edge/revocations` | Hub ancla → edges: cuentas baneadas y borradas (firmado con el secreto compartido) |
 | `POST /v1/guilds`, `/guilds/:id/join`, `/leave` · `GET /v1/guilds/:id` | Gremios |
 | `POST /v1/admin/ban` (`until` para un baneo temporal) · `/mute` · `/kick` · `GET /v1/admin/flags` · `/log` · `/online` | Moderación y quién está conectado (también la página `/admin`): el token de administrador o una sesión de staff con el permiso; mira [El panel y el día a día](/es/guide/operations) |
 | `POST /v1/admin/roles` · `POST /v1/admin/status` · `GET /v1/status` | Roles de staff; mantenimiento, la versión más nueva del cliente, cuándo se publicó algo o se vetó a alguien por última vez, y cómo puede entrar un jugador (`signIn`: `guests`, y `google` con el id de cliente) (`GET /v1/status` público; los sondeos y `/health` llevan su revisión como `st`) |

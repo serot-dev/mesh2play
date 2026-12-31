@@ -11,7 +11,7 @@ This page lists what Mesh2Play protects, who it protects it from, and where the 
 |---|---|---|
 | Balances, items, entitlements | Hub database (`m2p_balances`, `m2p_items`, `m2p_entitlements`) | Real value; can be sold for money |
 | Real-money orders | Hub (`m2p_orders`) and the payment providers | Fraud, chargebacks |
-| Accounts and sessions | Hub (`m2p_accounts`, session tokens, edge tickets) | Account takeover |
+| Accounts and sessions | Hub (`m2p_accounts`, session tokens) | Account takeover |
 | Player personal data | Hub (email, Google id) | GDPR |
 | Fairness of play | The simulation on the players' devices: each its own, and committees | Cheating ruins games |
 | Availability | Hub, edge hubs, the mesh | Outages, DDoS |
@@ -58,7 +58,9 @@ player device ──(HTTPS)──► hub (trusted, holds value)
 | Fake low ping | RTT timed against our own ping; median of others' measurements | `mesh.test.ts`, `trust.test.ts` |
 | A false leader shown to the crowd, or a hit sent twice | The crowd follows only a leader whose mandate most of the committee before it signed; each player's total signed and counted once | `committee.test.ts`, `shared-crowd.test.ts` |
 | Hostile binary packets | Bounded, stateless decoder that throws, fuzzed with 5000 random inputs (TypeScript and Rust) | `sync.test.ts`, `compat.rs` |
-| Banned players on edges | Revocation feed from the anchor hub (≤ 10 s) | conformance (`edgeRevokes`) |
+| Banned players on edge hubs | The anchor hub checks each player every time its edge hub asks for it (35 s at most) | conformance, `packages/edge/test` |
+| An edge hub's stolen key | It opens no player's session: each player's pass, given by the anchor hub, goes with what is asked for it, and signals go to the run of the edge hub it is on | conformance, `packages/edge/test` |
+| An edge hub somebody broke into | Signals are signed by whoever sends them and what it carries is sealed: it can drop them, not read what players say or put itself between two. It can vouch for what things give until its key is out of `edges` | `packages/edge/test` |
 | Timing attacks, IP spoofing, huge bodies | Constant-time compares, trusted proxy headers only, body limits | `attacks.test.ts` |
 | DDoS | Rate limits per IP, CDN in front of the hub, edges for signalling, per-peer budgets in the mesh | `docs/guide/security` |
 

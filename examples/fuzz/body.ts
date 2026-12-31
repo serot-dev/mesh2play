@@ -19,7 +19,7 @@ for (const s of sides) s.token = (await new HubClient({ url: s.url, fetch: s.f a
 
 const routes = ['POST /keys', 'POST /signal/announce', 'POST /signal/send', 'POST /signal/attacked', 'PUT /save', 'POST /receipts',
   'POST /receipts/batch', 'POST /shop/buy', 'POST /trades', 'POST /trades/x/accept', 'POST /market', 'POST /market/x/buy',
-  'PUT /assets/x/contents', 'POST /store/checkout', 'POST /store/iap', 'POST /edge/ticket', 'POST /audits', 'POST /reports',
+  'PUT /assets/x/contents', 'POST /store/checkout', 'POST /store/iap', 'POST /edge/relay', 'POST /audits', 'POST /reports',
   'POST /loot/reveal', 'POST /loot/claim', 'POST /offline/sync', 'POST /friends/x', 'POST /friends/x/block', 'POST /match',
   'PUT /shared/world/k', 'POST /party', 'POST /party/invite', 'POST /party/join', 'POST /party/kick', 'POST /party/lead',
   'POST /messages', 'POST /invites', 'POST /guilds', 'POST /guilds/x/join', 'POST /admin/trust', 'POST /admin/status', 'POST /admin/roles', 'POST /admin/mute', 'POST /admin/kick', 'POST /admin/ban', 'POST /market/x/bid', 'POST /exchange', 'POST /characters', 'POST /characters/x/rename', 'PUT /characters/x/save'];

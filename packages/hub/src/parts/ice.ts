@@ -5,7 +5,7 @@ import { DEFAULT_ICE_SERVERS, type IceServer } from '../ice';
 import { enc } from '../text';
 import type { Hub } from './hub';
 
-export function iceRoutes({ o, now, route, signalAuth, edges }: Hub): void {
+export function iceRoutes({ o, now, route, authed, edges, edgePass }: Hub): void {
   // STUN/TURN for the players (GET /v1/ice), checked once here so a typo fails at start-up.
   const IceUrl = /^(stun|stuns|turn|turns):[^\s]{1,250}$/;
   const iceList: readonly { urls: string | string[]; username?: string; credential?: string }[] = o.iceServers ?? DEFAULT_ICE_SERVERS;
@@ -57,7 +57,7 @@ export function iceRoutes({ o, now, route, signalAuth, edges }: Hub): void {
   // `turn` gets coturn's time-limited credentials: user `<expiry>:<account>`, password
   // base64(HMAC-SHA1(secret, user)).
   route('GET', '/ice', async (req) => {
-    const a = await signalAuth(req);
+    const a = await authed(req);
     const iceServers: { urls: string[]; username?: string; credential?: string }[] = [...iceStatic];
     const ttls: number[] = [];
     if (o.turn && turnKey) {
@@ -72,6 +72,6 @@ export function iceRoutes({ o, now, route, signalAuth, edges }: Hub): void {
       ttls.push(provided.left);
     }
     // How long, in seconds, until the shortest-lived credentials expire (0: none expire).
-    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0, ...(edges.length ? { edges } : {}) };
+    return { iceServers, ttl: ttls.length ? Math.min(...ttls) : 0, ...(edges.length ? { edges, pass: await edgePass(a) } : {}) };
   });
 }

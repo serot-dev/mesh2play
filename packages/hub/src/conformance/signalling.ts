@@ -1,5 +1,5 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-/** Signalling, worlds, edge tickets, and how many a signalling room holds. */
+/** Signalling, worlds, and how many a signalling room holds. */
 import { generateKeyPair } from '@mesh2play/proof';
 import { assert, expectError, type Kit } from './kit';
 
@@ -92,32 +92,6 @@ export async function signallingChecks({ o, check, uniq, user, judge }: Kit): Pr
       assert(both.online === before + 2, `online with a joinWorld player ${before} → ${both.online}`);
     });
   }
-
-  await check('edge tickets: stateless signalling auth', async () => {
-    const a = await user(), b = await user();
-    const t = await a.c.edgeTicket();
-    assert(typeof t.ticket === 'string' && t.expires > Date.now() / 1000, 'ticket');
-    const room = `edge-${uniq()}`;
-    const mk = (token: string) => (o.edgeClient ? o.edgeClient(token) : Object.assign(o.client(), { token }));
-    const ea = mk(t.ticket), eb = mk((await b.c.edgeTicket()).ticket);
-    await ea.announce(room, a.k.publicKey);
-    assert((await eb.announce(room, b.k.publicKey)).peers.includes(a.k.publicKey), 'presence via tickets');
-    await eb.signal(room, b.k.publicKey, a.k.publicKey, 'hi');
-    assert((await ea.poll(room, a.k.publicKey)).messages[0]?.data === 'hi', 'signal via tickets');
-    await expectError(ea.signal(room, b.k.publicKey, a.k.publicKey, 'spoof'), 'forbidden');
-    await expectError(mk(t.ticket.replace(/.$/, (ch) => (ch === '0' ? '1' : '0'))).poll(room, a.k.publicKey), 'unauthorized');
-    await expectError(Object.assign(o.client(), { token: t.ticket }).me(), 'unauthorized');
-    if (o.edgeClient) await expectError(o.edgeClient(t.ticket).me(), 'not_found');
-  });
-
-  if (o.edgeClient && o.edgeRevokes && o.adminToken) await check('edge tickets: a ban voids them at once', async () => {
-    const a = await user();
-    const t = await a.c.edgeTicket();
-    const room = `ban-${uniq()}`;
-    await o.edgeClient!(t.ticket).announce(room, a.k.publicKey);
-    await o.client().adminBan(o.adminToken!, a.id, true);
-    await expectError(o.edgeClient!(t.ticket).announce(room, a.k.publicKey), 'unauthorized');
-  });
 
   await check('signalling: one poll for two rooms the player is in (`also`): the messages of both, each with its room; a room it is not in, nothing of it', async () => {
     const a = await user(), b = await user(), c = await user();

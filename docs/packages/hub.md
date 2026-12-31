@@ -81,10 +81,11 @@ About a hundred checks, the same for every hub: accounts and keys, signalling, r
 
 ```ts
 await hub.submitBatch({ receipts, signatures, members });   // signatures from signBatch
-const edgeUrl = pickEdge(room, edgeUrls);                    // rendezvous hashing
-const edge = await hub.edge(edgeUrl);                        // ticket renewed on 401
-createHub({ secret, edgeOnly: true });                       // an edge hub: health + signalling only
+createHub({ secret, edges: [{ url, key, region: 'eu' }] });  // your edge hubs (@mesh2play/edge)
+await hub.edgeRelay({ run, after, enter, send, rooms });    // what one asks for all its players at once
 ```
+
+What one request may ask for is in `EDGE_RULES` (200 players, 100 signals and 100 rooms), and how long a player's pass is good.
 
 `HubClientOptions.refreshToken` lets any client renew its token once on `401` and retry. `timeoutMs` (default 30 s; long polls get their wait on top) ends a request the hub never answers with `HubError('timeout')`.
 

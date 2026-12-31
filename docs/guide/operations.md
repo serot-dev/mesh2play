@@ -79,7 +79,7 @@ await hub.adminStatus(adminToken, { maintenance: true, message: 'Back at 18:15',
 await hub.adminStatus(adminToken, { maintenance: false });
 ```
 
-In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) gets `503 maintenance`, so everyone else is taken out at once. Their sessions are not ended: when maintenance ends, the game carries on without signing in again. Edge hubs follow the anchor hub within their revocation poll (10 s by default).
+In maintenance every request of anyone else (sign-in, sign-up, polls, saves…) gets `503 maintenance`, so everyone else is taken out at once. Their sessions are not ended: when maintenance ends, the game carries on without signing in again. The players of an [edge hub](/guide/scaling#edge-hubs) are told within about 20 s.
 
 In the game, one handler covers it:
 
@@ -164,7 +164,7 @@ Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], sup
 Rules that keep staff honest:
 
 - Only a full admin (`*`, or the admin token) acts on another member of staff: a moderator cannot ban an admin or a GM.
-- Changing someone's roles ends their sessions, so the new roles count from their next sign-in (edge tickets carry them).
+- Changing someone's roles ends their sessions, so the new roles count from their next sign-in.
 - Every staff action goes to a log: `GET /v1/admin/log` (who, what, to whom, when; the last 1000).
 - Roles are visible to the account itself in `me()`, so the game can show a GM badge or tools; anything that moves value still goes through the hub's admin routes, which check the permission.
 

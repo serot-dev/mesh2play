@@ -1,7 +1,7 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /**
  * `@mesh2play/edge`: an edge hub, optional: a server of yours that is always there on the players'
- * mesh. It introduces players to each other in a moment, carries for those that cannot link, and
+ * mesh. It introduces players to each other in a moment, asks the hub for all of them at once, carries for those that cannot link, and
  * watches what shared things give. It cannot read what it carries, and a game goes on without it.
  * @packageDocumentation
  */
@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer } from 'ws';
 import { EdgeDoor, HubSignaler, Netmap, PeerLinks, Weave, type ClientChannel } from '@mesh2play/weave';
 import { publicKeyOf, sha256 } from '@mesh2play/proof';
+import { Desk } from './desk';
 import { Mesh2Play, joinWorld, type Connect, type JoinOptions, type World } from 'mesh2play';
 
 /** Options for `createEdge`. */
@@ -94,6 +95,7 @@ const nobody = (): ClientChannel => ({ kind: 'websocket', status: 'closed', send
 export async function createEdge(o: EdgeOptions): Promise<Edge> {
   const secretKey = secretKeyOf(o.secret), key = publicKeyOf(secretKey);
   const log = o.log ?? ((text: string) => console.log(`mesh2play edge hub: ${text}`));
+  let session: Mesh2Play | undefined;
   let weave: Weave | undefined, links: PeerLinks | undefined, world: World | undefined, watching = () => 0, closed = false;
   const stats = (): EdgeStats => ({ links: links?.open.length ?? 0, carrying: weave?.carrying ?? 0, watching: watching(), hub: world !== undefined });
 
@@ -118,8 +120,9 @@ export async function createEdge(o: EdgeOptions): Promise<Edge> {
 
   const connect: Connect = async ({ hub, me, app, sign }) => {
     let banned = (_: string) => false;
+    const desk = new Desk({ relay: (ask) => hub.edgeRelay(ask), status: () => hub.status(), signIn: () => session!.signInAsEdge(secretKey) });
     const door = new EdgeDoor(wss, {
-      me, sign: sign!, refuse: (p) => banned(p),
+      me, sign: sign!, refuse: (p) => banned(p), answer: (p, what) => desk.answer(p, what),
       ...(o.maxLinks !== undefined ? { maxLinks: o.maxLinks } : {}), ...(o.maxPerAddress !== undefined ? { maxPerAddress: o.maxPerAddress } : {}), ...(o.trustProxy ? { trustProxy: true } : {}),
     });
     const room = `m:${app}`.slice(0, 64), hubFns = new Set<Parameters<NonNullable<Awaited<ReturnType<Connect>>['onHub']>>[0]>();
@@ -127,7 +130,13 @@ export async function createEdge(o: EdgeOptions): Promise<Edge> {
     const lobby = new HubSignaler({ hub, room, peer: me, onStatus: (s) => hubFns.forEach((fn) => fn(s)) });
     lobby.setInfo('d=p;v=1');
     const mine = (links = new PeerLinks({ signaler: lobby, me, maxPeers: Infinity, reserveOutbound: 0, accept: () => false, create: nobody }));
-    door.onLink((player, channel) => mine.adopt(player, channel));
+    const now = new Map<string, ClientChannel>();
+    door.onLink((player, channel) => {
+      now.set(player, channel);
+      desk.came(player);
+      channel.onStatus((s) => s === 'closed' && now.get(player) === channel && (now.delete(player), desk.gone(player)));
+      mine.adopt(player, channel);
+    });
     const w = (weave = new Weave({
       links: mine, signaler: lobby, me, netmap: new Netmap(), computer: true, member: () => false, pass: () => true, hubLane: false, probe: false,
       edge: o.bytesPerSecond === undefined ? {} : { bytesPerSecond: o.bytesPerSecond },
@@ -157,6 +166,7 @@ export async function createEdge(o: EdgeOptions): Promise<Edge> {
       close: () => {
         clearInterval(sweep);
         clearInterval(there);
+        desk.close();
         door.close();
         w.close();
         lobby.stop();
@@ -168,7 +178,7 @@ export async function createEdge(o: EdgeOptions): Promise<Edge> {
   const enter = async (): Promise<void> => {
     for (let n = 0; !closed; n++) {
       try {
-        const session = await Mesh2Play.create({ hubUrl: o.hub });
+        session = await Mesh2Play.create({ hubUrl: o.hub });
         await session.signInAsEdge(secretKey);
         const w = await joinWorld({ hub: session, app: { id: o.app.id, version: o.app.version ?? '0' }, ...(o.world !== undefined ? { world: o.world } : {}), things: o.things ?? {}, witness: o.things ? (o.watch ?? 200) : false, spawn: false, hz: 20, connect });
         if (closed) return void (await w.leave());

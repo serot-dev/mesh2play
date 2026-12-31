@@ -15,6 +15,7 @@ final class App
     use Parts\Accounts;
     use Parts\Characters;
     use Parts\Economy;
+    use Parts\Edges;
     use Parts\Friends;
     use Parts\Guilds;
     use Parts\Ice;
@@ -56,7 +57,7 @@ final class App
             'admin_token' => '', 'google_client_id' => '', 'google_jwks' => 'https://www.googleapis.com/oauth2/v3/certs',
             'audit_above_value' => 1000, 'required_audits' => 1,
             'rate_per_minute' => 120, 'allowed_origins' => [], 'session_ttl' => 7 * 24 * 3600, 'bcrypt_cost' => 12,
-            'data_dir' => sys_get_temp_dir(), 'edge_only' => false, 'edge_ticket_ttl' => 900, 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => 100, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_boards' => [], 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
+            'data_dir' => sys_get_temp_dir(), 'worlds' => [], 'catalog' => [], 'market_fee_bp' => 0, 'trade_ttl_ms' => 600000, 'store' => [], 'judge_min_reputation' => 100, 'committee_value_per_hour' => 0, 'witnessed_value_per_hour' => 0, 'committee_hold_seconds' => 60, 'undo_days' => 30, 'committee_boards' => [], 'committee_spaces' => [], 'committee_keep_days' => 90, 'trusted_auditors_only' => false, 'economy_values' => [], 'on_receipt_final' => null, 'on_receipt_undone' => null,
             'max_devices' => 3, 'max_tabs_per_device' => 3,
             // Guest accounts (off with null): ['ttl_days' => 7, 'per_ip_per_hour' => 5, 'max' => 100000] (HubOptions.guests).
             'guests' => null,
@@ -80,7 +81,7 @@ final class App
             // Kinds of room players may create (HubOptions.roomTypes); null: one type `default`
             // (8 players, every visibility). ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 60], …]
             'room_types' => null,
-            'home_url' => '', 'revocation_poll_seconds' => 10, 'signal_wait_max' => 0, 'signal_wait_slots' => 2, 'public_holdings' => 'items', 'public_ledger' => false,
+            'signal_wait_max' => 0, 'signal_wait_slots' => 2, 'public_holdings' => 'items', 'public_ledger' => false,
         ];
         $this->checkIce();
         if ($this->cfg['room_types'] !== null) {
@@ -118,7 +119,7 @@ final class App
             $path = (string) parse_url($uri, PHP_URL_PATH);
             // The staff page for `GET /v1/admin/online` (from a sub-folder too): static, it asks for the
             // token and keeps it in memory only.
-            if (!$this->cfg['edge_only'] && ($method === 'GET' || $method === 'HEAD') && preg_match('#^(/[^/]+)*/admin$#', $path) && !str_contains($path, '/v1/')) {
+            if (($method === 'GET' || $method === 'HEAD') && preg_match('#^(/[^/]+)*/admin$#', $path) && !str_contains($path, '/v1/')) {
                 return self::adminPage();
             }
             $query = self::parseQuery((string) parse_url($uri, PHP_URL_QUERY));
@@ -128,11 +129,6 @@ final class App
             }
             $this->body = null;
             $ctx = ['raw' => $raw, 'headers' => $headers, 'query' => $query];
-            // Edge hubs also answer /status (they follow the anchor hub's) and public rooms (their
-            // presence lives on the edge), as in the Node hub.
-            if ($this->cfg['edge_only'] && !preg_match('#^/v1/(health|status$|worlds$|key$|signal/)#', $path)) {
-                return $out(404, ['error' => 'not_found']);
-            }
             foreach ($this->routes() as [$m, $pattern, $fn]) {
                 // HEAD is answered as GET (load balancers and uptime monitors check /v1/health with it).
                 if (($m === $method || ($m === 'GET' && $method === 'HEAD')) && preg_match("#^/v1$pattern$#", $path, $mm)) {
@@ -186,8 +182,8 @@ final class App
             ...$this->statusRoutes(),
             ...$this->accountsRoutes(),
             ...$this->privacyRoutes(),
-            ...$this->sessionsRoutes(),
             ...$this->signallingRoutes(),
+            ...$this->edgesRoutes(),
             ...$this->iceRoutes(),
             ...$this->roomsRoutes(),
             ...$this->charactersRoutes(),

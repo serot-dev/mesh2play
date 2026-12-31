@@ -2,7 +2,7 @@
 
 # @mesh2play/edge
 
-An edge hub, **optional**: a server of yours that is always there on the players' mesh. It introduces players to each other, carries for those that cannot link, and watches what shared things give. For Node 20 or later; the game does not import it.
+An edge hub, **optional**: a server of yours that is always there on the players' mesh. It introduces players to each other, carries for those that cannot link, asks the hub for all of them at once, and watches what shared things give. For Node 20 or later; the game does not import it.
 
 ```bash
 npx @mesh2play/edge key                                       # makes its secret and its key
@@ -47,13 +47,14 @@ It resolves once it listens, and goes into the hub on its own, again and again u
 | The first link a player opens | Signalled through the hub: 1 to 2 s on PHP, a few hundred ms on Node | Through the edge hub, in a few round trips; while it opens, both already play through it |
 | A pair that cannot link and has nobody in between | A carrier is looked for after 6 s | The edge hub, at once |
 | What a committee gives of value | Up to `committeeValuePerHour`, or `witnessedValuePerHour` if the hub finds a player to watch it | No limit and no wait, for what the edge hub watched: it is your own machine |
+| What each player asks the anchor hub to find the others (who is there, first signals) | A request of each one every few seconds | A few a second for all of them together: 22 instead of 718 with 2,000 players ([measured](https://serot-dev.github.io/mesh2play/guide/scaling#edge-hubs)) |
 | News, settings and who is banned | Passed on from player to player in seconds | The same, a hop away from everybody |
 
 ## What it costs
 
 - **A server.** The smallest one will do (about 5 € a month, or the free tier of a cloud that runs containers), with Node 20 or later and HTTPS in front. One more thing to keep up and to update.
 - **Its bandwidth,** only for the pairs it carries: a pair playing 30 messages a second each way takes about 0.15 Mbit/s. Whoever links with somebody directly costs it next to nothing.
-- **Work.** Measured on one core: 1,000 players linked and quiet, 3 %; 200 pairs playing through it without a pause (12,000 messages a second), two thirds of it. Players it is full for go to the next edge hub, or do without.
+- **Work.** Measured on one core with 2,000 players: linked and quiet, 3 %; asking the hub for them, 15 %; 200 pairs playing through it without a pause (12,000 messages a second), 30 %. Players it is full for go to the next edge hub, or do without.
 - **It sees who talks with whom** and from what address, as the hub does. It cannot read what: messages through it are sealed end to end, as through any carrier.
 - **It speaks TCP** (WebSocket), so it gets through everywhere, but a lost packet holds up the next one. That is why a direct link always goes first, and a player that can carry the pair is preferred when it is as near.
 
@@ -63,7 +64,7 @@ It resolves once it listens, and goes into the hub on its own, again and again u
 - Nobody of yours is on a network that blocks UDP. `world.net()` tells each player's network, and the staff page how each one is connected: look before you pay.
 - What your things give is worth little: `committeeValuePerHour` is enough.
 
-It does not take the players' *requests* off the anchor hub (who is there, first signals). A hub in [`edgeOnly` mode](https://serot-dev.github.io/mesh2play/guide/scaling#hubs-that-only-signal-edgeonly) does, another program for now, for clients that do their own signalling. Both can be on the same machine. Against a [TURN server](https://serot-dev.github.io/mesh2play/guide/turn#what-each-one-does-and-how-to-set-it): TURN only relays the pairs that ask for it, over UDP too; an edge hub also introduces, watches and passes things on, and needs no password for each player.
+Against a [TURN server](https://serot-dev.github.io/mesh2play/guide/turn#what-each-one-does-and-how-to-set-it): TURN only relays the pairs that ask for it, over UDP too; an edge hub also introduces, watches and passes things on, and needs no password for each player.
 
 ## Run it
 
@@ -99,11 +100,11 @@ It does not take the players' *requests* off the anchor hub (who is there, first
 
 `--app` is the `id` the app gives `joinWorld`. `--proxy` takes the players' addresses from `X-Forwarded-For`: use it behind a proxy, and never without one. `GET /health` says how it is doing: `200` once it is in the hub.
 
-Players find it in the hub's answer when they join, link with it by themselves, and `world.net().edge` says which. The hub always gives the list: to use none, take it out of `edges`.
+Players find it in the hub's answer when they join, link with it by themselves, ask the hub through it, and `world.net().edge` says which. The hub always gives the list: to use none, take it out of `edges`.
 
 ## Several
 
-List as many as you like, one or more per region: each player measures them when it joins and keeps the nearest. When one goes, its players take the next within a second or two. Two players linked with different edge hubs that need one in between meet on either of them. Stop one with `SIGTERM` to change its version: it lets its players go first.
+List as many as you like, one or more per region: each player measures them when it joins and keeps the nearest. When one goes, its players take the next within a second or two. The players of one room can be on different ones: the anchor hub knows who is in it. Two that need one in between meet on either of theirs. With all of them down, players ask the anchor hub themselves. Stop one with `SIGTERM` to change its version: it lets its players go first.
 
 ## So that it watches what things give
 
@@ -122,7 +123,7 @@ const edge = await createEdge({
 process.on('SIGTERM', () => void edge.close().then(() => process.exit(0)));
 ```
 
-It runs each tick by the game's rules, from when the thing was new, and signs what it gives. The hub takes what it signed with no limit, not on hold and with no audit, because the machine is yours: **keep its secret as you keep the hub's.** Whoever has it can vouch for loot. To retire a key, take it out of `edges`.
+It runs each tick by the game's rules, from when the thing was new, and signs what it gives. The hub takes what it signed with no limit, not on hold and with no audit, because the machine is yours: **keep its secret as you keep the hub's.** Whoever has it can vouch for loot. That is all: it does not come in as a player, read their signals, change them or take anybody out of a room. To retire a key, take it out of `edges`.
 
 ---
 

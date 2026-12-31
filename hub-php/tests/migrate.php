@@ -8,7 +8,9 @@ require __DIR__ . '/../src/autoload.php';
 $cfg = require $argv[1];
 $db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);
 $db->migrate();
-$db->pdo->exec('DROP TABLE m2p_revocations');
+$db->pdo->exec('DROP TABLE m2p_seats');
+// Before schema 35: a table that is gone, and who is in a room through an edge hub.
+$db->pdo->exec('CREATE TABLE m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)');
 try {
     $db->pdo->exec(str_starts_with((string) $cfg['dsn'], 'mysql') ? 'DROP INDEX m2p_presence_room ON m2p_presence' : 'DROP INDEX m2p_presence_room');
 } catch (\PDOException) {
@@ -60,7 +62,13 @@ $db->run('DELETE FROM m2p_reputation WHERE node = ?', [str_repeat('e', 64)]);
 $db->run("DELETE FROM m2p_accounts WHERE id = 'migrate-banned'");
 $db->pdo->query('SELECT buyout FROM m2p_listings WHERE 1 = 0');
 $db->pdo->query('SELECT muted_until FROM m2p_accounts WHERE 1 = 0');
-$db->pdo->query('SELECT account, at FROM m2p_revocations WHERE 1 = 0');
-$db->run("INSERT INTO m2p_revocations (account, at) VALUES ('migrate-test', 1)");
-$db->run("DELETE FROM m2p_revocations WHERE account = 'migrate-test'");
+$db->pdo->query('SELECT edge FROM m2p_presence WHERE 1 = 0');
+$db->run("INSERT INTO m2p_seats (account, peer, tab, expires) VALUES ('migrate-test', 'x', 'x', 1)");
+$db->run("DELETE FROM m2p_seats WHERE account = 'migrate-test'");
+try {
+    $db->pdo->query('SELECT 1 FROM m2p_revocations WHERE 1 = 0');
+    fwrite(STDERR, "migrate: m2p_revocations is still there\n");
+    exit(1);
+} catch (\PDOException) {
+}
 echo "migrate OK\n";

@@ -53,14 +53,15 @@ Igual para abrir un cofre que para aprobar una tarea.
 3. **TURN**, si lo hay y nadie más puede.
 4. **El hub**, solo para los mensajes de una sala, nunca para lo que pasa en vivo.
 
-### Servidores opcionales
+### Un servidor opcional
 
-Una app funciona con un solo hub. Hay dos programas más, para quien los necesite:
+Una app funciona con un solo hub. Un edge hub ([`@mesh2play/edge`](packages/edge/README.es.md)) es para quien lo necesite: un jugador que está siempre, en un servidor. Cada jugador que tiene cerca mantiene un enlace con él, y él
 
-- **Un hub en modo `edgeOnly`** atiende las consultas (quién hay, cómo enlazar) y se las quita al hub ancla. Tiene el `secret` del hub.
-- **[`@mesh2play/edge`](packages/edge/README.es.md)** es un jugador que está siempre: lleva a quienes no pueden enlazar, y puede vigilar lo que dan las cosas. Tiene su propia clave. Aún no está en npm.
+- presenta a los jugadores entre sí, y lleva los mensajes de quienes no pueden enlazar;
+- pregunta al hub ancla por todos sus jugadores en una sola petición (`parts/edges.ts`): quién hay, y las señales que abren enlaces. El hub ancla sigue siendo quien sabe quién hay en una sala, así que los edge hubs no se dicen nada entre ellos;
+- puede vigilar lo que dan las cosas.
 
-En la 0.6 serán uno solo ([ROADMAP](ROADMAP.es.md)).
+Tiene su propia clave, nunca el `secret` del hub, y habla por un jugador solo con el pase que el hub le dio a ese jugador. Sin él, o si se cae, los jugadores preguntan ellos mismos al hub. Aún no está en npm.
 
 ## Dónde se toca para añadir algo
 

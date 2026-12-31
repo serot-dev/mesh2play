@@ -12,7 +12,7 @@ We answer within 72 hours, fix it, and publish a coordinated advisory. Supported
 
 Before reporting, `docs/guide/threat-model.md` lists what is protected and the known residual risks, and `AUDIT-SCOPE.md` describes the areas where a finding matters most.
 
-**If you run a hub:** its `secret` signs every session, and a second hub in `edgeOnly` mode (`edge_only` in PHP) needs the same one. Whoever reads it there can come in as any player. Use that mode only on a machine as well guarded as the hub's own.
+**If you run a hub:** its `secret` signs every session: whoever reads it can come in as any player. No other machine needs it: an edge hub has a secret of its own.
 
 ---
 
@@ -28,4 +28,4 @@ Respondemos en 72 horas, lo corregimos y publicamos un aviso coordinado. Version
 
 Antes de informar, `docs/es/guide/threat-model.md` recoge qué se protege y los riesgos residuales conocidos, y `AUDIT-SCOPE.md` describe las zonas donde un hallazgo importa más.
 
-**Si tienes un hub:** su `secret` firma todas las sesiones, y un segundo hub en modo `edgeOnly` (`edge_only` en PHP) necesita el mismo. Quien lo lea allí puede entrar como cualquier jugador. Usa ese modo solo en una máquina tan protegida como la del propio hub.
+**Si tienes un hub:** su `secret` firma todas las sesiones: quien lo lea puede entrar como cualquier jugador. Ninguna otra máquina lo necesita: un edge hub tiene su propio secreto.

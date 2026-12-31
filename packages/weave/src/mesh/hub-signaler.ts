@@ -2,9 +2,12 @@
 import type { HubClient, HubStatusView } from '@mesh2play/hub';
 import type { RtcSignal, Signaler } from '../transport/webrtc';
 
+/** What signalling asks of the hub: a `HubClient`, or an edge hub that asks for the player (`EdgeSignals`). */
+export type SignalHub = Pick<HubClient, 'announce' | 'leave' | 'signal' | 'poll' | 'status'>;
+
 /** Options for `HubSignaler`. */
 export interface HubSignalerOptions {
-  hub: HubClient;
+  hub: SignalHub;
   /** Signalling room (a region, a sector, a match…). */
   room: string;
   /** This node's registered public key. */
@@ -135,7 +138,7 @@ export class HubSignaler implements Signaler {
     const { peers, notes, n } = await (this.info ? this.o.hub.announce(this.o.room, this.o.peer, this.info) : this.o.hub.announce(this.o.room, this.o.peer));
     if (this.stopped) {
       // `stop()` came while this was on its way: it leaves now that it is in.
-      void (this.o.hub as Partial<HubClient>).leave?.(this.o.room, this.o.peer).catch(() => {});
+      void (this.o.hub as Partial<SignalHub>).leave?.(this.o.room, this.o.peer).catch(() => {});
       return peers;
     }
     this.inRoom = true;
@@ -161,7 +164,7 @@ export class HubSignaler implements Signaler {
     this.carrier?.carry(null);
     if (this.timer !== null) this.ct(this.timer);
     // (A stand-in hub in a test may have no `leave`.)
-    const hub = this.o.hub as Partial<HubClient>;
+    const hub = this.o.hub as Partial<SignalHub>;
     if (this.inRoom && typeof hub.leave === 'function') void hub.leave(this.o.room, this.o.peer).catch(() => {});
     this.inRoom = false;
   }
