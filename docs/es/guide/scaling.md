@@ -3,7 +3,7 @@ description: "Crece con Mesh2Play desde un hosting normal hasta un millón de pe
 ---
 # Crecer
 
-Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar de promesas. Resumen: **miles de jugadores simultáneos en un hosting barato está medido; un millón de jugadores simultáneos necesitaría unos cien servidores pequeños y un clúster de base de datos** (calculado). La librería no cambia; cambia el despliegue.
+Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar de promesas. Resumen: **decenas de miles de jugadores a la vez en un solo hub de Node está medido (jugadores simulados, HTTP real); un millón necesitaría unos cien edge hubs y 250 núcleos para el hub y su base de datos** (calculado). La librería no cambia; cambia el despliegue.
 
 <Drawing name="scale" />
 
@@ -13,9 +13,9 @@ Una mirada crítica a los límites de Mesh2Play, con números medidos en lugar d
 |---|---|---|
 | Una sala en la que todos se enlazan con todos | hasta 16 | Cada jugador envía su estado a todos los demás |
 | Una sala mayor (un battle royale), por áreas | el `max` de su tipo, hasta 10.000 | Los `roomTypes` del hub; apiñados, como la fila siguiente |
-| Un mismo sitio, todos apiñados | 1.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
+| Un mismo sitio, todos apiñados | 2.000 medidos (en simulación) | Los aparatos de los propios jugadores: más hubs no cambian nada aquí |
 | Un mundo abierto | 1.000 de serie, unos miles con `roomLimits` | La lista de su sala vive en el hub ancla, por muchos edge hubs que tengan sus jugadores |
-| Todo el juego, un hub | ~200 en salas o ~3.000 en mundos abiertos en un hosting PHP compartido; ~10.000 en un hub de Node pequeño; más con [edge hubs](#edge-hubs) | [Lo que cada jugador le pide al hub](/es/guide/scaling#en-un-hosting-de-5-€-o-una-raspberry-pi) |
+| Todo el juego, un hub | En un hosting PHP compartido, ~120 en salas o ~900 en mundos abiertos; en un hub de Node, ~6.000 en salas o ~20.000 en mundos abiertos; más con [edge hubs](#edge-hubs) | [Lo que cada jugador le pide al hub](#cuantos-jugadores-aguanta-un-hub) |
 | Todo el juego, más servidores | un millón con el plan de más abajo (calculado, no medido) | Edge hubs uno al lado de otro, servidores PHP sobre una misma base de datos, y jugadores repartidos en salas y [mundos](/es/guide/rooms) |
 
 Más servidores PHP sobre la misma base de datos, o más [edge hubs](#edge-hubs), dejan jugar a más gente a la vez. Dos hubs ancla con una base de datos cada uno son dos juegos separados: no comparten cuentas, amigos ni clasificaciones.
@@ -35,16 +35,17 @@ Más servidores PHP sobre la misma base de datos, o más [edge hubs](#edge-hubs)
 
 Todos los pasos conservan el mismo código y la misma API.
 
-### Paso 1: una cuenta de hosting compartido (hasta ~5.000 jugadores)
+### Paso 1: una cuenta de hosting compartido (hasta ~900 jugadores a la vez)
 
 - Sube `hub-php/` a `api.mijuego.com`, ejecuta el instalador y usa MySQL.
 - Aloja los ficheros estáticos del juego en la misma cuenta o en cualquier hosting estático.
 - Pon Cloudflare (plan gratuito) delante y configura `trusted_ip_headers => ['CF-Connecting-IP']`.
 - El STUN para los jugadores ya viene en `config.php` (servidores públicos gratuitos). Un TURN necesita UDP, así que va en un VPS pequeño cuando lo quieras ([STUN y TURN](/es/guide/turn#que-hace-cada-uno-y-como-ponerlo)).
 
-### Paso 2: un VPS (hasta ~50.000)
+### Paso 2: un VPS (hasta ~20.000)
 
-- PHP-FPM con 8–16 workers, MariaDB o PostgreSQL en la misma máquina o gestionada.
+- Un hub de Node, hasta ~20.000 jugadores a la vez en mundos abiertos o ~6.000 en salas; o PHP, unos 3.000 o 450 por núcleo.
+- PHP: PHP-FPM con 8–16 workers, MariaDB o PostgreSQL en la misma máquina o gestionada.
 - Instala APCu (límite de peticiones en memoria).
 - Sirve los assets desde un CDN con `buildManifest` (ficheros inmutables, direccionados por contenido).
 
@@ -54,7 +55,7 @@ Arranca un [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/
 
 ### Paso 4: un millón de jugadores
 
-- 3–4 servidores de hub ancla (PHP) tras un balanceador; no guardan estado.
+- Servidores de hub ancla (PHP) tras un balanceador; no guardan estado. Con la base de datos, unos 250 núcleos en total.
 - MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB).
 - Edge hubs repartidos por regiones, ~10.000 jugadores cada uno.
 - Tus jueces envían los recibos por lotes (`ReceiptBatcher`): ~17.000 recibos/s caben en unos pocos servidores de hub.
@@ -87,7 +88,7 @@ Medido con `examples/bench/edge-world.ts`: 2.000 jugadores en un mundo abierto q
 | Trabajo de los cuatro edge hubs juntos | — | 15 % de un núcleo |
 | Llega una señal | la mitad en 13 ms, el 99 % en 37 ms | la mitad en 183 ms, el 99 % en 574 ms |
 
-Un hub PHP gasta unos 0,5 ms de un núcleo por cada jugador y sala, cada 35 s: con edge hubs, un hosting compartido que dé un cuarto de núcleo mantendría unos 8.000 jugadores (calculado), en salas o en mundos abiertos, en lugar de unos 200 o 3.000.
+En un hub PHP ayudan sobre todo a las salas: sin sus consultas, 1.000 jugadores en salas gastan unos 0,25 núcleos en lugar de 2,2 ([medido](#cuantos-jugadores-aguanta-un-hub)). En un mundo abierto gastan casi lo mismo con edge hubs que sin ellos: lo que queda es guardar quién está, las partidas y los recibos.
 
 **Lo que cuesta.**
 - **Un servidor que mantener.** Un VPS pequeño (unos 5 € al mes) con Node y HTTPS. Una cosa más que actualizar y vigilar.
@@ -110,7 +111,29 @@ Medido con `examples/bench/hub-load.ts` en una máquina en la nube de 2 vCPU (co
 | PHP 8.3 + MariaDB, 4 workers | ~1.060 pet/s | ~600 pet/s | ~960 /s | ~8.900 /s |
 | Hub TypeScript en Node 22, 1 proceso | ~7.000–9.900 pet/s | ~6.000–8.900 pet/s | ~800 /s | ~13.000 /s |
 
-Por esos sondeos, un servidor PHP pequeño (2 vCPU) aguanta unos **20.000 jugadores de un mundo abierto, o 1.800 en salas**; con edge hubs recogiendo los sondeos, el hub ancla recibe unas pocas peticiones por segundo de cada uno, y los inicios de sesión, guardados y recibos. Mira [Crecer](/es/guide/scaling) para un plan completo.
+Eso son peticiones sueltas, de un solo tipo cada vez. Lo que gastan jugadores enteros, con todas sus peticiones juntas, viene ahora.
+
+### Cuántos jugadores aguanta un hub
+
+Medido con `examples/bench/hub-players.ts`, por HTTP real: cada jugador simulado pide lo que pide uno de `joinWorld`. Consulta, lee quién hay, renueva su plaza en una sala, guarda cada 5 minutos y gana un recibo por minuto, y vuelve a entrar cada 20 minutos. En una máquina en la nube a 2,1 GHz:
+
+| Hub | Jugadores | Trabajo del hub | Una petición corta, el 99 % |
+|---|---|---|---|
+| Node, un mundo abierto | 10.000 | 41 % de un núcleo | en 13 ms |
+| Node, un mundo abierto | 18.000 | 69 % de un núcleo, 950 MB | en 9 ms |
+| Node, salas de 8 | 5.000 | 73 % de un núcleo | en 16 ms |
+| Node, salas de 8 | 8.000 | 94 %: lleno | en 216 ms |
+| Node, 8 edge hubs | 40.000 | 48 % de un núcleo | en 9 ms |
+| PHP + MariaDB, un mundo abierto | 3.000 | 1 núcleo, con la base de datos | en 13 ms |
+| PHP + MariaDB, un mundo abierto | 6.000 | 1,7 núcleos | en 268 ms |
+| PHP + MariaDB, salas de 8 | 800 | 1,8 núcleos | en 23 ms |
+| PHP + MariaDB, 8 edge hubs | 6.000 | 1,5 núcleos | en 442 ms |
+
+(La máquina hacía a la vez otro trabajo, que puede alargar las esperas. Los edge hubs también son simulados: lo que piden al hub es real, los enlaces de sus jugadores no están. Sin ellos, a partir de 18.000 esta máquina no dejaba al hub de Node abrir más conexiones.)
+
+- **Un hub de Node usa un núcleo**, tenga los que tenga la máquina. Lo guarda todo en memoria, y su estado se escribe como un solo texto: 0,9 s con 100.000 cuentas que guardan 2 KB cada una, en los que no contesta a nadie, y a partir de unas 200.000 cuentas así el texto ya no cabe en Node (calculado). Cuenta también las cuentas registradas, no solo quienes juegan: para muchas, usa el hub PHP.
+- **Entrar con contraseña gasta 0,35 s de ese núcleo** (bcrypt con coste 12): unas tres entradas por segundo. Las sesiones duran 7 días, así que solo se nota cuando todos entran a la vez. Un invitado gasta unos milisegundos.
+- **Un hub PHP crece con sus núcleos**, y con más servidores sobre la misma base de datos: por cada 1.000 jugadores, unos 0,3 núcleos en mundos abiertos y 2,2 en salas, o 0,25 en los dos casos con edge hubs.
 
 ### En un hosting de 5 € o una Raspberry Pi
 
@@ -125,8 +148,8 @@ Medido: el hub PHP con SQLite, limitado a **un núcleo de CPU**, responde unas *
 | Chat cerrado, con `ChatInbox` | 0 (la consulta de señalización trae un aviso de correo) | — |
 | Chat abierto, con `ChatInbox` (3 s con actividad, hasta 30 s en calma) | +2 a +20 | — (un rato por sesión) |
 | Emparejamiento, consultando cada 3 s mientras busca | +20 | — (poco rato por partida) |
-| Jugador de `joinWorld` en una sala (una consulta cada 2 s, para que quien llega entre al momento) | ~34 | ~260 |
-| Jugador de `joinWorld` en un mundo abierto grande (sus dos salas en una consulta) | ~3 | ~3.000 |
+| Jugador de `joinWorld` en una sala (una consulta cada 2 s, para que quien llega entre al momento) | ~34 | ~260, solo por sus consultas |
+| Jugador de `joinWorld` en un mundo abierto grande (sus dos salas en una consulta) | ~3 | ~3.000, solo por sus consultas |
 | 2.000 jugadores en un mundo abierto, unos 16 ordenadores dando la bienvenida en cada sala (guardado cada 5 min, un lote de recibos cada 5 s por cada 50 jugadores) | — | ~125 pet./s: casi todo lo que da un hosting barato |
 
 Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núcleo de la nube para este trabajo (no medido aquí: pasa `examples/bench/hub-load.ts` contra la tuya). Para más, añade edge hubs para las consultas ([Edge hubs](#edge-hubs)).
@@ -135,7 +158,7 @@ Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núc
 
 **Nada nuevo que alojar.** Los relevos funcionan en los navegadores de los jugadores; el servidor solo tiene el hub. Todo funciona con el hub PHP en un alojamiento web compartido corriente. La sala de malla admite 1.000 jugadores: uno que la encuentra llena juega sin malla, y `roomLimits: { 'm:': 5000 }` (PHP: `'room_limits' => ['m:' => 5000]`) la hace mayor.
 
-**Cuántos jugadores a la vez.** Estimado con los números medidos del hub ([En un hosting de 5 €](/es/guide/scaling#en-un-hosting-de-5-€-o-una-raspberry-pi)). Lo que paga un hub son peticiones:
+**Cuántos jugadores a la vez.** Lo que paga un hub son peticiones:
 
 | Un jugador… | Hub Node (long-poll) | Hub PHP (sin long-poll) |
 |---|---|---|
@@ -143,16 +166,16 @@ Una Raspberry Pi 4 o 5 debería quedar a menos de la mitad o el doble de un núc
 | También en la sala de malla del juego | +~2 (su presencia leída cada 30 s; sus consultas van en las de la sala) | +~2 (lo mismo; +~12 en un ordenador con un hub anterior a la 0.5) |
 | En un mundo abierto grande, con su malla | ~3,5 | ~3 |
 
-- **PHP en alojamiento compartido** (unas 150 peticiones por segundo): unos **200 jugadores a la vez en salas**, o 3.000 en un mundo abierto.
-- **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **10.000 jugadores a la vez**.
+- **PHP en alojamiento compartido** (un cuarto de núcleo): unos **120 jugadores a la vez en salas**, o 900 en un mundo abierto (unos 1.000 en los dos casos con edge hubs).
+- **Node en un servidor pequeño** (unos 5 €, 2 vCPU): unos **6.000 jugadores a la vez en salas**, o 20.000 en mundos abiertos.
 
-Para tener números reales de tu juego, lanza `examples/bench/hub-load.ts` contra tu hub. A partir de ahí, añade [edge hubs](#edge-hubs) (opcionales: para qué sirven y qué cuestan) y más servidores PHP sobre la misma base de datos.
+Los dos salen de [lo medido](#cuantos-jugadores-aguanta-un-hub), con guardados, recibos y recién llegados. Para tener números reales de tu juego, lanza `examples/bench/hub-players.ts` contra un hub tuyo hecho para eso. A partir de ahí, añade [edge hubs](#edge-hubs) (opcionales: para qué sirven y qué cuestan) y más servidores PHP sobre la misma base de datos.
 
 ## Números medidos
 
 **Jugadores.** En una aglomeración cada jugador se enlaza con 40 a 50 más y envía unos 200 mensajes por segundo, igual con 80 que con 1.000 alrededor ([el mundo abierto](/es/guide/open-world#aglomeraciones)). Un ordenador mantiene más vecinos y lleva a otros; un móvil es llevado.
 
-**Cosas compartidas.** Un jefe de mundo con 1.000 jugadores apiñados alrededor: el líder de su comité, la raíz de sus árboles, recibió 115 de sus mensajes por segundo; cuando se cayó, toda la multitud vio el estado del siguiente líder 2,8 s después, con cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
+**Cosas compartidas.** Un jefe de mundo con 1.000 jugadores apiñados alrededor: el líder de su comité, la raíz de sus árboles, recibió 115 de sus mensajes por segundo; cuando se cayó, toda la multitud vio el estado del siguiente líder 2,8 s después, con cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)). Con 2.000 (versión 0.6), 110 mensajes por segundo, el estado del siguiente líder 1,6 s después, y otra vez cada golpe contado una vez ([detalles](/es/guide/open-world#la-sigue-una-multitud-un-boss-de-mundo)).
 
 **Hub** ([detalles](/es/guide/scaling#lo-que-aguanta-un-hub)):
 
@@ -168,7 +191,7 @@ Supuestos: cada jugador está en dos salas (la malla de su juego y su escena), y
 | Pieza | Carga | Qué montar |
 |---|---|---|
 | Edge hubs | 1.000.000 de enlaces; ~57.000 jugadores y salas por segundo que decir al hub ancla | ~100 procesos de 10.000 jugadores cada uno (`maxLinks`; medido con 2.000) |
-| Hub ancla (cuentas, presencia, guardados, recibos) | esos, ~17.000 recibos/s agregados y ~5.000 pet/s de guardados y logins | ~35 núcleos de PHP (8 o 9 servidores pequeños) tras un balanceador |
+| Hub ancla (cuentas, presencia, guardados, recibos) | esos, ~17.000 recibos/s agregados y ~5.000 pet/s de guardados y logins | ~90 núcleos de PHP tras un balanceador (y ~160 para la base de datos), a 0,25 núcleos por cada 1.000 jugadores |
 | Base de datos | ~57.000 escrituras pequeñas de presencia por segundo y unos miles de otras | MySQL/PostgreSQL gestionado con réplicas, o SQL distribuido (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | descargas del día de lanzamiento | CDN con caché `immutable` |
 | Simulación | toda la lógica del juego | las máquinas de los propios jugadores |

@@ -192,6 +192,8 @@ En la arena con un boss (`npx tsx examples/arena/run.ts 1000 boss`: todos apiña
 
 El líder oye un par de cientos de mensajes por segundo en vez de miles de golpes; lo que se pierde en una caída es el último golpe del jugador que se cayó, si aún no había salido de él.
 
+Con 2.000 jugadores apiñados alrededor de un boss (`npx tsx examples/worldboss/run.ts 2000`, versión 0.6), la raíz recibió 110 mensajes por segundo y la multitud vio el estado del siguiente líder 1,6 s después de la caída; los 45.192 golpes contaron una vez, y cada jugador envió 249 mensajes por segundo (239 con 1.000). Lo que sí empeora un poco es la imagen: cada jugador tenía en pantalla al 94 % de sus seis más cercanos, frente al 97 % con 1.000.
+
 ## Las salas, encima
 
 Una sala es un grupo con plazas sobre las mismas conexiones: entrar en una saca del mundo abierto (los demás ven irse al jugador al momento) y salir de ella vuelve a él. Una sala de más de 16 plazas (un battle royale) también funciona por zonas cuando el juego tiene `position` y `sight`: cada jugador sentado se conecta solo con los cercanos, y `players` y `join`/`leave` siguen a la vista. El hub deja entrar en ella a tantos como diga el `max` de su tipo.

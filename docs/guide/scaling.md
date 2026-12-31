@@ -3,7 +3,7 @@ description: "Grow with Mesh2Play from ordinary hosting to a million people: wha
 ---
 # Growing
 
-A critical look at where Mesh2Play's limits are, with measured numbers rather than promises. Short version: **thousands of concurrent players on one cheap host is measured; a million concurrent players would need about a hundred small servers plus a database cluster** (calculated) — the library does not change, the deployment does.
+A critical look at where Mesh2Play's limits are, with measured numbers rather than promises. Short version: **tens of thousands of players at once on one Node hub is measured (simulated players, real HTTP); a million would need about a hundred edge hubs and 250 cores for the hub and its database** (calculated) — the library does not change, the deployment does.
 
 <Drawing name="scale" />
 
@@ -13,9 +13,9 @@ A critical look at where Mesh2Play's limits are, with measured numbers rather th
 |---|---|---|
 | A room where everyone links with everyone | up to 16 | Each player sends its state to all the others |
 | A bigger room (a battle royale), by areas | the `max` of its type, up to 10,000 | The hub's `roomTypes`; crowded together, as the next row |
-| One spot, all crowded together | 1,000 measured (simulated) | The players' own devices: more hubs change nothing here |
+| One spot, all crowded together | 2,000 measured (simulated) | The players' own devices: more hubs change nothing here |
 | One open world | 1,000 as it comes, a few thousand with `roomLimits` | Its room's list lives on the anchor hub, however many edge hubs its players are linked with |
-| The whole game, one hub | ~200 in rooms or ~3,000 in open worlds on shared PHP hosting; ~10,000 on a small Node hub; more with [edge hubs](#edge-hubs) | [What each player asks of the hub](/guide/scaling#on-a-5-€-hosting-or-a-raspberry-pi) |
+| The whole game, one hub | On shared PHP hosting, ~120 in rooms or ~900 in open worlds; on a Node hub, ~6,000 in rooms or ~20,000 in open worlds; more with [edge hubs](#edge-hubs) | [What each player asks of the hub](#how-many-players-one-hub-holds) |
 | The whole game, more servers | a million by the plan below (calculated, not measured) | Edge hubs side by side, PHP servers on one database, and players spread over rooms and [worlds](/guide/rooms) |
 
 More PHP servers on the same database, or more [edge hubs](#edge-hubs), let more people play the game at once. Two anchor hubs with a database each are two separate games: accounts, friends and leaderboards are not shared.
@@ -35,16 +35,17 @@ More PHP servers on the same database, or more [edge hubs](#edge-hubs), let more
 
 Every step keeps the same code and the same API.
 
-### Step 1 — one shared hosting account (up to ~5,000 players)
+### Step 1 — one shared hosting account (up to ~900 players at once)
 
 - Upload `hub-php/` to `api.mygame.com`, run the installer, use MySQL.
 - Host the game's static files on the same account or any static host.
 - Put Cloudflare (free plan) in front and set `trusted_ip_headers => ['CF-Connecting-IP']`.
 - STUN for the players comes ready in `config.php` (free public servers). A TURN needs UDP, so it goes on a small VPS when you want one ([STUN and TURN](/guide/turn#what-each-one-does-and-how-to-set-it)).
 
-### Step 2 — a VPS (up to ~50,000)
+### Step 2 — a VPS (up to ~20,000)
 
-- PHP-FPM with 8–16 workers, MariaDB or PostgreSQL on the same machine or a managed database.
+- A Node hub, up to ~20,000 players at once in open worlds or ~6,000 in rooms; or PHP, about 3,000 or 450 for each core.
+- PHP: PHP-FPM with 8–16 workers, MariaDB or PostgreSQL on the same machine or a managed database.
 - Install APCu (rate limiting in memory).
 - Serve assets from a CDN with `buildManifest` (immutable, content-addressed files).
 
@@ -54,7 +55,7 @@ Start an [edge hub](https://github.com/serot-dev/mesh2play/tree/main/packages/ed
 
 ### Step 4 — a million players
 
-- 3–4 anchor hub servers (PHP) behind a load balancer; they are stateless.
+- Anchor hub servers (PHP) behind a load balancer; they are stateless. With the database, about 250 cores in all.
 - A managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB).
 - Edge hubs across regions, ~10,000 players each.
 - Your judges send receipts in batches (`ReceiptBatcher`): ~17,000 receipts/s fit in a few hub servers.
@@ -87,7 +88,7 @@ Measured with `examples/bench/edge-world.ts`: 2,000 players in one open world, s
 | The edge hubs' work, all four | — | 15 % of a core |
 | A signal arrives | half in 13 ms, 99 % in 37 ms | half in 183 ms, 99 % in 574 ms |
 
-A PHP hub takes about 0.5 ms of a core for each player and room, every 35 s: with edge hubs, a shared hosting that gives a quarter of a core would keep about 8,000 players (calculated), in rooms or in open worlds, instead of about 200 or 3,000.
+On a PHP hub they help rooms most: with their polls gone, 1,000 players in rooms take about 0.25 cores instead of 2.2 ([measured](#how-many-players-one-hub-holds)). In an open world they take about the same with edge hubs or without: what is left is keeping who is there, saves and receipts.
 
 **What it costs.**
 - **A server to run.** A small VPS (about 5 € a month) with Node and HTTPS. One more thing to update and watch.
@@ -110,7 +111,29 @@ Measured with `examples/bench/hub-load.ts` on a 2 vCPU cloud machine (database o
 | PHP 8.3 + MariaDB, 4 workers | ~1,060 req/s | ~600 req/s | ~960 /s | ~8,900 /s |
 | TypeScript hub on Node 22, 1 process | ~7,000–9,900 req/s | ~6,000–8,900 req/s | ~800 /s | ~13,000 /s |
 
-By those polls, one small PHP server (2 vCPU) holds roughly **20,000 players of an open world, or 1,800 in rooms**; with edge hubs taking the polls, the anchor hub gets a few requests a second from each of them, and logins, saves and receipts. See [Growing](/guide/scaling) for a full plan.
+Those are single requests, one kind at a time. What whole players take, all their requests together, is next.
+
+### How many players one hub holds
+
+Measured with `examples/bench/hub-players.ts`, over real HTTP: each simulated player asks what a `joinWorld` player asks. It polls, reads who is there, renews its seat in a room, saves every 5 minutes and earns a receipt a minute, and it comes in anew every 20 minutes. On a cloud machine at 2.1 GHz:
+
+| Hub | Players | Work of the hub | A short request, 99 % |
+|---|---|---|---|
+| Node, one open world | 10,000 | 41 % of a core | in 13 ms |
+| Node, one open world | 18,000 | 69 % of a core, 950 MB | in 9 ms |
+| Node, rooms of 8 | 5,000 | 73 % of a core | in 16 ms |
+| Node, rooms of 8 | 8,000 | 94 %: full | in 216 ms |
+| Node, 8 edge hubs | 40,000 | 48 % of a core | in 9 ms |
+| PHP + MariaDB, one open world | 3,000 | 1 core, the database included | in 13 ms |
+| PHP + MariaDB, one open world | 6,000 | 1.7 cores | in 268 ms |
+| PHP + MariaDB, rooms of 8 | 800 | 1.8 cores | in 23 ms |
+| PHP + MariaDB, 8 edge hubs | 6,000 | 1.5 cores | in 442 ms |
+
+(The machine did other work meanwhile, which may make the waits longer. The edge hubs are simulated too: what they ask of the hub is real, their players' links are not there. Past 18,000 without them, this machine did not allow the Node hub more open connections.)
+
+- **A Node hub uses one core**, whatever the machine has. It keeps everything in memory, and its state is written as one text: 0.9 s for 100,000 accounts with 2 KB saves, during which it answers nobody, and past about 200,000 such accounts the text no longer fits in Node (calculated). Count your registered accounts too, not only those playing: for many, use the PHP hub.
+- **A sign-in with a password takes 0.35 s of that core** (bcrypt at cost 12): about three a second. Sessions last 7 days, so it shows only when everybody signs in at once. Guests take a few milliseconds.
+- **A PHP hub grows with its cores**, and with more servers on the same database: for each 1,000 players, about 0.3 cores in open worlds and 2.2 in rooms, or 0.25 in either with edge hubs.
 
 ### On a 5 € hosting or a Raspberry Pi
 
@@ -125,8 +148,8 @@ Measured: the PHP hub with SQLite, pinned to **one CPU core**, answers about **6
 | Chat closed, with `ChatInbox` | 0 (the signalling poll carries a mail hint) | — |
 | Chat open, with `ChatInbox` (3 s while busy, up to 30 s when quiet) | +2 to +20 | — (a short time per session) |
 | Matchmaking, polling every 3 s while searching | +20 | — (a short time per match) |
-| `joinWorld` player in a room (a poll every 2 s, so newcomers get in at once) | ~34 | ~260 |
-| `joinWorld` player in a big open world (its two rooms in one poll) | ~3 | ~3,000 |
+| `joinWorld` player in a room (a poll every 2 s, so newcomers get in at once) | ~34 | ~260, by its polls alone |
+| `joinWorld` player in a big open world (its two rooms in one poll) | ~3 | ~3,000, by its polls alone |
 | 2,000 players in one open world, about 16 computers greeting in each room (saves every 5 min, a receipt batch every 5 s for each 50 players) | — | ~125 req/s: nearly all that a cheap host gives |
 
 A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for this work (not measured here: run `examples/bench/hub-load.ts` against yours). For more, add edge hubs for the polls ([Edge hubs](#edge-hubs)).
@@ -135,7 +158,7 @@ A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for t
 
 **Nothing new to host.** Carriers run in the players' browsers; the server only has the hub. All of it works with the PHP hub on ordinary shared web hosting. The mesh room holds 1,000 players: a player who finds it full simply plays without the mesh, and `roomLimits: { 'm:': 5000 }` (PHP: `'room_limits' => ['m:' => 5000]`) makes it bigger.
 
-**How many players at once.** Estimated from the hub's measured numbers ([On a 5 € hosting](/guide/scaling#on-a-5-€-hosting-or-a-raspberry-pi)). What a hub pays for is requests:
+**How many players at once.** What a hub pays for is requests:
 
 | A player… | Node hub (long-poll) | PHP hub (no long-poll) |
 |---|---|---|
@@ -143,16 +166,16 @@ A Raspberry Pi 4 or 5 should land within a factor of two of one cloud core for t
 | In the game's mesh room too | +~2 (its presence read every 30 s; its polls go in the room's) | +~2 (the same; +~12 on a computer with a hub from before 0.5) |
 | In a big open world, its mesh included | ~3.5 | ~3 |
 
-- **PHP on shared hosting** (about 150 requests a second): roughly **200 players at once in rooms**, or 3,000 in an open world.
-- **Node on a small server** (about 5 €, 2 vCPU): roughly **10,000 players at once**.
+- **PHP on shared hosting** (a quarter of a core): roughly **120 players at once in rooms**, or 900 in an open world (about 1,000 in either with edge hubs).
+- **Node on a small server** (about 5 €, 2 vCPU): roughly **6,000 players at once in rooms**, or 20,000 in open worlds.
 
-To get real numbers for your game, run `examples/bench/hub-load.ts` against your hub. Past that, add [edge hubs](#edge-hubs) (optional: what they are for, and what they cost), and more PHP servers on the same database.
+Both from [what was measured](#how-many-players-one-hub-holds), with saves, receipts and newcomers. To get real numbers for your game, run `examples/bench/hub-players.ts` against a hub of yours made for it. Past that, add [edge hubs](#edge-hubs) (optional: what they are for, and what they cost), and more PHP servers on the same database.
 
 ## Measured numbers
 
 **Players.** In a crowd each player links with 40 to 50 others and sends about 200 messages a second, the same with 80 or 1,000 around it ([the open world](/guide/open-world#crowds)). A computer keeps more neighbours and carries for others; a phone is carried.
 
-**Shared things.** A world boss with 1,000 players packed round it: its committee's leader, the root of its trees, received 115 of their messages a second; when it crashed, the whole crowd showed the next leader's state 2.8 s later, every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)).
+**Shared things.** A world boss with 1,000 players packed round it: its committee's leader, the root of its trees, received 115 of their messages a second; when it crashed, the whole crowd showed the next leader's state 2.8 s later, every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)). With 2,000 (version 0.6), 110 messages a second, the next leader's state 1.6 s later, and again every hit counted once ([details](/guide/open-world#followed-by-a-crowd-a-world-boss)).
 
 **Hub** ([details](/guide/scaling#what-a-hub-takes)):
 
@@ -168,7 +191,7 @@ Assumptions: each player is in two rooms (its game's mesh and its scene), and it
 | Piece | Load | What to run |
 |---|---|---|
 | Edge hubs | 1,000,000 links; ~57,000 players and rooms told to the anchor hub a second | ~100 processes of 10,000 players each (`maxLinks`; measured with 2,000) |
-| Anchor hub (accounts, presence, saves, receipts) | those, ~17,000 receipts/s aggregated and ~5,000 req/s saves/logins | ~35 PHP cores (8 or 9 small servers) behind a load balancer |
+| Anchor hub (accounts, presence, saves, receipts) | those, ~17,000 receipts/s aggregated and ~5,000 req/s saves/logins | ~90 PHP cores behind a load balancer (and ~160 for the database), from 0.25 cores for each 1,000 players |
 | Database | ~57,000 small presence writes/s and a few thousand others | Managed MySQL/PostgreSQL with replicas, or distributed SQL (TiDB, Vitess/PlanetScale, CockroachDB) |
 | Assets | launch-day downloads | CDN with `immutable` caching |
 | Simulation | all game logic | the players' own machines |

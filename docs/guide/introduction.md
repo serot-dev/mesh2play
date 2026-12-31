@@ -44,7 +44,7 @@ It works the same for the three. These pages say *player* for whoever takes part
 | Accounts, friends, guilds, chat, store | Built or bought apart | Not included | Included (two hubs, one API) |
 | Persistent world | Yes | No | Yes (saves, shared data, receipts) |
 | Players' IP addresses | Hidden | Visible to everyone | Seen only by the players near it; nobody runs the game for the others; attackers are traced. Fully hidden only with TURN |
-| Thousands in one spot | Yes, with big servers | No | Yes: each player runs its own things, the boss is kept by a few and followed through trees; 1,000 round one boss measured in simulation |
+| Thousands in one spot | Yes, with big servers | No | Yes: each player runs its own things, the boss is kept by a few and followed through trees; 2,000 round one boss measured in simulation |
 | Without any server | No | Yes | Yes (offline, or a code/QR between two players) |
 | Operations | A team, 24/7 | Nothing | One small server, or a Raspberry Pi |
 
@@ -64,7 +64,7 @@ Estimates, not invoices: the assumptions (players per server, prices after the J
 
 ## Where client-server still wins
 
-- **Very dense single spots, beyond about a thousand.** 1,000 players packed round one boss were measured in simulation: each sending about 200 to 270 messages a second, the boss's leader receiving about 115. More in one spot has not been measured yet; a cluster of big servers that hears every player is still the proven way.
+- **Very dense single spots, beyond about two thousand.** 1,000 and 2,000 players packed round one boss were measured in simulation: each sending about 200 to 270 messages a second, the boss's leader receiving 80 to 115. More in one spot has not been measured yet; a cluster of big servers that hears every player is still the proven way.
 - **Every player connects, always.** Players connecting to each other need a STUN server (free, handed out by the hub) and, on networks that allow no direct connection (some home routers and mobile operators among them), a relay: other players through [Weave](/guide/connection), or a TURN (its bandwidth costs money). With a server, everyone just connects to it ([STUN and TURN](/guide/turn#what-each-one-does-and-how-to-set-it)).
 - **Competitive anti-cheat.** In a ranked shooter, a server that decides every shot is harder to fool than peers checking each other.
 - **A world that lives with nobody online.** NPCs or an economy that keep running with no player connected need something always on.

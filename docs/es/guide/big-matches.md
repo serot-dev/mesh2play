@@ -13,8 +13,8 @@ Cuántos jugadores pueden jugar juntos depende de **quién ejecuta qué**, no de
 |---|---|---|
 | **Rollback** ([`Netplay`](/es/guide/netplay)): cada pantalla ejecuta toda la partida con las entradas de todos | hasta **~8** | Cada jugador envía sus entradas a todos los demás, y una entrada tardía hace que cada pantalla vuelva a ejecutar a todos. Juegos de lucha, carreras pequeñas, juegos de fiesta |
 | **Una sala** ([`joinWorld`](/es/packages/mesh2play) con una sala): cada jugador ejecuta lo que controla y se lo envía a los demás; lo que comparten lo lleva un comité de ellos | **hasta 16** enlazados con todos | Cada jugador envía su estado a todos los demás |
-| **El mundo abierto, o una sala de más de 16** (por áreas): cada jugador se enlaza con los que tiene cerca | **de cientos a miles** en un mundo | Nada crece con la multitud: en una aglomeración cada jugador ve de cerca a sus 16 más cercanos y al resto a través de sus vecinos, y su trabajo es el mismo con 80 o con 1.000 alrededor |
-| **Una cosa compartida que sigue una multitud** (un jefe de mundo, la tormenta de un battle royale) | **1.000 alrededor de una cosa** (medido) | Su estado baja por dos árboles desde el líder de su comité, y los golpes de cada jugador suben por ellos |
+| **El mundo abierto, o una sala de más de 16** (por áreas): cada jugador se enlaza con los que tiene cerca | **de cientos a miles** en un mundo | Nada crece con la multitud: en una aglomeración cada jugador ve de cerca a sus 16 más cercanos y al resto a través de sus vecinos, y su trabajo es el mismo con 80 o con 2.000 alrededor |
+| **Una cosa compartida que sigue una multitud** (un jefe de mundo, la tormenta de un battle royale) | **2.000 alrededor de una cosa** (medido en simulación) | Su estado baja por dos árboles desde el líder de su comité, y los golpes de cada jugador suben por ellos |
 
 El navegador pone un límite más: mantiene unas pocas decenas de conexiones WebRTC como mucho, así que "todos enlazados con todos" deja de funcionar a partir de unos 20–30 jugadores. Por áreas, cada jugador mantiene de 40 a 50 enlaces haya la multitud que haya.
 
@@ -78,7 +78,7 @@ storm.onState((s) => drawStorm(s)); // todas las pantallas
 
 En un MMO el mundo es abierto, y las mazmorras, arenas y partidas son salas ([qué piezas para qué juego](/es/guide/game-types)). Ningún jugador ejecuta las cosas de otro, así que el mundo crece con sus jugadores: cada uno paga lo suyo y las pocas cosas que ayuda a llevar. Medido: 1.000 jugadores apiñados en un cuadrado, cada uno enviando unos 200 mensajes por segundo haya la multitud que haya; un jefe de mundo con 300 jugadores alrededor, cuyo líder de comité recibe unos 80 mensajes por segundo.
 
-Lo que paga el hub no crece con los combates: cuentas, partidas guardadas, recibos y señalización (un jugador en reposo consulta cada 25 s más o menos). Un millón de jugadores necesitarían unos cien servidores pequeños y un clúster de base de datos, con el juego todavía en las máquinas de los jugadores ([escalado](/es/guide/scaling)). Lo que sí cuesta dinero al crecer: un relay TURN si ocultas las direcciones de los jugadores, y la moderación y la operación.
+Lo que paga el hub no crece con los combates: cuentas, partidas guardadas, recibos y señalización (un jugador en reposo consulta cada 25 s más o menos). Un millón de jugadores necesitarían unos cien edge hubs, y 250 núcleos para el hub y su base de datos, con el juego todavía en las máquinas de los jugadores ([escalado](/es/guide/scaling)). Lo que sí cuesta dinero al crecer: un relay TURN si ocultas las direcciones de los jugadores, y la moderación y la operación.
 
 ## Miles en un mismo sitio: un jefe de mundo
 

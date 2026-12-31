@@ -13,8 +13,8 @@ How many players can play together depends on **who runs what**, not on the hub.
 |---|---|---|
 | **Rollback** ([`Netplay`](/guide/netplay)): every screen runs the whole match from everyone's inputs | up to **~8** | Every player sends inputs to every other one, and a late input makes every screen re-run every player. Fighting games, small races, party games |
 | **A room** ([`joinWorld`](/packages/mesh2play) with a room): each player runs what it controls and sends it to the others; what they share is kept by a committee of them | **up to 16** linked with everyone | Every player sends its state to every other one |
-| **The open world, or a room of more than 16** (by areas): each player links with those near it | **hundreds to thousands** in one world | Nothing grows with the crowd: in a crowd each player sees its nearest 16 closely and the rest through its neighbours, and its work is the same with 80 or 1,000 around it |
-| **A shared thing a crowd follows** (a world boss, the storm of a battle royale) | **1,000 round one thing** (measured) | Its state goes down two trees from its committee's leader, and each player's hits go up them |
+| **The open world, or a room of more than 16** (by areas): each player links with those near it | **hundreds to thousands** in one world | Nothing grows with the crowd: in a crowd each player sees its nearest 16 closely and the rest through its neighbours, and its work is the same with 80 or 2,000 around it |
+| **A shared thing a crowd follows** (a world boss, the storm of a battle royale) | **2,000 round one thing** (measured in simulation) | Its state goes down two trees from its committee's leader, and each player's hits go up them |
 
 The browser sets one more limit: it keeps a few tens of WebRTC connections at most, so "everyone linked with everyone" stops working past about 20–30 players. By areas, each player keeps 40 to 50 links whatever the crowd.
 
@@ -78,7 +78,7 @@ storm.onState((s) => drawStorm(s)); // every screen
 
 In an MMO the world is open, and dungeons, arenas and matches are rooms ([which pieces for which game](/guide/game-types)). No player runs anyone else's things, so the world grows with its players: each one pays for itself and the few things it helps keep. Measured: 1,000 players packed in one square, each sending about 200 messages a second whatever the crowd; a world boss with 300 players around it, its committee's leader receiving about 80 messages a second.
 
-What the hub pays for does not grow with the fighting: accounts, saves, receipts and signalling (an idle player polls about every 25 s). A million players would need about a hundred small servers plus a database cluster, with the game still on the players' machines ([scaling](/guide/scaling)). What does cost money as you grow: a TURN relay if you hide players' addresses, and moderation and operations.
+What the hub pays for does not grow with the fighting: accounts, saves, receipts and signalling (an idle player polls about every 25 s). A million players would need about a hundred edge hubs, and 250 cores for the hub and its database, with the game still on the players' machines ([scaling](/guide/scaling)). What does cost money as you grow: a TURN relay if you hide players' addresses, and moderation and operations.
 
 ## Thousands in one place: a world boss
 

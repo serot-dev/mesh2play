@@ -42,7 +42,7 @@ const world = await joinWorld({
 - **Un hub en cualquier hosting.** Una carpeta PHP que subes, o un programa Node: la misma API y las mismas pruebas.
 - **Hacer trampas sale poco a cuenta.** Lo que alguien gana cuenta solo si lo firman quienes lo vieron ([Proof-of-Play](https://serot-dev.github.io/mesh2play/es/guide/proof-of-play)).
 - **Todo el mundo conecta.** A quien no puede enlazar directamente le lleva otra persona, sin poder leerlo ([Conexión](https://serot-dev.github.io/mesh2play/es/guide/connection)).
-- **De dos a miles.** 1.000 personas alrededor de una misma cosa, medido en simulación ([Partidas grandes](https://serot-dev.github.io/mesh2play/es/guide/big-matches)).
+- **De dos a miles.** 2.000 personas alrededor de una misma cosa, medido en simulación ([Partidas grandes](https://serot-dev.github.io/mesh2play/es/guide/big-matches)).
 - **Lo de alrededor ya está hecho.** Cuentas, salas, invitaciones, amistades, chat, voz, partidas guardadas, objetos, intercambios, una tienda, un panel para tu equipo.
 
 Lo que cuesta frente a otras formas, y cuándo es mejor un servidor propio: [Qué es Mesh2Play](https://serot-dev.github.io/mesh2play/es/guide/introduction).

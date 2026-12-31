@@ -192,6 +192,8 @@ In the arena with a boss (`npx tsx examples/arena/run.ts 1000 boss`: everyone pa
 
 The leader hears a couple of hundred messages a second instead of thousands of hits; what is lost in a crash is the last hit of the player that crashed, if it had not left it yet.
 
+With 2,000 players packed round one boss (`npx tsx examples/worldboss/run.ts 2000`, version 0.6), the root got 110 messages a second and the crowd showed the next leader's state 1.6 s after the crash; all 45,192 hits counted once, and each player sent 249 messages a second (239 with 1,000). What does get a little worse is the picture: each player had 94 % of its six nearest players on screen, against 97 % with 1,000.
+
 ## Rooms on top
 
 A room is a group with seats on top of the same links: entering one leaves the open world (the others see the player go at once), leaving it comes back. A room with more than 16 seats (a battle royale) plays by areas too, when the game has `position` and `sight`: each seated player links only with the players near it, and `players` and `join`/`leave` follow sight. The hub lets into it as many as its type's `max`.
