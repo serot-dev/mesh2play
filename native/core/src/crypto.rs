@@ -34,7 +34,7 @@ fn signing_key(secret_hex: &str) -> Result<SigningKey, JsonError> {
 /// New key pair from the operating system's secure randomness.
 pub fn generate_key_pair() -> KeyPair {
     let mut seed = [0u8; 32];
-    getrandom::getrandom(&mut seed).expect("OS randomness unavailable");
+    getrandom::fill(&mut seed).expect("OS randomness unavailable");
     let sk = SigningKey::from_bytes(&seed);
     KeyPair { public_key: hex::encode(sk.verifying_key().to_bytes()), secret_key: hex::encode(seed) }
 }

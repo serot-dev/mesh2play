@@ -3,7 +3,7 @@ name = "mesh2play-core"
 version = "0.5.0"
 edition = "2021"
 authors = ["Serot.Dev"]
-rust-version = "1.75"
+rust-version = "1.88"
 description = "Mesh2Play native core: deterministic RNG, canonical JSON, Ed25519 signing, Proof-of-Play receipts, sealed loot and attempt chains — bit-compatible with the TypeScript packages, with a C ABI for Unity, Unreal and Godot."
 license = "MIT"
 repository = "https://github.com/serot-dev/mesh2play"
@@ -17,11 +17,11 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [dependencies]
 serde_json = "1"
-ed25519-dalek = "2"
-sha2 = "0.10"
+ed25519-dalek = "3"
+sha2 = "0.11"
 hex = "0.4"
 ryu-js = "1"
-getrandom = "0.2"
+getrandom = "0.4"
 
 [profile.release]
 lto = true

@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 
 ## [Unreleased]
 
+### Changed
+- Dependencies up to date. The native core, built from source, needs Rust 1.88 or newer (its cryptography crates do).
+
 ## [0.5.0] - 2026-12-30
 
 One entry point, `joinWorld`, on top of everything: it signs in, links the game's players with each other, puts them in rooms or in the open world, and keeps what they share, with nobody waiting for anybody and no game server. [ARCHITECTURE.md](ARCHITECTURE.md) goes through every system; [From 0.4 to 0.5](#from-04-to-05) says what to change.

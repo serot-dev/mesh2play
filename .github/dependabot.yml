@@ -8,6 +8,9 @@ updates:
     groups:
       # One pull request for all the small ones; each new major comes on its own.
       minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      # Until typescript-eslint and typedoc take it (their peerDependencies stop at 6.0).
+      - { dependency-name: typescript, update-types: ['version-update:semver-major'] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
@@ -16,3 +19,6 @@ updates:
   - package-ecosystem: cargo
     directory: /native/core
     schedule: { interval: monthly }
+    groups:
+      # Together: the cryptography crates share their types.
+      crates: { patterns: ['*'] }

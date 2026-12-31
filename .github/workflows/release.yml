@@ -28,8 +28,8 @@ jobs:
       contents: read
       id-token: write # lets npm verify that this workflow, in this repository, is publishing
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -72,7 +72,7 @@ jobs:
     permissions:
       contents: write # create the release and upload the zip
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Build mesh2play-hub-php-<version>.zip
         run: |
           name="mesh2play-hub-php-${GITHUB_REF_NAME#v}"
@@ -82,7 +82,7 @@ jobs:
           cp LICENSE "dist/$name/"
           (cd dist && zip -qr "$name.zip" "$name")
           echo "ZIP=dist/$name.zip" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Build platform-race-<version>.zip

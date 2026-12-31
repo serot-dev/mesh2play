@@ -54,7 +54,7 @@
     "@mesh2play/proof": "0.5.0",
     "@mesh2play/weave": "0.5.0",
     "mesh2play": "0.5.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@mesh2play/hub": "0.5.0"
