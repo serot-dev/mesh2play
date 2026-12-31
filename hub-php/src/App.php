@@ -77,7 +77,7 @@ final class App
             'edges' => [],
             'max_items' => 100000,
             // Staff roles → permissions on /v1/admin/* with their own session (see HubOptions.staffRoles).
-            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms']],
+            'staff_roles' => ['admin' => ['*'], 'gm' => ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms', 'accounts'], 'moderator' => ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms']],
             // Kinds of room players may create (HubOptions.roomTypes); null: one type `default`
             // (8 players, every visibility). ['race' => ['max' => 8, 'visibility' => ['public', 'private'], 'hold_seconds' => 60], …]
             'room_types' => null,

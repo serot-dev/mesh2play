@@ -102,6 +102,23 @@ export async function edgesChecks({ o, check, uniq, user }: Kit): Promise<void> 
     assert(['banned', 'unauthorized'].includes(errorOf((await e.ask({ enter: [again] })).entered[0])), 'banned');
   });
 
+  if (o.adminToken) await check('edge hubs: the staff sees how each one is doing, never its run', async () => {
+    const T = o.adminToken!, e = await edgeIn(), key = publicKeyOf(secret), a = await user(), b = await user(), room = `es-${uniq()}`;
+    const mine = async () => (await o.client().adminEdges(T)).edges.find((x) => x.key === key)!;
+    await expectError(a.c.adminEdges(), 'forbidden');
+    const before = await mine(), t = Date.now();
+    await e.c.announce(room, key, 'd=p;v=1');
+    await e.ask({ enter: [await into(a, room), await into(b, room), await into(a, `${room}2`)] });
+    const now = await mine();
+    assert(now.url === o.edge!.url && now.region === o.edge!.region && now.up && now.seen! >= t - 11_000 && now.since! >= t - 1000 && now.since! <= now.seen!, `it is there: ${JSON.stringify(now)}`);
+    assert(now.players === before.players + 2 && now.rooms === before.rooms + 2, `two players, two rooms: ${JSON.stringify([before, now])}`);
+    assert(!JSON.stringify(await o.client().adminEdges(T)).includes(e.run), 'its run is told to nobody');
+    await e.ask({ leave: [{ peer: a.k.publicKey, room }, { peer: a.k.publicKey, room: `${room}2` }, { peer: b.k.publicKey, room }] });
+    await e.c.leave(room, key);
+    const after = await mine();
+    assert(!after.up && after.players === before.players && after.seen !== null, `gone, and when it was last here: ${JSON.stringify(after)}`);
+  });
+
   if (o.roomCap) await check('edge relay: a full room refuses one player, not the others of the request', async () => {
     const e = await edgeIn(), room = `${o.roomCap!.prefix}${uniq()}`.slice(0, 64), us = await Promise.all(Array.from({ length: o.roomCap!.max + 1 }, () => user()));
     const free = `free${uniq()}`.slice(0, 64), last = us.at(-1)!;

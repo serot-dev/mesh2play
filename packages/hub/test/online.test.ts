@@ -1,14 +1,14 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
-import { generateKeyPair } from '@mesh2play/proof';
+import { generateKeyPair, publicKeyOf } from '@mesh2play/proof';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HubClient } from '@mesh2play/hub';
 import { createHub } from '@mesh2play/hub/server';
 import { ADMIN_PAGE } from '../src/admin-page';
 
-const ADMIN = 'admin-token-123';
+const ADMIN = 'admin-token-123', EDGE = 'e5'.repeat(32), edges = [{ url: 'wss://edge.test', key: publicKeyOf(EDGE) }];
 function setup(now = () => Date.now()) {
-  const hub = createHub({ secret: 's'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6, now });
+  const hub = createHub({ secret: 's'.repeat(40), adminToken: ADMIN, bcryptCost: 4, ratePerMinute: 1e6, now, edges });
   const client = () => new HubClient({ url: 'http://hub.test', fetch: (i, init) => hub.fetch(new Request(i, init)) });
   const player = async (email: string) => {
     const c = client();
@@ -61,5 +61,27 @@ describe("who is online (the staff's view)", () => {
     t += 61_000;
     expect(await note()).toBeUndefined();
     expect((await client().adminOnline(ADMIN)).total).toBe(0);
+  });
+
+  it('an edge hub started again is one; two that run at once with its key are two', async () => {
+    let t = 1_000_000;
+    const { client } = setup(() => t), c = client(), T = ADMIN;
+    const how = async () => (await client().adminEdges(T)).edges[0]!;
+    expect(await how()).toEqual({ ...edges[0], up: false, seen: null, since: null, players: 0, rooms: 0, copies: 0 });
+    await c.signInAsEdge(EDGE, edges[0]!.key, t);
+    await c.announce('m:app', edges[0]!.key);
+    expect(await how()).toMatchObject({ up: true, seen: t, since: null, copies: 0 }); // nobody plays through it yet
+    const ask = (run: string) => c.edgeRelay({ run: run.repeat(32), after: 0 });
+    await ask('a');
+    t += 5000;
+    await ask('b');
+    expect(await how()).toMatchObject({ since: t, copies: 1 });
+    t += 5000;
+    await ask('a');
+    expect(await how()).toMatchObject({ since: t - 5000, copies: 2 });
+    t += 85_000;
+    await ask('b');
+    t += 10_000;
+    expect(await how()).toMatchObject({ up: false, seen: t - 10_000, copies: 1 }); // the other stopped, and it is in no room any more
   });
 });

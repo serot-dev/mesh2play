@@ -14,7 +14,7 @@ In this order: what will be moved is tidied first, and what teaches how to start
 |---|---|
 | Both hubs and their conformance suite split into smaller files, the same way in each | They do the same as before: the suite that compares them passes unchanged |
 | One edge hub, that carries players and answers for the hub | Its load measured first with both jobs at once; tried with one that goes, a stolen key, a room spread over several and a big open world |
-| The staff page: search accounts, staff and roles, a calendar, the state of the edge hubs | |
+| The staff page: search accounts, staff and roles, a calendar, the state of the edge hubs | The list of accounts shows emails: it has a permission of its own |
 | What one hub holds, and 2,000 to 3,000 players in one place, measured | It says whether 0.7 is needed |
 | Demo: a 3D shooter, a whole project as the race is | It needs nothing new; it tries fair shots, 3D and big rooms for real |
 

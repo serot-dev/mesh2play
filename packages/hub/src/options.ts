@@ -315,6 +315,6 @@ export interface HubStatus {
 /** Default staff roles and the actions each may perform (`*` = everything). */
 export const DEFAULT_STAFF_ROLES: Record<string, string[]> = {
   admin: ['*'],
-  gm: ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms'],
+  gm: ['grant', 'resolve', 'undo', 'judge', 'kick', 'announce', 'maintenance', 'flags', 'rooms', 'accounts'],
   moderator: ['ban', 'judge', 'mute', 'kick', 'flags', 'rooms'],
 };

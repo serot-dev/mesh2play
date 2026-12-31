@@ -49,7 +49,7 @@ export function accountsRoutes({
     const hash = await hashPassword(password, o.bcryptCost ?? 12);
     // Checked again after the (slow) hash: ten sign-ups at once with one email made ten accounts.
     if (taken()) fail(409, 'email_taken');
-    const a: Account = { id: crypto.randomUUID(), email, hash, googleSub: null, keys: [], banned: false, sv: 0 };
+    const a: Account = { id: crypto.randomUUID(), email, hash, googleSub: null, keys: [], banned: false, sv: 0, created: now() };
     accounts.set(a.id, a);
     return { token: await issue(a), account: view(a) };
   });
@@ -87,7 +87,7 @@ export function accountsRoutes({
     let a = id.account;
     if (!a && status.maintenance) fail(503, 'maintenance');
     if (!a) {
-      a = { id: crypto.randomUUID(), email: googleEmail(id), hash: null, googleSub: id.sub, keys: [], banned: false, sv: 0 };
+      a = { id: crypto.randomUUID(), email: googleEmail(id), hash: null, googleSub: id.sub, keys: [], banned: false, sv: 0, created: now() };
       accounts.set(a.id, a);
     }
     notBanned(a);
@@ -111,7 +111,7 @@ export function accountsRoutes({
     if (count >= Math.max(1, o.guests!.max ?? 100_000)) fail(503, 'guests_full');
     guestsMadeBy.set(ip, [...recent, now()]);
     if (guestsMadeBy.size > 100_000) for (const [k, v] of guestsMadeBy) if (!v.some((at) => at > now() - 3_600_000)) guestsMadeBy.delete(k);
-    const a: Account = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [], banned: false, sv: 0, guest: true, seen: now() };
+    const a: Account = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [], banned: false, sv: 0, created: now(), guest: true, seen: now() };
     accounts.set(a.id, a);
     return { token: await issue(a), account: view(a) };
   });
@@ -125,7 +125,7 @@ export function accountsRoutes({
     if (!edgeKeys.has(key) || Math.abs(now() - at) > EDGE_HELLO_MS || !verifyValue(key, edgeHello(await hubPublic, at), sig)) fail(401, 'unauthorized');
     let a = accounts.get(keyOwner.get(key) ?? '');
     if (!a) {
-      a = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [key], banned: false, sv: 0 };
+      a = { id: crypto.randomUUID(), email: null, hash: null, googleSub: null, keys: [key], banned: false, sv: 0, created: now() };
       accounts.set(a.id, a);
       keyOwner.set(key, a.id);
     }

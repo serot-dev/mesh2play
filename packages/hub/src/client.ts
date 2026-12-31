@@ -10,7 +10,7 @@ import type {
   AssetsView, Bundle, ContentEntry, ContentsView, Grant, ItemView, ListingView, OrderView, Price, Product, ShopEntry, TradeView, UndoReport,
   AccountView, AuthResponse, BeaconView, FriendView, GuildView, HubErrorCode, LeaderboardView, LootReveal,
   NodeView, OfflineSyncRequest, OfflineSyncResult, ReceiptResult, ReceiptSubmission, SaveView, SignalMessage, HubStatusView, OnlineView,
-  AdminAccountView, AdminRoomView, BanList, NewPublication, Publication, Publications, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
+  AdminAccountRow, AdminAccountView, EdgeStatus, AdminRoomView, BanList, NewPublication, Publication, Publications, ReportKind, ReportsAbout, RestoreReport, Verdict, VerdictKind, Revocation, RoomEntry, RoomJoin, RoomLink, RoomSummary, RoomView, RoomVisibility, Seat,
 } from './types';
 
 /** Admin calls: the admin token, or (undefined) the signed-in staff account's own session. */
@@ -864,6 +864,23 @@ export class HubClient {
   /** An account, by its id, one of its keys or its email. Any permission over accounts; its reports and verdicts, with `judge`. */
   adminAccount(adminToken: string | undefined, q: string) {
     return this.call<AdminAccountView>('GET', `/admin/account?q=${encodeURIComponent(q)}`, undefined, adm(adminToken));
+  }
+  /**
+   * The accounts, the newest first, a page at a time (pass the previous page's `next` as `after`): all, or
+   * those whose email, id or character's name starts with `q` (or with that device key), with a role
+   * (`is: 'roles'`), banned or muted. Permission `accounts` (`roles`, for those with a role).
+   */
+  adminAccounts(adminToken?: string, filter: { q?: string; is?: 'roles' | 'banned' | 'muted'; after?: string; limit?: number } = {}) {
+    const q = Object.entries(filter).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    return this.call<{ accounts: AdminAccountRow[]; next: string | null }>('GET', `/admin/accounts${q ? `?${q}` : ''}`, undefined, adm(adminToken));
+  }
+  /** The roles the hub knows and what each may do (`*`: everything). Permission `roles`. */
+  adminRoleList(adminToken?: string) {
+    return this.call<{ roles: Record<string, string[]> }>('GET', '/admin/roles', undefined, adm(adminToken));
+  }
+  /** The edge hubs the hub lists (`edges`), and how each one is doing. Permission `flags`. */
+  adminEdges(adminToken?: string) {
+    return this.call<{ edges: EdgeStatus[] }>('GET', '/admin/edges', undefined, adm(adminToken));
   }
   /**
    * Publishes news, an event, settings or a notice, or a new version of one (the same `id`): the one

@@ -38,6 +38,7 @@ button:disabled { opacity: .5; cursor: default; }
 .chip { display: inline-block; background: var(--chip); border-radius: 99px; padding: 1px 9px; font-size: 12px; margin: 0 4px 2px 0; }
 .soft { color: var(--soft); font-size: 13px; }
 .bad { color: var(--bad); }
+.any { overflow-wrap: anywhere; }
 .good { color: var(--good); }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 #say { margin: 0 0 12px; }
@@ -52,6 +53,18 @@ td { min-width: 84px; }
 td .text { margin: 0; min-width: 260px; }
 th { color: var(--soft); font-weight: 600; white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal span { color: var(--soft); font-size: 12px; text-align: center; }
+.cal button { display: flex; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px; text-align: left; overflow: hidden; }
+.cal button.off { opacity: .55; }
+.cal button.now b { color: var(--main); text-decoration: underline; }
+.cal button[aria-pressed=true] { background: var(--chip); border-color: var(--main); }
+.cal b { font-size: 13px; }
+.cal i { display: block; height: 6px; border-radius: 3px; background: var(--soft); font-size: 0; font-style: normal; }
+.cal i.event { background: var(--main); }
+.cal i.notice { background: var(--bad); }
+.cal i.config { background: var(--good); }
+@media (min-width: 760px) { .cal button { min-height: 84px; } .cal i, .cal i.event, .cal i.notice, .cal i.config { height: auto; padding: 0 5px; border-left: 3px solid var(--soft); background: var(--chip); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cal i.event { border-color: var(--main); } .cal i.notice { border-color: var(--bad); } .cal i.config { border-color: var(--good); } }
 tr.group td { background: var(--chip); font-weight: 600; }
 </style>
 </head>
@@ -72,12 +85,14 @@ tr.group td { background: var(--chip); font-weight: 600; }
     fail: ['The hub answered: ', 'El hub respondió: '], down: ['The hub cannot be reached.', 'No se puede contactar con el hub.'], done: ['Done.', 'Hecho.'], sure: ['Sure?', '¿Seguro?'], refresh: ['Refresh', 'Actualizar'], none: ['Nothing here.', 'Nada por aquí.'],
     notFound: ['Not found.', 'No se encontró.'], badValue: ['Something in the form is not right.', 'Hay algo mal en el formulario.'], conflict: ['It changed meanwhile, or it cannot be done now: refresh.', 'Ha cambiado mientras tanto, o ahora no se puede: actualiza.'], big: ['Too long.', 'Demasiado largo.'], full: ['Too much published at once: end something first.', 'Demasiado publicado a la vez: termina algo antes.'],
     // tabs
-    online: ['Online', 'Conectados'], reports: ['Reports', 'Avisos'], appeals: ['Appeals', 'Apelaciones'], find: ['Player', 'Jugador'], published: ['Published', 'Publicado'], rooms: ['Rooms', 'Salas'], server: ['Server', 'Servidor'], activity: ['Activity', 'Actividad'],
+    online: ['Online', 'Conectados'], reports: ['Reports', 'Avisos'], appeals: ['Appeals', 'Apelaciones'], people: ['Accounts', 'Cuentas'], find: ['Player', 'Jugador'], team: ['Staff', 'Staff'], published: ['Published', 'Publicado'], rooms: ['Rooms', 'Salas'], server: ['Server', 'Servidor'], activity: ['Activity', 'Actividad'],
     // online
     device: ['Device', 'Dispositivo'], role: ['Role', 'Papel'], links: ['Connections', 'Conexiones'], carries: ['Carries for others', 'Lleva a otros'], players: ['players', 'jugadores'], roomsN: ['rooms', 'salas'], guest: ['guest', 'invitado'],
     m: ['phone', 'móvil'], t: ['tablet', 'tablet'], p: ['PC', 'PC'], l: ['direct (local network)', 'directa (red local)'], s: ['direct (internet)', 'directa (internet)'], T: ['direct via TURN', 'directa por TURN'], b: ['through another player', 'por otro jugador'], h: ['through the hub', 'por el hub'], k: ['connecting', 'conectando'], x: ['not connected', 'sin conexión'],
     pairs: ['pairs', 'parejas'], neighbours: ['mesh neighbours', 'vecinos en la malla'], noInfo: ['no data', 'sin datos'], gameMesh: [' (the game\'s mesh)', ' (la malla del juego)'], openWorld: [' (the open world)', ' (el mundo abierto)'], shown: ['shown', 'mostrados'],
     ne: ['easy NAT', 'NAT fácil'], nh: ['hard NAT', 'NAT difícil'], nu: ['NAT unknown', 'NAT desconocido'], u0: ['UDP blocked', 'UDP bloqueado'], v: ['reaches hard NATs', 'llega a NAT difíciles'],
+    edges: ['Edge hubs', 'Edge hubs'], state: ['State', 'Estado'], isUp: ['working', 'funciona'], isDown: ['down', 'caído'], never: ['never seen here', 'nunca visto aquí'], lastSeen: ['last seen', 'visto por última vez'], since: ['since', 'desde'],
+    copies: ['running at once with the same key. If you did not start them all, somebody has its secret: change it.', 'en marcha a la vez con la misma clave. Si no los has arrancado tú, alguien tiene su secreto: cámbialo.'],
     // reports and verdicts
     reportsNote: ['What players and committees say is a hint, never proof. Look, then decide.', 'Lo que dicen jugadores y comités es una pista, nunca una prueba. Mira y luego decide.'], review: ['Look into it', 'Revisar'], trusted: ['by accounts with standing', 'de cuentas con reputación'], before: ['verdicts before', 'veredictos antes'],
     fault: ['found at fault leading a thing', 'a cargo de algo, falló'], cheating: ['cheating', 'trampas'], abuse: ['abuse', 'abuso'], name: ['name', 'nombre'], other: ['other', 'otro'], 
@@ -87,7 +102,13 @@ tr.group td { background: var(--chip); font-weight: 600; }
     // account
     findNote: ['Account id, device key or email', 'Id de cuenta, clave de dispositivo o correo'], search: ['Find', 'Buscar'], roles: ['Roles', 'Roles'], banned: ['banned', 'baneado'], muted: ['muted', 'silenciado'], until: ['until', 'hasta'], untilLifted: ['until lifted', 'hasta que se levante'], keys: ['devices', 'dispositivos'],
     lift: ['Lift the ban', 'Levantar el baneo'], mute: ['Mute', 'Silenciar'], unmute: ['Let it write again', 'Dejarle escribir'], kick: ['Throw out now', 'Expulsar ahora'], give: ['Give', 'Dar'], money: ['Money (gold 100, gems 5)', 'Dinero (gold 100, gems 5)'], things: ['Items (hat, weapon.sword)', 'Objetos (hat, weapon.sword)'], save: ['Save', 'Guardar'], actions: ['Actions', 'Acciones'], listOf: ['separated by commas', 'separados por comas'],
+    // the accounts, and the staff
+    listNote: ['Start of an email, a character\'s name or an account id, or a whole device key', 'Principio de un correo, del nombre de un personaje o de un id de cuenta, o una clave de dispositivo entera'], back: ['Back to the list', 'Volver a la lista'], more: ['More', 'Más'],
+    show: ['Show', 'Mostrar'], all: ['Everybody', 'Todas'], withRole: ['With a role', 'Con un rol'], account: ['Account', 'Cuenta'], characters: ['Characters', 'Personajes'],
+    teamNote: ['A role counts from the next time the person signs in: changing it signs them out.', 'Un rol cuenta desde la próxima vez que esa persona entre: al cambiarlo, se cierra su sesión.'], addRole: ['Give a role', 'Dar un rol'], theRoles: ['What each role may do', 'Qué puede hacer cada rol'], otherRoles: ['Other roles, with no permission here (tester, vip)', 'Otros roles, sin permisos aquí (tester, vip)'], role1: ['Role', 'Rol'], person: ['Email or account id', 'Correo o id de cuenta'], hasIt: ['It has that role already.', 'Ya tiene ese rol.'],
+    p_all: ['everything', 'todo'], p_accounts: ['see the list of accounts', 'ver la lista de cuentas'], p_ban: ['ban', 'banear'], p_mute: ['mute', 'silenciar'], p_kick: ['throw out', 'expulsar'], p_judge: ['decide on reports and appeals', 'decidir sobre avisos y apelaciones'], p_undo: ['undo what somebody won', 'deshacer lo que ganó alguien'], p_grant: ['give things', 'dar cosas'], p_resolve: ['settle disputed receipts', 'resolver recibos en disputa'], p_trust: ['choose trusted judges', 'elegir jueces de confianza'], p_flags: ['see who is online and the activity', 'ver quién está conectado y la actividad'], p_announce: ['publish news and events', 'publicar noticias y eventos'], p_config: ['publish settings', 'publicar configuración'], p_maintenance: ['maintenance and version', 'mantenimiento y versión'], p_roles: ['give roles', 'dar roles'], p_rooms: ['see and close rooms', 'ver y cerrar salas'],
     // published
+    calendar: ['Calendar', 'Calendario'], prev: ['Month before', 'Mes anterior'], next: ['Next month', 'Mes siguiente'], today: ['Today', 'Hoy'], onDay: ['Publish on this day', 'Publicar este día'], calNote: ['What has no end shows on the day it starts.', 'Lo que no tiene fin sale el día en que empieza.'],
     publishNew: ['Publish', 'Publicar'], change: ['Change', 'Cambiar'], end: ['End it', 'Terminar'], type: ['Type', 'Tipo'], news: ['news', 'noticia'], event: ['event', 'evento'], config: ['settings', 'configuración'], notice: ['notice', 'aviso'], id: ['Name (the same one changes it)', 'Nombre (el mismo lo cambia)'], from: ['Starts (empty: now)', 'Empieza (vacío: ahora)'], ends: ['Ends', 'Termina'],
     lang: ['Language', 'Idioma'], title: ['Title', 'Título'], body: ['Text', 'Texto'], addLang: ['Another language', 'Otro idioma'], noLang: ['With several texts, say the language of each (en, es).', 'Con varios textos, di el idioma de cada uno (en, es).'], settings: ['Settings (in the rules: ctx.config)', 'Configuración (en las reglas: ctx.config)'], key: ['Setting', 'Ajuste'], value: ['Value (5, true, text)', 'Valor (5, true, texto)'], addSetting: ['Another setting', 'Otro ajuste'],
     who: ['Who it is for (empty: everybody)', 'Para quién es (vacío: todos)'], languages: ['Languages (es, en)', 'Idiomas (es, en)'], versions: ['Versions (1.4)', 'Versiones (1.4)'], worlds: ['Worlds', 'Mundos'], tags: ['Tags your game gives', 'Etiquetas que da tu juego'], percent: ['% of the accounts', '% de las cuentas'], phone: ['phone', 'móvil'], tablet: ['tablet', 'tablet'], computer: ['computer', 'ordenador'], gift: ['Gift, once per account (optional)', 'Regalo, una vez por cuenta (opcional)'],
@@ -99,7 +120,7 @@ tr.group td { background: var(--chip); font-weight: 600; }
   };
   var L = function (k) { return TEXTS[k] ? TEXTS[k][es ? 1 : 0] : k; };
   var $ = function (id) { return document.getElementById(id); };
-  var auth = {}, may = {}, tab = null, looking = '';
+  var auth = {}, may = {}, tab = null, looking = '', seek = { q: '', is: '' }, month = null, day = null;
   var can = function () { return may['*'] || [].some.call(arguments, function (p) { return may[p]; }); };
 
   /** An element: on… listeners, the other properties, and what goes inside (texts are never HTML). */
@@ -188,7 +209,13 @@ tr.group td { background: var(--chip); font-weight: 600; }
   function player(id) {
     if (!id) return '';
     if (id === 'token') return L('token');
-    return el('button', { type: 'button', className: 'link', title: id, onclick: function () { looking = id; show('find'); } }, id.slice(0, 8));
+    return el('button', { type: 'button', className: 'link', title: id, onclick: function () { openAccount(id); } }, id.slice(0, 8));
+  }
+  /** Shows an account. */
+  function openAccount(id) {
+    looking = id;
+    say('');
+    act(function () { tab = 'people'; return ''; })();
   }
   function table(heads, rows) {
     if (!rows.length) return el('p', { className: 'soft' }, L('none'));
@@ -239,6 +266,7 @@ tr.group td { background: var(--chip); font-weight: 600; }
       after = page.next;
       if (!after) break;
     }
+    var edges = (await api('GET', '/admin/edges')).edges;
     var dev = { m: 0, t: 0, p: 0 }, by = {}, rooms = {}, carrying = 0, hard = 0, blocked = 0, last = null, rows = [], notes = {}, people = {};
     ROUTES.forEach(function (r) { by[r] = 0; });
     // A player is in several rooms (its game's mesh, its race): counted once, and what one room knows of it holds in the others.
@@ -275,7 +303,14 @@ tr.group td { background: var(--chip); font-weight: 600; }
     var box = function (n, text) { return el('div', {}, el('b', {}, String(n)), text); };
     return [top(L('online')), el('div', { className: 'sum' }, box(Object.keys(people).length, L('players')), box(Object.keys(rooms).length, L('roomsN')), ['m', 't', 'p'].map(function (d) { return box(dev[d], L(d)); }),
       ROUTES.map(function (r) { return by[r] ? box(by[r], route(r)) : null; }), carrying ? box(carrying, L('carries')) : null, hard ? box(hard, L('nh')) : null, blocked ? box(blocked, L('u0')) : null, all.length < total ? box(all.length, L('shown')) : null),
+    edges.length ? [el('h3', {}, L('edges')), table([L('edges'), L('state'), L('places')], edges.map(edgeRow)), el('h3', {}, L('rooms'))] : null,
     table([L('find'), L('device'), L('role'), L('links'), L('carries')], rows)];
+  }
+
+  function edgeRow(e) {
+    return [[e.region ? el('b', {}, e.region + ' ') : null, el('span', { className: 'any' }, e.url)],
+      [chip(L(e.up ? 'isUp' : 'isDown'), e.up ? 'good' : 'bad'), el('span', { className: 'soft' }, e.up ? (e.since ? L('since') + ' ' + date(e.since) : '') : e.seen ? L('lastSeen') + ' ' + date(e.seen) : L('never')), e.copies > 1 ? el('p', { className: 'bad text' }, e.copies + ' ' + L('copies')) : null],
+      e.players + (e.rooms ? ' · ' + e.rooms + ' ' + L('roomsN') : '')];
   }
 
   // ---------- reports, verdicts and appeals ----------
@@ -286,7 +321,7 @@ tr.group td { background: var(--chip); font-weight: 600; }
   async function reports() {
     var all = (await api('GET', '/admin/reports')).accounts;
     return [top(L('reports')), el('p', { className: 'soft' }, L('reportsNote')), all.length ? all.map(function (r) {
-      return el('div', { className: 'card' }, el('div', { className: 'top' }, el('h2', {}, player(r.account)), el('button', { type: 'button', className: 'main', onclick: function () { looking = r.account; show('find'); } }, L('review'))), said(r));
+      return el('div', { className: 'card' }, el('div', { className: 'top' }, el('h2', {}, player(r.account)), el('button', { type: 'button', className: 'main', onclick: function () { openAccount(r.account); } }, L('review'))), said(r));
     }) : el('p', { className: 'soft' }, L('none'))];
   }
   function undone(u) {
@@ -336,15 +371,46 @@ tr.group td { background: var(--chip); font-weight: 600; }
       el('div', { className: 'row' }, el('button', { className: 'main' }, L('decide')), open ? el('button', { type: 'button', onclick: act(function () { return api('POST', '/admin/verdict', { account: id, kind: 'clean' }); }) }, L('clean')) : null));
   }
 
-  // ---------- one player ----------
-  async function find() {
-    var q = el('input', { value: looking, autocomplete: 'off', placeholder: L('findNote') });
-    var out = [top(L('find')), el('form', { className: 'row', onsubmit: function (e) { e.preventDefault(); looking = q.value.trim(); act(function () { return ''; })(); } }, field(L('findNote'), q), el('button', { className: 'main', style: 'margin-bottom:8px' }, L('search')))];
-    if (!looking) return out;
+  // ---------- the accounts, and one of them ----------
+  /** Banned, muted, a guest, its roles. */
+  function marks(a) {
+    return [a.guest ? chip(L('guest')) : null, a.roles.map(function (r) { return chip(r); }),
+      a.bannedUntil !== null ? chip(L('banned') + ' ' + (a.bannedUntil ? L('until') + ' ' + date(a.bannedUntil) : L('untilLifted')), 'bad') : null, a.mutedUntil !== null ? chip(L('muted') + ' ' + L('until') + ' ' + date(a.mutedUntil), 'bad') : null];
+  }
+  function accountTable(rows) {
+    return table([L('account'), L('characters'), L('created')], rows.map(function (a) {
+      return [[el('div', { className: 'any' }, a.email || ''), player(a.id), ' ', marks(a)], a.characters.join(', ') || '—', a.created ? date(a.created) : '—'];
+    }));
+  }
+  async function accounts() {
+    var url = '/admin/accounts?q=' + encodeURIComponent(seek.q) + '&is=' + seek.is, page = await api('GET', url), rows = page.accounts, box = el('div', {});
+    var draw = function () {
+      box.replaceChildren(accountTable(rows), page.next ? el('p', {}, el('button', { type: 'button', onclick: act(async function () {
+        page = await api('GET', url + '&after=' + encodeURIComponent(page.next));
+        rows = rows.concat(page.accounts);
+        draw();
+        return '';
+      }, false) }, L('more'))) : '');
+    };
+    draw();
+    return box;
+  }
+  async function people() {
+    var lists = can('accounts'), note = L(lists ? 'listNote' : 'findNote'), q = el('input', { value: looking || seek.q, autocomplete: 'off' });
+    var is = select([['', L('all')], ['roles', L('withRole')], ['banned', L('banned')], ['muted', L('muted')]], seek.is);
+    var search = act(function () {
+      var text = q.value.trim();
+      looking = lists ? '' : text;
+      if (lists) seek = { q: text, is: is.value };
+      return '';
+    });
+    is.addEventListener('change', search);
+    var out = [top(L('people')), el('form', { className: 'row', onsubmit: search }, field(note, q), lists ? field(L('show'), is) : null, el('button', { className: 'main', style: 'margin-bottom:8px' }, L('search')))];
+    if (!looking) return lists ? out.concat(await accounts()) : out;
+    if (lists) out.push(el('p', {}, el('button', { type: 'button', onclick: act(function () { looking = ''; return ''; }) }, '← ' + L('back'))));
     var x = await api('GET', '/admin/account?q=' + encodeURIComponent(looking)), a = x.account, id = a.id;
     var post = function (path, body) { return function () { return api('POST', '/admin/' + path, Object.assign({ accountId: id }, body())); }; };
-    out.push(el('div', { className: 'card' }, el('h2', { className: 'text' }, id), el('p', {}, a.guest ? chip(L('guest')) : null, a.roles.map(function (r) { return chip(r); }),
-      x.bannedUntil !== null ? chip(L('banned') + ' ' + (x.bannedUntil ? L('until') + ' ' + date(x.bannedUntil) : L('untilLifted')), 'bad') : null, x.mutedUntil !== null ? chip(L('muted') + ' ' + L('until') + ' ' + date(x.mutedUntil), 'bad') : null),
+    out.push(el('div', { className: 'card' }, el('h2', { className: 'text' }, id), el('p', {}, marks({ guest: a.guest, roles: a.roles, bannedUntil: x.bannedUntil, mutedUntil: x.mutedUntil })),
       el('p', { className: 'soft' }, [a.email, a.keys.length + ' ' + L('keys'), x.items + ' ' + L('items')].concat(Object.keys(x.balances).map(function (c) { return x.balances[c] + ' ' + c; })).filter(Boolean).join(' · ')),
       x.reports ? [el('h3', {}, L('reports') + ' (' + x.reports.total + ')'), said(x.reports)] : null, can('judge') ? judge(id, !!x.reports) : null));
     var acts = [], span = select(['hour', 'day', 'week', 'month'].map(function (k) { return [k, L(k)]; }));
@@ -363,15 +429,51 @@ tr.group td { background: var(--chip); font-weight: 600; }
         return post('grant', function () { return { grant: g }; })();
       }) }, field(L('money'), money), field(L('things'), items), el('button', { style: 'margin-bottom:8px' }, L('give'))));
     }
-    if (can('roles')) {
-      var roles = el('input', { value: a.roles.join(', '), autocomplete: 'off' });
-      acts.push(el('form', { className: 'row', onsubmit: act(post('roles', function () { return { roles: list(roles.value) }; })) }, field(L('roles') + ' (' + L('listOf') + ')', roles), el('button', { style: 'margin-bottom:8px' }, L('save'))));
-    }
+    if (can('roles')) acts.push(rolesForm(a, (await api('GET', '/admin/roles')).roles));
     if (acts.length) out.push(el('div', { className: 'card' }, el('h2', {}, L('actions')), acts));
     if (x.verdicts && x.verdicts.length) out.push(el('div', { className: 'card' }, el('h2', {}, L('verdicts')), x.verdicts.map(function (v) {
       return el('div', {}, verdictText(v), v.status === 'stands' ? danger(L('overturn'), act(function () { return overturn(v.id, ''); })) : null);
     })));
     return out;
+  }
+
+  // ---------- the staff and its roles ----------
+  /** What a role may do, in words. */
+  function mayText(perms) { return perms.map(function (p) { return p === '*' ? L('p_all') : TEXTS['p_' + p] ? L('p_' + p) : p; }).join(', '); }
+  /** Whether whoever is here may give that role: only somebody who may do all of it. */
+  function mine(perms) { return perms.every(function (p) { return can(p); }); }
+  function rolesForm(a, all) {
+    var names = Object.keys(all).sort(), boxes = names.map(function (n) {
+      var c = check(n, a.roles.indexOf(n) >= 0);
+      c.input.disabled = !mine(all[n]);
+      c.label.title = mayText(all[n]);
+      return { name: n, input: c.input, label: c.label };
+    });
+    var others = el('input', { value: a.roles.filter(function (r) { return names.indexOf(r) < 0; }).join(', '), autocomplete: 'off' });
+    return el('form', { onsubmit: act(function () {
+      return api('POST', '/admin/roles', { accountId: a.id, roles: boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.name; }).concat(list(others.value)) });
+    }) }, el('h3', {}, L('roles')), el('div', { className: 'row' }, boxes.map(function (b) { return b.label; })), el('div', { className: 'row' }, field(L('otherRoles'), others), el('button', { style: 'margin-bottom:8px' }, L('save'))), el('p', { className: 'soft' }, L('teamNote')));
+  }
+  async function team() {
+    var all = (await api('GET', '/admin/roles')).roles, names = Object.keys(all).sort(), rows = [], after = null;
+    for (var i = 0; i < 20; i++) {
+      var page = await api('GET', '/admin/accounts?is=roles&limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
+      rows = rows.concat(page.accounts);
+      after = page.next;
+      if (!after) break;
+    }
+    // Those who may do something here go first.
+    var works = function (a) { return a.roles.some(function (r) { return all[r] && all[r].length; }) ? 0 : 1; };
+    rows.sort(function (x, y) { return works(x) - works(y); });
+    var may = names.filter(function (n) { return mine(all[n]); }), who = el('input', { required: true, maxLength: 254, autocomplete: 'off' }), role = select([['', '—']].concat(may.map(function (n) { return [n, n]; })));
+    role.required = true;
+    return [top(L('team')), accountTable(rows), after ? el('p', { className: 'soft' }, rows.length + ' ' + L('shown')) : null,
+      may.length ? el('form', { className: 'card', style: 'margin-top:14px', onsubmit: act(async function () {
+        var a = (await api('GET', '/admin/account?q=' + encodeURIComponent(who.value.trim()))).account;
+        if (a.roles.indexOf(role.value) >= 0) throw new Error(L('hasIt'));
+        await api('POST', '/admin/roles', { accountId: a.id, roles: a.roles.concat(role.value) });
+      }) }, el('h2', {}, L('addRole')), el('div', { className: 'row' }, field(L('person'), who), field(L('role1'), role), el('button', { className: 'main', style: 'margin-bottom:8px' }, L('addRole'))), el('p', { className: 'soft' }, L('teamNote'))) : null,
+      el('h3', {}, L('theRoles')), table([L('role1'), L('theRoles')], names.map(function (n) { return [chip(n), mayText(all[n]) || '—']; }))];
   }
 
   // ---------- what is published ----------
@@ -450,6 +552,43 @@ tr.group td { background: var(--chip); font-weight: 600; }
       el('h3', {}, L('who')), el('div', { className: 'row' }, Object.keys(many).map(function (k) { return field(L(k), many[k]); }), field(L('percent'), percent)), el('div', { className: 'row' }, devices.map(function (d) { return d.label; })),
       can('grant') ? [el('h3', {}, L('gift')), el('div', { className: 'row' }, field(L('money'), money), field(L('things'), items))] : null, el('p', {}, el('button', { className: 'main' }, L('publishNew'))));
   }
+  /** What is published, on the days of a month; 'publish' opens the form for a day. */
+  function calendar(all, publish) {
+    var lang = navigator.language || 'en', box = el('div', { className: 'card' });
+    var at = function (y, m, d) { return new Date(y, m, d).getTime(); }, now = new Date();
+    if (month === null) month = at(now.getFullYear(), now.getMonth(), 1);
+    var name = function (p) { return textOf(p.title) || textOf(p.body).slice(0, 60) || p.id; };
+    /** What goes on between two times: of several versions of one thing, the last (it comes first in all). */
+    var during = function (from, to) {
+      var on = {};
+      all.forEach(function (p) { if (!on[p.id] && p.from < to && (p.until ? p.until > from && p.until > p.from : p.from >= from)) on[p.id] = p; });
+      return Object.keys(on).map(function (id) { return on[id]; }).sort(function (a, b) { return a.from - b.from; });
+    };
+    var draw = function (focus) {
+      var y = new Date(month).getFullYear(), m = new Date(month).getMonth(), first = 1 - (new Date(y, m, 1).getDay() + 6) % 7, cells = [], days = [], picked = null;
+      for (var i = 0; i < 7; i++) days.push(el('span', {}, new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: 'short' }))); // (a Monday)
+      for (var d = first; d < first + 42; d++) {
+        if ((d - first) % 7 === 0 && at(y, m, d) >= at(y, m + 1, 1)) break;
+        (function (from, to) {
+          var on = during(from, to), when = new Date(from), press = function () { day = day === from ? null : from; draw(from); };
+          var b = el('button', { type: 'button', className: (when.getMonth() === m ? '' : 'off ') + (from <= Date.now() && Date.now() < to ? 'now' : ''), 'aria-pressed': String(day === from), 'aria-label': when.toLocaleDateString(lang, { day: 'numeric', month: 'long' }) + (on.length ? ': ' + on.map(name).join(', ') : ''), onclick: press },
+            el('b', {}, String(when.getDate())), on.slice(0, 4).map(function (p) { return el('i', { className: p.type }, name(p)); }), on.length > 4 ? el('small', {}, '+' + (on.length - 4)) : null);
+          if (day === from) picked = { from: from, to: to, on: on, when: when };
+          if (focus === from) focus = b;
+          cells.push(b);
+        })(at(y, m, d), at(y, m, d + 1));
+      }
+      var go = function (n) { return function () { month = at(y, m + n, 1); day = null; draw(); }; };
+      box.replaceChildren(el('div', { className: 'top' }, el('h2', {}, new Date(month).toLocaleDateString(lang, { month: 'long', year: 'numeric' })),
+        el('button', { type: 'button', 'aria-label': L('prev'), onclick: go(-1) }, '‹'), el('button', { type: 'button', onclick: function () { month = day = null; box.replaceWith(calendar(all, publish)); } }, L('today')), el('button', { type: 'button', 'aria-label': L('next'), onclick: go(1) }, '›')),
+      el('div', { className: 'cal', role: 'group', 'aria-label': L('calendar') }, days, cells), picked ? el('div', {}, el('h3', {}, picked.when.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })), picked.on.length ? picked.on.map(function (p) {
+        return el('p', {}, chip(L(p.type)), name(p) + ' ', el('span', { className: 'soft' }, date(p.from) + ' → ' + (p.until ? date(p.until) : L('always'))));
+      }) : el('p', { className: 'soft' }, L('none')), picked.to > Date.now() ? el('button', { type: 'button', onclick: function () { publish({ from: picked.from }); } }, L('onDay')) : null) : el('p', { className: 'soft' }, L('calNote')));
+      if (focus && focus.focus) focus.focus();
+    };
+    draw();
+    return box;
+  }
   async function published() {
     var all = (await api('GET', '/admin/publications')).publications.reverse(), now = Date.now(), form = el('div', { style: 'scroll-margin-top:64px' });
     var open = function (p) {
@@ -465,7 +604,7 @@ tr.group td { background: var(--chip); font-weight: 600; }
           p.body && p.title ? el('p', { className: 'text' }, textOf(p.body)) : null, p.content ? el('p', { className: 'text soft' }, Object.keys(p.content).map(function (k) { return k + ' = ' + JSON.stringify(p.content[k]); }).join('\n')) : null);
       })] : null;
     };
-    return [top(L('published'), el('button', { type: 'button', className: 'main', onclick: function () { open(); } }, L('publishNew'))), form,
+    return [top(L('published'), el('button', { type: 'button', className: 'main', onclick: function () { open(); } }, L('publishNew'))), calendar(all, open), form,
       group('going', function (p) { return p.from <= now && !(p.until <= now); }), group('waiting', function (p) { return p.from > now; }), group('ended', function (p) { return p.until <= now; }), all.length ? null : el('p', { className: 'soft' }, L('none'))];
   }
 
@@ -491,17 +630,17 @@ tr.group td { background: var(--chip); font-weight: 600; }
   }
 
   // ---------- signing in, and the tabs each may see ----------
-  var TABS = [['online', online, ['flags']], ['reports', reports, ['judge']], ['appeals', appeals, ['judge']], ['find', find, ['flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles']], ['published', published, ['announce', 'config']], ['rooms', rooms, ['rooms']], ['server', server, ['maintenance']], ['activity', activity, ['flags']]];
+  var TABS = [['online', online, ['flags']], ['reports', reports, ['judge']], ['appeals', appeals, ['judge']], ['people', people, ['accounts', 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles']], ['team', team, ['roles']], ['published', published, ['announce', 'config']], ['rooms', rooms, ['rooms']], ['server', server, ['maintenance']], ['activity', activity, ['flags']]];
   var shown = 0;
   async function show(name) {
     tab = name;
     var mine = TABS.filter(function (t) { return can.apply(null, t[2]); }), turn = ++shown;
-    $('tabs').replaceChildren.apply($('tabs'), mine.map(function (t) { return el('button', { type: 'button', 'aria-current': t[0] === name ? 'page' : null, onclick: function () { say(''); act(function () { tab = t[0]; return ''; })(); } }, L(t[0])); }));
+    $('tabs').replaceChildren.apply($('tabs'), mine.map(function (t) { return el('button', { type: 'button', 'aria-current': t[0] === name ? 'page' : null, onclick: function () { say(''); if (t[0] === 'people') looking = ''; act(function () { tab = t[0]; return ''; })(); } }, L(t[0])); }));
     try {
       var kids = await mine.find(function (t) { return t[0] === name; })[1]();
       if (turn === shown) $('view').replaceChildren(el('div', {}, kids));
     } catch (e) {
-      if (turn === shown && name === 'find') $('view').replaceChildren(el('div', {}, (looking = '', await find())));
+      if (turn === shown && name === 'people' && looking) $('view').replaceChildren(el('div', {}, (looking = '', await people())));
       throw e;
     }
   }
@@ -509,6 +648,8 @@ tr.group td { background: var(--chip); font-weight: 600; }
     auth = {};
     may = {};
     looking = '';
+    seek = { q: '', is: '' };
+    month = day = null;
     shown++;
     $('tabs').hidden = $('out').hidden = true;
     $('who').textContent = '';

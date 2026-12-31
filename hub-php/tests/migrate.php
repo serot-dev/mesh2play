@@ -9,6 +9,7 @@ $cfg = require $argv[1];
 $db = new \Mesh2Play\Hub\Db((string) $cfg['dsn'], $cfg['db_user'] ?? null, $cfg['db_pass'] ?? null);
 $db->migrate();
 $db->pdo->exec('DROP TABLE m2p_seats');
+$db->pdo->exec('DROP TABLE m2p_edges');
 // Before schema 35: a table that is gone, and who is in a room through an edge hub.
 $db->pdo->exec('CREATE TABLE m2p_revocations (account VARCHAR(36) PRIMARY KEY, at BIGINT NOT NULL)');
 try {
@@ -17,6 +18,8 @@ try {
 }
 // A column added in a later version (an install from before auctions): re-added by migrate().
 $db->pdo->exec('ALTER TABLE m2p_listings DROP COLUMN buyout');
+// (SQLite drops no column that has an index.)
+$db->pdo->exec(str_starts_with((string) $cfg['dsn'], 'mysql') ? 'DROP INDEX m2p_accounts_muted ON m2p_accounts' : 'DROP INDEX m2p_accounts_muted');
 $db->pdo->exec('ALTER TABLE m2p_accounts DROP COLUMN muted_until');
 // Before schema 30: what a report took with no proof, and the empty row of an erased account (a banned one stays).
 $db->upsert('m2p_reputation', ['node' => str_repeat('e', 64), 'score' => -13], ['node']);
@@ -63,6 +66,7 @@ $db->run("DELETE FROM m2p_accounts WHERE id = 'migrate-banned'");
 $db->pdo->query('SELECT buyout FROM m2p_listings WHERE 1 = 0');
 $db->pdo->query('SELECT muted_until FROM m2p_accounts WHERE 1 = 0');
 $db->pdo->query('SELECT edge FROM m2p_presence WHERE 1 = 0');
+$db->pdo->query('SELECT run FROM m2p_edges WHERE 1 = 0');
 $db->run("INSERT INTO m2p_seats (account, peer, tab, expires) VALUES ('migrate-test', 'x', 'x', 1)");
 $db->run("DELETE FROM m2p_seats WHERE account = 'migrate-test'");
 try {

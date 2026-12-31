@@ -6,6 +6,8 @@ import { fail } from '../errors';
 import { verdictView } from '../justice';
 import { DEFAULT_STAFF_ROLES } from '../options';
 import { safeEqual } from '../payments';
+import { emailKey } from '../text';
+import type { AdminAccountRow } from '../types';
 import type { Hub } from './hub';
 import type { SessionsHelpers } from './sessions';
 import type { Account, State } from './state';
@@ -45,12 +47,12 @@ export function staffHelpers({ o, authed, accounts, staffLog, now, seats }: Stat
     seats.delete(a.id);
   };
 
-  return { permsOf, staff, target, log, kick };
+  return { staffRoles, permsOf, staff, target, log, kick };
 }
 
 export function staffRoutes({
   route, staff, body, target, now, setBan, view, log, kick, permsOf, accounts, authed, keyOwner, isBanned, economy, justice, flags, staffLog, qInt,
-  presence, peerInfo,
+  presence, peerInfo, staffRoles, characters,
 }: Hub): void {
   route('POST', '/admin/ban', async (req) => {
     const who = await staff(req, 'ban');
@@ -95,6 +97,12 @@ export function staffRoutes({
     return view(a!);
   });
 
+  /** The roles this hub knows, and what each may do. */
+  route('GET', '/admin/roles', async (req) => {
+    await staff(req, 'roles');
+    return { roles: staffRoles };
+  });
+
   /** Who asks, and what it may do (`*`: everything): what the staff page shows. */
   route('GET', '/admin/me', async (req) => {
     if (req.headers.has('x-admin-token')) return { actor: (await staff(req)).actor, may: ['*'] };
@@ -106,7 +114,7 @@ export function staffRoutes({
 
   /** An account, by its id, one of its keys or its email: what the staff needs to help or judge it. */
   route('GET', '/admin/account', async (req, url) => {
-    const { may } = await staff(req, 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles'), q = (url.searchParams.get('q') ?? '').trim();
+    const { may } = await staff(req, 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles', 'accounts'), q = (url.searchParams.get('q') ?? '').trim();
     if (!q || q.length > 254) fail(400, 'bad_request');
     const id = q.includes('@') ? [...accounts.values()].find((x) => x.email === q.toLowerCase())?.id : keyOwner.get(q) ?? q;
     const a = accounts.get(id ?? '') ?? fail(404, 'not_found');
@@ -115,6 +123,33 @@ export function staffRoutes({
       account: view(a!), bannedUntil: isBanned(a!) ? a!.bannedUntil ?? 0 : null, mutedUntil: (a!.mutedUntil ?? 0) > now() ? a!.mutedUntil! : null,
       balances: economy.assets(a!.id, { limit: 1 }).balances, items: economy.itemsOf(a!.id),
       ...(judge ? { reports: justice.about(a!.id), verdicts: justice.list({ account: a!.id }).map(verdictView) } : {}),
+    };
+  });
+
+  /**
+   * The accounts, the newest first, a page at a time (`after` = the `next` of the page before):
+   * those whose email, id or character's name starts with `q`, or with that device key; and of
+   * them (`is`) those with a role, banned or muted.
+   */
+  route('GET', '/admin/accounts', async (req, url) => {
+    const raw = url.searchParams.get('q') ?? '', is = url.searchParams.get('is') ?? '', after = url.searchParams.get('after') ?? '';
+    await staff(req, 'accounts', ...(is === 'roles' ? ['roles'] : []));
+    const limit = Math.min(100, Math.max(1, qInt(url, 'limit', 50))), from = /^(\d{1,15})\.([\w-]{1,36})$/.exec(after);
+    // (U+FFFD: what was not UTF-8.)
+    if ([...raw].length > 254 || /[\0\ufffd]/.test(raw) || !['', 'roles', 'banned', 'muted'].includes(is) || (after && !from)) fail(400, 'bad_request');
+    const q = emailKey(raw), name = q.toLowerCase(), t = now(), made = (a: Account) => a.created ?? 0;
+    const found = (a: Account) => !q || a.email?.startsWith(q) || a.id.startsWith(q) || keyOwner.get(q) === a.id || characters.get(a.id)?.some((c) => c.name.toLowerCase().startsWith(name));
+    const wanted = (a: Account) => (is === 'roles' ? !!a.roles?.length : is === 'banned' ? isBanned(a) : is === 'muted' ? (a.mutedUntil ?? 0) > t : true);
+    const all = [...accounts.values()]
+      .filter((a) => (!from || made(a) < Number(from[1]) || (made(a) === Number(from[1]) && a.id < from[2]!)) && wanted(a) && found(a))
+      .sort((x, y) => made(y) - made(x) || (x.id < y.id ? 1 : -1));
+    const page = all.slice(0, limit), last = page.at(-1);
+    return {
+      accounts: page.map((a): AdminAccountRow => ({
+        id: a.id, email: a.email, created: made(a), guest: a.guest === true, roles: [...(a.roles ?? [])].sort(), characters: (characters.get(a.id) ?? []).map((c) => c.name),
+        bannedUntil: isBanned(a) ? a.bannedUntil ?? 0 : null, mutedUntil: (a.mutedUntil ?? 0) > t ? a.mutedUntil! : null,
+      })),
+      next: all.length > limit ? `${made(last!)}.${last!.id}` : null,
     };
   });
 

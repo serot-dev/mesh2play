@@ -122,7 +122,7 @@ Los recibos finales `grant` / `consume` / `modify` actualizan saldos, objetos, a
 | Salas con amigos | `invite`, `invites`, `dismissInvite` | [Salas y emparejamiento](/es/guide/rooms) |
 | Mensajes | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/es/guide/chat) |
 | Un mundo que se queda | `sharedGet`, `sharedPut`, `sharedList` | [Guardar y compartir un espacio](/es/guide/shared-world) |
-| Operador | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [Instalar el hub](/es/guide/hub) |
+| Operador | `adminMe`, `adminAccount`, `adminAccounts`, `adminRoles`, `adminRoleList`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline`, `adminEdges` | [Instalar el hub](/es/guide/hub) |
 | Noticias, eventos y configuración | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Llevar el juego](/es/guide/operations#noticias-eventos-y-configuracion) |
 | Avisos, veredictos y apelaciones | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [El hub](/es/guide/operations#avisos-veredictos-y-apelaciones) |
 

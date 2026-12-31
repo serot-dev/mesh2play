@@ -6,18 +6,23 @@
  */
 import { toBase64Url } from '@mesh2play/core';
 import { z } from 'zod';
-import { EDGE_RULES } from '../edges';
+import { EDGE_RULES, type EdgeInfo } from '../edges';
 import { Fail, fail } from '../errors';
 import { MAX_BODY } from '../node-handler';
 import { safeEqual } from '../payments';
 import { textOf } from '../text';
-import type { EdgeRelayAnswer } from '../types';
+import type { EdgeRelayAnswer, EdgeStatus } from '../types';
 import type { Hub } from './hub';
 import type { SessionsHelpers } from './sessions';
 import type { Account, State } from './state';
 import type { StatusHelpers } from './status';
 
-export function edgesHelpers({ now, hmac, accounts, notBanned, gate }: State & StatusHelpers & SessionsHelpers) {
+/** Runs of an edge hub kept for the staff: those that asked this recently. */
+const RUN_MS = 300_000;
+/** An edge hub asks for signals every 20 s at most, and says it is there every minute: silent for longer, that run is over. */
+const SILENT_MS = 90_000;
+
+export function edgesHelpers({ now, hmac, accounts, notBanned, gate, edgeRuns, viaEdge, presence }: State & StatusHelpers & SessionsHelpers) {
   /** What a player gives its edge hub: "this account is mine", for a while. It opens no session. */
   const edgePass = async (a: Account): Promise<string> => {
     const payload = toBase64Url(JSON.stringify({ sub: a.id, v: a.sv, exp: now() + EDGE_RULES.passMs }));
@@ -35,11 +40,37 @@ export function edgesHelpers({ now, hmac, accounts, notBanned, gate }: State & S
     return a;
   };
 
-  return { edgePass, passHolder };
+  /** An edge hub asked something: with its `run`, for its players; without, to be in the game itself. */
+  const edgeSeen = (key: string, run = '') => {
+    const runs = edgeRuns.get(key) ?? new Map<string, { since: number; seen: number }>(), t = now();
+    for (const [r, { seen }] of runs) if (r && seen < t - RUN_MS) runs.delete(r);
+    runs.set(run, { since: runs.get(run)?.since ?? t, seen: t });
+    edgeRuns.set(key, runs);
+  };
+  /** How an edge hub is doing, for the staff. (Never its run: whoever has it and the key gets its players' signals.) */
+  const edgeStatus = (key: string): Omit<EdgeStatus, keyof EdgeInfo> => {
+    const t = now(), all = [...(edgeRuns.get(key) ?? [])], here = all.filter(([run, r]) => run && r.seen >= t - SILENT_MS).map(([, r]) => r);
+    const since = here.length ? Math.max(...here.map((r) => r.since)) : null;
+    const peers = new Set<string>(), rooms = new Set<string>(), mine = new Set(all.map(([run]) => run));
+    for (const [at, run] of viaEdge) {
+      const cut = at.lastIndexOf('|'), room = at.slice(0, cut), peer = at.slice(cut + 1);
+      if (!mine.has(run) || (presence.get(room)?.get(peer) ?? 0) < t) continue;
+      peers.add(peer);
+      rooms.add(room);
+    }
+    return {
+      up: [...presence.values()].some((m) => (m.get(key) ?? 0) >= t), seen: all.length ? Math.max(...all.map(([, r]) => r.seen)) : null, since,
+      players: peers.size, rooms: rooms.size,
+      // (One that was started again is not two: the one before asked for nothing since.)
+      copies: here.filter((r) => r.seen > since! || r.since === since).length,
+    };
+  };
+
+  return { edgePass, passHolder, edgeSeen, edgeStatus };
 }
 
 export function edgesRoutes({
-  o, now, route, body, authed, edgeKeys, passHolder, ownsKey, takeSeat, present, absent, viaEdge, whoIsIn, deliver, latestMail, inbox, outbox, waiters, status,
+  o, now, route, body, authed, staff, edges, edgeKeys, edgeSeen, edgeStatus, passHolder, ownsKey, takeSeat, present, absent, viaEdge, whoIsIn, deliver, latestMail, inbox, outbox, waiters, status,
   Room, Peer, Tab, Info,
 }: Hub): void {
   const Pass = z.string().max(1024), Run = z.string().regex(/^[0-9a-f]{32}$/), Id = z.number().int().min(0);
@@ -52,11 +83,18 @@ export function edgesRoutes({
   });
   const recent = <T extends { id: number; at: number }>(list: readonly T[] | undefined, after: number) => (list ?? []).filter((m) => m.id > after && m.at > now() - 120_000);
 
+  /** The edge hubs this hub lists, and how each one is doing. */
+  route('GET', '/admin/edges', async (req) => {
+    await staff(req, 'flags');
+    return { edges: edges.map((e): EdgeStatus => ({ ...e, ...edgeStatus(e.key) })) };
+  });
+
   route('POST', '/edge/relay', async (req): Promise<EdgeRelayAnswer> => {
     const me = await authed(req);
-    if (!me.keys.some((k) => edgeKeys.has(k))) fail(403, 'forbidden');
+    const key = me.keys.find((k) => edgeKeys.has(k)) ?? fail(403, 'forbidden');
     // `run` is this edge hub's own, new each time it starts: whoever has its key and not that gets no signal of its players.
     const { run, after, wait = 0, enter = [], leave = [], send = [], rooms = [] } = await body(req, Batch, MAX_BODY);
+    edgeSeen(key, run);
     const holders = new Map<string, Promise<Account>>();
     const holder = (pass: string) => {
       const h = holders.get(pass) ?? passHolder(pass);

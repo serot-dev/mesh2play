@@ -23,16 +23,78 @@ trait Edges
     /** Signals this recent are told again each time: one with a lower id may still be on its way to the database. */
     private const EDGE_AGAIN_MS = 3000;
 
+    /** Runs of an edge hub kept for the staff, and how long one that is silent still counts: as in the Node hub. */
+    private const EDGE_RUN_MS = 300_000;
+    private const EDGE_SILENT_MS = 90_000;
+
     /** @return list<array{0:string,1:string,2:callable}> */
     private function edgesRoutes(): array
     {
-        return [['POST', '/edge/relay', fn ($c) => $this->edgeRelay($c)]];
+        return [
+            ['GET', '/admin/edges', fn ($c) => $this->adminEdges($c)],
+            ['POST', '/edge/relay', fn ($c) => $this->edgeRelay($c)],
+        ];
     }
 
     private function isEdge(string $account): bool
     {
+        return $this->edgeKeyOf($account) !== null;
+    }
+
+    /** The key of the edge hub with that account; null: it is not one. */
+    private function edgeKeyOf(string $account): ?string
+    {
         $edges = array_keys($this->edges());
-        return $edges && $this->db->one('SELECT 1 FROM m2p_keys WHERE account = ? AND retired IS NULL AND pk IN (' . implode(', ', array_fill(0, count($edges), '?')) . ')', [$account, ...$edges]);
+        return $edges ? $this->db->one('SELECT pk FROM m2p_keys WHERE account = ? AND retired IS NULL AND pk IN (' . implode(', ', array_fill(0, count($edges), '?')) . ')', [$account, ...$edges])['pk'] ?? null : null;
+    }
+
+    /** An edge hub asked something: with its `$run`, for its players; without, to be in the game itself. Written every 10 s at most. */
+    private function edgeSeen(string $key, string $run = ''): void
+    {
+        $t = $this->now();
+        $had = $this->db->one('SELECT seen FROM m2p_edges WHERE pk = ? AND run = ?', [$key, $run]);
+        if ($had && (int) $had['seen'] > $t - 10000) {
+            return;
+        }
+        $this->db->ephemeralTx(function () use ($key, $run, $t, $had) {
+            if (!$had) {
+                $this->db->run("DELETE FROM m2p_edges WHERE pk = ? AND run <> '' AND seen < ?", [$key, $t - self::EDGE_RUN_MS]);
+            }
+            $this->db->upsert('m2p_edges', ['pk' => $key, 'run' => $run, 'since' => $t, 'seen' => $t], ['pk', 'run'], ['seen']);
+        });
+    }
+
+    /** The edge hubs this hub lists, and how each one is doing. (Never its run: whoever has it and the key gets its players' signals.) */
+    private function adminEdges(array $c): array
+    {
+        $this->staff($c, 'flags');
+        $edges = $this->edges();
+        if (!$edges) {
+            return ['edges' => []];
+        }
+        $t = $this->now();
+        $in = implode(', ', array_fill(0, count($edges), '?'));
+        $keys = array_keys($edges);
+        $up = array_column($this->db->all("SELECT DISTINCT peer FROM m2p_presence WHERE expires >= ? AND peer IN ($in)", [$t, ...$keys]), 'peer');
+        $through = array_column($this->db->all(
+            "SELECT e.pk, COUNT(DISTINCT p.peer) AS players, COUNT(DISTINCT p.room) AS rooms FROM m2p_edges e JOIN m2p_presence p ON p.edge = e.run WHERE e.run <> '' AND e.pk IN ($in) AND p.expires >= ? GROUP BY e.pk",
+            [...$keys, $t],
+        ), null, 'pk');
+        $runs = [];
+        foreach ($this->db->all("SELECT pk, run, since, seen FROM m2p_edges WHERE pk IN ($in)", $keys) as $r) {
+            $runs[$r['pk']][] = ['run' => $r['run'], 'since' => (int) $r['since'], 'seen' => (int) $r['seen']];
+        }
+        return ['edges' => array_map(static function (array $e) use ($t, $up, $through, $runs): array {
+            $all = $runs[$e['key']] ?? [];
+            $here = array_filter($all, static fn ($r) => $r['run'] !== '' && $r['seen'] >= $t - self::EDGE_SILENT_MS);
+            $since = $here ? max(array_column($here, 'since')) : null;
+            return $e + [
+                'up' => in_array($e['key'], $up, true), 'seen' => $all ? max(array_column($all, 'seen')) : null, 'since' => $since,
+                'players' => (int) ($through[$e['key']]['players'] ?? 0), 'rooms' => (int) ($through[$e['key']]['rooms'] ?? 0),
+                // (One that was started again is not two: the one before asked for nothing since.)
+                'copies' => count(array_filter($here, static fn ($r) => $r['seen'] > $since || $r['since'] === $since)),
+            ];
+        }, array_values($edges))];
     }
 
     /** What a player gives its edge hub: "this account is mine", for a while. It opens no session. */
@@ -86,9 +148,7 @@ trait Edges
     private function edgeRelay(array $c): array
     {
         $me = $this->authed($c);
-        if (!$this->isEdge($me['id'])) {
-            throw new Fail(403, 'forbidden');
-        }
+        $key = $this->edgeKeyOf($me['id']) ?? throw new Fail(403, 'forbidden');
         $b = $this->json($c, 512 * 1024);
         // `run` is this edge hub's own, new each time it starts: whoever has its key and not that gets no signal of its players.
         $run = self::match('/^[0-9a-f]{32}$/D', $b->run ?? null);
@@ -111,6 +171,7 @@ trait Edges
             throw new Fail(400, 'bad_request');
         }
         $rooms = array_map(static fn ($r) => self::match(self::ROOM, $r), $rooms);
+        $this->edgeSeen($key, $run);
 
         $holders = [];
         $holder = function (string $pass) use (&$holders): array {

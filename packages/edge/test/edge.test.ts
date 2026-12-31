@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket as Ws } from 'ws';
+import { HubClient, type EdgeStatus } from '@mesh2play/hub';
 import { createHub, toNodeHandler, type HubOptions } from '@mesh2play/hub/server';
 import { Mesh2Play, MemoryStore, joinWorld, own, shared, type JoinOptions, type World } from 'mesh2play';
 import { edgeKey, createEdge, type Edge, type EdgeOptions } from '../src';
@@ -99,7 +100,14 @@ const chest = shared<Chest, null>({
 
 describe('an edge hub', () => {
   it('two players whose networks let no UDP through play together in a moment, with nothing said in the game', async () => {
-    const { player, edges } = await app();
+    const { url, player, edges } = await app(), staff = new HubClient({ url });
+    const how = async () => (await staff.adminEdges('admin-token')).edges[0]!;
+    /** (What it tells the hub takes a moment to get there.) */
+    const soon = async (ok: (x: EdgeStatus) => boolean) => {
+      for (let i = 0; i < 100 && !ok(await how()); i++) await new Promise((r) => setTimeout(r, 20));
+      return how();
+    };
+    expect(await soon((x) => x.up)).toMatchObject({ up: true, since: null, players: 0, copies: 0 }); // nobody plays through it yet
     const a = await player();
     await until(() => a.net().edge !== null, 'linked with the edge hub');
     expect(a.net().edge).toMatchObject({ region: 'r0' });
@@ -109,6 +117,9 @@ describe('an edge hub', () => {
     b.move(1);
     await until(() => (a.view<{ x: number }>('dot').get(b.me)?.state.x ?? 0) > 10, 'one sees the other move');
     expect(edges[0]!.stats()).toMatchObject({ links: 2, carrying: 1, watching: 0, hub: true });
+    expect(await soon((x) => x.players === 2)).toMatchObject({ up: true, players: 2, copies: 1 });
+    await edges[0]!.close();
+    expect((await soon((x) => !x.up)).up).toBe(false);
   });
 
   it('its edge hub goes: they go on through the next one; with none left the game says who it does not reach, and one that comes back is found', async () => {

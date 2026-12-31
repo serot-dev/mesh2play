@@ -13,16 +13,17 @@ Abre `/admin` en tu hub (`https://tu-hub/admin`, también desde una subcarpeta; 
 
 | Pestaña | Qué hace | Permiso |
 |---|---|---|
-| Conectados | Cada sala, sus jugadores y cómo está conectado cada uno | `flags` |
+| Conectados | Cada sala, sus jugadores y cómo está conectado cada uno; y cada [edge hub](/es/guide/scaling#edge-hubs), si tienes: si funciona, desde cuándo y cuántos juegan a través de él | `flags` |
 | Avisos | Qué dicen jugadores y comités de quién, primero los que tienen más de cuentas con reputación | `judge` |
 | Apelaciones | Quién apeló y por qué: estaba bien, o estaba mal y se le devuelve todo | `judge` |
-| Jugador | Por cuenta, clave de dispositivo o correo: su estado, sus avisos y veredictos; decidir (con un baneo, y deshaciendo lo que ganó, que ves antes de hacerlo), silenciar, expulsar, dar, roles | el de cada cosa |
-| Publicado | Noticias, avisos, eventos, configuración y regalos: publicar, cambiar, terminar | `announce`, `config` |
+| Cuentas | Todas, primero las más nuevas: busca por el principio de un correo, del nombre de un personaje o de un id, o muestra solo las que tienen un rol, baneadas o silenciadas (`accounts`; sin él, una cuenta por su id, clave de dispositivo o correo entero). De cada una, su estado, sus avisos y veredictos; decidir (con un baneo, y deshaciendo lo que ganó, que ves antes de hacerlo), silenciar, expulsar, dar, roles | el de cada cosa |
+| Staff | Quién tiene un rol, qué puede hacer cada rol, y dar uno | `roles` |
+| Publicado | Noticias, avisos, eventos, configuración y regalos, en un calendario: publicar, cambiar, terminar | `announce`, `config` |
 | Salas | Todas las salas; cerrar una | `rooms` |
 | Servidor | El mantenimiento y la versión más nueva del juego | `maintenance` |
 | Actividad | Lo que notó el hub solo, y lo que hizo el staff | `flags` |
 
-Lo que no tiene vuelta atrás pregunta una vez más. Todo lo que hace está en la [API](/es/packages/hub-api#api-v1): `adminMe(t)` dice qué puede hacer alguien, y `adminAccount(t, q)` encuentra a un jugador.
+Lo que no tiene vuelta atrás pregunta una vez más. Todo lo que hace está en la [API](/es/packages/hub-api#api-v1): `adminMe(t)` dice qué puede hacer alguien, `adminAccount(t, q)` encuentra a un jugador, `adminAccounts(t, { q, is, after })` los da en una lista, de página en página, `adminRoleList(t)` dice qué puede hacer cada rol, y `adminEdges(t)`, cómo están los edge hubs.
 
 ### Quién está conectado
 
@@ -36,7 +37,7 @@ En código, `adminOnline(t)` (`flags`), de página en página.
 | Conexiones | A cuántos jugadores de su sala llega en directo (red local, internet, TURN), por otro jugador, por el hub, aún conectando o sin ninguna vía |
 | Lleva a otros | Parejas que lleva para otros, sus vecinos en la malla del juego, y si llega sin TURN a jugadores con NAT difícil |
 
-Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Con edge hubs, el hub ancla solo lista a los jugadores que señalizan a través de él.
+Esta nota la envía cada jugador (`describeConnections` + `HubSignaler.setInfo`) con la presencia que ya envía: ninguna petición más, y el hub solo la guarda junto a esa presencia (con hasta un minuto de retraso). Los demás jugadores de la misma sala de señalización reciben solo su parte pública (dispositivo, red, lugar en el Netmap: `publicNote`), para elegir a sus vecinos. Sirve para diagnosticar, no prueba nada: un tramposo puede mentir en ella. Un edge hub pasa la nota de cada jugador que entra por él.
 
 ![El panel del hub: quién está conectado](/captures/panel-es.png)
 
@@ -155,15 +156,17 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // una ho
 | Rol | Permisos por defecto |
 |---|---|
 | `admin` | todo (`*`) |
-| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms`, `accounts` |
 | `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | cualquier otro (`tester`, `creator`, `vip`…) | ninguno en el hub; útil para el acceso en mantenimiento y para tu juego |
 
-Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/operations#deshacer-lo-que-causo-una-trampa)), `judge` ([avisos, veredictos y apelaciones](/es/guide/operations#avisos-veredictos-y-apelaciones)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (publicar noticias, avisos y eventos; con regalo, también `grant`), `config` (publicar configuración), `maintenance` (también la versión del cliente), `roles`, `rooms` (listar y cerrar salas), `*`.
+Cámbialos con `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permisos: `grant`, `resolve`, `undo` ([lo que causó una trampa](/es/guide/operations#deshacer-lo-que-causo-una-trampa)), `judge` ([avisos, veredictos y apelaciones](/es/guide/operations#avisos-veredictos-y-apelaciones)), `trust`, `ban`, `mute`, `kick`, `flags` (las marcas, el registro del staff y quién está conectado), `announce` (publicar noticias, avisos y eventos; con regalo, también `grant`), `config` (publicar configuración), `maintenance` (también la versión del cliente), `roles` (dar roles y ver quién tiene uno), `rooms` (listar y cerrar salas), `accounts` (la lista de cuentas, con sus correos), `*`.
 
 Reglas que mantienen honrado al staff:
 
 - Solo un administrador completo (`*`, o el token de administrador) actúa sobre otro miembro del staff: un moderador no puede banear a un admin ni a un GM.
+- Nadie da un rol que pueda hacer más que él mismo.
+- La lista de cuentas enseña los correos de la gente, así que tiene su propio permiso, y un moderador no lo tiene de serie: abre la cuenta de un aviso, o una de la que le han dado el correo entero.
 - Cambiar los roles de alguien cierra sus sesiones, así que los roles nuevos cuentan desde su siguiente inicio de sesión.
 - Cada acción del staff queda en un registro: `GET /v1/admin/log` (quién, qué, a quién y cuándo; las últimas 1000).
 - La propia cuenta ve sus roles en `me()`, así que el juego puede mostrar una insignia o herramientas de GM; todo lo que mueve valor sigue pasando por las rutas de administración del hub, que comprueban el permiso.
@@ -180,6 +183,7 @@ Reglas que mantienen honrado al staff:
 | Ver a quién señalan los jugadores | `adminReports(t)` | `judge` |
 | Decidir, con un motivo que el jugador lee y puede apelar (y banear, o deshacer lo que ganó, con ello) | `adminVerdict(t, { account, kind, reason, until, undo })` | `judge` (y `ban`, `undo`) |
 | Responder a las apelaciones; si no se mantiene, todo vuelve | `adminVerdicts(t, { appealed: true })`, `adminAppeal(t, id, upheld, text)` | `judge` |
+| Encontrar una cuenta por el principio de su correo o del nombre de un personaje; ver quién está baneado | `adminAccounts(t, { q: 'ana' })` · `adminAccounts(t, { is: 'banned' })` | `accounts` |
 | Ver lo que notó el anticheat | `adminFlags(t)` | `flags` |
 
 `t` es el token de administrador, o `undefined` para usar la cuenta de staff con la sesión iniciada. Un baneo temporal acaba solo. Las marcas y los avisos son para que los mire una persona, nunca un baneo por sí mismos. Un veredicto es mejor que un baneo a secas: el jugador lee por qué y puede apelar.

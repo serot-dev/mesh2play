@@ -10,7 +10,7 @@ use PDO;
 final class Db
 {
     /** Bump when tables or indexes change (triggers an automatic migration). */
-    public const SCHEMA = 35; // 35: through which edge hub a player is in a room, and no list of void edge tickets; 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
+    public const SCHEMA = 36; // 36: when each edge hub last asked, and indexes for the staff's list of accounts; 35: through which edge hub a player is in a room, and no list of void edge tickets; 34: a rejected receipt leaves nothing; 33: a player's scores are one, whichever of its devices it played on, and it is in a room once; 32: what players sign for others an hour, apart from what they are given; 31: publications and the gifts claimed; 30: reports, verdicts and appeals (what reports took from reputation is given back); 29: what is on hold, what is owed and what each receipt changed (undo); 28: when each shared value was written, and the gifts given; 27: what players vouch for an hour (committee receipts); 26: rooms with seats; 25: presence notes (`info`) for the staff's who-is-online view; 24: PostgreSQL text columns compare byte by byte (COLLATE "C"); 21: the SQLite file made owner-only on upgrade; 22: its -wal and -shm files too; 23: expiry indexes for signals and presence
 
     public readonly PDO $pdo;
     public readonly string $driver;
@@ -321,6 +321,8 @@ final class Db
             "m2p_party_members (account VARCHAR(36) PRIMARY KEY, party VARCHAR(36) NOT NULL, pos BIGINT NOT NULL)",
             "m2p_party_invites (account VARCHAR(36) NOT NULL, party VARCHAR(36) NOT NULL, at BIGINT NOT NULL, PRIMARY KEY (account, party))",
             "m2p_invites (to_acc VARCHAR(36) NOT NULL, from_acc VARCHAR(36) NOT NULL, room VARCHAR(64) NOT NULL, at BIGINT NOT NULL, PRIMARY KEY (to_acc, from_acc))",
+            // When each edge hub (`pk`) last asked something, for the staff: one row for each time it was started (its `run`), and one with none, for when it said it is there.
+            "m2p_edges (pk CHAR(64) NOT NULL, run VARCHAR(32) NOT NULL, since BIGINT NOT NULL, seen BIGINT NOT NULL, PRIMARY KEY (pk, run))",
             "m2p_contacts (peer CHAR(64) NOT NULL, account VARCHAR(36) NOT NULL, at BIGINT NOT NULL, PRIMARY KEY (peer, account))",
             "m2p_attacked (peer CHAR(64) PRIMARY KEY, account VARCHAR(36) NOT NULL, at BIGINT NOT NULL)",
             "m2p_signals (id $auto, room VARCHAR(64) NOT NULL, to_peer CHAR(64) NOT NULL, from_peer CHAR(64) NOT NULL, data $text NOT NULL, at BIGINT NOT NULL)",
@@ -466,6 +468,9 @@ final class Db
             'm2p_verdicts_account ON m2p_verdicts (account, at)',
             'm2p_verdicts_waiting ON m2p_verdicts (waiting, at)',
             'm2p_accounts_banned ON m2p_accounts (banned)',
+            'm2p_accounts_created ON m2p_accounts (created, id)',
+            'm2p_accounts_roles ON m2p_accounts (roles)',
+            'm2p_accounts_muted ON m2p_accounts (muted_until)',
             'm2p_undo_board ON m2p_undo (board, who)',
             'm2p_undo_at ON m2p_undo (at)',
             'm2p_used_at ON m2p_used (at)',

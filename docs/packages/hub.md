@@ -122,7 +122,7 @@ Final `grant` / `consume` / `modify` receipts update balances, items, attributes
 | Rooms with friends | `invite`, `invites`, `dismissInvite` | [Rooms and matchmaking](/guide/rooms) |
 | Messages | `sendMessage`, `sendGuildMessage`, `sendPartyMessage`, `sendChannelMessage`, `messages` | [Chat](/guide/chat) |
 | A world that stays | `sharedGet`, `sharedPut`, `sharedList` | [Keep and share a space](/guide/shared-world) |
-| Operator | `adminMe`, `adminAccount`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline` | [Install the hub](/guide/hub) |
+| Operator | `adminMe`, `adminAccount`, `adminAccounts`, `adminRoles`, `adminRoleList`, `adminTrust`, `adminBan`, `adminGrant`, `adminUndo`, `adminRestore`, `adminFlags`, `adminOnline`, `adminEdges` | [Install the hub](/guide/hub) |
 | News, events and settings | `publications`, `claimGift`, `claimedGifts`; `adminPublish`, `adminWithdraw`, `adminPublications` | [Running the game](/guide/operations#news-events-and-settings) |
 | Reports, verdicts and appeals | `report`, `verdicts`, `bans`; `adminReports`, `adminVerdict`, `adminVerdicts`, `adminAppeal` | [The hub](/guide/operations#reports-verdicts-and-appeals) |
 

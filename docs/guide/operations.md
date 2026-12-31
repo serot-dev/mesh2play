@@ -13,16 +13,17 @@ Open `/admin` on your hub (`https://your-hub/admin`, also from a sub-folder; mad
 
 | Tab | What it does | Permission |
 |---|---|---|
-| Online | Each room, its players and how each one is connected | `flags` |
+| Online | Each room, its players and how each one is connected; and each [edge hub](/guide/scaling#edge-hubs), if you have any: whether it works, since when, and how many play through it | `flags` |
 | Reports | What players and committees say of whom, those with most by accounts with standing first | `judge` |
 | Appeals | Who appealed and why: it was right, or it was wrong and everything is given back | `judge` |
-| Player | By account, device key or email: its state, reports and verdicts; decide (with a ban, and undoing what it won, seen before you do it), mute, throw out, give, roles | the one for each thing |
-| Published | News, notices, events, settings and gifts: publish, change, end | `announce`, `config` |
+| Accounts | All of them, the newest first: search by the start of an email, a character's name or an id, or show only those with a role, banned or muted (`accounts`; without it, one account by its id, device key or whole email). Of each one, its state, reports and verdicts; decide (with a ban, and undoing what it won, seen before you do it), mute, throw out, give, roles | the one for each thing |
+| Staff | Who has a role, what each role may do, and giving one | `roles` |
+| Published | News, notices, events, settings and gifts, on a calendar: publish, change, end | `announce`, `config` |
 | Rooms | Every room; close one | `rooms` |
 | Server | Maintenance and the newest version of the game | `maintenance` |
 | Activity | What the hub noticed by itself, and what the staff did | `flags` |
 
-What cannot be taken back asks once more. Everything it does is in the [API](/packages/hub-api#api-v1): `adminMe(t)` says what somebody may do, and `adminAccount(t, q)` finds a player.
+What cannot be taken back asks once more. Everything it does is in the [API](/packages/hub-api#api-v1): `adminMe(t)` says what somebody may do, `adminAccount(t, q)` finds a player, `adminAccounts(t, { q, is, after })` lists them a page at a time, `adminRoleList(t)` says what each role may do, and `adminEdges(t)` how the edge hubs are.
 
 ### Who is online
 
@@ -36,7 +37,7 @@ In code, `adminOnline(t)` (`flags`), a page at a time.
 | Connections | How many players of its room it reaches directly (local network, internet, TURN), through another player, through the hub, still connecting, or with no way |
 | Carrying | Pairs it carries for others, its neighbours on the game's mesh, and whether it reaches players on hard NATs without TURN |
 
-Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. With edge hubs, the anchor hub lists only the players who signal through it.
+Players send this note themselves (`describeConnections` + `HubSignaler.setInfo`) with the presence they send anyway: no extra request, and the hub only stores it next to that presence (up to a minute old). The other players of the same signalling room get only its public part (device, network, place on the Netmap: `publicNote`), to choose their neighbours. It helps to diagnose, it proves nothing: a cheater can lie in it. An edge hub passes on the note of each player that comes through it.
 
 ![The panel of the hub: who is online](/captures/panel.png)
 
@@ -155,15 +156,17 @@ await modHub.adminMute(undefined, playerId, Date.now() + 60 * 60_000); // an hou
 | Role | Permissions by default |
 |---|---|
 | `admin` | everything (`*`) |
-| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms` |
+| `gm` | `grant`, `resolve`, `undo`, `judge`, `kick`, `announce`, `maintenance`, `flags`, `rooms`, `accounts` |
 | `moderator` | `ban`, `judge`, `mute`, `kick`, `flags`, `rooms` |
 | anything else (`tester`, `creator`, `vip`…) | none on the hub; useful for maintenance access and for your game |
 
-Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/operations#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/operations#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (publish news, notices and events; with a gift, `grant` too), `config` (publish settings), `maintenance` (also the client version), `roles`, `rooms` (list and close rooms), `*`.
+Change them with `staffRoles` (Node) / `staff_roles` (PHP): `{ admin: ['*'], support: ['grant', 'flags'], moderator: ['mute', 'kick'] }`. Permissions: `grant`, `resolve`, `undo` ([what a cheat caused](/guide/operations#undoing-what-a-cheat-caused)), `judge` ([reports, verdicts and appeals](/guide/operations#reports-verdicts-and-appeals)), `trust`, `ban`, `mute`, `kick`, `flags` (flags, the staff log and who is online), `announce` (publish news, notices and events; with a gift, `grant` too), `config` (publish settings), `maintenance` (also the client version), `roles` (give roles, and see who has one), `rooms` (list and close rooms), `accounts` (the list of accounts, with their emails), `*`.
 
 Rules that keep staff honest:
 
 - Only a full admin (`*`, or the admin token) acts on another member of staff: a moderator cannot ban an admin or a GM.
+- Nobody gives a role that may do more than they may themselves.
+- The list of accounts shows people's emails, so it has a permission of its own, which a moderator does not have by default: they open the account of a report, or one whose whole email they were given.
 - Changing someone's roles ends their sessions, so the new roles count from their next sign-in.
 - Every staff action goes to a log: `GET /v1/admin/log` (who, what, to whom, when; the last 1000).
 - Roles are visible to the account itself in `me()`, so the game can show a GM badge or tools; anything that moves value still goes through the hub's admin routes, which check the permission.
@@ -180,6 +183,7 @@ Rules that keep staff honest:
 | See whom the players point at | `adminReports(t)` | `judge` |
 | Decide, with a reason the player reads and may appeal (and ban, or undo what it won, with it) | `adminVerdict(t, { account, kind, reason, until, undo })` | `judge` (and `ban`, `undo`) |
 | Answer appeals; one not upheld gives everything back | `adminVerdicts(t, { appealed: true })`, `adminAppeal(t, id, upheld, text)` | `judge` |
+| Find an account by the start of its email or a character's name; see who is banned | `adminAccounts(t, { q: 'ana' })` · `adminAccounts(t, { is: 'banned' })` | `accounts` |
 | See what the anti-cheat noticed | `adminFlags(t)` | `flags` |
 
 `t` is the admin token, or `undefined` to use the signed-in staff account. A temporary ban ends by itself. Flags and reports are for a person to look at, never a ban on their own. A verdict is better than a bare ban: the player reads why, and may appeal.

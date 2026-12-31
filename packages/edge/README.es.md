@@ -98,7 +98,7 @@ Frente a un [servidor TURN](https://serot-dev.github.io/mesh2play/es/guide/turn#
    }
    ```
 
-`--app` es el `id` que la app da a `joinWorld`. `--proxy` toma las direcciones de los jugadores de `X-Forwarded-For`: úsalo detrás de un proxy, y nunca sin él. `GET /health` dice cómo está: `200` cuando ya ha entrado en el hub.
+`--app` es el `id` que la app da a `joinWorld`. `--proxy` toma las direcciones de los jugadores de `X-Forwarded-For`: úsalo detrás de un proxy, y nunca sin él. `GET /health` dice cómo está: `200` cuando ya ha entrado en el hub. El [panel](https://serot-dev.github.io/mesh2play/es/guide/operations#la-pagina-del-staff) del hub también lo dice, en «Conectados», con cuántos juegan a través de él, y avisa si hay dos a la vez con la misma clave.
 
 Los jugadores lo encuentran en la respuesta del hub al entrar, se enlazan con él por sí solos, preguntan al hub a través de él, y `world.net().edge` dice con cuál. La lista la da siempre el hub: para no usar ninguno, quítalo de `edges`.
 

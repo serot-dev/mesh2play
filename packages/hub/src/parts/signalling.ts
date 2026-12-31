@@ -141,7 +141,7 @@ export function signallingHelpers({ o, presence, now, peerInfo, viaEdge, seats, 
 
 export function signallingRoutes({
   o, presence, alive, route, now, authed, body, Room, Peer, Tab, Info, seatOf, takeSeat, present, absent, whoIsIn, deliver, ownsKey, peerInfo, viaEdge,
-  edges, hmac, edgeKeys, hubSeed, inbox, contacts, waiters, eligibleKey, attacked, flag, qInt, latestMail, status,
+  edges, hmac, edgeKeys, edgeSeen, hubSeed, inbox, contacts, waiters, eligibleKey, attacked, flag, qInt, latestMail, status,
 }: Hub): void {
   /**
    * The world a room is in: `<world>:…`, or, for `joinWorld`'s rooms, `m:<world>:<app>` (its mesh)
@@ -170,6 +170,7 @@ export function signallingRoutes({
     ownsKey(a, peer);
     takeSeat(a.id, peer, tab ?? 'main');
     present(room, peer, info ?? '');
+    if (edgeKeys.has(peer)) edgeSeen(peer);
     return whoIsIn(room, 50, peer);
   });
 

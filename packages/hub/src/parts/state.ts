@@ -65,6 +65,8 @@ export interface Account {
   retired?: string[];
   banned: boolean;
   sv: number;
+  /** When it was made (ms); accounts from before 0.6 do not have it. */
+  created?: number;
   /** Staff and other roles ('admin', 'gm', 'moderator', 'tester'…). */
   roles?: string[];
   /** A temporary ban ends at this time (ms); unset = until lifted. */
@@ -105,6 +107,8 @@ export function createState(o: HubOptions) {
   /** Players in a room through an edge hub (`room|peer` → its run), and the signals that wait for each run. */
   const viaEdge = new Map<string, string>();
   const outbox = new Map<string, { id: number; room: string; to: string; from: string; data: string; at: number }[]>();
+  /** Edge hub's key → each time it was started (its run; '': present by itself) → since when, and when it last asked. For the staff. */
+  const edgeRuns = new Map<string, Map<string, { since: number; seen: number }>>();
   /**
    * The status changed: a few of the polls waiting end now, so somebody knows at once (players tell
    * each other what was published); the rest as they end by themselves, not everybody asking at the
@@ -226,7 +230,7 @@ export function createState(o: HubOptions) {
   const guestTtl = Math.max(1, o.guests?.ttlDays ?? 7) * 86_400_000;
 
   return {
-    o, now, hmac, throttle, accounts, keyOwner, reputation, presence, peerInfo, inbox, contacts, attacked, waiters, wakeSome, viaEdge, outbox, saves,
+    o, now, hmac, throttle, accounts, keyOwner, reputation, presence, peerInfo, inbox, contacts, attacked, waiters, wakeSome, viaEdge, outbox, edgeRuns, saves,
     characters, seats, receipts, loot, offline, offlineLen, boards, boardTop, friends, invites, INVITE_TTL, tickets, parties, partyOf, partyInvites,
     guilds, guildOf, hubSeed, hubPublic, roomBook, boxes, mailSeq, shared, flags, status, staffLog, undoMs, holdMs, economy, view, isBanned, listed,
     flag, rep, trusted, opinions, justice, publications, claims, edges, edgeKeys, eligibleKey, ledger, archivedIds, known, beneficiary, reqIp,

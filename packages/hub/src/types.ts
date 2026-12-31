@@ -5,6 +5,7 @@
  * All bodies are JSON. Authenticated calls send `Authorization: Bearer <token>`.
  */
 import type { Receipt, ReceiptSignature } from '@mesh2play/proof';
+import type { EdgeInfo } from './edges';
 
 /** Stable error codes returned as `{ error: code }` with a 4xx status. */
 export type HubErrorCode =
@@ -91,6 +92,37 @@ export interface AdminAccountView {
   /** What is said of it and nobody has judged yet, and what was decided (only for staff with `judge`). */
   reports?: ReportsAbout | null;
   verdicts?: Verdict[];
+}
+
+/** An account in the staff's list (`GET /v1/admin/accounts`). */
+export interface AdminAccountRow {
+  id: string;
+  email: string | null;
+  /** When it was made (ms; 0: not known, on a Node hub from before 0.6). */
+  created: number;
+  guest: boolean;
+  roles: string[];
+  /** The names of its characters, the oldest first. */
+  characters: string[];
+  /** Banned until then (0: until lifted); null: not banned. */
+  bannedUntil: number | null;
+  /** Muted until then; null: not muted. */
+  mutedUntil: number | null;
+}
+
+/** An edge hub the hub lists, and how it is doing (`GET /v1/admin/edges`). */
+export interface EdgeStatus extends EdgeInfo {
+  /** Whether it is in the game now. */
+  up: boolean;
+  /** When it last asked the hub something (ms); null: never, or not since a Node hub was started. */
+  seen: number | null;
+  /** When the one running now began to ask for players (ms); null: it has asked for none lately. */
+  since: number | null;
+  /** Players in a room through it, and the rooms they are in. */
+  players: number;
+  rooms: number;
+  /** How many ask for players with its key at once: more than one, and you did not start both, is somebody with its secret. */
+  copies: number;
 }
 
 /** `GET /v1/status`: what every player should see, from either hub. */

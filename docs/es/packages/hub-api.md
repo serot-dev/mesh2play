@@ -42,6 +42,9 @@ La misma en el hub PHP y en el de Node. Desde TypeScript, `HubClient` ([@mesh2pl
 | `POST /v1/store/webhook/stripe`, `/custom` | Confirmaciones de pago firmadas (Stripe o cualquier proveedor) |
 | `POST /v1/store/iap` · `POST /v1/store/webhook/apple` | Compras de App Store / Google Play verificadas por el hub; avisos de reembolso de Apple |
 | `GET /v1/admin/me` · `GET /v1/admin/account?q=` | Para la [página del staff](/es/guide/operations#la-pagina-del-staff): qué puede hacer quien pregunta; una cuenta por su id, una clave o su correo, con su estado, dinero, avisos y veredictos |
+| `GET /v1/admin/accounts?q=&is=&after=&limit=` | Las cuentas, primero las más nuevas, 100 por página como mucho: aquellas cuyo correo, id o nombre de un personaje empieza por `q` (o con esa clave de dispositivo); `is`: `roles`, `banned` o `muted` (permiso `accounts`; `is=roles`, también con `roles`) |
+| `GET /v1/admin/roles` | Los roles de staff de este hub, y qué puede hacer cada uno (permiso `roles`) |
+| `GET /v1/admin/edges` | Cada edge hub de `edges`: si está en el juego (`up`), cuándo preguntó por última vez (`seen`), desde cuándo está en marcha, los jugadores y salas que lleva, y cuántos hay a la vez con su clave (`copies`) (permiso `flags`) |
 | `POST /v1/admin/grant` | Concesiones de soporte / compensación (token de administrador o staff con `grant`) |
 | `POST /v1/admin/trust` | Marca una clave como juez/auditor de confianza del operador (token de administrador o staff con `trust`) |
 | `POST /v1/admin/resolve` | Resolver a mano un recibo en disputa o pendiente (token de administrador o staff con `resolve`) |

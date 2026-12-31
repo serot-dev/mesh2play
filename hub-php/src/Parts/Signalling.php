@@ -50,6 +50,9 @@ trait Signalling
             $this->db->ephemeralTx(fn () => $this->db->run('DELETE FROM m2p_presence WHERE expires < ?', [$t]));
         }
         $this->present($room, $peer, $t, property_exists($b, 'info') ? self::match(self::INFO, $b->info) : '');
+        if (isset($this->edges()[$peer])) {
+            $this->edgeSeen($peer);
+        }
         return $this->whoIsIn($room, 50, $peer);
     }
 

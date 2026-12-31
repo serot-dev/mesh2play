@@ -1,8 +1,9 @@
 // Mesh2Play — developed by Serot.Dev — MIT License
 /* global document, navigator, window, innerWidth */
 // The staff page (/admin) in real Chrome, on a phone's screen, against a real hub: a game master
-// judges a player and undoes what it won, gives it all back when it appeals, publishes a gift in two
-// languages and ends it, closes a room and the server; a moderator sees only what it may do.
+// judges a player and undoes what it won, gives it all back when it appeals, finds accounts, publishes a
+// gift in two languages, sees it on the calendar and ends it, closes a room and the server; a moderator
+// sees only what it may do; an admin gives a role.
 //   node examples/browser/e2e/panel.mjs [url]   a hub that runs already (a PHP one too), with rooms of type `duel`; M2P_PHP_ADMIN, its admin token
 // Needs Chrome (CHROME=path) and puppeteer-core (PUPPETEER=path to its entry, or installed). SHOTS=folder: a picture of each step.
 // With --captures (npm run docs:captures), takes the pictures the documentation shows, in English and Spanish.
@@ -12,11 +13,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const { HubClient } = await import(path.join(root, 'packages/hub/dist/index.js'));
 const { createHub, toNodeHandler } = await import(path.join(root, 'packages/hub/dist/server.js'));
-const { generateKeyPair, signReceipt } = await import(path.join(root, 'packages/proof/dist/index.js'));
+const { generateKeyPair, publicKeyOf, signReceipt } = await import(path.join(root, 'packages/proof/dist/index.js'));
 const TOKEN = process.env.M2P_PHP_ADMIN ?? 'an-admin-token', run = Date.now().toString(36);
+const EDGE = 'e5'.repeat(32), edges = [{ url: 'wss://edge.test/link', key: publicKeyOf(EDGE), region: 'Madrid' }, { url: 'wss://other.test/link', key: publicKeyOf('e6'.repeat(32)), region: 'Lima' }];
 let url = process.argv.slice(2).find((a) => !a.startsWith('--')), srv;
 if (!url) {
-  srv = createServer(toNodeHandler(createHub({ secret: 'p'.repeat(40), adminToken: TOKEN, bcryptCost: 4, ratePerMinute: 1e6, roomTypes: { duel: { max: 8, visibility: ['public', 'private'] } } }).fetch));
+  srv = createServer(toNodeHandler(createHub({ secret: 'p'.repeat(40), adminToken: TOKEN, bcryptCost: 4, ratePerMinute: 1e6, edges, roomTypes: { duel: { max: 8, visibility: ['public', 'private'] } } }).fetch));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${srv.address().port}`;
 }
@@ -36,6 +38,14 @@ await judge1.c.submitReceipts([{ receipt, members: judges.map((j) => j.k.publicK
 await ana.c.report(ben.k.publicKey, 'cheating', 'Goes through the walls');
 await ben.c.announce(`m:race-${run}`, ben.k.publicKey, 'd=m;l=0;s=1;t=0;b=1;h=0;k=0;x=0;c=0;e=2;m=h');
 await ben.c.announce(`lobby-${run}`, ben.k.publicKey); // in two rooms: one player, and what one room knows of it holds in the other
+if (srv) {
+  // An edge hub, with Ben in its game's mesh through it. (A hub that runs already may list none.)
+  const e = new HubClient({ url });
+  await e.signInAsEdge(EDGE, edges[0].key, (await e.health()).time);
+  await e.announce('m:arcade', edges[0].key, 'd=p;v=1');
+  await e.edgeRelay({ run: 'ab'.repeat(16), after: 0, enter: [{ pass: (await ana.c.iceServers()).pass, peer: ana.k.publicKey, room: 'm:arcade', tab: 'x', info: 'd=p;s=2;m=e' }] });
+}
+await ana.c.createCharacter(`Lince ${run}`.replace(/\d/g, (d) => 'abcdefghij'[d]).slice(0, 24));
 const { room } = await ana.c.createRoom(ana.k.publicKey, { type: 'duel', visibility: 'public' });
 const gold = async () => (await admin.adminAccount(TOKEN, ben.id)).balances.gold ?? 0;
 
@@ -87,6 +97,7 @@ await p.signIn(gm.email, 'not-the-password');
 steps.wrongPassword = await p.says('Wrong email');
 await p.signIn(gm.email, PASSWORD);
 steps.online = await p.shows('hard NAT');
+if (srv) steps.edges = await p.page.$$eval('#view tr', (l) => l.some((r) => /^Madrid .*working.*1 · 1 rooms$/.test(r.textContent)) && l.some((r) => /^Lima .*down.*never seen here/.test(r.textContent)));
 steps.tabs = await p.page.$$eval('#tabs button', (l) => l.length === 8 && l.every((x) => x.getBoundingClientRect().right <= innerWidth));
 // Whatever somebody managed to write into the page does not run.
 steps.onlyOurs = await p.page.evaluate(async () => {
@@ -128,6 +139,19 @@ await p.press('It was wrong: give everything back', 'It was a bug of the map');
 await p.press('Sure?');
 steps.overturned = await p.says('Done. 1 receipts given back');
 steps.back = (await gold()) === 300 && (await ben.c.verdicts(ben.k)).verdicts[0]?.answer?.text === 'You are right, sorry';
+// The accounts: by a character's name, by how they are, a page at a time; one of them, and back to the list.
+await p.press('Accounts');
+steps.accounts = await p.shows(ana.email) && await p.shows(ben.email);
+await p.fill('Start of an email', 'lince');
+await p.press('Find');
+steps.found = await p.page.waitForFunction((a, b) => document.querySelector('#view').textContent.includes(a) && !document.querySelector('#view').textContent.includes(b), { timeout: 10_000 }, ana.email, ben.email).then(() => true, () => false);
+await p.shot('4-accounts');
+await p.press(ana.id.slice(0, 8));
+steps.opened = await p.shows('Actions');
+await p.press('← Back to the list');
+steps.back = steps.back && await p.shows('Lince');
+await p.page.select('#view select', 'banned');
+steps.banned = await p.shows('Nothing here.');
 // A gift, in two languages, for a share of the accounts.
 await p.press('Published');
 await p.press('Publish');
@@ -154,6 +178,19 @@ steps.claimed = (await ana.c.claimGift(`gift-${run}`).catch((e) => ({ given: `no
 await p.press('Refresh');
 steps.count = await p.shows('25 gold, hat · 1 claimed');
 await p.shot('6-published');
+// On the calendar, on the day it started; and the form for another day has that day in it.
+steps.calendar = await p.page.evaluate((day) => {
+  const now = document.querySelector('.cal button.now');
+  if (!now?.getAttribute('aria-label').includes('Thank you') || Number(now.querySelector('b').textContent) !== day || [...document.querySelectorAll('.cal button')].some((b) => b.getBoundingClientRect().right > innerWidth)) return false;
+  now.click();
+  return document.querySelector('.cal button[aria-pressed=true]') !== null;
+}, new Date().getDate()) && await p.shows('Publish on this day');
+await p.shot('6-calendar');
+await p.press('›');
+await p.page.evaluate(() => [...document.querySelectorAll('.cal button:not(.off)')].find((b) => b.querySelector('b').textContent === '15').click());
+await p.press('Publish on this day');
+steps.planned = await p.page.$eval('form.card input[type=datetime-local]', (e, m) => e.value === `${m}-15T00:00`, ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)));
+await p.press('Today');
 // Changed: what is not touched stays.
 await p.press('Change', `gift-${run}`);
 await p.page.evaluate(() => document.querySelector('form.card button.main').click());
@@ -188,15 +225,33 @@ const m = await open();
 await m.signIn(mod.email, PASSWORD);
 await m.shows('players');
 steps.moderator = (await m.page.$$eval('#tabs button', (l) => l.map((x) => x.textContent))).join();
-await m.press('Player');
+await m.press('Accounts');
 await m.fill('Account id', ana.email);
 await m.press('Find');
 steps.moderates = (await m.shows(ana.id)) && !(await m.shows('Undo what it won').then((x) => x && m.page.$$eval('label', (l) => l.some((x) => x.offsetParent && x.textContent.includes('Undo')))));
 await m.shot('10-moderator');
-const ok = !errors.length && steps.wrongPassword === 'Wrong email or password.' && steps.moderator === 'Online,Reports,Appeals,Player,Rooms,Activity'
+// An admin sees who has a role, gives one, and takes it away.
+const boss = await open();
+await boss.signIn((await user('boss', 'admin')).email, PASSWORD);
+await boss.press('Staff');
+steps.staff = await boss.shows(mod.email) && await boss.shows('decide on reports and appeals');
+await boss.fill('Email or account id', ana.email);
+await boss.fill('Role', 'moderator');
+await boss.press('Give a role');
+steps.role = await boss.says('Done.') && (await admin.adminAccount(TOKEN, ana.id)).account.roles.join() === 'moderator';
+await boss.shot('11-staff');
+await boss.press(ana.id.slice(0, 8));
+await boss.shows('Other roles');
+await boss.page.evaluate(() => [...document.querySelectorAll('label.one')].find((l) => l.textContent === 'moderator').querySelector('input').click());
+await boss.fill('Other roles', 'tester');
+await boss.shot('12-roles');
+await boss.press('Save');
+await boss.says('Done.');
+steps.changed = (await admin.adminAccount(TOKEN, ana.id)).account.roles.join() === 'tester';
+const ok = !errors.length && steps.wrongPassword === 'Wrong email or password.' && steps.moderator === 'Online,Reports,Appeals,Accounts,Rooms,Activity'
   && steps.publication === JSON.stringify([{ en: 'Thank you', es: 'Gracias' }, { en: 'For playing.\nSee you!' }, { colour: 5 }, { percent: 100 }, { add: { gold: 25 }, items: [{ kind: 'hat' }] }])
   && Object.values(steps).every((x) => x && !String(x).startsWith('not said'));
 if (!ok) console.log(JSON.stringify({ steps, errors }, null, 1));
-console.log(ok ? 'browser e2e: the staff page on a phone: a verdict with what it undid, an appeal that gives it back, a gift published, claimed and ended, a room and the server closed; a moderator sees only its part' : 'browser e2e: FAILED');
+console.log(ok ? 'browser e2e: the staff page on a phone: a verdict with what it undid, an appeal that gives it back, a gift published, claimed and ended, a room and the server closed; accounts found and a role given; a moderator sees only its part' : 'browser e2e: FAILED');
 await browser.close(); srv?.close();
 process.exit(ok ? 0 : 1);

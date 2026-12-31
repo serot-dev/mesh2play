@@ -42,6 +42,9 @@ The same in the PHP hub and the Node one. From TypeScript, `HubClient` ([@mesh2p
 | `POST /v1/store/webhook/stripe`, `/custom` | Signed payment confirmations (Stripe or any provider) |
 | `POST /v1/store/iap` · `POST /v1/store/webhook/apple` | App Store / Google Play purchases verified by the hub; Apple refund notifications |
 | `GET /v1/admin/me` · `GET /v1/admin/account?q=` | For the [staff page](/guide/operations#the-staff-page): what whoever asks may do; an account by its id, a key or its email, with its state, money, reports and verdicts |
+| `GET /v1/admin/accounts?q=&is=&after=&limit=` | The accounts, the newest first, 100 a page at most: those whose email, id or character's name starts with `q` (or with that device key); `is`: `roles`, `banned` or `muted` (permission `accounts`; `is=roles`, `roles` too) |
+| `GET /v1/admin/roles` | The staff roles of this hub, and what each may do (permission `roles`) |
+| `GET /v1/admin/edges` | Each edge hub of `edges`: whether it is in the game (`up`), when it last asked (`seen`), since when it runs, the players and rooms through it, and how many run at once with its key (`copies`) (permission `flags`) |
 | `POST /v1/admin/grant` | Support / compensation grants (admin token or staff with `grant`) |
 | `POST /v1/admin/trust` | Mark a node key as operator-trusted judge/auditor (admin token or staff with `trust`) |
 | `POST /v1/admin/resolve` | Settle a disputed/pending receipt by hand (admin token or staff with `resolve`) |

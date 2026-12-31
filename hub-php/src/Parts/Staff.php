@@ -19,6 +19,8 @@ trait Staff
         return [
             ['GET', '/admin/me', fn ($c) => $this->adminMe($c)],
             ['GET', '/admin/account', fn ($c) => $this->adminAccount($c)],
+            ['GET', '/admin/accounts', fn ($c) => $this->adminAccounts($c)],
+            ['GET', '/admin/roles', fn ($c) => $this->adminRoleList($c)],
             ['POST', '/admin/ban', fn ($c) => $this->adminBan($c)],
             ['POST', '/admin/mute', fn ($c) => $this->adminMute($c)],
             ['POST', '/admin/kick', fn ($c) => $this->adminKick($c)],
@@ -64,7 +66,7 @@ trait Staff
     /** An account, by its id, one of its keys or its email: what the staff needs to help or judge it. */
     private function adminAccount(array $c): array
     {
-        $may = $this->staff($c, 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles')['may'];
+        $may = $this->staff($c, 'flags', 'judge', 'ban', 'mute', 'kick', 'grant', 'undo', 'roles', 'accounts')['may'];
         $q = $c['query']['q'] ?? '';
         $q = is_string($q) ? trim($q) : '';
         if ($q === '' || mb_strlen($q) > 254) {
@@ -83,6 +85,66 @@ trait Staff
         return array_intersect(['*', 'judge'], $may)
             ? $out + ['reports' => $this->justice()->about($id), 'verdicts' => array_map(static fn ($v) => Hub\Justice::view($v), $this->justice()->list($id, false))]
             : $out;
+    }
+
+    /**
+     * The accounts, the newest first, a page at a time (`after` = the `next` of the page before):
+     * those whose email, id or character's name starts with `q`, or with that device key; and of
+     * them (`is`) those with a role, banned or muted.
+     */
+    private function adminAccounts(array $c): array
+    {
+        [$raw, $is, $after] = array_map(static fn ($k) => (string) ($c['query'][$k] ?? ''), ['q', 'is', 'after']);
+        $this->staff($c, 'accounts', ...($is === 'roles' ? ['roles'] : []));
+        $limit = min(100, max(1, self::qInt($c['query'], 'limit', 50)));
+        $t = $this->now();
+        $which = ['' => ['1 = 1', []], 'roles' => ["a.roles > ''", []], 'banned' => ['a.banned = 1 AND (a.banned_until = 0 OR a.banned_until > ?)', [$t]], 'muted' => ['a.muted_until > ?', [$t]]][$is] ?? null;
+        if (!mb_check_encoding($raw, 'UTF-8') || mb_strlen($raw) > 254 || preg_match('/[\0\x{FFFD}]/u', $raw) || !$which || ($after !== '' && !preg_match('/^(\d{1,15})\.([\w-]{1,36})$/D', $after, $from))) {
+            throw new Fail(400, 'bad_request');
+        }
+        [$where, $args] = $which;
+        $found = '';
+        $q = strtolower(trim($raw));
+        if ($q !== '') {
+            // From `q` to the last text that starts with it: a range, which every database takes from its index. (Joined: MariaDB would look
+            // through an `IN (… UNION …)` again for each account.)
+            $to = static fn (string $s): array => [$s, $s . "\u{10FFFF}"];
+            $found = ' JOIN (SELECT id FROM m2p_accounts WHERE email >= ? AND email < ? UNION SELECT id FROM m2p_accounts WHERE id >= ? AND id < ?'
+                . ' UNION SELECT account FROM m2p_characters WHERE lname >= ? AND lname < ? UNION SELECT account FROM m2p_keys WHERE pk = ?) f ON f.id = a.id';
+            $args = [...$to($q), ...$to($q), ...$to(mb_strtolower($q)), $q, ...$args];
+        }
+        if (isset($from[2])) {
+            $where .= ' AND (a.created < ? OR (a.created = ? AND a.id < ?))';
+            array_push($args, (int) $from[1], (int) $from[1], $from[2]);
+        }
+        $rows = $this->db->all("SELECT a.* FROM m2p_accounts a$found WHERE $where ORDER BY a.created DESC, a.id DESC LIMIT " . ($limit + 1), $args);
+        $more = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        $names = [];
+        if ($rows) {
+            foreach ($this->db->all('SELECT account, name FROM m2p_characters WHERE account IN (' . implode(', ', array_fill(0, count($rows), '?')) . ') ORDER BY account, pos', array_column($rows, 'id')) as $r) {
+                $names[$r['account']][] = $r['name'];
+            }
+        }
+        $last = end($rows);
+        return [
+            'accounts' => array_map(function (array $a) use ($names, $t): array {
+                $roles = self::rolesOf($a);
+                sort($roles, SORT_STRING);
+                return [
+                    'id' => $a['id'], 'email' => $a['email'], 'created' => (int) $a['created'], 'guest' => (int) $a['guest'] === 1, 'roles' => $roles, 'characters' => $names[$a['id']] ?? [],
+                    'bannedUntil' => $this->bannedRow($a) ? (int) $a['banned_until'] : null, 'mutedUntil' => (int) $a['muted_until'] > $t ? (int) $a['muted_until'] : null,
+                ];
+            }, $rows),
+            'next' => $more && $last ? $last['created'] . '.' . $last['id'] : null,
+        ];
+    }
+
+    /** The roles this hub knows, and what each may do. */
+    private function adminRoleList(array $c): array
+    {
+        $this->staff($c, 'roles');
+        return ['roles' => (object) array_map(array_values(...), array_filter((array) $this->cfg['staff_roles'], is_array(...)))];
     }
 
     /** @return list<string> */

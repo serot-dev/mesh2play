@@ -2,7 +2,7 @@
 /** Staff: bans, roles, mutes, maintenance, who is online. */
 import { canonicalJson } from '@mesh2play/core';
 import { generateKeyPair, publicKeyOf } from '@mesh2play/proof';
-import { HubError } from '../client';
+import { HubError, type HubClient } from '../client';
 import { assert, expectError, type Kit } from './kit';
 
 export async function staffChecks({ o, check, uniq, user }: Kit): Promise<void> {
@@ -158,6 +158,44 @@ export async function staffChecks({ o, check, uniq, user }: Kit): Promise<void> 
     assert(flags.length > 1 && flags[0]!.account === u.id && flags.every((f, i) => !i || f.at <= flags[i - 1]!.at), 'the newest flags first');
   });
 
+  if (o.adminToken) await check('staff: the accounts, the newest first, a page at a time, by their email, id, character or key; those with a role, banned or muted', async () => {
+    const T = o.adminToken!, anon = o.client(), t = uniq(), made: { c: HubClient; id: string; email: string }[] = [];
+    for (const n of ['a', 'b', 'c']) {
+      const c = o.client(), email = `list-${t}-${n}@test.dev`;
+      made.push({ c, email, id: (await c.register(email, 'a-good-password')).account.id });
+      await new Promise((r) => setTimeout(r, 5)); // (each at a time of its own)
+    }
+    const [a, b, last] = made as [(typeof made)[0], (typeof made)[0], (typeof made)[0]], k = generateKeyPair();
+    const ids = async (filter: Parameters<HubClient['adminAccounts']>[1]) => (await anon.adminAccounts(T, filter)).accounts.map((x) => x.id).join();
+    const all = [last, b, a].map((x) => x.id).join();
+    // By the start of the email, whatever the case and the spaces around it; what is in the middle of it does not count.
+    assert((await ids({ q: ` LIST-${t}- ` })) === all && (await ids({ q: b.email })) === b.id && (await ids({ q: `${t}-a` })) === '', 'by email');
+    const first = await anon.adminAccounts(T, { q: `list-${t}`, limit: 2 }), rest = await anon.adminAccounts(T, { q: `list-${t}`, limit: 2, after: first.next! });
+    assert([...first.accounts, ...rest.accounts].map((x) => x.id).join() === all && first.accounts.length === 2 && rest.next === null, 'two pages');
+    assert((await anon.adminAccounts(T, { limit: 1 })).accounts.length === 1, 'all of them');
+    await a.c.registerKey(k.secretKey, k.publicKey);
+    const letters = [...t].map((x) => String.fromCharCode(97 + (x.charCodeAt(0) % 26))).join('').slice(-14), name = `Ñu${letters}`;
+    await a.c.createCharacter(name);
+    assert((await ids({ q: a.id })) === a.id && (await ids({ q: a.id.slice(0, 20).toUpperCase() })) === a.id && (await ids({ q: k.publicKey })) === a.id && (await ids({ q: `ñU${letters.slice(0, 13)}` })) === a.id, 'by id, key and character');
+    // Nothing in it is a pattern.
+    for (const q of ['%', '_', `list-${t}-_`, `list_${t}`, "' OR 1=1 --"]) assert((await ids({ q })) === '', `not a pattern: ${q}`);
+    await anon.adminRoles(T, b.id, ['tester', 'moderator']);
+    await anon.adminMute(T, a.id, Date.now() + 600_000);
+    await anon.adminBan(T, last.id, true);
+    assert((await ids({ q: `list-${t}`, is: 'roles' })) === b.id && (await ids({ q: `list-${t}`, is: 'muted' })) === a.id && (await ids({ q: `list-${t}`, is: 'banned' })) === last.id, 'by how they are');
+    const [x, y, z] = (await anon.adminAccounts(T, { q: `list-${t}` })).accounts;
+    assert(x!.bannedUntil === 0 && x!.mutedUntil === null && y!.roles.join() === 'moderator,tester' && y!.bannedUntil === null && z!.mutedUntil! > Date.now(), 'how each one is');
+    assert(canonicalJson({ ...z, created: 0, mutedUntil: 0 }) === canonicalJson({ id: a.id, email: a.email, created: 0, guest: false, roles: [], characters: [name], bannedUntil: null, mutedUntil: 0 }) && Math.abs(z!.created - Date.now()) < 120_000, `a row ${JSON.stringify(z)}`);
+    for (const bad of [{ q: 'x'.repeat(255) }, { q: 'a\0' }, { is: 'rich' as 'roles' }, { after: 'x' }, { after: '1.' }, { after: "1.x' OR 1" }]) await expectError(anon.adminAccounts(T, bad), 'bad_request');
+    // A moderator finds one account by its whole email; the list is for those with `accounts`.
+    await b.c.login(b.email, 'a-good-password');
+    await expectError(b.c.adminAccounts(), 'forbidden');
+    await expectError(b.c.adminAccounts(undefined, { is: 'roles' }), 'forbidden');
+    await expectError(b.c.adminRoleList(), 'forbidden');
+    const { roles } = await anon.adminRoleList(T);
+    assert(roles.admin!.join() === '*' && roles.moderator!.includes('mute'), 'the roles');
+  });
+
   if (o.adminToken && o.leadRole) await check('staff: nobody hands out more than they have, and admins are never locked out', async () => {
     const T = o.adminToken!;
     const signUp = async () => {
@@ -176,6 +214,9 @@ export async function staffChecks({ o, check, uniq, user }: Kit): Promise<void> 
     await expectError(lead.c.adminRoles(undefined, gm.id, []), 'forbidden');           // other staff: admins only
     assert((await lead.c.adminRoles(undefined, p.id, ['tester'])).roles.join() === 'tester', 'a role without permissions');
     assert((await lead.c.adminRoles(undefined, q.id, ['lead'])).roles.join() === 'lead', 'the same permissions');
+    // It sees who has a role, and which there are; not everybody's account.
+    assert((await lead.c.adminAccounts(undefined, { is: 'roles', q: gm.id })).accounts[0]?.roles.join() === 'gm' && (await lead.c.adminRoleList()).roles.lead!.length === 3, 'the staff');
+    await expectError(lead.c.adminAccounts(), 'forbidden');
     try {
       await o.client().adminStatus(T, { maintenance: true, allowRoles: ['tester'], allowAccounts: [] });
       await boss.c.me(); // an admin is never locked out

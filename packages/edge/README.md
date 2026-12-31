@@ -98,7 +98,7 @@ Against a [TURN server](https://serot-dev.github.io/mesh2play/guide/turn#what-ea
    }
    ```
 
-`--app` is the `id` the app gives `joinWorld`. `--proxy` takes the players' addresses from `X-Forwarded-For`: use it behind a proxy, and never without one. `GET /health` says how it is doing: `200` once it is in the hub.
+`--app` is the `id` the app gives `joinWorld`. `--proxy` takes the players' addresses from `X-Forwarded-For`: use it behind a proxy, and never without one. `GET /health` says how it is doing: `200` once it is in the hub. The hub's [panel](https://serot-dev.github.io/mesh2play/guide/operations#the-staff-page) says it too, under “Online”, with how many play through it, and warns if two run at once with the same key.
 
 Players find it in the hub's answer when they join, link with it by themselves, ask the hub through it, and `world.net().edge` says which. The hub always gives the list: to use none, take it out of `edges`.
 
