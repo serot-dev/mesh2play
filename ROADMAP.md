@@ -4,7 +4,7 @@
 
 What comes after 0.5, what could go wrong in each part, and what was decided on the way, so nothing agreed is forgotten. What there is today is in [ARCHITECTURE.md](ARCHITECTURE.md); what each version changed, in the [CHANGELOG](CHANGELOG.md).
 
-## 0.6: everything else, in four stages
+## 0.6: in three stages
 
 In this order: what will be moved is tidied first, and what teaches how to start comes last, when nothing moves any more. Each stage ends whole, with every check passing, and goes to npm as a preview (`0.6.0-alpha.1`, `-alpha.2`…) under the tag `next`: who installs `mesh2play` stays on 0.5, and faults of 0.5 are fixed in 0.5.x.
 
@@ -15,6 +15,7 @@ In this order: what will be moved is tidied first, and what teaches how to start
 | Both hubs and their conformance suite split into smaller files, the same way in each | They do the same as before: the suite that compares them passes unchanged |
 | One edge hub, that carries players and answers for the hub | Its load measured first with both jobs at once; tried with one that goes, a stolen key, a room spread over several and a big open world |
 | The staff page: search accounts, staff and roles, a calendar, the state of the edge hubs | |
+| What one hub holds, and 2,000 to 3,000 players in one place, measured | It says whether 0.7 is needed |
 
 ### Stage 2: features
 
@@ -34,9 +35,18 @@ In this order: what will be moved is tidied first, and what teaches how to start
 
 The last two are done only if somebody needs them.
 
-### Stage 3: a network of anchor hubs, optional
+### Stage 3: easy to start
 
-With one hub, everything stays as simple as it is. What one hub holds is measured first, and 2,000 to 3,000 players in one place.
+| Part | What it gives |
+|---|---|
+| `npm create mesh2play` | Three templates: a game, a virtual room and a board |
+| Examples that open in an online editor | Try it with nothing installed |
+| Drawings you can touch, moved by the real library | Send the leader away, cut a tree, raise the latency, take the direct link away |
+| Documentation of what is new | Each feature is documented when it is made; here the whole is read again |
+
+## 0.7: a network of anchor hubs, optional
+
+It touches accounts and the economy, so it has a version of its own, made only if what is measured in 0.6 shows that one hub falls short. With one hub, everything stays as simple as it is.
 
 | Part | What could go wrong, and how it is guarded |
 |---|---|
@@ -58,15 +68,6 @@ Games do not go through the hub, so reaching millions depends on spreading the d
 | Already global | Publications and bans (signed documents players pass on), public randomness (drand), the hub's signature checked without asking it |
 
 Rules from now on, so the door stays open: every identity and seat is signed with the hub's public key; no id says which hub it lives on; presence and revisions travel through the mesh from the start. A single global market with millions buying the same item needs to be split by item or a service of its own.
-
-### Stage 4: easy to start
-
-| Part | What it gives |
-|---|---|
-| `npm create mesh2play` | Three templates: a game, a virtual room and a board |
-| Examples that open in an online editor | Try it with nothing installed |
-| Drawings you can touch, moved by the real library | Send the leader away, cut a tree, raise the latency, take the direct link away |
-| Documentation of what is new | Each feature is documented when it is made; here the whole is read again |
 
 ## Later
 

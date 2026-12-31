@@ -4,7 +4,7 @@
 
 Lo que viene después de la 0.5, qué puede fallar en cada parte y lo que se decidió por el camino, para que nada de lo acordado se olvide. Lo que hay hoy está en [ARCHITECTURE.es.md](ARCHITECTURE.es.md); lo que cambió en cada versión, en el [CHANGELOG](CHANGELOG.md).
 
-## 0.6: todo lo demás, en cuatro etapas
+## 0.6: en tres etapas
 
 En este orden: primero se ordena lo que se va a mover, y lo que enseña a empezar va al final, cuando ya no cambia nada. Cada etapa se cierra entera, con todas las comprobaciones en verde, y sale en npm como versión previa (`0.6.0-alpha.1`, `-alpha.2`…) con la etiqueta `next`: quien instala `mesh2play` sigue en la 0.5, y los fallos de la 0.5 se arreglan en 0.5.x.
 
@@ -15,6 +15,7 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 | Los dos hubs y su suite de conformidad, partidos en archivos más pequeños, igual en los dos | Hacen lo mismo que antes: la suite que los compara pasa sin cambios |
 | Un solo edge hub, que releva a los jugadores y contesta por el hub | Se mide antes su carga con los dos trabajos a la vez; se prueba con uno que se cae, una clave robada, una sala repartida entre varios y un mundo abierto grande |
 | El panel: búsqueda de cuentas, staff y roles, calendario, estado de los edge hubs | |
+| Cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto, medido | Dice si hace falta la 0.7 |
 
 ### Etapa 2: funciones
 
@@ -34,9 +35,18 @@ En este orden: primero se ordena lo que se va a mover, y lo que enseña a empeza
 
 Las dos últimas se hacen solo si alguien las necesita.
 
-### Etapa 3: una red de hubs ancla, opcional
+### Etapa 3: que sea fácil empezar
 
-Con un solo hub, todo sigue igual de simple. Antes se mide cuánto aguanta un hub, y 2.000 a 3.000 jugadores en un punto.
+| Parte | Qué da |
+|---|---|
+| `npm create mesh2play` | Tres plantillas: un juego, una sala virtual y un tablero |
+| Ejemplos que se abren en un editor online | Probarlo sin instalar nada |
+| Dibujos que se tocan, movidos por la librería de verdad | Echar al líder, cortar un árbol, subir la latencia, quitar la conexión directa |
+| Documentación de lo nuevo | Cada función se documenta al hacerla; aquí se vuelve a leer el conjunto |
+
+## 0.7: una red de hubs ancla, opcional
+
+Toca las cuentas y la economía, así que tiene su propia versión, y solo se hace si lo que se mida en la 0.6 enseña que un hub se queda corto. Con un solo hub, todo sigue igual de simple.
 
 | Parte | Qué puede fallar, y cómo se evita |
 |---|---|
@@ -58,15 +68,6 @@ El juego no pasa por el hub, así que llegar a millones depende de repartir los 
 | Lo ya global | Publicaciones y baneos (documentos firmados que los jugadores se pasan), azar público (drand), la firma del hub comprobada sin preguntarle |
 
 Reglas desde ya, para no cerrar la puerta: toda identidad y plaza va firmada con la clave pública del hub; ningún id dice en qué hub vive; la presencia y las revisiones viajan por la malla desde el principio. Un único mercado global con millones comprando el mismo objeto necesita repartirse por objeto o un servicio propio.
-
-### Etapa 4: que sea fácil empezar
-
-| Parte | Qué da |
-|---|---|
-| `npm create mesh2play` | Tres plantillas: un juego, una sala virtual y un tablero |
-| Ejemplos que se abren en un editor online | Probarlo sin instalar nada |
-| Dibujos que se tocan, movidos por la librería de verdad | Echar al líder, cortar un árbol, subir la latencia, quitar la conexión directa |
-| Documentación de lo nuevo | Cada función se documenta al hacerla; aquí se vuelve a leer el conjunto |
 
 ## Más adelante
 
