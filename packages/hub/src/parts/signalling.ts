@@ -34,7 +34,8 @@ export function signallingRoutes({
   o, presence, alive, route, now, seats, signalAuth, body, Room, Peer, Tab, ownsKey, peerInfo, edges, hmac, edgeKeys, hubSeed, inbox, contacts, waiters,
   eligibleKey, attacked, flag, qInt, latestMail, status,
 }: Hub): void {
-  let signalSeq = 0;
+  /** Signals are numbered from the time the hub starts: after a restart, still past the last one any player has seen. */
+  let signalSeq = now();
   const roomPrefixes = Object.entries({ 'm:': WORLD_PLAYERS, 'w:': WORLD_PLAYERS, 'r:': Math.max(o.maxRoomPeers ?? 64, mostSeats(o.roomTypes)), ...o.roomLimits }).sort((x, y) => y[0].length - x[0].length);
   /** How many players a room holds at most: the longest `roomLimits` prefix, else `maxRoomPeers`. */
   const roomLimit = (room: string) =>
