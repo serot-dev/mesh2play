@@ -2,7 +2,9 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.1] - 2027-01-01
+
+Fixes only: nothing to change in a game. Players on 0.5.0 and 0.5.1 play together, and the hub can be updated before or after the game; the PHP hub's database stays as it is.
 
 ### Fixed
 - `world.shared` in a room of more than 16 seats: players who did not see each other kept a copy each of every shared thing. There is one of each in the whole room, once everybody in it has this version.

@@ -57,4 +57,4 @@ Step by step: [Install the hub](https://serot-dev.github.io/mesh2play/guide/hub)
 
 ---
 
-Mesh2Play 0.5.0 · developed by Serot.Dev · MIT License
+Mesh2Play 0.5.1 · developed by Serot.Dev · MIT License

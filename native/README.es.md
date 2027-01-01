@@ -62,4 +62,4 @@ No está previsto un **hub** en Rust: el de PHP funciona en cualquier hosting y 
 
 ---
 
-Mesh2Play 0.5.0 · desarrollado por Serot.Dev · Licencia MIT
+Mesh2Play 0.5.1 · desarrollado por Serot.Dev · Licencia MIT

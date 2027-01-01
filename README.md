@@ -2,7 +2,7 @@
 
 # Mesh2Play
 
-**Version 0.5.0** · developed by **Serot.Dev** · MIT License
+**Version 0.5.1** · developed by **Serot.Dev** · MIT License
 
 **A TypeScript library for several people to share something online, in real time:** a game, an online experience or a team's app. What happens live goes straight from one person to another, and a small server, the **hub**, keeps what must last. It costs what a website costs.
 
