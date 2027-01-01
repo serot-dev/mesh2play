@@ -1475,7 +1475,8 @@ final class App
         // Most recently active first (they poll often, so they answer a newcomer fast), as in the Node hub,
         // with the public part of each one's note (device, network, place on the Netmap): a player
         // chooses its neighbours before linking. The rest of the note stays for staff.
-        $rows = $this->db->all('SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer ASC LIMIT 50', [$room, $peer, $t]);
+        // (Both DESC: the index is read from its end, and only this many; with `peer ASC` MariaDB sorted the whole room each time.)
+        $rows = $this->db->all('SELECT peer, info FROM m2p_presence WHERE room = ? AND peer <> ? AND expires >= ? ORDER BY expires DESC, peer DESC LIMIT 50', [$room, $peer, $t]);
         // And how many are in it (this one too): in a big room only a few greet (`HubSignaler`).
         // Counted only when the list is full; otherwise it is the list and this one.
         $n = count($rows) < 50 ? count($rows) + 1 : (int) ($this->db->one('SELECT COUNT(*) AS n FROM m2p_presence WHERE room = ? AND expires >= ?', [$room, $t])['n'] ?? 0);
@@ -3541,7 +3542,7 @@ final class App
             return ['rejected', false];
         }
         // Nothing a guest earns is kept: its results never count (nor reach a leaderboard).
-        if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE guest = 1 AND (id = ? OR id IN (SELECT account FROM m2p_keys WHERE pk = ?))', [$r->player, $r->player])) {
+        if (is_string($r->player ?? null) && $this->db->one('SELECT 1 FROM m2p_accounts WHERE id = ? AND guest = 1', [$this->beneficiary($r)])) {
             return ['rejected', false];
         }
         $owners = [];

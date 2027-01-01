@@ -1634,7 +1634,17 @@ class WorldImpl implements World, RoomHost {
     return p ? (p.r?.m ?? p.m) : e.c.members;
   }
 
-  /** Who keeps each thing here, to one of the players in sight (`SHARED_WHO`). */
+  /**
+   * Whom this player tells who keeps each thing: those in sight. In a big room, also its area
+   * neighbours, however far: they join everybody in it, so that a room of few, spread out, has one
+   * committee for each thing and not one for each group that sees no other.
+   */
+  private around(): readonly string[] {
+    if (!this.big) return this.players;
+    return [...new Set([...this.players, ...this.areas.neighbours.filter((p) => this.seated?.players.has(p))])];
+  }
+
+  /** Who keeps each thing here, to one of those around (`SHARED_WHO`). */
   private tellWho(now: number): void {
     if (now - this.whoAt < WHO_NEWS_MS) return;
     const all = now - this.whoAllAt >= WHO_MS, d: [string, string?][] = [];
@@ -1646,7 +1656,7 @@ class WorldImpl implements World, RoomHost {
     }
     this.whoAt = now;
     if (all) this.whoAllAt = now;
-    const near = this.players, to = near[this.whoTurn++ % near.length];
+    const near = this.around(), to = near[this.whoTurn++ % near.length];
     if (to && d.length) this.links.send(to, { t: SHARED_WHO, d }, { reliable: false, key: SHARED_WHO });
   }
 
@@ -1674,7 +1684,7 @@ class WorldImpl implements World, RoomHost {
     const late = Math.min(1.5 * QUIET_SEND_MS, Math.max(5 * e.tickMs, 3 * (e.every ?? 0)));
     if (now - Math.max(heard, e.rootSince ?? -Infinity) <= late || now - (e.aroundAt ?? -Infinity) < WHO_NEWS_MS) return;
     e.aroundAt = now;
-    const near = this.players, root = e.roots?.current?.root.slice(0, 16);
+    const near = this.around(), root = e.roots?.current?.root.slice(0, 16);
     for (let i = 0; i < Math.min(3, near.length); i++) this.links.send(near[this.whoTurn++ % near.length]!, { t: SHARED_WHO, d: [root === undefined ? [wire] : [wire, root]] }, { reliable: false });
   }
 

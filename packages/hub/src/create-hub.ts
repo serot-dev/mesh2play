@@ -1604,9 +1604,11 @@ export function createHub(o: HubOptions) {
 
   // ----- signalling -----
   const alive = (room: string) => {
-    const m = presence.get(room) ?? new Map<string, number>();
+    const m = presence.get(room) ?? new Map<string, number>(), t = now();
+    // (Whoever was heard from last is last, so those that expired come first: looking at everybody on
+    // each request took most of the hub's time with 5,000 players in one world.)
     for (const [p, exp] of m) {
-      if (exp >= now()) continue;
+      if (exp >= t) break;
       m.delete(p);
       peerInfo.delete(`${room}|${p}`);
     }
@@ -1735,7 +1737,7 @@ export function createHub(o: HubOptions) {
     // Most recently active first (they poll often, so they answer a newcomer fast), as in the PHP hub,
     // with the public part of each one's note (device, network, place on the Netmap): a player
     // chooses its neighbours before linking. The rest of the note stays for staff.
-    const peers = [...m.keys()].filter((p) => p !== peer).reverse().slice(0, 50);
+    const peers = [...m.keys()].slice(-51).filter((p) => p !== peer).reverse().slice(0, 50);
     // And how many are in it (this one too): in a big room only a few greet (`HubSignaler`).
     return { peers, notes: peers.map((p) => publicNote(peerInfo.get(`${room}|${p}`) ?? '')), n: m.size };
   });

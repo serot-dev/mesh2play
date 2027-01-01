@@ -369,6 +369,30 @@ describe('joinWorld: a big room plays by areas', () => {
     expect(gone).toEqual([[5, 'left']]);
     expect(worlds[4]!.players.map((p) => name.get(p))).not.toContain(5);
   }, 30_000);
+
+  it('has one of each shared thing, though its players do not see each other', async () => {
+    const { join } = setup();
+    // Four players, 1,000 apart, who see 120: a big map with few people in it.
+    const first = await join({ things: { walker }, sight: 120, room: { create: { type: 'royale', visibility: 'private' } } });
+    const worlds = [first];
+    for (let i = 1; i < 4; i++) worlds.push(await join({ things: { walker }, sight: 120, room: { join: first.room!.code } }));
+    worlds.forEach((w, i) => w.move({ dx: 0, dy: 0, at: [i * 1000, 0] }));
+    const doors = worlds.map((w) => w.shared<{ by: string[] }>('door', { spawn: () => ({ by: [] }), step: (d, acts) => (acts.length ? { by: [...d.by, ...acts.map((a) => a.by)] } : d) }));
+    await play(worlds, 6000);
+    for (const w of worlds) expect(w.players).toEqual([]);
+    expect(new Set(doors.map((d) => d.leader)).size).toBe(1);
+    // What each one does to it, all see.
+    doors.forEach((d) => d.act('open', null));
+    await play(worlds, 2500);
+    for (const d of doors) expect([...d.state.by].sort()).toEqual(worlds.map((w) => w.me).sort());
+    // Whoever leads it goes: another goes on with it, as it was.
+    const gone = worlds.findIndex((w) => w.me === doors[0]!.leader), rest = worlds.filter((_, i) => i !== gone), left = doors.filter((_, i) => i !== gone);
+    await worlds[gone]!.leave();
+    await play(rest, 8000);
+    expect(new Set(left.map((d) => d.leader)).size).toBe(1);
+    expect(rest.map((w) => w.me)).toContain(left[0]!.leader);
+    for (const d of left) expect(d.state.by).toHaveLength(4);
+  }, 40_000);
 });
 
 type Fighter = { x: number; y: number; hp: number };
