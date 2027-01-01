@@ -131,4 +131,23 @@ describe('Node hub persistence: auctions, status and roles', () => {
     const again = createHub({ ...opts, restore: hub.snapshot() });
     expect((await clientOf(again, me.c.token).sharedGet(`player:${me.id}`, 'save')).data).toEqual(tricky);
   });
+
+  it('signals reach a player that was already polling before a restart', async () => {
+    let hub = createHub(opts);
+    const { me, judges: [other] } = await world(hub);
+    let mine = me.c, theirs = other!.c;
+    const meet = async (...texts: string[]) => {
+      await mine.announce('m:arena', me.k.publicKey);
+      await theirs.announce('m:arena', other!.k.publicKey);
+      for (const t of texts) await theirs.signal('m:arena', other!.k.publicKey, me.k.publicKey, t);
+    };
+    await meet('one', 'two');
+    const before = await mine.poll('m:arena', me.k.publicKey, 0);
+    expect(before.messages.map((m) => m.data)).toEqual(['one', 'two']);
+    await new Promise((r) => setTimeout(r, 5));
+    hub = createHub({ ...opts, restore: hub.snapshot() });
+    [mine, theirs] = [clientOf(hub, mine.token!), clientOf(hub, theirs.token!)];
+    await meet('three');
+    expect((await mine.poll('m:arena', me.k.publicKey, before.cursor)).messages.map((m) => m.data)).toEqual(['three']);
+  });
 });

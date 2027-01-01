@@ -586,7 +586,8 @@ export function createHub(o: HubOptions) {
   // attacked player just before the attacks is the likely attacker. No addresses are stored.
   const contacts = new Map<string, Map<string, number>>();
   const attacked = new Map<string, { at: number; by: string }>(); // peer → when and which account reported it
-  let signalSeq = 0;
+  /** Signals are numbered from the time the hub starts: after a restart, still past the last one any player has seen. */
+  let signalSeq = now();
   const waiters = new Map<string, Set<() => void>>(); // room|peer → long-polls waiting
   /**
    * The status changed: a few of the polls waiting end now, so somebody knows at once (players tell

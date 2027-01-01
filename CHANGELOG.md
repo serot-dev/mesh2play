@@ -7,6 +7,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Se
 ### Fixed
 - `world.shared` in a room of more than 16 seats: players who did not see each other kept a copy each of every shared thing. There is one of each in the whole room, once everybody in it has this version.
 - Both hubs did work that grew with how many were in the room, and the PHP hub with how many accounts it had. A Node hub with 5,000 players in one open world goes from 79 % of a core to 31 %.
+- Node hub: after a restart, players that were already polling got no signals until the hub had sent as many as before it, so new links did not open.
 
 ### Changed
 - Dependencies up to date. The native core, built from source, needs Rust 1.88 or newer (its cryptography crates do).
